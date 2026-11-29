@@ -193,6 +193,21 @@ def test_translation_states_and_badges():
     assert c_img.translation_state == "image_only"
     assert c_img.badge_text == "📷 原文写真"
 
+    # 4. 含无需翻译的纯链接/纯汉字署名段落时，不应误报“部分段落暂无译文”
+    real_jp_with_urls = {
+        "group_key": "hinatazaka",
+        "content_json": json.dumps([
+            {"type": "text", "jp": "こんにちは〜藤嶌果歩(20)です🐑", "zh": "大家好〜我是藤嶌果歩(20)🐑"},
+            {"type": "text", "jp": "https://abema.tv/lp/gift-onair", "zh": ""},
+            {"type": "text", "jp": "藤嶌果歩", "zh": ""},
+        ]),
+        "translation_model": "gemini-4-neon",
+    }
+    c_real_full = normalize_blog_content(real_jp_with_urls, mode="ja-zh")
+    assert c_real_full.translation_state == "full"
+    assert "部分段落暂无译文" not in c_real_full.badge_text
+    assert "AI 智能双语精读对照 · gemini-4-neon" in c_real_full.badge_text
+
 
 def test_language_mode_zh_only_fallback_when_untranslated():
     """zh-only 模式在没有任何有效中文时，安全回退 ja-only 展示原文，不生成空正文卡片。"""

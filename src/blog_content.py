@@ -240,6 +240,14 @@ class NormalizedBlogContent:
     fallback_reason: str
 
 
+def _has_japanese_kana(text: str) -> bool:
+    """判断文本是否包含日文假名（与 translator._is_already_chinese 判定口径一致）。"""
+    for ch in text:
+        if "\u3040" <= ch <= "\u309f" or "\u30a0" <= ch <= "\u30ff":
+            return True
+    return False
+
+
 def normalize_blog_content(post: dict, *, mode: str = "ja-zh") -> NormalizedBlogContent:
     """统一提取并规范化博客正文块。
     支持自动抓取 post (body, body_html) 与数据库 row (body_text, body_html)。
@@ -295,13 +303,27 @@ def normalize_blog_content(post: dict, *, mode: str = "ja-zh") -> NormalizedBlog
         if zh and "[翻译失败]" not in zh:
             translated_count += 1
 
+    # 真实日文博客中，纯链接、纯数字/英文、纯汉字署名（如「藤嶌果歩」）会被翻译器主动跳过，
+    # 不应把这些无需翻译的段落误判为“部分段落暂无译文”。
+    kana_blocks = [b for b in text_blocks if _has_japanese_kana(str(b.get("jp") or ""))]
+    if kana_blocks:
+        required_total = len(kana_blocks)
+        required_translated = sum(
+            1
+            for b in kana_blocks
+            if (b.get("zh") or "").strip() and "[翻译失败]" not in (b.get("zh") or "")
+        )
+    else:
+        required_total = total_text
+        required_translated = translated_count
+
     img_count = sum(1 for b in blocks if b.get("type") == "img")
     has_images = img_count > 0
 
     # 确定翻译状态
     if total_text == 0:
         translation_state = "image_only" if has_images else "empty"
-    elif translated_count == total_text:
+    elif required_translated >= required_total and translated_count > 0:
         translation_state = "full"
     elif translated_count > 0:
         translation_state = "partial"
