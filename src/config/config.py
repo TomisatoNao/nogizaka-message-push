@@ -1252,6 +1252,17 @@ def reload() -> bool:
             # TG Bot 的专属 Token 会在 _load_config → _build_tg_bots 中重新读取。
             ENABLE_TG_BOT  = _env_bool("ENABLE_TG_BOT", ENABLE_TG_BOT)
 
+            # 热重载配置或更换 API Key 后，自动清零主 Key 与模型冷却状态，使新配置秒级生效。
+            try:
+                _translator = _sys.modules.get("src.translator")
+                if _translator is not None:
+                    if hasattr(_translator, "clear_primary_key_cooldown"):
+                        _translator.clear_primary_key_cooldown()
+                    if hasattr(_translator, "clear_all_model_cooldowns"):
+                        _translator.clear_all_model_cooldowns()
+            except Exception:  # nosec B110
+                pass
+
             return True
         except SystemExit as e:
             # _load_config 在致命错误时调用 sys.exit(message)，拦截并把原因打出来

@@ -59,9 +59,19 @@ def env_status(raw_config: dict | None = None) -> dict:
         "INSTAGRAM_SESSIONID": bool(os.getenv("INSTAGRAM_SESSIONID")),
         "X_AUTH_TOKEN": bool(os.getenv("X_AUTH_TOKEN")),
         "TIKTOK_SESSIONID": bool(os.getenv("TIKTOK_SESSIONID")),
-        "CPA_API_KEY": bool(os.getenv("CPA_API_KEY")),
         "NAPCAT_EVENT_TOKEN": bool(os.getenv("NAPCAT_EVENT_TOKEN")),
     }
+
+    # 主用付费 Gemini Key 当前冷却状态（只读状态，不暴露任何密钥明文）
+    try:
+        import math
+        from src import translator as _translator
+        remaining = float(_translator.primary_key_cooldown_remaining())
+        status["gemini_primary_cooling"] = remaining > 0.0
+        status["gemini_primary_cooldown_remaining"] = int(math.ceil(remaining)) if remaining > 0.0 else 0
+    except Exception:
+        status["gemini_primary_cooling"] = False
+        status["gemini_primary_cooldown_remaining"] = 0
 
     # 延迟导入，避免 WebUI 模块导入阶段改变配置加载顺序。
     from src.config.config import tg_token_env_key

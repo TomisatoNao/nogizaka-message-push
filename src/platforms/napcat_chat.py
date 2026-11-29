@@ -20,8 +20,6 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-import httpx
-
 import src.config.config as cfg
 from src.logger import log_all
 
@@ -107,7 +105,6 @@ def _sanitize_ai_reply(text: str) -> str:
     return cleaned.strip()
 
 _CST = timezone(timedelta(hours=8))
-_DEFAULT_GEMINI_CHAT_MODELS = ("gemini-4-neon", "gemini-4-argon", "gemini-4-hydrogen")
 
 def _build_runtime_context_hint(sender_name: str = "") -> str:
     """生成当前实时时间（北京时间）与时段提示，让群聊回复更贴合当下语境。"""
@@ -279,14 +276,15 @@ class NapCatChatService:
         }
 
     def is_enabled(self) -> bool:
-        """检查 AI 聊天是否配置开启。配置了付费 Gemini 主 Key 或 CPA 凭据任意一组即就绪。"""
+        """检查 AI 聊天是否配置开启。复用翻译引擎凭证：配置了付费/免费 Gemini 或智谱任意一组即就绪。"""
         cfg_set = self.settings()
         if not cfg_set.get("enabled"):
             return False
-        has_primary_gemini = bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", ""))
-        base_url = str(cfg_set.get("cpa_base_url") or "").strip()
-        api_key = str(cfg_set.get("cpa_api_key") or "").strip()
-        return bool(has_primary_gemini or (base_url and api_key))
+        return bool(
+            getattr(cfg, "GEMINI_PRIMARY_API_KEY", "")
+            or getattr(cfg, "GEMINI_API_KEY", "")
+            or getattr(cfg, "ZHIPU_API_KEY", "")
+        )
 
     def is_group_allowed(self, group_id: str) -> bool:
         """检查特定群是否允许启用 AI 拟人聊天。"""
@@ -489,18 +487,18 @@ class NapCatChatService:
             self._log(f"⚠️ NapCat AI 对话队列已满，丢弃群{group_id}请求", is_warning=True)
             return False, "queue_full"
 
-    async def _call_gemini_primary(
+    async def _call_unified_models(
         self,
         system_prompt: str,
         history: list[dict[str, str]],
         user_query: str,
     ) -> tuple[str, str]:
-        """优先使用付费 Gemini 主 Key 发起多轮群聊；失效或异常时返回 ("", "") 由调用方无感回退 CPA。"""
+        """复用与翻译一致的统一多引擎调度：付费 Gemini 旗舰 → 免费 Gemini → 智谱 GLM。"""
         from src import translator
         from src.proxy_transport import new_async_client
 
-        primary_key = str(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") or "").strip()
-        if not primary_key or translator.is_primary_key_cooling():
+        candidates = translator.get_chat_candidate_models()
+        if not candidates:
             return "", ""
 
         contents: list[dict[str, object]] = []
@@ -511,39 +509,93 @@ class NapCatChatService:
                 contents.append({"role": role, "parts": [{"text": txt}]})
         contents.append({"role": "user", "parts": [{"text": user_query}]})
 
-        payload = {
+        gemini_payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
             "generationConfig": {"temperature": 0.8, "maxOutputTokens": 1024},
         }
+        zhipu_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        zhipu_messages.extend(history)
+        zhipu_messages.append({"role": "user", "content": user_query})
+
         proxy = str(getattr(cfg, "PROXY", "") or "").strip() or None
         async with new_async_client(timeout=25.0, proxy=proxy) as client:
-            for model_name in _DEFAULT_GEMINI_CHAT_MODELS:
-                if translator.is_primary_key_cooling():
-                    break
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            for model in candidates:
+                provider = model.get("provider", "gemini")
+                model_name = str(model.get("name") or "")
+                tier = model.get("api_key_tier", "default")
+                cooldown_key = str(model.get("cooldown_key") or model_name)
+                if tier == "primary" and translator.is_primary_key_cooling():
+                    continue
+                if provider == "zhipu":
+                    zhipu_key = str(getattr(cfg, "ZHIPU_API_KEY", "") or "").strip()
+                    if not zhipu_key:
+                        continue
+                    url = str(model.get("url") or "https://open.bigmodel.cn/api/paas/v4/chat/completions")
+                    zhipu_payload = {
+                        "model": model_name,
+                        "messages": zhipu_messages,
+                        "temperature": 0.8,
+                        "max_tokens": 512,
+                    }
+                    try:
+                        resp = await client.post(
+                            url,
+                            json=zhipu_payload,
+                            headers={"Content-Type": "application/json", "Authorization": f"Bearer {zhipu_key}"},
+                        )
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            choices = data.get("choices") or []
+                            if choices:
+                                content = str(choices[0].get("message", {}).get("content") or "").strip()
+                                if content:
+                                    translator.clear_model_cooldown(cooldown_key)
+                                    return content, f"{model_name}(zhipu)"
+                            continue
+                        if resp.status_code in (429, 500, 502, 503, 504):
+                            translator.mark_model_cooldown(cooldown_key, 60.0, reason=f"AI群聊 HTTP {resp.status_code}")
+                        self._log(f"⚠️ AI 群聊智谱模型 {model_name} 返回 HTTP {resp.status_code}，尝试顺位模型", is_debug=True)
+                    except Exception as exc:
+                        translator.mark_model_cooldown(cooldown_key, 60.0, reason=f"AI群聊 {type(exc).__name__}")
+                        self._log(f"⚠️ AI 群聊智谱模型 {model_name} 异常 ({type(exc).__name__})，尝试顺位模型", is_debug=True)
+                    continue
+
+                api_key = (
+                    str(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") or "").strip()
+                    if tier == "primary"
+                    else str(getattr(cfg, "GEMINI_API_KEY", "") or "").strip()
+                )
+                if not api_key:
+                    continue
+                url = str(model.get("url") or f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent")
+                headers = {"Content-Type": "application/json"}
+                if "key=" not in url:
+                    headers["x-goog-api-key"] = api_key
                 try:
-                    resp = await client.post(
-                        url,
-                        json=payload,
-                        headers={"Content-Type": "application/json", "x-goog-api-key": primary_key},
-                    )
+                    resp = await client.post(url, json=gemini_payload, headers=headers)
                     if resp.status_code == 200:
                         data = resp.json()
                         parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
                         text_chunks = [str(p.get("text") or "") for p in parts if p.get("text") and not p.get("thought")]
                         content = "".join(text_chunks).strip()
                         if content:
-                            translator.clear_primary_key_cooldown()
-                            return content, f"{model_name}(gemini-primary)"
+                            translator.clear_model_cooldown(cooldown_key)
+                            if tier == "primary":
+                                translator.clear_primary_key_cooldown()
+                            tag = "gemini-primary" if tier == "primary" else "gemini-free"
+                            return content, f"{model_name}({tag})"
                         continue
-                    if translator._is_primary_key_invalid_response(resp.status_code, getattr(resp, "text", "")):
+                    if tier == "primary" and translator._is_primary_key_invalid_response(resp.status_code, getattr(resp, "text", "")):
                         translator.mark_primary_key_cooldown(600.0, reason=f"AI群聊 HTTP {resp.status_code}")
-                        self._log("⚠️ AI 群聊主用付费 Gemini Key 失效，自动无感回退至 CPA 网关", is_warning=True)
-                        return "", ""
-                    self._log(f"⚠️ AI 群聊主用模型 {model_name} 返回 HTTP {resp.status_code}，尝试顺位模型或回退 CPA", is_debug=True)
+                        self._log("⚠️ AI 群聊主用付费 Gemini Key 失效，自动无感回退至免费 Gemini / 智谱序列", is_warning=True)
+                        continue
+                    if resp.status_code in (429, 500, 502, 503, 504):
+                        translator.mark_model_cooldown(cooldown_key, 60.0, reason=f"AI群聊 HTTP {resp.status_code}")
+                    self._log(f"⚠️ AI 群聊模型 {model_name} 返回 HTTP {resp.status_code}，切换顺位模型", is_debug=True)
                 except Exception as exc:
-                    self._log(f"⚠️ AI 群聊主用模型 {model_name} 异常 ({type(exc).__name__})，尝试顺位模型或回退 CPA", is_debug=True)
+                    translator.mark_model_cooldown(cooldown_key, 60.0, reason=f"AI群聊 {type(exc).__name__}")
+                    self._log(f"⚠️ AI 群聊模型 {model_name} 异常 ({type(exc).__name__})，切换顺位模型", is_debug=True)
         return "", ""
 
     async def call_cpa(
@@ -554,16 +606,12 @@ class NapCatChatService:
         *,
         sender_name: str = "",
     ) -> str:
-        """优先调用付费 Gemini 旗舰模型，失效或异常时无感自动回退至本地 CPA 网关。"""
+        """调用统一 AI 模型池生成群聊回复（保留原方法名以向下兼容）：付费 Gemini → 免费 Gemini → 智谱 GLM。"""
         if not user_query.strip():
             self._last_provider_label = "fast-greeting"
             return _fast_greeting_for_now()
 
         cfg_set = self.settings()
-        base_url = str(cfg_set.get("cpa_base_url")).rstrip("/")
-        api_key = str(cfg_set.get("cpa_api_key"))
-        model = str(cfg_set.get("cpa_model") or "gpt-5.6-luna")
-        endpoint_path = str(cfg_set.get("cpa_endpoint") or "/v1/chat/completions")
         system_prompt = str(cfg_set.get("system_prompt")) + _build_runtime_context_hint(sender_name)
         max_query_length = int(cfg_set.get("max_query_length", 500))
 
@@ -573,57 +621,12 @@ class NapCatChatService:
 
         history = self.get_context(group_id, user_id)
 
-        # 1. 优先尝试主用付费 Gemini Key（旗舰模型）
-        content, provider_label = await self._call_gemini_primary(system_prompt, history, user_query)
+        content, provider_label = await self._call_unified_models(system_prompt, history, user_query)
         if content:
             self._last_provider_label = provider_label
         else:
-            # 2. 无感回退至原有 CPA 网关（OpenAI 兼容接口）
-            if not (base_url and api_key):
-                self._last_provider_label = "unavailable"
-                return "诶嘿嘿～奈央刚刚稍微走神戳脸颊去啦(ˊᵕˋ˶ ), 能再跟奈央说一遍嘛？"
-            messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-            messages.extend(history)
-            messages.append({"role": "user", "content": user_query})
-
-            endpoint = f"{base_url}{endpoint_path}"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            }
-            payload = {
-                "model": model,
-                "messages": messages,
-                "temperature": 0.75,
-                "max_tokens": 250,
-            }
-
-            try:
-                async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
-                    resp = await client.post(endpoint, json=payload, headers=headers)
-                    if resp.status_code in {401, 403}:
-                        self._log("❌ CPA 鉴权失败，请检查 CPA_API_KEY 配置", is_error=True)
-                        return "むむ？( ˶'ᵕ'˶) 奈央好像连接不上自己的记忆小本本啦，稍后再找奈央好嘛～"
-                    if resp.status_code == 404:
-                        self._log(f"❌ CPA 接口路径不存在: {endpoint}", is_error=True)
-                        return "むむ？( ˶'ᵕ'˶) 奈央找不到回家的路啦，请检查 CPA 接口配置哦～"
-                    if resp.status_code == 429:
-                        self._log("⚠️ CPA 触发限频限制", is_warning=True)
-                        return "呼～(՞- -՞) 大家太热情啦，奈央的大脑门要先休息两秒钟，马上回来哦！"
-
-                    resp.raise_for_status()
-                    data = resp.json()
-                    choices = data.get("choices")
-                    if not choices or not isinstance(choices, list):
-                        raise ValueError("CPA 返回结果缺少 choices 字段")
-                    content = str(choices[0].get("message", {}).get("content") or "").strip()
-                    self._last_provider_label = f"{model}(cpa)"
-            except httpx.TimeoutException:
-                self._log(f"⚠️ CPA 请求超时: endpoint={endpoint}", is_warning=True)
-                return "むむ？奈央刚刚在看相机的取景器走神了( ˶'ᵕ'˶), 能再跟奈央说一遍嘛～？"
-            except Exception as exc:
-                self._log(f"❌ CPA 请求异常: error={exc}", is_error=True)
-                return "诶嘿嘿～奈央刚刚稍微走神戳脸颊去啦(ˊᵕˋ˶ ), 能再跟奈央说一遍嘛？"
+            self._last_provider_label = "unavailable"
+            return "诶嘿嘿～奈央刚刚稍微走神戳脸颊去啦(ˊᵕˋ˶ ), 能再跟奈央说一遍嘛？"
 
         # 代码块脱敏拦截（反代码化兜底保障）
         if "```" in content:
@@ -638,6 +641,8 @@ class NapCatChatService:
 
         self.append_context(group_id, user_id, user_query, content)
         return content
+
+    call_ai = call_cpa
 
     async def _process_job(self, job: NapCatChatJob) -> None:
         """处理单条聊天任务：同群串行锁保护、调用模型并安全提交发送。"""

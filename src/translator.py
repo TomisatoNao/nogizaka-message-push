@@ -225,9 +225,20 @@ def mark_primary_key_cooldown(seconds: float = 600.0, reason: str = "") -> None:
 def is_primary_key_cooling() -> bool:
     return time.monotonic() < _primary_key_cooldown_until
 
+
+def primary_key_cooldown_remaining() -> float:
+    """返回主用付费 Gemini Key 剩余冷却秒数（0.0 表示当前健康可用）。"""
+    return max(0.0, _primary_key_cooldown_until - time.monotonic())
+
+
 def clear_primary_key_cooldown() -> None:
     global _primary_key_cooldown_until
     _primary_key_cooldown_until = 0.0
+
+
+def clear_all_model_cooldowns() -> None:
+    """清空全部模型的临时冷却缓存（供热重载配置/更换 Key 时调用）。"""
+    _model_cooldowns.clear()
 
 def _is_primary_key_invalid_response(status_code: int, body_text: str = "") -> bool:
     if status_code in (401, 403):
@@ -292,6 +303,38 @@ def _get_active_models(scenario: str = "default") -> list[dict]:
             active.append({**m, "provider": "gemini", "api_key_tier": "default", "cooldown_key": name})
 
     return active
+
+
+_DEFAULT_CHAT_PRIMARY_MODELS: tuple[dict[str, str], ...] = (
+    {"name": "gemini-4-neon", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent"},
+    {"name": "gemini-4-argon", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-argon:generateContent"},
+    {"name": "gemini-4-hydrogen", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent"},
+)
+
+
+def _is_chat_capable_model(name: str) -> bool:
+    low = (name or "").strip().lower()
+    if not low:
+        return False
+    return not any(tok in low for tok in ("embedding", "imagen", "veo", "tts"))
+
+
+def get_chat_candidate_models() -> list[dict]:
+    """返回 AI 拟人群聊统一调度候选模型序列：付费 Gemini 旗舰 → 免费 Gemini → 智谱 GLM。
+
+    复用与翻译一致的主备 Key 与冷却状态；若付费主用序列未显式配置，自动兜底内置旗舰序列。
+    """
+    candidates = [m for m in _get_ordered_models(scenario="message") if _is_chat_capable_model(m.get("name", ""))]
+    has_primary_gemini = bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", ""))
+    if has_primary_gemini and not is_primary_key_cooling():
+        has_primary_in_list = any(m.get("api_key_tier") == "primary" for m in candidates)
+        if not has_primary_in_list:
+            fallback_primary = [
+                {**m, "provider": "gemini", "api_key_tier": "primary", "cooldown_key": f"primary:{m['name']}"}
+                for m in _DEFAULT_CHAT_PRIMARY_MODELS
+            ]
+            candidates = fallback_primary + candidates
+    return candidates
 
 _model_cooldowns: dict[str, float] = {}  # model_name -> cooldown_until_monotonic
 

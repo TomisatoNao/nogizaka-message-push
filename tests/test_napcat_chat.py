@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from src.platforms.napcat_chat import NapCatChatService
 from src.platforms.napcat_listener import NapCatInboundListener
+
+
+@pytest.fixture(autouse=True)
+def _default_ai_key(monkeypatch):
+    import src.config.config as cfg
+
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "AIza-default-test-key", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
 
 
 def _chat_config(**chat_overrides):
@@ -155,30 +163,45 @@ async def test_empty_query_fast_greeting():
 
 
 @pytest.mark.asyncio
-async def test_cpa_call_and_code_sanitizing():
+async def test_cpa_call_and_code_sanitizing(monkeypatch):
+    from src import translator
+    import src.config.config as cfg
+    import httpx
+
+    translator.clear_primary_key_cooldown()
+    translator.clear_all_model_cooldowns()
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "AIza-free-test", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "GEMINI_MODELS",
+        [{"name": "gemini-3.1-flash-lite", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"}],
+        raising=False,
+    )
+    monkeypatch.setattr(cfg, "PROXY", "", raising=False)
     service = NapCatChatService(config_provider=lambda: _chat_config())
 
-    mock_cpa_resp = {
-        "choices": [
+    mock_gemini_resp = {
+        "candidates": [
             {
-                "message": {
-                    "role": "assistant",
-                    "content": "```python\ndef foo(): pass\n``` 诶嘿嘿，奈央不写代码，奈央想吃草莓大福！",
+                "content": {
+                    "parts": [
+                        {"text": "```python\ndef foo(): pass\n``` 诶嘿嘿，奈央不写代码，奈央想吃草莓大福！"}
+                    ]
                 }
             }
         ]
     }
 
-    mock_resp = AsyncMock()
-    mock_resp.status_code = 200
-    mock_resp.json = lambda: mock_cpa_resp
-    mock_resp.raise_for_status = lambda: None
+    async def fake_post(self, url, **kwargs):
+        return httpx.Response(200, json=mock_gemini_resp, request=httpx.Request("POST", str(url)))
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_resp
-        reply = await service.call_cpa("123456", "999", "你能帮我写个脚本吗？")
-        assert "```" not in reply
-        assert "草莓大福" in reply
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    reply = await service.call_cpa("123456", "999", "你能帮我写个脚本吗？")
+    assert "```" not in reply
+    assert "草莓大福" in reply
+    assert service._last_provider_label == "gemini-3.1-flash-lite(gemini-free)"
 
 
 @pytest.mark.asyncio
@@ -233,15 +256,17 @@ async def test_listener_dispatches_to_chat_when_no_urls():
 
 
 def test_missing_credentials_disables_chat(monkeypatch):
-    monkeypatch.delenv("CPA_API_KEY", raising=False)
-    monkeypatch.delenv("CPA_BASE_URL", raising=False)
-    # 缺少 API Key
-    s1 = NapCatChatService(config_provider=lambda: _chat_config(cpa_api_key=""))
+    import src.config.config as cfg
+
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
+    s1 = NapCatChatService(config_provider=lambda: _chat_config())
     assert s1.is_enabled() is False
 
-    # 缺少 Base URL
-    s2 = NapCatChatService(config_provider=lambda: _chat_config(cpa_base_url=""))
-    assert s2.is_enabled() is False
+    # 配置任意免费 Gemini Key 即就绪
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "AIza-free-ok", raising=False)
+    assert s1.is_enabled() is True
 
 
 def test_allowed_groups_filtering():
@@ -304,32 +329,34 @@ def test_query_length_truncation():
 
 
 @pytest.mark.asyncio
-async def test_cpa_http_error_handling():
+async def test_cpa_http_error_handling(monkeypatch):
+    from src import translator
+    import src.config.config as cfg
+    import httpx
+
+    translator.clear_primary_key_cooldown()
+    translator.clear_all_model_cooldowns()
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "AIza-free-test", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "GEMINI_MODELS",
+        [{"name": "gemini-3.1-flash-lite", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"}],
+        raising=False,
+    )
+    monkeypatch.setattr(cfg, "PROXY", "", raising=False)
     service = NapCatChatService(config_provider=lambda: _chat_config())
 
-    # 1. 模拟 401 鉴权失败
-    mock_401 = AsyncMock()
-    mock_401.status_code = 401
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_401
-        res_401 = await service.call_cpa("123456", "999", "你好")
-        assert "记忆小本本" in res_401
+    # 当全部模型均返回异常时，优雅返回兜底回复且不抛异常
+    async def fake_post_err(self, url, **kwargs):
+        return httpx.Response(429, text="rate limited", request=httpx.Request("POST", str(url)))
 
-    # 2. 模拟 429 速率限制
-    mock_429 = AsyncMock()
-    mock_429.status_code = 429
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_429
-        res_429 = await service.call_cpa("123456", "999", "你好")
-        assert "休息两秒钟" in res_429
-
-    # 3. 模拟 404 接口不存在
-    mock_404 = AsyncMock()
-    mock_404.status_code = 404
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_404
-        res_404 = await service.call_cpa("123456", "999", "你好")
-        assert "找不到回家的路" in res_404
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_err)
+    res = await service.call_cpa("123456", "999", "你好")
+    assert "走神" in res
+    assert service._last_provider_label == "unavailable"
+    translator.clear_all_model_cooldowns()
 
 
 @pytest.mark.asyncio
@@ -398,45 +425,93 @@ def test_legacy_prompt_self_healing():
     assert "严禁使用「闹友」" in active_prompt
 
 @pytest.mark.asyncio
-async def test_ai_chat_uses_primary_paid_gemini_and_falls_back_to_cpa_on_403(monkeypatch):
+async def test_ai_chat_uses_primary_paid_gemini_and_falls_back_to_free_gemini_and_zhipu(monkeypatch):
     from src import translator
-    from src.config import config as cfg
+    import src.config.config as cfg
     import httpx
 
     translator.clear_primary_key_cooldown()
+    translator.clear_all_model_cooldowns()
     monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "AQ.fake-paid-chat-key", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "AIza-free-fallback-key", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "zhipu-fallback-key", raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "GEMINI_PRIMARY_MODELS",
+        [{"name": "gemini-4-neon", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent"}],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "GEMINI_MODELS",
+        [
+            {"name": "gemini-3.1-flash-lite", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"},
+            {"name": "glm-4-flash", "provider": "zhipu", "url": "https://open.bigmodel.cn/api/paas/v4/chat/completions"},
+        ],
+        raising=False,
+    )
     monkeypatch.setattr(cfg, "PROXY", "", raising=False)
     service = NapCatChatService(config_provider=lambda: _chat_config())
 
-    seen_urls: list[str] = []
+    seen_calls: list[tuple[str, str]] = []
 
     async def fake_post(self, url, **kwargs):
-        seen_urls.append(str(url))
-        if "generativelanguage.googleapis.com" in str(url):
-            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "奈央刚吃完**草莓大福**啦～"}]}}]})
-        return httpx.Response(200, json={"choices": [{"message": {"content": "CPA 回退回复"}}]})
+        api_key = (kwargs.get("headers") or {}).get("x-goog-api-key", "")
+        seen_calls.append((str(url), api_key))
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "奈央刚吃完**草莓大福**啦～"}]}}]},
+            request=httpx.Request("POST", str(url)),
+        )
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     reply1 = await service.call_cpa("123456", "999", "今天吃啥啦？", sender_name="小明")
     assert reply1 == "奈央刚吃完草莓大福啦～"
     assert service._last_provider_label == "gemini-4-neon(gemini-primary)"
-    assert any("gemini-4-neon" in u for u in seen_urls)
+    assert seen_calls[0][1] == "AQ.fake-paid-chat-key"
 
-    # 主用付费 Key 返回 403 -> 同轮立刻无感回退到 CPA
-    seen_urls.clear()
+    # 主用付费 Key 返回 403 -> 同轮立刻无感回退到免费 Gemini Key
+    seen_calls.clear()
+
     async def fake_post_403(self, url, **kwargs):
-        seen_urls.append(str(url))
-        if "generativelanguage.googleapis.com" in str(url):
-            return httpx.Response(403, text="API_KEY_INVALID")
-        return httpx.Response(200, json={"choices": [{"message": {"content": "CPA 无感回退回复！"}}]}, request=httpx.Request("POST", str(url)))
+        api_key = (kwargs.get("headers") or {}).get("x-goog-api-key", "")
+        seen_calls.append((str(url), api_key))
+        if api_key == "AQ.fake-paid-chat-key":
+            return httpx.Response(403, text="API_KEY_INVALID", request=httpx.Request("POST", str(url)))
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "免费 Gemini 无感回退回复！"}]}}]},
+            request=httpx.Request("POST", str(url)),
+        )
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_403)
     reply2 = await service.call_cpa("123456", "999", "还在吗？")
-    assert reply2 == "CPA 无感回退回复！"
+    assert reply2 == "免费 Gemini 无感回退回复！"
     assert translator.is_primary_key_cooling() is True
-    assert service._last_provider_label == "gpt-5.6-luna(cpa)"
-    assert len(seen_urls) == 2
+    assert translator.primary_key_cooldown_remaining() > 0
+    assert service._last_provider_label == "gemini-3.1-flash-lite(gemini-free)"
+    assert len(seen_calls) == 2
+
+    # 免费 Gemini 也触发 429 -> 自动兜底至智谱 GLM-4-Flash
+    seen_calls.clear()
+
+    async def fake_post_zhipu_fallback(self, url, **kwargs):
+        seen_calls.append((str(url), ""))
+        if "bigmodel.cn" in str(url):
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "智谱 GLM 兜底回复！"}}]},
+                request=httpx.Request("POST", str(url)),
+            )
+        return httpx.Response(429, text="quota", request=httpx.Request("POST", str(url)))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_zhipu_fallback)
+    reply3 = await service.call_cpa("123456", "999", "晚安呀")
+    assert reply3 == "智谱 GLM 兜底回复！"
+    assert service._last_provider_label == "glm-4-flash(zhipu)"
+
     translator.clear_primary_key_cooldown()
+    translator.clear_all_model_cooldowns()
 
 @pytest.mark.asyncio
 async def test_process_job_includes_native_reply_quote_segment():

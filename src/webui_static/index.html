@@ -2168,6 +2168,24 @@
       </div>
       </div>
     </div>
+    <details class="admin-settings-group settings-group">
+      <summary class="admin-settings-title settings-group-title"><span>模型优先级序列（高级）</span><span class="settings-group-badge">填模型名即可，留空用默认</span></summary>
+      <div class="admin-note">按逗号分隔填写模型名称与先后顺序，保存后自动补全接口地址并保留原有自定义 URL；热重载将自动清零旧冷却状态。</div>
+      <div class="admin-field-grid settings-field-grid">
+        <label class="field">付费主用序列（消息 / 语音 / AI 群聊共用）
+          <input id="geminiPrimaryModels" placeholder="例如: gemini-4-neon, gemini-4-carbon, gemini-4-argon, gemini-3.8-flash" type="text"/>
+        </label>
+        <label class="field">付费主用博客序列（留空复用上方主用序列）
+          <input id="geminiPrimaryBlogModels" placeholder="例如: gemini-4-neon, gemini-4-carbon, gemini-4-argon" type="text"/>
+        </label>
+        <label class="field">免费/备用序列（主 Key 未配置或失效时回退）
+          <input id="geminiModels" placeholder="例如: gemini-3.8-flash, gemini-3.1-flash-lite, glm-4-flash" type="text"/>
+        </label>
+        <label class="field">免费/备用博客序列（留空按内置质量重排）
+          <input id="geminiBlogModels" placeholder="例如: gemini-3.5-flash, gemini-3.1-flash-lite, glm-4-flash" type="text"/>
+        </label>
+      </div>
+    </details>
   </div>
 
   <div class="card admin-module">
@@ -2909,7 +2927,7 @@
     <!-- Panel 3: AI Chat -->
     <div class="napcat-subtab-panel" id="subtabPanelAiChat" role="tabpanel">
       <div class="admin-module-heading">
-        <h4 style="margin: 0; font-size: 15px; font-weight: 700;">🐾 AI 拟人群聊（Gemini 旗舰 → 回退 CPA）</h4>
+        <h4 style="margin: 0; font-size: 15px; font-weight: 700;">🐾 AI 拟人群聊</h4>
         <div class="admin-control-group">
           <label class="switch admin-compact-switch">
             <input id="aiChatOn" type="checkbox"/>
@@ -2917,35 +2935,8 @@
           </label>
         </div>
       </div>
-      <div class="admin-note">已配置「付费主用 Gemini Key」时优先使用旗舰模型（如 gemini-4-neon）回复；Key 失效、限流或异常时自动无感回退至下方 CPA 网关。</div>
+      <div class="admin-note">自动复用「系统设置 → 多引擎 AI 翻译设置」中的凭证与模型优先级：优先付费 Gemini 旗舰，未配置或失效时自动无感回退至免费 Gemini / 智谱 GLM。</div>
       <div class="admin-account-group" style="margin-top: 10px;">
-        <div class="ai-chat-grid">
-          <label class="field">CPA 网关基地址 (Base URL)
-            <input id="aiChatBaseUrl" placeholder="例如: http://192.168.22.13:8000" type="url"/>
-          </label>
-          <label class="field">模型名称 (Model)
-            <input id="aiChatModel" list="cpaModelOptions" placeholder="gpt-5.6-luna" type="text"/>
-            <datalist id="cpaModelOptions">
-              <option value="gpt-5.6-luna">gpt-5.6-luna (Codex Luna 模型)</option>
-              <option value="gpt-5.6-sol">gpt-5.6-sol (Codex Sol 模型)</option>
-              <option value="gpt-5.6-terra">gpt-5.6-terra (Codex Terra 模型)</option>
-              <option value="gpt-4o-mini">gpt-4o-mini</option>
-            </datalist>
-          </label>
-          <label class="field">API 接口路径 (Endpoint)
-            <input id="aiChatEndpoint" placeholder="/v1/chat/completions" type="text"/>
-          </label>
-        </div>
-
-        <div class="admin-credential-list admin-credential-list--bordered">
-          <div class="admin-credential-row">
-            <span class="admin-credential-name">CPA API Key (.env)</span>
-            <span id="cpaApiKeyStatus"></span>
-            <button class="btn small" id="btnFillCpaKey" type="button">填写</button>
-            <button class="btn small danger" id="btnClearCpaKey" type="button" hidden>清空</button>
-          </div>
-        </div>
-
         <div class="ai-chat-trigger-grid">
           <label class="switch admin-compact-switch">
             <input id="aiChatRequireAt" type="checkbox"/>
@@ -3551,6 +3542,8 @@ const CONFIG_REVIEW_LABELS = Object.freeze({
   qq_official: "QQ 官方 Bot", social: "社媒配置", napcat_inbound: "OneBot 入站设置",
   day_interval: "白天间隔", night_interval: "夜间间隔", sleep_hours: "休眠时段",
   alert_cooldown: "告警间隔", translate: "翻译设置", enable_voice_transcription: "语音识别翻译", gemini_min_interval: "翻译间隔",
+  gemini_primary_models: "付费主用模型序列", gemini_primary_blog_models: "付费主用博客模型序列",
+  gemini_models: "备用模型序列", gemini_blog_models: "备用博客模型序列",
 });
 const CONFIG_APPLICATION_LABELS = Object.freeze({
   loggers: "日志", accounts: "账号凭证", telegram_bots: "Telegram Bot",
@@ -4390,14 +4383,6 @@ function validateAdminConfig() {
   const inboundPath = $("inboundEventPath")?.value.trim() || "";
   if (!validAdminPath(inboundPath, 128)) {
     addTextError("inboundEventPath", "入站事件路径必须以 / 开头，最多 128 个字符且不能包含空白或控制字符");
-  }
-  const aiBase = $("aiChatBaseUrl")?.value.trim() || "";
-  if (aiBase && !validAdminUrl(aiBase, { protocols: ["http:", "https:"] })) {
-    addTextError("aiChatBaseUrl", "CPA 网关基地址必须是有效的 http(s) 链接");
-  }
-  const aiEndpoint = $("aiChatEndpoint")?.value.trim() || "";
-  if (!validAdminPath(aiEndpoint, 128)) {
-    addTextError("aiChatEndpoint", "CPA 接口路径必须以 / 开头，最多 128 个字符且不能包含空白或控制字符");
   }
 
   for (const [selector, label] of [
@@ -5842,9 +5827,6 @@ function renderGeneral() {
   // OneBot AI Chat
   const aiChat = config.napcat_ai_chat || {};
   if ($("aiChatOn")) $("aiChatOn").checked = !!aiChat.enabled;
-  if ($("aiChatBaseUrl")) $("aiChatBaseUrl").value = aiChat.cpa_base_url || "";
-  if ($("aiChatModel")) $("aiChatModel").value = aiChat.cpa_model || "gpt-5.6-luna";
-  if ($("aiChatEndpoint")) $("aiChatEndpoint").value = aiChat.cpa_endpoint || "/v1/chat/completions";
   if ($("aiChatRequireAt")) $("aiChatRequireAt").checked = aiChat.require_at !== false;
   if ($("aiChatKeywords")) {
     const kws = Array.isArray(aiChat.trigger_keywords) ? aiChat.trigger_keywords : ["奈央", "奈央酱", "なおなお"];
@@ -5889,6 +5871,11 @@ function renderGeneral() {
   if ($("voiceTranscribeOn")) $("voiceTranscribeOn").checked = config.enable_voice_transcription !== false;
   $("geminiMinInterval").value = config.gemini_min_interval ?? 7.0;
   $("translateTimeout").value = config.translate_timeout ?? 30;
+  const formatModelNames = (arr) => Array.isArray(arr) ? arr.map((m) => (typeof m === "string" ? m : (m && m.name) || "")).filter(Boolean).join(", ") : "";
+  if ($("geminiPrimaryModels")) $("geminiPrimaryModels").value = formatModelNames(config.gemini_primary_models);
+  if ($("geminiPrimaryBlogModels")) $("geminiPrimaryBlogModels").value = formatModelNames(config.gemini_primary_blog_models);
+  if ($("geminiModels")) $("geminiModels").value = formatModelNames(config.gemini_models);
+  if ($("geminiBlogModels")) $("geminiBlogModels").value = formatModelNames(config.gemini_blog_models);
   const wa = config.web_admin || {};
   $("webAdminOn").checked = wa.enabled !== false;
   $("webAdminHost").value = wa.host || "127.0.0.1";
@@ -5921,14 +5908,19 @@ function renderGeneral() {
   }).filter((x) => x && x.openid);
   renderCmdOpenids();
   const envBadge = (v) => v ? '<span class="admin-status-badge ok">✓ 已配置</span>' : '<span class="admin-status-badge err">✗ 未配置</span>';
-  if ($("geminiPrimaryKeyStatus")) $("geminiPrimaryKeyStatus").innerHTML = envBadge(envStatus.GEMINI_PRIMARY_API_KEY);
+  if ($("geminiPrimaryKeyStatus")) {
+    if (envStatus.GEMINI_PRIMARY_API_KEY && envStatus.gemini_primary_cooling) {
+      const rem = Number(envStatus.gemini_primary_cooldown_remaining || 0);
+      $("geminiPrimaryKeyStatus").innerHTML = '<span class="admin-status-badge warn">⚠️ 冷却回退中' + (rem > 0 ? '（剩 ' + rem + 's）' : '') + '</span>';
+    } else {
+      $("geminiPrimaryKeyStatus").innerHTML = envBadge(envStatus.GEMINI_PRIMARY_API_KEY);
+    }
+  }
   if ($("btnClearGeminiPrimaryKey")) $("btnClearGeminiPrimaryKey").hidden = !envStatus.GEMINI_PRIMARY_API_KEY;
   $("geminiKeyStatus").innerHTML = envBadge(envStatus.GEMINI_API_KEY);
   if ($("zhipuKeyStatus")) $("zhipuKeyStatus").innerHTML = envBadge(envStatus.ZHIPU_API_KEY);
   if ($("btnClearGeminiKey")) $("btnClearGeminiKey").hidden = !envStatus.GEMINI_API_KEY;
   if ($("btnClearZhipuKey")) $("btnClearZhipuKey").hidden = !envStatus.ZHIPU_API_KEY;
-  if ($("cpaApiKeyStatus")) $("cpaApiKeyStatus").innerHTML = envBadge(envStatus.CPA_API_KEY);
-  if ($("btnClearCpaKey")) $("btnClearCpaKey").hidden = !envStatus.CPA_API_KEY;
   if ($("napcatEventTokenStatus")) $("napcatEventTokenStatus").innerHTML = envBadge(envStatus.NAPCAT_EVENT_TOKEN);
   if ($("btnClearNapcatEventToken")) $("btnClearNapcatEventToken").hidden = !envStatus.NAPCAT_EVENT_TOKEN;
   const tgNotice = $("tgTokenMigrationNotice");
@@ -6472,9 +6464,6 @@ function collectGeneral() {
     config.napcat_ai_chat = {
       ...(config.napcat_ai_chat || {}),
       enabled: $("aiChatOn").checked,
-      cpa_base_url: $("aiChatBaseUrl")?.value.trim() || "",
-      cpa_model: $("aiChatModel")?.value.trim() || "gpt-5.6-luna",
-      cpa_endpoint: $("aiChatEndpoint")?.value.trim() || "/v1/chat/completions",
       require_at: $("aiChatRequireAt")?.checked !== false,
       trigger_keywords: rawKeywords.length ? rawKeywords : ["奈央", "奈央酱", "なおなお"],
       allowed_groups: checkedGroups,
@@ -6523,6 +6512,40 @@ function collectGeneral() {
   if ($("voiceTranscribeOn")) config.enable_voice_transcription = $("voiceTranscribeOn").checked;
   config.gemini_min_interval = num("geminiMinInterval", true) ?? 7.0;
   config.translate_timeout = num("translateTimeout") ?? 30;
+  const parseModelObjects = (inputId, existingArr) => {
+    const el = $(inputId);
+    if (!el) return undefined;
+    const names = el.value.split(/[,，\n]+/).map((s) => s.trim()).filter(Boolean);
+    const seen = new Set();
+    const deduped = [];
+    for (const n of names) {
+      if (!seen.has(n)) { seen.add(n); deduped.push(n); }
+    }
+    if (!deduped.length) return null;
+    const byName = new Map();
+    if (Array.isArray(existingArr)) {
+      for (const item of existingArr) {
+        if (item && typeof item === "object" && item.name) byName.set(String(item.name).trim(), item);
+      }
+    }
+    return deduped.map((name) => {
+      if (byName.has(name)) return { ...byName.get(name) };
+      if (name.toLowerCase().startsWith("glm")) {
+        return { name, provider: "zhipu", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions" };
+      }
+      return { name, url: "https://generativelanguage.googleapis.com/v1beta/models/" + name + ":generateContent" };
+    });
+  };
+  for (const [inputId, cfgKey] of [
+    ["geminiPrimaryModels", "gemini_primary_models"],
+    ["geminiPrimaryBlogModels", "gemini_primary_blog_models"],
+    ["geminiModels", "gemini_models"],
+    ["geminiBlogModels", "gemini_blog_models"],
+  ]) {
+    const parsed = parseModelObjects(inputId, config[cfgKey]);
+    if (parsed === null) delete config[cfgKey];
+    else if (parsed !== undefined) config[cfgKey] = parsed;
+  }
   config.web_admin = {
     ...(config.web_admin || {}),
     enabled: $("webAdminOn").checked,
@@ -10505,8 +10528,14 @@ function updateNapcatAdvancedStatus() {
   }
   if (aiPill) {
     const isOn = $("aiChatOn") ? $("aiChatOn").checked : false;
-    const model = $("aiChatModel") ? ($("aiChatModel").value || "冨里奈央") : "冨里奈央";
-    const routeLabel = envStatus.GEMINI_PRIMARY_API_KEY ? ("Gemini 旗舰 → " + model) : model;
+    let routeLabel = "待配置 AI Key";
+    if (envStatus.GEMINI_PRIMARY_API_KEY && !envStatus.gemini_primary_cooling) {
+      routeLabel = "付费 Gemini 旗舰优先";
+    } else if (envStatus.GEMINI_API_KEY) {
+      routeLabel = envStatus.gemini_primary_cooling ? "免费 Gemini (已回退)" : "免费 Gemini";
+    } else if (envStatus.ZHIPU_API_KEY) {
+      routeLabel = "智谱 GLM";
+    }
     if (isOn) {
       aiPill.className = "napcat-status-pill active";
       aiPill.innerHTML = "💬 AI 拟人群聊: <em>已启用 (" + routeLabel + ")</em>";
