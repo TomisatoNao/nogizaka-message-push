@@ -273,6 +273,7 @@ class NapCatChatService:
             "max_query_length": max(50, min(2000, max_query_length)),
             "workers": max(1, min(4, workers)),
             "system_prompt": system_prompt,
+            "enable_archive_memory": bool(chat_cfg.get("enable_archive_memory", True)),
         }
 
     def is_enabled(self) -> bool:
@@ -612,7 +613,18 @@ class NapCatChatService:
             return _fast_greeting_for_now()
 
         cfg_set = self.settings()
-        system_prompt = str(cfg_set.get("system_prompt")) + _build_runtime_context_hint(sender_name)
+        base_prompt = str(cfg_set.get("system_prompt"))
+        memory_prompt = ""
+        if cfg_set.get("enable_archive_memory", True):
+            try:
+                from src import translator
+                from src.platforms.napcat_chat_memory import build_persona_memory_prompt
+
+                use_compact = not bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "")) or translator.is_primary_key_cooling()
+                memory_prompt = build_persona_memory_prompt(user_query, compact=use_compact)
+            except Exception as exc:
+                self._log(f"⚠️ 加载归档记忆上下文失败，平滑降级静态人设 ({type(exc).__name__})", is_debug=True)
+        system_prompt = base_prompt + memory_prompt + _build_runtime_context_hint(sender_name)
         max_query_length = int(cfg_set.get("max_query_length", 500))
 
         # 截断提问以防 token 滥用
