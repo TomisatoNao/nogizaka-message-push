@@ -1833,7 +1833,8 @@ def test_admin_config_controls_update_dirty_state_once(admin_static_server):
             cases = [
                 ("#channelSwitches input[type=checkbox]", "change", "checked"),
                 ("#aiChatOn", "change", "checked"),
-                ("#aiChatModel", "input", "value"),
+                ("#aiChatKeywords", "input", "value"),
+                ("#geminiPrimaryModels", "input", "value"),
                 (".ai-chat-group-chk", "change", "checked"),
                 ("#inboundOn", "change", "checked"),
                 ("#inboundTransport", "change", "value"),
