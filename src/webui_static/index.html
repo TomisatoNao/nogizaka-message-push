@@ -243,6 +243,10 @@
   .settings-field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 240px)); justify-content: start; gap: 12px 18px; }
   .settings-field-grid > * { min-width: 0; }
   .settings-field-grid input[type=number] { max-width: 240px; font-variant-numeric: tabular-nums; }
+  .settings-model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 8px; }
+  .settings-model-grid > * { min-width: 0; }
+  .settings-model-grid input { width: 100%; max-width: none; font-family: var(--mono); font-size: 12.5px; }
+  .settings-details > summary { cursor: pointer; }
   .settings-control-group { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; min-width: 0; padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card-soft) 48%, transparent); }
   .settings-control-group .switch { flex: 0 0 auto; white-space: normal; align-items: flex-start; line-height: 1.4; }
 
@@ -1032,6 +1036,7 @@
     .settings-group-title { margin-bottom: 10px; }
     .settings-group .grid { grid-template-columns: 1fr; gap: 12px; }
     .settings-field-grid { grid-template-columns: 1fr; gap: 12px; }
+    .settings-model-grid { grid-template-columns: 1fr; gap: 12px; }
     .grid { grid-template-columns: 1fr; gap: 12px; }
     .monitor-card .monitor-grid { grid-template-columns: 1fr; gap: 12px; }
     .schedule-card .schedule-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -2149,40 +2154,39 @@
       <div class="admin-settings-title settings-group-title"><span>服务凭证</span></div>
       <div class="admin-credential-list">
       <div class="admin-credential-row">
-        <span class="admin-credential-name">付费主用 Gemini Key (.env)</span>
+        <span class="admin-credential-name">主用 Gemini Key (.env)</span>
         <span id="geminiPrimaryKeyStatus"></span>
         <button class="btn small" id="btnFillGeminiPrimaryKey" type="button">填写</button>
         <button class="btn small danger" id="btnClearGeminiPrimaryKey" type="button" hidden>清空</button>
       </div>
       <div class="admin-credential-row">
-        <span class="admin-credential-name">Google Gemini Key（备用/默认）(.env)</span>
+        <span class="admin-credential-name">备用 Gemini Key (.env)</span>
         <span id="geminiKeyStatus"></span>
         <button class="btn small" id="btnFillGeminiKey" type="button">填写</button>
         <button class="btn small danger" id="btnClearGeminiKey" type="button" hidden>清空</button>
       </div>
       <div class="admin-credential-row">
-        <span class="admin-credential-name">智谱开放平台 Key (.env)</span>
+        <span class="admin-credential-name">智谱 GLM Key (.env)</span>
         <span id="zhipuKeyStatus"></span>
         <button class="btn small" id="btnFillZhipuKey" type="button">填写</button>
         <button class="btn small danger" id="btnClearZhipuKey" type="button" hidden>清空</button>
       </div>
       </div>
     </div>
-    <details class="admin-settings-group settings-group">
-      <summary class="admin-settings-title settings-group-title"><span>模型优先级序列（高级）</span><span class="settings-group-badge">填模型名即可，留空用默认</span></summary>
-      <div class="admin-note">按逗号分隔填写模型名称与先后顺序，保存后自动补全接口地址并保留原有自定义 URL；热重载将自动清零旧冷却状态。</div>
-      <div class="admin-field-grid settings-field-grid">
-        <label class="field">付费主用序列（消息 / 语音 / AI 群聊共用）
-          <input id="geminiPrimaryModels" placeholder="例如: gemini-4-neon, gemini-4-carbon, gemini-4-argon, gemini-3.8-flash" type="text"/>
+    <details class="admin-settings-group settings-group settings-details">
+      <summary class="admin-settings-title settings-group-title"><span>模型优先级序列</span><span class="settings-group-badge">逗号分隔 · 留空默认</span></summary>
+      <div class="settings-model-grid">
+        <label class="field">主用模型（消息/语音/群聊）
+          <input id="geminiPrimaryModels" placeholder="gemini-4-neon, gemini-4-carbon, gemini-4-argon" type="text"/>
         </label>
-        <label class="field">付费主用博客序列（留空复用上方主用序列）
-          <input id="geminiPrimaryBlogModels" placeholder="例如: gemini-4-neon, gemini-4-carbon, gemini-4-argon" type="text"/>
+        <label class="field">主用博客模型
+          <input id="geminiPrimaryBlogModels" placeholder="留空复用主用模型" type="text"/>
         </label>
-        <label class="field">免费/备用序列（主 Key 未配置或失效时回退）
-          <input id="geminiModels" placeholder="例如: gemini-3.8-flash, gemini-3.1-flash-lite, glm-4-flash" type="text"/>
+        <label class="field">备用模型（免费/回退）
+          <input id="geminiModels" placeholder="gemini-3.8-flash, gemini-3.1-flash-lite, glm-4-flash" type="text"/>
         </label>
-        <label class="field">免费/备用博客序列（留空按内置质量重排）
-          <input id="geminiBlogModels" placeholder="例如: gemini-3.5-flash, gemini-3.1-flash-lite, glm-4-flash" type="text"/>
+        <label class="field">备用博客模型
+          <input id="geminiBlogModels" placeholder="留空自动按质量重排" type="text"/>
         </label>
       </div>
     </details>
