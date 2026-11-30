@@ -34,12 +34,52 @@ def test_web_token_refresh_network_failure_returns_false_and_alerts(monkeypatch)
     import src.notifier as notifier
     monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
 
+    # 第 1 次偶发临时网络超时：静默冷却重试，不发外部告警避免整点抖动刷屏
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
-    assert alerted and alerted[0][0] == 12345
+    assert alerted == []
+
+    # 连续失败达到阈值（默认 3 次）后才触发 1 条外部提示，且不泄露底层异常细节
+    credentials._refresh_state["demo"]["blocked_until"] = 0.0
+    assert not asyncio.run(credentials.refresh_token("demo", 12345))
+    assert alerted == []
+    credentials._refresh_state["demo"]["blocked_until"] = 0.0
+    assert not asyncio.run(credentials.refresh_token("demo", 12345))
+    assert len(alerted) == 1 and alerted[0][0] == 12345
     assert "未判定" in alerted[0][1]
-    assert "冷却约 90 秒" in alerted[0][1]
-    assert "后续巡查" in alerted[0][1]
+    assert "连续 3 次" in alerted[0][1]
     assert "simulated timeout" not in alerted[0][1]
+
+
+def test_transient_network_alert_dedupes_globally_across_accounts(monkeypatch):
+    """多账号同时遇到临时网络故障时共享全局冷却，仅发 1 条汇总提醒；凭据失效仍立即告警。"""
+    import src.notifier as notifier
+
+    credentials._refresh_state.clear()
+    credentials._alert_last_sent.clear()
+    monkeypatch.setattr(credentials.cfg, "ALERT_COOLDOWN_SECONDS", 3600, raising=False)
+    monkeypatch.setattr(credentials.cfg, "TRANSIENT_NETWORK_ALERT_THRESHOLD", 3, raising=False)
+
+    alerted: list[tuple[int, str]] = []
+
+    async def fake_alert(group, text):
+        alerted.append((group, text))
+
+    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+
+    for _ in range(2):
+        asyncio.run(credentials._report_refresh_failure("acc_a", 0, kind="transient_network", detail="ConnectError", platform="Web"))
+        asyncio.run(credentials._report_refresh_failure("acc_b", 0, kind="transient_network", detail="ConnectError", platform="Web"))
+    assert alerted == []
+
+    asyncio.run(credentials._report_refresh_failure("acc_a", 0, kind="transient_network", detail="ConnectError", platform="Web"))
+    asyncio.run(credentials._report_refresh_failure("acc_b", 0, kind="transient_network", detail="ConnectError", platform="Web"))
+    assert len(alerted) == 1
+    assert "2 个账号" in alerted[0][1]
+
+    # 凭据明确失效不受全局网络冷却阻塞，第 1 次即刻告警
+    asyncio.run(credentials._report_refresh_failure("acc_a", 0, kind="credential_invalid", detail="HTTP 401", platform="Web"))
+    assert len(alerted) == 2
+    assert "可能已失效" in alerted[1][1]
 
 
 def test_web_token_refresh_persistence_failure_is_not_reported_as_success(monkeypatch):
