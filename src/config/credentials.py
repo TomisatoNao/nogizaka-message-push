@@ -229,6 +229,10 @@ def _classify_refresh_status(status_code: int, body: str) -> str:
     return "response_invalid"
 
 
+_TRANSIENT_NETWORK_ALERT_THRESHOLD = 3
+_TRANSIENT_NETWORK_ALERT_KEY = "__transient_network__"
+
+
 async def _report_refresh_failure(
     account_id: str,
     target_group: int,
@@ -242,17 +246,38 @@ async def _report_refresh_failure(
 
     previous_kind = _refresh_state.get(account_id, {}).get("kind")
     state = _record_refresh_failure(account_id, kind, detail)
+    failure_count = int(state.get("failure_count", 1) or 1)
+    alert_key = account_id
+
     if kind == "transient_network":
         cooldown = math.ceil(max(0.0, state["blocked_until"] - time.monotonic()))
         log_all(
-            f"⚠️ 账号 {account_id} {platform} 续期暂时失败（{detail}），"
+            f"⚠️ 账号 {account_id} {platform} 续期暂时失败（{detail}，第 {failure_count} 次），"
             f"未判定凭据失效；冷却 {cooldown}s 后允许巡查重试",
             is_warning=True,
         )
-        alert_text = (
-            f"📢 提示：账号 {account_id} {platform} 续期遇到临时网络故障。"
-            f"未判定 Cookie/Token 失效，冷却约 {cooldown} 秒后将在后续巡查中重试。"
-        )
+        threshold = max(1, int(getattr(cfg, "TRANSIENT_NETWORK_ALERT_THRESHOLD", _TRANSIENT_NETWORK_ALERT_THRESHOLD) or _TRANSIENT_NETWORK_ALERT_THRESHOLD))
+        if failure_count < threshold:
+            log_all(
+                f"ℹ️ 账号 {account_id} 临时网络故障尚未达到外部告警阈值 ({failure_count}/{threshold})，等待自动重试自愈",
+                is_debug=True,
+            )
+            return
+        alert_key = _TRANSIENT_NETWORK_ALERT_KEY
+        affected = [
+            aid for aid, st in _refresh_state.items()
+            if st.get("kind") == "transient_network" and st.get("blocked_until", 0.0) > time.monotonic()
+        ]
+        if len(affected) > 1:
+            alert_text = (
+                f"📢 提示：当前有 {len(affected)} 个账号（如 {account_id} 等）续期连续遇到网络故障（已连续 {failure_count} 次）。"
+                f"未判定 Cookie/Token 失效，请检查网络或代理状态；冷却约 {cooldown} 秒后将继续自动重试。"
+            )
+        else:
+            alert_text = (
+                f"📢 提示：账号 {account_id} {platform} 续期连续 {failure_count} 次遇到网络故障。"
+                f"未判定 Cookie/Token 失效，请检查网络或代理状态；冷却约 {cooldown} 秒后将继续自动重试。"
+            )
     elif kind == "credential_invalid":
         log_all(
             f"🚨 账号 {account_id} {platform} 续期被拒，凭据可能已失效（{detail}）",
@@ -267,17 +292,17 @@ async def _report_refresh_failure(
         alert_text = f"📢 警报：账号 {account_id} {platform} 续期处理失败（{detail}），请检查 Cookie/Token 持久化和接口响应。"
 
     now = datetime.now().timestamp()
-    last = _alert_last_sent.get(account_id, 0)
+    last = _alert_last_sent.get(alert_key, 0)
     # 从暂态网络故障升级为明确认证拒绝时，必须立即通知，不能受旧告警冷却影响。
     if kind == "credential_invalid" and previous_kind != kind:
         last = 0
     if now - last <= cfg.ALERT_COOLDOWN_SECONDS:
         remaining = int(cfg.ALERT_COOLDOWN_SECONDS - (now - last))
-        _health_tracker().record_alert_cooldown(account_id, float(remaining))
-        log_all(f"⏳ 账号 {account_id} 报警冷却中，{remaining}s 后可再次通知")
+        _health_tracker().record_alert_cooldown(alert_key, float(remaining))
+        log_all(f"⏳ 告警通道 {alert_key} 冷却中，{remaining}s 后可再次通知", is_debug=True)
         return
 
-    _alert_last_sent[account_id] = now
+    _alert_last_sent[alert_key] = now
     try:
         await send_alert_message(target_group, alert_text)
     except Exception as exc:  # 告警发送失败不能覆盖原始凭证故障。
