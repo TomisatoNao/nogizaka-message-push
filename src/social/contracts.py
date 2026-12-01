@@ -20,6 +20,40 @@ _RESULT_OBSERVATIONS: dict[
 ] = {}
 
 
+def _bind_target_runtime(target: "DeliveryTarget", runtime: Any, route_id: str) -> None:
+    obj_id = id(target)
+
+    def _cleanup(ref: weakref.ReferenceType["DeliveryTarget"]) -> None:
+        current = _TARGET_RUNTIME.get(obj_id)
+        if current is not None and current[0] is ref:
+            _TARGET_RUNTIME.pop(obj_id, None)
+
+    _TARGET_RUNTIME[obj_id] = (weakref.ref(target, _cleanup), runtime, route_id)
+
+
+def _bind_result_observation(
+    result: "DeliveryResult",
+    media_sent: int,
+    media_total: int,
+    route_results: tuple[bool, ...],
+    archived: bool,
+) -> None:
+    obj_id = id(result)
+
+    def _cleanup(ref: weakref.ReferenceType["DeliveryResult"]) -> None:
+        current = _RESULT_OBSERVATIONS.get(obj_id)
+        if current is not None and current[0] is ref:
+            _RESULT_OBSERVATIONS.pop(obj_id, None)
+
+    _RESULT_OBSERVATIONS[obj_id] = (
+        weakref.ref(result, _cleanup),
+        int(media_sent),
+        int(media_total),
+        tuple(bool(item) for item in route_results),
+        bool(archived),
+    )
+
+
 @dataclass(frozen=True)
 class DeliveryTarget:
     """一个可投递目标。
@@ -42,11 +76,7 @@ class DeliveryTarget:
             object.__setattr__(self, "channel", str(self.target_id))
             object.__setattr__(self, "target_id", legacy_route_id)
             object.__setattr__(self, "scope", "")
-            _TARGET_RUNTIME[id(self)] = (
-                weakref.ref(self),
-                legacy_runtime,
-                legacy_route_id,
-            )
+            _bind_target_runtime(self, legacy_runtime, legacy_route_id)
             return
         object.__setattr__(self, "channel", str(self.channel))
         object.__setattr__(self, "target_id", str(self.target_id))
@@ -70,11 +100,7 @@ class DeliveryTarget:
     def bind_runtime(self, value: Any, *, route_id: str = "") -> "DeliveryTarget":
         """返回绑定平台运行时对象的副本，仅供路由规划层使用。"""
         target = DeliveryTarget(self.channel, self.target_id, self.scope, self.bot_name)
-        _TARGET_RUNTIME[id(target)] = (
-            weakref.ref(target),
-            value,
-            str(route_id or ""),
-        )
+        _bind_target_runtime(target, value, str(route_id or ""))
         return target
 
     @property
@@ -122,12 +148,12 @@ class DeliveryResult:
         object.__setattr__(self, "failed_routes", int(failed_routes))
         object.__setattr__(self, "skipped_routes", int(skipped_routes))
         object.__setattr__(self, "errors", tuple(str(item) for item in errors))
-        _RESULT_OBSERVATIONS[id(self)] = (
-            weakref.ref(self),
-            int(media_sent),
-            int(media_total),
-            tuple(bool(item) for item in route_results),
-            bool(archived),
+        _bind_result_observation(
+            self,
+            media_sent,
+            media_total,
+            route_results,
+            archived,
         )
 
     def _observation(self) -> tuple[int, int, tuple[bool, ...], bool]:

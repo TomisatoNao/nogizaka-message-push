@@ -20,7 +20,7 @@ import os
 import re
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from collections.abc import Iterator
 
 import requests
@@ -47,23 +47,30 @@ USEFUL = ("sessionid", "csrftoken", "ds_user_id", "mid", "ig_did", "rur", "datr"
 
 # ── SQLite 数据库操作 ───────────────────────────────────────
 
+_INITIALIZED_DB_PATHS: set[str] = set()
+
+
 def _get_db():
-    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-    conn = sqlite_utils.connect(DB_PATH)
+    db_path = os.path.abspath(DB_PATH)
+    need_init = (not os.path.exists(db_path)) or (db_path not in _INITIALIZED_DB_PATHS)
+    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+    conn = sqlite_utils.connect(db_path)
     conn.row_factory = sqlite_utils.sqlite3.Row
-    conn.executescript("""
-    CREATE TABLE IF NOT EXISTS ig_session (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        updated_at REAL NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS ig_session_state (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        state_json TEXT NOT NULL,
-        updated_at REAL NOT NULL
-    );
-    """)
-    conn.commit()
+    if need_init:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS ig_session (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ig_session_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            state_json TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        """)
+        conn.commit()
+        _INITIALIZED_DB_PATHS.add(db_path)
     return conn
 
 
@@ -221,16 +228,16 @@ def assess(cookies: dict) -> dict:
 
 def write_cookie_file(cookies: dict, path: str = "") -> str:
     """将 cookies 写入 SQLite 数据库持久化，并自动清除磁盘残留明文文件。"""
-    conn = _get_db()
     now = time.time()
-    with conn:
-        conn.execute("DELETE FROM ig_session")
-        for k, v in (cookies or {}).items():
-            if k and v is not None:
-                conn.execute(
-                    "INSERT OR REPLACE INTO ig_session (key, value, updated_at) VALUES (?, ?, ?)",
-                    (str(k), str(v), now),
-                )
+    with closing(_get_db()) as conn:
+        with conn:
+            conn.execute("DELETE FROM ig_session")
+            for k, v in (cookies or {}).items():
+                if k and v is not None:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO ig_session (key, value, updated_at) VALUES (?, ?, ?)",
+                        (str(k), str(v), now),
+                    )
     _cleanup_legacy_files()
     return f"sqlite:{DB_PATH}#ig_session"
 
@@ -251,8 +258,8 @@ def cookie_store_version(path: str = "") -> tuple:
         if stat is not None:
             return ("file", configured, int(stat.st_mtime_ns), int(stat.st_size))
 
-    conn = _get_db()
-    row = conn.execute("SELECT MAX(updated_at) AS version FROM ig_session").fetchone()
+    with closing(_get_db()) as conn:
+        row = conn.execute("SELECT MAX(updated_at) AS version FROM ig_session").fetchone()
     version = row["version"] if row else None
     return ("sqlite", float(version or 0.0))
 
@@ -273,8 +280,8 @@ def read_cookie_file(path: str = "") -> dict:
             except OSError:
                 pass
 
-    conn = _get_db()
-    rows = conn.execute("SELECT key, value FROM ig_session").fetchall()
+    with closing(_get_db()) as conn:
+        rows = conn.execute("SELECT key, value FROM ig_session").fetchall()
     cookies = {row["key"]: row["value"] for row in rows}
     if cookies:
         return cookies
@@ -539,54 +546,54 @@ def check_session(cookies: dict | None = None, *, proxy: str = "",
 # ── 状态持久化（SQLite） ────────────────────────────────────
 
 def load_state() -> dict:
-    conn = _get_db()
-    row = conn.execute("SELECT state_json FROM ig_session_state WHERE id = 1").fetchone()
-    if row and row["state_json"]:
-        try:
-            return json.loads(row["state_json"])
-        except (json.JSONDecodeError, ValueError):
-            pass
+    with closing(_get_db()) as conn:
+        row = conn.execute("SELECT state_json FROM ig_session_state WHERE id = 1").fetchone()
+        if row and row["state_json"]:
+            try:
+                return json.loads(row["state_json"])
+            except (json.JSONDecodeError, ValueError):
+                pass
 
-    # 静默迁移旧版 session.json
-    legacy_state = os.path.join("data", "instagram_session.json")
-    if os.path.exists(legacy_state):
-        try:
-            with open(legacy_state, encoding="utf-8") as f:
-                d = json.load(f)
-                if isinstance(d, dict):
-                    now = time.time()
-                    d["updated_at"] = now
-                    with conn:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO ig_session_state (id, state_json, updated_at) VALUES (1, ?, ?)",
-                            (json.dumps(d, ensure_ascii=False), now),
-                        )
-                    try:
-                        os.remove(legacy_state)
-                    except OSError:
-                        pass
-                    return d
-        except (OSError, json.JSONDecodeError):
-            pass
+        # 静默迁移旧版 session.json
+        legacy_state = os.path.join("data", "instagram_session.json")
+        if os.path.exists(legacy_state):
+            try:
+                with open(legacy_state, encoding="utf-8") as f:
+                    d = json.load(f)
+                    if isinstance(d, dict):
+                        now = time.time()
+                        d["updated_at"] = now
+                        with conn:
+                            conn.execute(
+                                "INSERT OR REPLACE INTO ig_session_state (id, state_json, updated_at) VALUES (1, ?, ?)",
+                                (json.dumps(d, ensure_ascii=False), now),
+                            )
+                        try:
+                            os.remove(legacy_state)
+                        except OSError:
+                            pass
+                        return d
+            except (OSError, json.JSONDecodeError):
+                pass
     return {}
 
 
 def save_state(**fields) -> dict:
-    conn = _get_db()
     st = {}
-    row = conn.execute("SELECT state_json FROM ig_session_state WHERE id = 1").fetchone()
-    if row and row["state_json"]:
-        try:
-            st = json.loads(row["state_json"])
-        except (json.JSONDecodeError, ValueError):
-            st = {}
-    st.update(fields)
-    st["updated_at"] = time.time()
-    with conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO ig_session_state (id, state_json, updated_at) VALUES (1, ?, ?)",
-            (json.dumps(st, ensure_ascii=False), st["updated_at"]),
-        )
+    with closing(_get_db()) as conn:
+        row = conn.execute("SELECT state_json FROM ig_session_state WHERE id = 1").fetchone()
+        if row and row["state_json"]:
+            try:
+                st = json.loads(row["state_json"])
+            except (json.JSONDecodeError, ValueError):
+                st = {}
+        st.update(fields)
+        st["updated_at"] = time.time()
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO ig_session_state (id, state_json, updated_at) VALUES (1, ?, ?)",
+                (json.dumps(st, ensure_ascii=False), st["updated_at"]),
+            )
     legacy_state = os.path.join("data", "instagram_session.json")
     if os.path.exists(legacy_state):
         try:
@@ -635,9 +642,9 @@ def status() -> dict:
 
 
 def clear() -> None:
-    conn = _get_db()
-    with conn:
-        conn.execute("DELETE FROM ig_session")
-        conn.execute("DELETE FROM ig_session_state")
+    with closing(_get_db()) as conn:
+        with conn:
+            conn.execute("DELETE FROM ig_session")
+            conn.execute("DELETE FROM ig_session_state")
     _cleanup_legacy_files()
 

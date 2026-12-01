@@ -157,8 +157,10 @@ def reload_social_service(config: dict | None = None) -> None:
                 return
 
         if _shared_config is not None and isinstance(config, dict):
-            _shared_config.clear()
+            stale_keys = set(_shared_config.keys()) - set(config.keys())
             _shared_config.update(config)
+            for key in stale_keys:
+                _shared_config.pop(key, None)
             log_all("⚙️ 社交媒体监控配置已热重载（X / Instagram / TikTok 账号列表即时生效）", is_debug=True)
 
 

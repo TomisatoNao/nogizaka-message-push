@@ -806,25 +806,33 @@ async def send_blog_post(post: dict) -> bool:
                     if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                         if mode == "card_only":
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 with open(card_path, "rb") as f:
                                     card_bytes = f.read()
                                 sent_card = await b.send_media_file(scope, target, "image", card_bytes)
-                            if not sent_card and pairs:
-                                if not await b.send_translation_qq(scope, target, pairs):
+                            if not sent_card:
+                                if pairs:
+                                    if not await b.send_translation_qq(scope, target, pairs):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
 
                         elif mode == "card_and_images":
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 with open(card_path, "rb") as f:
                                     card_bytes = f.read()
                                 sent_card = await b.send_media_file(scope, target, "image", card_bytes)
                                 await asyncio.sleep(0.3)
-                            if not sent_card and pairs:
-                                if not await b.send_translation_qq(scope, target, pairs):
+                            if not sent_card:
+                                if pairs:
+                                    if not await b.send_translation_qq(scope, target, pairs):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
@@ -883,27 +891,35 @@ async def send_blog_post(post: dict) -> bool:
                     if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                         if mode == "card_only":
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 card_file_uri = f"file:///{card_path.resolve().as_posix()}"
                                 sent_card = await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}])
-                            if not sent_card and pairs:
-                                blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
-                                body_txt = "\n\n".join(blocks)
-                                if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
+                            if not sent_card:
+                                if pairs:
+                                    blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
+                                    body_txt = "\n\n".join(blocks)
+                                    if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
 
                         elif mode == "card_and_images":
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 card_file_uri = f"file:///{card_path.resolve().as_posix()}"
                                 sent_card = await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}])
                                 await asyncio.sleep(0.3)
-                            if not sent_card and pairs:
-                                blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
-                                body_txt = "\n\n".join(blocks)
-                                if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
+                            if not sent_card:
+                                if pairs:
+                                    blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
+                                    body_txt = "\n\n".join(blocks)
+                                    if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
@@ -995,10 +1011,14 @@ async def send_blog_post(post: dict) -> bool:
                     elif mode == "card_only":
                         if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 sent_card = await b.send_photo_file(str(card_path))
-                            if not sent_card and pairs:
-                                if not await b.send_translation_tg(pairs):
+                            if not sent_card:
+                                if pairs:
+                                    if not await b.send_translation_tg(pairs):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
@@ -1006,11 +1026,15 @@ async def send_blog_post(post: dict) -> bool:
                     else:  # card_and_images
                         if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                             sent_card = False
-                            if card_path and card_path.exists():
+                            has_card = bool(card_path and card_path.exists())
+                            if has_card:
                                 sent_card = await b.send_photo_file(str(card_path))
                                 await asyncio.sleep(0.3)
-                            if not sent_card and pairs:
-                                if not await b.send_translation_tg(pairs):
+                            if not sent_card:
+                                if pairs:
+                                    if not await b.send_translation_tg(pairs):
+                                        return False
+                                elif has_card:
                                     return False
                             if durable_enabled:
                                 record_blog_delivery_receipt(blog_url, route_id, "card_or_body")

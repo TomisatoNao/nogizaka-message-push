@@ -794,19 +794,22 @@ class InstagramFetcher(SocialFetcher):
                            or self.cfg.get("cookies_file")
                            or self.cfg.get("cookies_from_browser"))
         if has_session:
+            from src.social.ig_safety import Blocked
             try:
                 entries = self._api_story_entries(account)
+            except Blocked:
+                raise
             except InstagramSessionRejected as e:
                 log.warning(
                     "[instagram] @%s Story 未检查：登录态已失效或被拒绝（%s）。"
                     "请在后台重新导出 cookies。", account, e)
-                return []
+                raise
             except Exception as e:
                 log.warning(
                     "[instagram] @%s Story 检查失败：暂时无法判断是否有 Story，"
                     "将按计划重试（%s）", account,
                     str(e).replace("\n", " ")[:160])
-                return []
+                raise
         else:
             self._hint_login_once()
             log.warning("[instagram] @%s Story 未检查：未配置登录态。", account)

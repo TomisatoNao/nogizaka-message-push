@@ -209,6 +209,7 @@ class LiveRecorder(threading.Thread):
         containers = _CONTAINER_CHAIN.get(self._container, _CONTAINER_CHAIN["mp4"])
         container_idx = 0
         offline_since: float | None = None
+        ffmpeg_zero_since: float | None = None
 
         try:
             while not self._stop_evt.is_set():
@@ -244,12 +245,22 @@ class LiveRecorder(threading.Thread):
                                     self._display_name, container,
                                     containers[container_idx])
                         continue
-                    if offline_since is None:
-                        offline_since = time.time()
+                    if ffmpeg_zero_since is None:
+                        ffmpeg_zero_since = time.time()
+                    elif time.time() - ffmpeg_zero_since >= grace:
+                        log.warning(
+                            "[live:rec] ⏹️ %s 连续 %ss 未产出有效录制文件，判定直播结束或流异常",
+                            self._display_name,
+                            grace,
+                        )
+                        if not self._stop_reason:
+                            self._stop_reason = f"连续 {grace}s 未产出有效录制文件"
+                        break
                     if self._stop_evt.wait(reconnect_delay):
                         break
                     continue
 
+                ffmpeg_zero_since = None
                 log.info("[live:rec] 📹 %s 本段录制结束（新增 %s 个文件），检查是否仍在直播...",
                          self._display_name, created)
                 if self._stop_evt.wait(2):

@@ -217,7 +217,7 @@ class NapCatSendGate:
             self._failure_streak = 0
             # 探针明确报告掉线时，不能被一个并发中的“恰好成功”请求清除；
             # 必须等会话监控确认 online 后再解除熔断。
-            if self._session_state not in {"offline", "auth_failed"}:
+            if self._session_state not in {"offline", "qq_offline", "auth_failed"}:
                 self._blocked_until = None
                 self._blocked_reason = ""
             return
@@ -252,7 +252,7 @@ class NapCatSendGate:
             # 会话探针在线并不等于 QQNT 发送链路恢复。只有探针之前明确
             # 判定为离线/鉴权失败时，online 才能解除对应的会话熔断；
             # 发送网络错误的熔断必须等待冷却或实际发送成功来解除。
-            if self._blocked_reason in {"qq_offline", "auth_failed"}:
+            if self._blocked_reason in {"offline", "qq_offline", "auth_failed"}:
                 self._failure_streak = 0
                 self._blocked_until = None
                 self._blocked_reason = ""

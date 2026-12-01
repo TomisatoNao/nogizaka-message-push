@@ -176,7 +176,9 @@ class SocialForwarder:
 
         acc_name = getattr(result, "account", "") or result.display_name
 
-        async def _do_send():
+        async def _do_send() -> tuple[int, int]:
+            attempted = 0
+            failed = 0
             if self._runtime.channel_enabled("tg"):
                 for bot in tgbot.get_configured_bots():
                     if not bot.target_chat or not getattr(bot, "push_live", True):
@@ -185,7 +187,9 @@ class SocialForwarder:
                         result.display_name not in bot.social_filter
                     ):
                         continue
-                    await bot._post_message(bot.target_chat, msg)
+                    attempted += 1
+                    if not await bot._post_message(bot.target_chat, msg):
+                        failed += 1
 
             if self._runtime.channel_enabled("napcat"):
                 for route in self._runtime.list("NAPCAT_ROUTES"):
@@ -197,10 +201,12 @@ class SocialForwarder:
                         result.display_name not in social_filter
                     ):
                         continue
-                    await napcat.send_qq_message(
+                    attempted += 1
+                    if not await napcat.send_qq_message(
                         group_id,
                         [{"type": "text", "data": {"text": msg}}],
-                    )
+                    ):
+                        failed += 1
 
             if self._runtime.channel_enabled("qq_official"):
                 for bot in qq_official.get_configured_bots():
@@ -211,17 +217,29 @@ class SocialForwarder:
                     ):
                         continue
                     if bot.target_openid:
-                        await bot.send_private_text(bot.target_openid, msg)
+                        attempted += 1
+                        if not await bot.send_private_text(bot.target_openid, msg):
+                            failed += 1
                     if getattr(bot, "group_openid", None):
-                        await bot.send_group_text(bot.group_openid, msg)
+                        attempted += 1
+                        if not await bot.send_group_text(bot.group_openid, msg):
+                            failed += 1
+            return attempted, failed
 
         try:
-            self._dispatch_async(_do_send())
-            result.delivery_succeeded = True
-            log_all(
-                f"✅ [直播录制] 录制完成通知已分发: {result.display_name}",
-                is_debug=True,
-            )
+            attempted, failed = self._dispatch_async(_do_send())
+            if attempted == 0 or failed == 0:
+                result.delivery_succeeded = True
+                log_all(
+                    f"✅ [直播录制] 录制完成通知已分发: {result.display_name}",
+                    is_debug=True,
+                )
+            else:
+                result.delivery_succeeded = False
+                log_all(
+                    f"⚠️ [直播录制] 录制完成通知部分/全部投递失败 ({failed}/{attempted}): {result.display_name}",
+                    is_error=True,
+                )
         except Exception as exc:
             log_all(
                 f"🔥 [直播录制] 录制通知分发失败: {type(exc).__name__}",

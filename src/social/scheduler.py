@@ -156,7 +156,11 @@ class SocialScheduler:
 
         succeeded: list[Post] = []
         if posts:
-            succeeded = self._forward(pname, posts) or []
+            if self._lock is not None:
+                with self._lock:
+                    succeeded = self._forward(pname, posts) or []
+            else:
+                succeeded = self._forward(pname, posts) or []
             try:
                 fetcher.mark_synced(succeeded)
             except Exception as e:

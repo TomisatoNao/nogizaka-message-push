@@ -181,7 +181,9 @@ class QQOfficialClient:
         durable_message = durable_receipts_enabled() and urlparse(url).path.endswith("/messages")
         t = timeout or cfg.QQ_OFFICIAL_TIMEOUT
         total_attempts = max(1, int(max_retries or 1))
-        for attempt in range(total_attempts):
+        refreshed_on_401 = False
+        attempt = 0
+        while attempt < total_attempts:
             await self._wait_rate_limit()
             try:
                 resp = await self._safe_post(
@@ -208,12 +210,15 @@ class QQOfficialClient:
                     return None
                 if resp.status_code == 401:
                     self._access_token = ""  # nosec B105
-                    if not await self.ensure_access_token():
+                    if refreshed_on_401 or not await self.ensure_access_token():
                         return None
-                elif resp.status_code in {429, 500, 502, 503, 504} and attempt < total_attempts - 1:
+                    refreshed_on_401 = True
+                    continue
+                if resp.status_code in {429, 500, 502, 503, 504} and attempt < total_attempts - 1:
                     await asyncio.sleep(2 ** attempt)
-                else:
-                    return None
+                    attempt += 1
+                    continue
+                return None
 
             except Exception as e:
                 if durable_message:
@@ -226,6 +231,7 @@ class QQOfficialClient:
                 )
                 if attempt < total_attempts - 1:
                     await asyncio.sleep(2 ** attempt)
+                attempt += 1
 
         return None
 
