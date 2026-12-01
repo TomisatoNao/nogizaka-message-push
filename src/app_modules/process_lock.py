@@ -137,7 +137,7 @@ def _acquire_instance_lock() -> None:
                 old_pid = int(pid_path.read_text(encoding="utf-8").strip())
             except ValueError:
                 old_pid = 0
-            if old_pid != os.getpid() and _is_pid_running(old_pid):
+            if old_pid != os.getpid() and _is_pid_running(old_pid) and _is_python_process(old_pid):
                 raise RuntimeError("Another application instance is still running")
         pid_path.write_text(str(os.getpid()), encoding="utf-8")
     except BaseException:

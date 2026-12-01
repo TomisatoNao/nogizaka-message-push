@@ -1155,7 +1155,7 @@ def find_media_bytes_by_url(m_name: str, file_url: str) -> bytes | None:
             return None
 
     for m_dir in target_dirs:
-        for sub in ("images", "videos", "voice", "other"):
+        for sub in ("images", "videos", "audio", "others", "voice", "other"):
             sub_dir = m_dir / sub
             if not sub_dir.exists():
                 continue
@@ -1206,7 +1206,12 @@ async def _download_media(m_name: str, dt: datetime, msg: dict, headers: dict[st
 
     # 已有本地文件（按 时间戳_id 前缀匹配，扩展名无关）→ 检查大小后直接复用
     for existing in os.listdir(dest_dir):
-        if (existing.startswith(f"{ts}_{msg_id}") or f"_{msg_id}." in existing or f"_{msg_id}_" in existing) and not existing.endswith(".tmp"):
+        if (
+            existing.startswith(f"{ts}_{msg_id}.")
+            or existing.startswith(f"{ts}_{msg_id}_")
+            or f"_{msg_id}." in existing
+            or f"_{msg_id}_" in existing
+        ) and not existing.endswith(".tmp"):
             f_path = dest_dir / existing
             try:
                 if f_path.stat().st_size > 0:

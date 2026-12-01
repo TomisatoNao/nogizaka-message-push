@@ -7,7 +7,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
-import random
 import sqlite3
 import threading
 from urllib.parse import quote
@@ -227,7 +226,6 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         _send_json_resp(handler, _home_cache)
         return
 
-    random.seed(today_str)
     monitor_names = {}
     for m in getattr(cfg, "MONITOR_LIST", []):
         norm = m.get("m_name", "").replace(" ", "").replace("　", "").replace("_", "")
@@ -436,8 +434,8 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
             "member_display": f"{b['group_icon']} {b['group_name']} · {b['author']}",
             "id": b["id"], "text": b["title"], "translation": "", "cover": b.get("cover", ""),
             "published_at": b["date"],
-            "year": int(b["date"][:4]) if len(b["date"]) >= 4 and bp["date"][:4].isdigit() else 2026,
-            "month": int(b["date"][5:7]) if len(b["date"]) >= 7 and bp["date"][5:7].isdigit() else 8,
+            "year": int(b["date"][:4]) if len(b["date"]) >= 4 and b["date"][:4].isdigit() else 2026,
+            "month": int(b["date"][5:7]) if len(b["date"]) >= 7 and b["date"][5:7].isdigit() else 8,
         })
 
     recent_feed = sorted(agg_msgs, key=lambda x: x.get("published_at", ""), reverse=True)[:8]

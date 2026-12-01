@@ -405,40 +405,65 @@ async def _download_media(file_url: str, source_headers: dict[str, str]) -> byte
     if _client is not None and not getattr(_client, "is_closed", False) and curr_loop is not None and curr_loop.is_running():
         client_to_use = _client
 
+    from urllib.parse import urljoin, urlparse
+
+    max_bytes = int(cfg.QQ_OFFICIAL_MEDIA_MAX_BYTES)
+
+    async def _stream_with_redirects(client: httpx.AsyncClient) -> bytes | None:
+        current_url = file_url
+        current_headers = dict(source_headers) if source_headers else {}
+        orig_origin = (urlparse(file_url).scheme.lower(), urlparse(file_url).netloc.lower())
+        for _hop in range(6):
+            async with client.stream(
+                "GET",
+                current_url,
+                headers=current_headers,
+                follow_redirects=False,
+                timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT,
+            ) as resp:
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    location = resp.headers.get("location")
+                    if not location:
+                        return None
+                    next_url = urljoin(current_url, location)
+                    next_origin = (urlparse(next_url).scheme.lower(), urlparse(next_url).netloc.lower())
+                    if next_origin != orig_origin:
+                        for hk in list(current_headers.keys()):
+                            if hk.lower() in {"authorization", "cookie", "x-talk-app-id"}:
+                                current_headers.pop(hk, None)
+                    current_url = next_url
+                    continue
+                if resp.status_code != 200:
+                    log_all(f"⚠️ 官方 QQ Bot 下载媒体失败: HTTP {resp.status_code}", is_error=True)
+                    return None
+                cl_hdr = resp.headers.get("content-length")
+                if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) > max_bytes:
+                    log_all(f"⚠️ 官方 QQ Bot 媒体过大，跳过 ({cl_hdr} bytes)", is_error=True)
+                    return None
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    buf.extend(chunk)
+                    if len(buf) > max_bytes:
+                        log_all(f"⚠️ 官方 QQ Bot 媒体过大，跳过 (>{max_bytes} bytes)", is_error=True)
+                        return None
+                return bytes(buf)
+        log_all("⚠️ 官方 QQ Bot 下载媒体重定向次数过多", is_error=True)
+        return None
+
     try:
         if client_to_use is not None:
             try:
-                resp = await client_to_use.get(
-                    file_url,
-                    headers=source_headers,
-                    follow_redirects=True,
-                    timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT,
-                )
+                return await _stream_with_redirects(client_to_use)
             except RuntimeError as ex:
                 if "different event loop" not in str(ex).lower() and "event loop" not in str(ex).lower():
                     raise
                 client_to_use = None
 
-        if client_to_use is None:
-            async with httpx.AsyncClient(timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT) as fresh_client:
-                resp = await fresh_client.get(
-                    file_url,
-                    headers=source_headers,
-                    follow_redirects=True,
-                )
+        async with httpx.AsyncClient(timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT) as fresh_client:
+            return await _stream_with_redirects(fresh_client)
     except Exception as e:
         log_all(f"🔥 官方 QQ Bot 下载媒体异常: {type(e).__name__}: {e}", is_error=True)
         return None
-
-    if resp.status_code != 200:
-        log_all(f"⚠️ 官方 QQ Bot 下载媒体失败: HTTP {resp.status_code}", is_error=True)
-        return None
-
-    content = resp.content
-    if len(content) > cfg.QQ_OFFICIAL_MEDIA_MAX_BYTES:
-        log_all(f"⚠️ 官方 QQ Bot 媒体过大，跳过 ({len(content)} bytes)", is_error=True)
-        return None
-    return content
 
 
 def media_items(message_chain: list[dict]) -> list[tuple[str, str]]:

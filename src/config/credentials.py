@@ -47,6 +47,7 @@ def _get_refresh_lock(account_id: str) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
         key = (id(loop), account_id)
     except RuntimeError:
+        loop = None
         key = (0, account_id)
     if key not in _token_refresh_locks or _lock_owners.get(key) is not loop:
         _token_refresh_locks[key] = asyncio.Lock()
@@ -59,6 +60,7 @@ def _get_file_lock(filepath: str) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
         key = (id(loop), filepath)
     except RuntimeError:
+        loop = None
         key = (0, filepath)
     if key not in _file_locks or _lock_owners.get(key) is not loop:
         _file_locks[key] = asyncio.Lock()
@@ -630,13 +632,13 @@ async def refresh_mobile_token(account_id: str, target_group: int,
                     new_access = None
 
                 if new_access:
-                    cred["token"] = new_access
-                    cred["refresh_token"] = new_refresh
                     if not _save_mobile_cred(account_id, new_access, new_refresh):
                         failure_kind = "persistence_failure"
                         failure_detail = "新凭证无法持久化"
                         log_all(f"🚨 账号 {account_id} 移动端凭证未持久化，拒绝将续期视为成功", is_error=True)
                     else:
+                        cred["token"] = new_access
+                        cred["refresh_token"] = new_refresh
                         clear_refresh_state(account_id)
                         log_all(f"✅ 账号 {account_id} 移动端续期成功")
                         # 记录 Token 状态
@@ -657,6 +659,9 @@ async def refresh_mobile_token(account_id: str, target_group: int,
                     is_error=True,
                 )
 
+        except asyncio.CancelledError:
+            _record_refresh_failure(account_id, "transient_network", "移动端续期超时被取消")
+            raise
         except httpx.TimeoutException as e:
             failure_kind = "transient_network"
             failure_detail = f"{type(e).__name__}: {format_httpx_error(e)}"
@@ -1013,17 +1018,19 @@ async def refresh_token(account_id: str, target_group: int,
                     log_all(f"🚨 账号 {account_id} 续期响应不是合法 JSON", is_error=True)
 
                 if new_token:
-                    cred["token"] = new_token
+                    updated_cookies = dict(cred["cookies"])
                     for sc in r.headers.get_list("set-cookie"):
                         sc = sc.split(";")[0].strip()
                         if "=" in sc:
                             k, v = sc.split("=", 1)
-                            cred["cookies"][k] = v
-                    if not _save_cred(account_id, cred["token"], cred["cookies"]):
+                            updated_cookies[k] = v
+                    if not _save_cred(account_id, new_token, updated_cookies):
                         failure_kind = "persistence_failure"
                         failure_detail = "新凭证无法持久化"
                         log_all(f"🚨 账号 {account_id} Web 凭证未持久化，拒绝将续期视为成功", is_error=True)
                     else:
+                        cred["token"] = new_token
+                        cred["cookies"] = updated_cookies
                         clear_refresh_state(account_id)
                         log_all(f"✅ 账号 {account_id} 续期成功")
                         # 记录 Token 状态
@@ -1041,6 +1048,9 @@ async def refresh_token(account_id: str, target_group: int,
                 failure_detail = f"HTTP {r.status_code}"
                 log_all(f"🚨 账号 {account_id} 续期被拒: HTTP {r.status_code} | {body_snippet}", is_error=True)
 
+        except asyncio.CancelledError:
+            _record_refresh_failure(account_id, "transient_network", "Web 续期超时被取消")
+            raise
         except httpx.TimeoutException as e:
             failure_kind = "transient_network"
             failure_detail = f"{type(e).__name__}: {format_httpx_error(e)}"

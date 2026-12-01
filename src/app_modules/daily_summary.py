@@ -88,30 +88,30 @@ def _build_daily_summary() -> str:
         month_total = 0
         if msg_db.exists():
             try:
+                from contextlib import closing
                 import sqlite3
-                conn = sqlite3.connect(msg_db)
-                c = conn.cursor()
-                c.execute("""
-                    SELECT member_name, type, COUNT(*)
-                    FROM messages
-                    WHERE substr(datetime(published_at, '+9 hours'), 1, 10) = ?
-                       OR substr(datetime(updated_at, '+9 hours'), 1, 10) = ?
-                    GROUP BY member_name, type
-                """, (today_str, today_str))
-                for m_name, m_type, cnt in c.fetchall():
-                    clean_name = m_name.replace(" ", "")
-                    if clean_name not in member_map:
-                        member_map[clean_name] = {"total": 0, "types": {}}
-                    member_map[clean_name]["total"] += cnt
-                    member_map[clean_name]["types"][m_type] = cnt
+                with closing(sqlite3.connect(msg_db)) as conn:
+                    c = conn.cursor()
+                    c.execute("""
+                        SELECT member_name, type, COUNT(*)
+                        FROM messages
+                        WHERE substr(datetime(published_at, '+9 hours'), 1, 10) = ?
+                           OR substr(datetime(updated_at, '+9 hours'), 1, 10) = ?
+                        GROUP BY member_name, type
+                    """, (today_str, today_str))
+                    for m_name, m_type, cnt in c.fetchall():
+                        clean_name = m_name.replace(" ", "")
+                        if clean_name not in member_map:
+                            member_map[clean_name] = {"total": 0, "types": {}}
+                        member_map[clean_name]["total"] += cnt
+                        member_map[clean_name]["types"][m_type] = cnt
 
-                c.execute("""
-                    SELECT COUNT(*) FROM messages
-                    WHERE substr(datetime(published_at, '+9 hours'), 1, 7) = ?
-                       OR substr(datetime(updated_at, '+9 hours'), 1, 7) = ?
-                """, (today_str[:7], today_str[:7]))
-                month_total = (c.fetchone() or [0])[0]
-                conn.close()
+                    c.execute("""
+                        SELECT COUNT(*) FROM messages
+                        WHERE substr(datetime(published_at, '+9 hours'), 1, 7) = ?
+                           OR substr(datetime(updated_at, '+9 hours'), 1, 7) = ?
+                    """, (today_str[:7], today_str[:7]))
+                    month_total = (c.fetchone() or [0])[0]
             except (sqlite3.Error, OSError, ValueError) as ex:
                 log_all(f"⚠️ 今日汇总 SQLite 查询跳过: {ex}", is_debug=True)
 
@@ -151,18 +151,18 @@ def _build_daily_summary() -> str:
     blog_db = Path("data/archive/blogs.db")
     if blog_db.exists():
         try:
+            from contextlib import closing
             import sqlite3
-            conn = sqlite3.connect(blog_db)
-            c = conn.cursor()
-            c.execute("""
-                SELECT group_key, author, title
-                FROM blog_posts
-                WHERE substr(date, 1, 10) = ?
-                   OR substr(datetime(created_at, '+9 hours'), 1, 10) = ?
-                ORDER BY id ASC
-            """, (today_str, today_str))
-            b_rows = c.fetchall()
-            conn.close()
+            with closing(sqlite3.connect(blog_db)) as conn:
+                c = conn.cursor()
+                c.execute("""
+                    SELECT group_key, author, title
+                    FROM blog_posts
+                    WHERE substr(date, 1, 10) = ?
+                       OR substr(datetime(created_at, '+9 hours'), 1, 10) = ?
+                    ORDER BY id ASC
+                """, (today_str, today_str))
+                b_rows = c.fetchall()
 
             if b_rows:
                 group_labels = {"nogizaka": "乃木坂46", "sakurazaka": "樱坂46", "hinatazaka": "日向坂46"}
@@ -194,18 +194,18 @@ def _build_daily_summary() -> str:
     social_db = Path("data/archive.db")
     if social_db.exists():
         try:
+            from contextlib import closing
             import sqlite3
-            conn = sqlite3.connect(social_db)
-            c = conn.cursor()
-            c.execute("""
-                SELECT platform, kind, COUNT(*)
-                FROM posts
-                WHERE substr(datetime(ts, 'unixepoch', '+9 hours'), 1, 10) = ?
-                   OR substr(datetime(archived_at, 'unixepoch', '+9 hours'), 1, 10) = ?
-                GROUP BY platform, kind
-            """, (today_str, today_str))
-            s_rows = c.fetchall()
-            conn.close()
+            with closing(sqlite3.connect(social_db)) as conn:
+                c = conn.cursor()
+                c.execute("""
+                    SELECT platform, kind, COUNT(*)
+                    FROM posts
+                    WHERE substr(datetime(ts, 'unixepoch', '+9 hours'), 1, 10) = ?
+                       OR substr(datetime(archived_at, 'unixepoch', '+9 hours'), 1, 10) = ?
+                    GROUP BY platform, kind
+                """, (today_str, today_str))
+                s_rows = c.fetchall()
 
             if s_rows:
                 plat_map: dict[str, dict[str, int]] = {}
@@ -295,7 +295,8 @@ async def _send_summary_with_retry() -> None:
 
     for attempt in range(1, max_attempts + 1):
         try:
-            if await send_report_message(build_fn()):
+            summary_text = await asyncio.to_thread(build_fn)
+            if await send_report_message(summary_text):
                 log_all("📅 每日摘要已发送" if attempt == 1
                         else f"📅 每日摘要已发送（第 {attempt} 次尝试）")
                 return

@@ -430,6 +430,7 @@ class NapCatInboundListener:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._db_path = db_path
         self._db: sqlite3.Connection | None = None
+        self._db_lock = threading.RLock()
         self._seen: OrderedDict[str, float] = OrderedDict()
         self._seen_items: set[str] = set()
         self._in_flight_events: set[str] = set()
@@ -455,9 +456,10 @@ class NapCatInboundListener:
             self._settings_snapshot = dict(DEFAULT_SETTINGS)
 
     def _ensure_db(self) -> sqlite3.Connection:
-        if self._db is None:
-            self._db = init_inbound_db(self._db_path)
-        return self._db
+        with self._db_lock:
+            if self._db is None:
+                self._db = init_inbound_db(self._db_path)
+            return self._db
 
     @staticmethod
     def _default_config() -> Mapping[str, object]:
@@ -733,6 +735,8 @@ class NapCatInboundListener:
         for key, timestamp in list(self._last_group_at.items()):
             if now - timestamp > max(dedupe_ttl, 3600.0):
                 self._last_group_at.pop(key, None)
+        if len(self._seen_items) > _MAX_DEDUPE_ENTRIES * 2:
+            self._seen_items.clear()
 
     def accept_event(self, event: object, *, source: str = "") -> str:
         """校验并入队一条 OneBot 事件，返回内部状态名。"""
@@ -873,7 +877,8 @@ class NapCatInboundListener:
                     self_id=self_id,
                     item_key=item_key,
                 )
-                save_inbound_job(self._ensure_db(), item_key, event_key, job)
+                with self._db_lock:
+                    save_inbound_job(self._ensure_db(), item_key, event_key, job)
                 try:
                     self._queue.put_nowait(job)
                 except queue.Full:
@@ -980,6 +985,7 @@ class NapCatInboundListener:
                 self._mark("succeeded")
                 self._emit_job_summary(job, request_id, operation, elapsed)
             except asyncio.CancelledError:
+                cancelled = True
                 raise
             except Exception as exc:
                 self._mark("failed")
@@ -991,8 +997,10 @@ class NapCatInboundListener:
                     error=f"{type(exc).__name__}: {_safe_log_text(exc, limit=140)}",
                 )
             finally:
-                if self._db is not None and getattr(job, "item_key", ""):
-                    mark_inbound_job_completed(self._db, job.item_key)
+                if not locals().get("cancelled", False):
+                    with self._db_lock:
+                        if self._db is not None and getattr(job, "item_key", ""):
+                            mark_inbound_job_completed(self._db, job.item_key)
                 self._queue.task_done()
 
     def _response(self, handler: http.server.BaseHTTPRequestHandler, code: int, payload: Mapping[str, object]) -> None:
@@ -1244,12 +1252,13 @@ class NapCatInboundListener:
         self._loop = None
         if self._chat_service:
             await self._chat_service.stop()
-        if self._db is not None:
-            try:
-                self._db.close()
-            except Exception:
-                pass
-            self._db = None
+        with self._db_lock:
+            if self._db is not None:
+                try:
+                    self._db.close()
+                except Exception:
+                    pass
+                self._db = None
 
     async def reconcile(self) -> bool:
         """配置热重载后启停监听器；已运行时只刷新运行时安全参数。"""

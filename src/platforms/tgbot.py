@@ -114,12 +114,13 @@ class TGBot:
                 if durable_receipts_enabled():
                     log_all(f"⚠️ TG Bot [{self.name}] {label}未确认完成 ({type(e).__name__})，禁止自动重试", is_error=True)
                     return False
+                safe_err = str(e).replace(self.token, "***") if self.token else str(e)
                 if attempt < 3:
                     wait = _retry_wait(e) or (2 ** attempt)
-                    log_all(f"⚠️ TG Bot [{self.name}] {label}失败 ({attempt}/3): {e}，{wait:.1f}s 后重试", is_error=True)
+                    log_all(f"⚠️ TG Bot [{self.name}] {label}失败 ({attempt}/3): {safe_err}，{wait:.1f}s 后重试", is_error=True)
                     await asyncio.sleep(wait)
                 else:
-                    log_all(f"❌ TG Bot [{self.name}] {label}彻底失败 (已重试 3 次): {e}", is_error=True)
+                    log_all(f"❌ TG Bot [{self.name}] {label}彻底失败 (已重试 3 次): {safe_err}", is_error=True)
                     return False
 
         return False
@@ -235,14 +236,17 @@ class TGBot:
 
             ok = await self._send_with_retry("Telegram 媒体组", action)
             if not ok:
-                fallback_ok = True
-                for i, url in enumerate(batch):
-                    cap = caption if (bi == 0 and i == 0) else ""
-                    sent = await self._post_media(self.target_chat, "image", url, cap)
-                    fallback_ok = fallback_ok and sent
-                    if not sent and bi == 0 and i == 0 and caption:
-                        await self._post_message(self.target_chat, caption)
-                all_ok = all_ok and fallback_ok
+                if durable_receipts_enabled():
+                    all_ok = False
+                else:
+                    fallback_ok = True
+                    for i, url in enumerate(batch):
+                        cap = caption if (bi == 0 and i == 0) else ""
+                        sent = await self._post_media(self.target_chat, "image", url, cap)
+                        fallback_ok = fallback_ok and sent
+                        if not sent and bi == 0 and i == 0 and caption:
+                            await self._post_message(self.target_chat, caption)
+                    all_ok = all_ok and fallback_ok
             if bi < len(batches) - 1:
                 await asyncio.sleep(1.0)
         return all_ok
@@ -332,10 +336,11 @@ class TGBot:
 def initialize() -> None:
     """在事件循环内调用，初始化所有配置的 TG Bot 实例。"""
     global _bots
-    _bots = []
-
     if not getattr(cfg, "ENABLE_TG_BOT", False):
+        _bots = []
         return
+
+    new_bots: list[TGBot] = []
 
     # 仅用于迁移提示：旧变量存在时也不会参与凭证解析或 Bot 初始化。
     if os.getenv("TG_BOT_TOKEN", "").strip():
@@ -374,9 +379,10 @@ def initialize() -> None:
         )
         bot.initialize()
         if bot._bot:
-            _bots.append(bot)
+            new_bots.append(bot)
             display_name = f"{bot.name} ({bot.remark})" if bot.remark else bot.name
             log_all(f"📝 注册 TG Bot: {display_name}")
+    _bots = new_bots
 
 def get_configured_bots() -> list[TGBot]:
     return _bots

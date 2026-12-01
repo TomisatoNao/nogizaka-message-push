@@ -1293,9 +1293,15 @@ async def translate_blog_structured(
                 missing.append(k)
 
     if missing:
-        retry_items = {k: items_to_translate[k] for k in missing}
-        remaining = deadline - time.monotonic()
-        if remaining > 0:
+        retry_chunk_size = 12
+        retry_chunks = [
+            {k: items_to_translate[k] for k in missing[i : i + retry_chunk_size]}
+            for i in range(0, len(missing), retry_chunk_size)
+        ]
+        for chunk_idx, retry_items in enumerate(retry_chunks, 1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             try:
                 res_map, mname = await asyncio.wait_for(
                     _do_translate_gemini_json(
@@ -1304,8 +1310,8 @@ async def translate_blog_structured(
                         group_type,
                         custom_client=custom_client,
                         request_id=trace_id,
-                        batch_index=len(batches) + 1,
-                        batch_total=len(batches) + 1,
+                        batch_index=len(batches) + chunk_idx,
+                        batch_total=len(batches) + len(retry_chunks),
                         deadline=deadline,
                     ),
                     timeout=remaining,
@@ -1316,9 +1322,11 @@ async def translate_blog_structured(
             except asyncio.TimeoutError:
                 log_all(
                     f"⏱️ 博客翻译补偿批次超时 | trace={trace_id} | source={source} | "
-                    f"missing={len(missing)} | elapsed={int((time.monotonic() - started) * 1000)}ms",
+                    f"missing={len(missing)} | chunk={chunk_idx}/{len(retry_chunks)} | "
+                    f"elapsed={int((time.monotonic() - started) * 1000)}ms",
                     is_error=True,
                 )
+                break
 
     # 4. 组装结构化块（jp / zh 解耦，图片原位）
     structured: list[dict] = []

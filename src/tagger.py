@@ -57,7 +57,8 @@ async def _post_json(url: str, payload: dict, headers: dict | None = None) -> ht
         req_headers.update(headers)
     if _http_client is not None and not _http_client.is_closed:
         return await _http_client.post(url, json=payload, headers=req_headers, timeout=30)
-    async with httpx.AsyncClient(timeout=30) as client:
+    proxy_url = getattr(cfg, "PROXY", None) or None
+    async with httpx.AsyncClient(timeout=30, proxy=proxy_url) as client:
         return await client.post(url, json=payload, headers=req_headers)
 
 

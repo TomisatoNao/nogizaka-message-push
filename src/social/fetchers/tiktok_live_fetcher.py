@@ -30,6 +30,7 @@ fetchers/tiktok_live_fetcher.py — TikTok 直播监控
 import logging
 import os
 import re
+import threading
 import time
 
 import requests
@@ -373,10 +374,20 @@ class TikTokLiveFetcher(SocialFetcher):
             self._deliver_recording_finished(result)
 
     def _deliver_recording_finished(self, result) -> None:
-        """调用完成通知回调，且只在已确认成功时标记会话。"""
+        """调用完成通知回调，且只在已确认成功时标记会话（加锁防并发重复推送）。"""
         if not self._on_recording_finished:
             return
+        lock = getattr(self, "_completion_delivery_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._completion_delivery_lock = lock
+        with lock:
+            self._deliver_recording_finished_locked(result)
+
+    def _deliver_recording_finished_locked(self, result) -> None:
         session = self._store.get_live_session(result.session_key) or {}
+        if int(session.get("notified_end") or 0):
+            return
         attempts = int(session.get("delivery_attempts") or 0)
         if attempts >= self._MAX_COMPLETION_DELIVERY_ATTEMPTS:
             log.warning(

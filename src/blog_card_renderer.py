@@ -511,15 +511,31 @@ async def render_blog_card(post: dict) -> Optional[Path]:
         except Exception:
             image_urls = []
 
-    image_b64_list = []
-    for p_str in image_paths:
+    slot_count = max(len(image_urls), len(image_paths))
+    image_b64_list = [""] * slot_count
+    fallback_cursor = 0
+    for idx_in_list, p_str in enumerate(image_paths):
         b64 = ""
+        target_idx = idx_in_list
         if isinstance(p_str, str) and p_str:
             p = Path(p_str)
             if not p.is_absolute():
                 p = Path("data/blog_images") / p
             b64 = _file_to_base64(p)
-        image_b64_list.append(b64)
+            # 当单张配图下载失败被跳过时，image_paths 长度会短于 image_urls；
+            # 按文件名末尾的 _{idx}.ext 还原原始槽位，避免后续配图整体前移错位。
+            if len(image_paths) < len(image_urls):
+                m_slot = re.search(r"_(\d+)\.[^.]+$", p.name)
+                if m_slot:
+                    parsed_slot = int(m_slot.group(1))
+                    if 0 <= parsed_slot < slot_count and not image_b64_list[parsed_slot]:
+                        target_idx = parsed_slot
+                    else:
+                        while fallback_cursor < slot_count and image_b64_list[fallback_cursor]:
+                            fallback_cursor += 1
+                        target_idx = fallback_cursor
+        if 0 <= target_idx < slot_count:
+            image_b64_list[target_idx] = b64
 
     # 兜底：如果本地文件读取为空，但有 HTTP URL，并发获取 bytes 转换为 base64
     if (not image_b64_list or any(not b for b in image_b64_list)) and image_urls:
@@ -581,14 +597,17 @@ async def render_blog_card(post: dict) -> Optional[Path]:
                     await browser.close()
 
         if tmp_png.exists():
-            img = Image.open(tmp_png)
-            if img.mode != "RGB":
-                img = img.convert("RGB")
-            img.save(final_jpg, "JPEG", quality=85, optimize=True)
-            if final_jpg.stat().st_size > int(2.8 * 1024 * 1024):
-                img.save(final_jpg, "JPEG", quality=78, optimize=True)
-            if final_jpg.stat().st_size > int(3.2 * 1024 * 1024):
-                img.save(final_jpg, "JPEG", quality=70, optimize=True)
+            with Image.open(tmp_png) as raw_img:
+                img = raw_img.convert("RGB") if raw_img.mode != "RGB" else raw_img
+                try:
+                    img.save(final_jpg, "JPEG", quality=85, optimize=True)
+                    if final_jpg.stat().st_size > int(2.8 * 1024 * 1024):
+                        img.save(final_jpg, "JPEG", quality=78, optimize=True)
+                    if final_jpg.stat().st_size > int(3.2 * 1024 * 1024):
+                        img.save(final_jpg, "JPEG", quality=70, optimize=True)
+                finally:
+                    if img is not raw_img:
+                        img.close()
 
             try:
                 tmp_png.unlink(missing_ok=True)
