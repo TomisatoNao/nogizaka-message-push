@@ -359,7 +359,11 @@ async def _handle_message(member: dict, msg: dict,
                         is_debug=True,
                     )
     else:
-        if cfg.ENABLE_TRANSLATION and original_text.strip():
+        existing_translation = str(msg.get("_translation") or "").strip()
+        if existing_translation and not existing_translation.startswith("[翻译失败") and not existing_translation.startswith("[消息过长"):
+            # 路由补偿重放场景：复用已归档的译文，避免每轮重复消耗 AI 翻译额度
+            translated = existing_translation
+        elif cfg.ENABLE_TRANSLATION and original_text.strip():
             raw, model_name = await translate_text_with_model(original_text, m_name, group_type)
             if raw.startswith("[翻译失败") or raw.startswith("[消息过长"):
                 log_all(f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 翻译失败，仅推送原文 ({raw})", is_error=True)
@@ -590,13 +594,14 @@ async def _fetch_member_messages(
             )
             past_url = f"{base.rstrip('/')}/v2/groups/{m_id}/past_messages"
 
-            # ── Header 构建 ──
+            # ── Header 构建（在 await 发起请求前捕获本次实际发送的 token，确保并发 401 刷新去重生效） ──
+            sent_token = str(cred.get("token") or "")
             if is_mobile:
                 headers = get_mobile_headers(account_id, account_cfg=acc_cfg)
             else:
                 cookie_str = "; ".join(f"{k}={v}" for k, v in (cred.get("cookies") or {}).items())
                 headers = get_web_headers(
-                    group_type, cred.get("token", ""),
+                    group_type, sent_token,
                     app_tag=acc_cfg.get("app_tag"),
                     api_base=acc_cfg.get("api_base"),
                     web_origin=acc_cfg.get("web_origin"),
@@ -702,7 +707,7 @@ async def _fetch_member_messages(
                 )
                 if is_mobile:
                     if not await refresh_mobile_token(
-                        account_id, target_group, old_token=cred.get("token"), account_cfg=acc_cfg
+                        account_id, target_group, old_token=sent_token, account_cfg=acc_cfg
                     ):
                         log_all(f"🔥 {m_name} 账号移动端刷新失败，放弃本次轮询", is_error=True)
                         state = get_refresh_state(account_id)
@@ -711,7 +716,7 @@ async def _fetch_member_messages(
                         return None
                 else:
                     if not await refresh_token(
-                        account_id, target_group, old_token=cred["token"], account_cfg=acc_cfg
+                        account_id, target_group, old_token=sent_token, account_cfg=acc_cfg
                     ):
                         log_all(f"🔥 {m_name} 账号刷新失败，放弃本次轮询", is_error=True)
                         state = get_refresh_state(account_id)

@@ -536,9 +536,9 @@ class QQOfficialClient:
 
             compressed = content
             if media_type == "image":
-                compressed = _compress_image_if_needed(content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
+                compressed = await asyncio.to_thread(_compress_image_if_needed, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
             elif media_type == "video":
-                compressed = _compress_video_if_needed(content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
+                compressed = await asyncio.to_thread(_compress_video_if_needed, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
             if len(compressed) < size_bytes:
                 log_all(
                     f"📦 官方 QQ Bot [{self.name}] 分片失败后单次压缩兜底 "

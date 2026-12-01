@@ -395,10 +395,14 @@ def _extract_text_gemini(data: dict, model_name: str) -> str:
         log_all(f"⚠️ 翻译模型 {model_name} 输出被 MAX_TOKENS 截断，改用下一个模型", is_error=True)
         return ""
 
-    for part in parts:
-        part_text = part.get("text", "")
-        if part_text and not part.get("thought"):
-            return part_text.strip()
+    chunks = [
+        str(part.get("text", ""))
+        for part in parts
+        if part.get("text") and not part.get("thought")
+    ]
+    joined = "".join(chunks).strip()
+    if joined:
+        return joined
 
     log_all(
         f"⚠️ 翻译模型 {model_name} 未返回可用文本段 "
@@ -671,8 +675,9 @@ async def _do_translate_gemini_json(
                     break  # 未返回有效 JSON，切换下一个模型
                 except httpx.HTTPStatusError as e:
                     code = e.response.status_code
+                    cooldown_key = model.get("cooldown_key") or curr_model_name
                     if code in (429, 500, 502, 503, 504):
-                        mark_model_cooldown(curr_model_name, 60.0, reason=f"HTTP {code}")
+                        mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {code}")
                     # 若存在后备模型，不再对已进入冷却的模型原地等待重试，立即触发故障转移以降低延迟
                     if code == 429 and not has_next_model:
                         wait_s = float((attempt + 1) * 2)
@@ -699,7 +704,8 @@ async def _do_translate_gemini_json(
                         )
                     break
                 except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
-                    mark_model_cooldown(curr_model_name, 60.0, reason="响应超时")
+                    cooldown_key = model.get("cooldown_key") or curr_model_name
+                    mark_model_cooldown(cooldown_key, 60.0, reason="响应超时")
                     elapsed_s = round(time.monotonic() - started, 1)
                     if has_next_model:
                         log_all(
@@ -713,7 +719,8 @@ async def _do_translate_gemini_json(
                         )
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError) as e:
-                    mark_model_cooldown(curr_model_name, 60.0, reason="网络连接异常")
+                    cooldown_key = model.get("cooldown_key") or curr_model_name
+                    mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
                     elapsed_s = round(time.monotonic() - started, 1)
                     if has_next_model:
                         log_all(
@@ -826,8 +833,9 @@ async def translate_text_with_model(
                     break
                 except httpx.HTTPStatusError as e:
                     code = e.response.status_code
+                    cooldown_key = model.get("cooldown_key") or curr_name
                     if code in (429, 500, 502, 503, 504):
-                        mark_model_cooldown(curr_name, 60.0, reason=f"HTTP {code}")
+                        mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {code}")
                     # 若存在后备模型，不再对已进入冷却的模型原地等待重试，立即触发故障转移以保证消息推送低延迟
                     if code == 429 and not has_next:
                         await asyncio.sleep((attempt + 1) * 2)
@@ -835,11 +843,13 @@ async def translate_text_with_model(
                     log_all(f"⚠️ 翻译模型 {curr_name} HTTP {code}，切换备用模型", is_debug=True)
                     break
                 except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
-                    mark_model_cooldown(curr_name, 60.0, reason="响应超时")
+                    cooldown_key = model.get("cooldown_key") or curr_name
+                    mark_model_cooldown(cooldown_key, 60.0, reason="响应超时")
                     log_all(f"⏱️ 翻译模型 {curr_name} 响应超时，切换备用模型", is_debug=True)
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError) as e:
-                    mark_model_cooldown(curr_name, 60.0, reason="网络连接异常")
+                    cooldown_key = model.get("cooldown_key") or curr_name
+                    mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
                     log_all(f"🌐 翻译模型 {curr_name} 网络连接失败 ({type(e).__name__})，切换备用模型", is_debug=True)
                     break
                 except Exception as e:

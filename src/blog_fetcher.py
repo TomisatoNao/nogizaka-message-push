@@ -274,69 +274,110 @@ def heal_corrupt_blog_images(db: sqlite3.Connection | None = None, force: bool =
     return stats
 
 
+_blog_db_local = __import__("threading").local()
+_blog_db_init_lock = __import__("threading").Lock()
+_blog_db_schema_ready: set[str] = set()
+
+
+def close_blog_db() -> None:
+    """关闭当前线程缓存的博客数据库连接（供测试或停机清理调用）。"""
+    conn = getattr(_blog_db_local, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:  # nosec B110
+            pass
+    _blog_db_local.conn = None
+    _blog_db_local.path = ""
+
+
 def init_blog_db() -> sqlite3.Connection:
-    """初始化博客数据库，返回共享连接。"""
+    """初始化博客数据库，返回按线程复用的连接（避免每次调用泄漏连接与触发写锁 DDL）。"""
     global _blog_images_healed
     BLOG_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    db_key = str(BLOG_DB_PATH.resolve())
+
+    # 1. 优先复用当前线程对同一路径的存活连接（零 DDL、零写锁）
+    cached_conn = getattr(_blog_db_local, "conn", None)
+    cached_path = getattr(_blog_db_local, "path", "")
+    if cached_conn is not None and cached_path == db_key and BLOG_DB_PATH.exists():
+        try:
+            cached_conn.execute("SELECT 1;")
+            if db_key in _blog_db_schema_ready:
+                return cached_conn
+        except sqlite3.Error:
+            close_blog_db()
+    elif cached_conn is not None and cached_path != db_key:
+        close_blog_db()
+
     conn = sqlite3.connect(str(BLOG_DB_PATH), timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS blog_posts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_key TEXT NOT NULL,
-            author TEXT NOT NULL,
-            title TEXT NOT NULL,
-            url TEXT NOT NULL UNIQUE,
-            date TEXT,
-            body_html TEXT,
-            body_text TEXT,
-            translation TEXT,
-            content_json TEXT,
-            translation_model TEXT,
-            translation_status TEXT NOT NULL DEFAULT 'pending',
-            translation_error TEXT,
-            translation_request_id TEXT,
-            translation_updated_at TEXT,
-            images_json TEXT,
-            image_paths_json TEXT,
-            raw_json TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS blog_watermarks (
-            group_key TEXT PRIMARY KEY,
-            last_url TEXT NOT NULL,
-            updated_at REAL NOT NULL
-        );
-    """)
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_group_date ON blog_posts(group_key, date DESC);")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_date ON blog_posts(date DESC);")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_url ON blog_posts(url);")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_author ON blog_posts(author);")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_author_date ON blog_posts(author, date DESC);")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS blog_delivery_receipts (
-            blog_url TEXT NOT NULL,
-            route_id TEXT NOT NULL,
-            segment TEXT NOT NULL,
-            delivered_at REAL NOT NULL,
-            PRIMARY KEY (blog_url, route_id, segment)
-        );
-    """)
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_delivery_receipts ON blog_delivery_receipts(blog_url, route_id);")
-    # 增量升级：旧表可能没有这些列
-    for col in [
-        "body_html", "body_text", "translation", "content_json", "translation_model", "image_paths_json",
-        "translation_status", "translation_error", "translation_request_id", "translation_updated_at",
-    ]:
-        try:
-            conn.execute(f"ALTER TABLE blog_posts ADD COLUMN {col} TEXT")
-        except sqlite3.OperationalError:
-            pass  # 列已存在
-    conn.commit()
+
+    # 2. 每个数据库路径仅初始化一次表结构与增量列，避免高频只读调用抢占写锁
+    with _blog_db_init_lock:
+        needs_ddl = db_key not in _blog_db_schema_ready or not BLOG_DB_PATH.exists()
+        if needs_ddl:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS blog_posts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    group_key TEXT NOT NULL,
+                    author TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    url TEXT NOT NULL UNIQUE,
+                    date TEXT,
+                    body_html TEXT,
+                    body_text TEXT,
+                    translation TEXT,
+                    content_json TEXT,
+                    translation_model TEXT,
+                    translation_status TEXT NOT NULL DEFAULT 'pending',
+                    translation_error TEXT,
+                    translation_request_id TEXT,
+                    translation_updated_at TEXT,
+                    images_json TEXT,
+                    image_paths_json TEXT,
+                    raw_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS blog_watermarks (
+                    group_key TEXT PRIMARY KEY,
+                    last_url TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_group_date ON blog_posts(group_key, date DESC);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_date ON blog_posts(date DESC);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_url ON blog_posts(url);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_author ON blog_posts(author);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_author_date ON blog_posts(author, date DESC);")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS blog_delivery_receipts (
+                    blog_url TEXT NOT NULL,
+                    route_id TEXT NOT NULL,
+                    segment TEXT NOT NULL,
+                    delivered_at REAL NOT NULL,
+                    PRIMARY KEY (blog_url, route_id, segment)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_delivery_receipts ON blog_delivery_receipts(blog_url, route_id);")
+            # 增量升级：旧表可能没有这些列
+            for col in [
+                "body_html", "body_text", "translation", "content_json", "translation_model", "image_paths_json",
+                "translation_status", "translation_error", "translation_request_id", "translation_updated_at",
+            ]:
+                try:
+                    conn.execute(f"ALTER TABLE blog_posts ADD COLUMN {col} TEXT")
+                except sqlite3.OperationalError:
+                    pass  # 列已存在
+            conn.commit()
+            _blog_db_schema_ready.add(db_key)
+
+    _blog_db_local.conn = conn
+    _blog_db_local.path = db_key
 
     if not _blog_images_healed:
         _blog_images_healed = True
