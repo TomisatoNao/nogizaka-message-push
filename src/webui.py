@@ -964,14 +964,18 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/api/proxy/test", "/api/system/proxy/test"):
             if not self._check_auth():
                 return
-            body = self._read_body_json() or {}
+            body = self._read_body_json()
+            if body is None:
+                return
             _sys_handle_proxy_test(self, body)
             return
 
         if path in ("/api/storage/clean", "/api/system/storage/clean"):
             if not self._check_auth():
                 return
-            body = self._read_body_json() or {}
+            body = self._read_body_json()
+            if body is None:
+                return
             _sys_handle_storage_clean(self, body)
             return
 
@@ -1000,7 +1004,9 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/api/test_push", "/api/system/test_push"):
             if not self._check_auth():
                 return
-            body = self._read_body_json() or {}
+            body = self._read_body_json()
+            if body is None:
+                return
             _sys_handle_test_push(self, body, _on_test_push_cb)
             return
 
@@ -1008,7 +1014,9 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._check_auth():
                 return
             action = path.rsplit("/", 1)[1]
-            body = self._read_body_json() or {}
+            body = self._read_body_json()
+            if body is None:
+                return
             _sys_handle_openid_action(self, action, body, _on_openid_cb)
             return
 
@@ -1276,7 +1284,9 @@ class _Handler(BaseHTTPRequestHandler):
             _mod_handle_archive(self, sub, self._guard, self._read_body_json)
             return
         if path in ("/api/users", "/api/auth/users"):
-            body = self._read_body_json() or {}
+            body = self._read_body_json()
+            if body is None:
+                return
             handle_users_write(self, body, "POST")
             return
         self._send_404()

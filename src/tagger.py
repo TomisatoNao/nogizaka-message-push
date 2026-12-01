@@ -265,15 +265,14 @@ async def _do_tag(member_dir: str, msg: dict, local_file: str) -> None:
         if not tags:
             return
 
-        # 写回归档（复用 archive.py 的 _merge_write）
-        from src.archive import _merge_write
-        from datetime import datetime as _dt
+        # 写回归档（复用 archive.py 的 parse_jst_datetime 与 _merge_write，严格按 JST 分月且仅更新既有记录）
+        from src.archive import _merge_write, parse_jst_datetime
 
-        utc_str = msg.get("updated_at") or msg.get("published_at", "")
+        ts_str = msg.get("published_at") or msg.get("updated_at", "")
         try:
-            dt = _dt.strptime(utc_str, "%Y-%m-%dT%H:%M:%SZ")
+            dt = parse_jst_datetime(ts_str)
         except (ValueError, TypeError):
-            log_all(f"⚠️ 打标签：无法解析时间戳 {utc_str!r}", is_debug=True)
+            log_all(f"⚠️ 打标签：无法解析时间戳 {ts_str!r}", is_debug=True)
             return
 
         delta = {
@@ -281,7 +280,7 @@ async def _do_tag(member_dir: str, msg: dict, local_file: str) -> None:
             "updated_at": msg.get("updated_at"),
             "_tags": tags,
         }
-        await _merge_write(member_dir, dt, delta)
+        await _merge_write(member_dir, dt, delta, require_existing=True)
         log_all(f"🏷️ [{member_dir}] 图片打标签完成: {tags}")
     except Exception as e:
         log_all(f"⚠️ 后台打标签异常 [{member_dir}/{local_file}]: {e}", is_debug=True)

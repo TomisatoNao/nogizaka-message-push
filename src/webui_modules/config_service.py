@@ -1069,16 +1069,49 @@ def is_masked_secret(val: Any) -> bool:
     return "****" in val or val == "****"
 
 
+def _mask_url_secrets(url: str) -> str:
+    """对 URL 中的用户名/密码及 access_token/token/key 查询参数执行脱敏。"""
+    from urllib.parse import urlencode, urlunsplit
+
+    raw = str(url or "")
+    try:
+        parsed = urlsplit(raw)
+        netloc = parsed.netloc
+        if parsed.username or parsed.password:
+            host = parsed.hostname or ""
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
+            port_part = f":{parsed.port}" if parsed.port else ""
+            netloc = f"****:****@{host}{port_part}"
+        query = parsed.query
+        if query:
+            pairs = parse_qsl(query, keep_blank_values=True)
+            masked_pairs = [
+                (k, "****" if _PREVIEW_SECRET_KEY_RE.search(k) else v)
+                for k, v in pairs
+            ]
+            query = urlencode(masked_pairs, safe="*")
+        return urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
+    except ValueError:
+        return "****"
+
+
 def redact_sensitive_config(config_dict: dict) -> dict:
     """将配置对象中的敏感密钥与 OpenID 字段脱敏返回（页面与源码均不含明文）。"""
     import copy
     redacted = copy.deepcopy(config_dict)
 
-    # 1. OneBot 密钥与媒体签名
+    # 1. OneBot 密钥、旧版含 access_token 的 napcat_api 与媒体签名
     if "napcat_api_token" in redacted and redacted["napcat_api_token"]:
         redacted["napcat_api_token"] = mask_secret_value(redacted["napcat_api_token"])
     if "napcat_media_signing_secret" in redacted and redacted["napcat_media_signing_secret"]:
         redacted["napcat_media_signing_secret"] = mask_secret_value(redacted["napcat_media_signing_secret"])
+    if isinstance(redacted.get("napcat_api"), str) and ("access_token=" in redacted["napcat_api"] or "@" in redacted["napcat_api"]):
+        redacted["napcat_api"] = _mask_url_secrets(redacted["napcat_api"])
+    for pkey in ("proxy", "http_proxy", "https_proxy"):
+        pval = redacted.get(pkey)
+        if isinstance(pval, str) and "@" in pval:
+            redacted[pkey] = _mask_url_secrets(pval)
 
     # 2. QQ 官方 Bot 的 OpenID
     bots = redacted.get("qq_official_bots")
@@ -1132,12 +1165,12 @@ def restore_sensitive_config(submitted_raw: dict, existing_raw: dict) -> dict:
     import copy
     restored = copy.deepcopy(submitted_raw)
 
-    # 1. OneBot 密钥与媒体签名
-    for key in ("napcat_api_token", "napcat_media_signing_secret"):
+    # 1. OneBot 密钥、旧版 napcat_api、代理凭据与媒体签名
+    for key in ("napcat_api_token", "napcat_media_signing_secret", "napcat_api", "proxy", "http_proxy", "https_proxy"):
         if key in restored:
             sub_val = restored[key]
             old_val = existing_raw.get(key)
-            if is_masked_secret(sub_val) and old_val:
+            if (is_masked_secret(sub_val) or (isinstance(sub_val, str) and "***" in sub_val)) and old_val:
                 restored[key] = old_val
 
     # 2. QQ 官方 Bot 的 OpenID

@@ -173,20 +173,41 @@ const MESSAGE_PAGE_SIZE = 50;
 const DAY_JUMP_BATCH_SIZE = 4;
 let loadedMessagePages = new Set();
 
-function esc(s) { const d = document.createElement("div"); d.textContent = String(s); return d.innerHTML; }
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+function safeHref(u) {
+  const s = String(u || "").trim();
+  if (!s) return "#";
+  if (/^https?:\/\//i.test(s) || (s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\"))) {
+    return s;
+  }
+  return "#";
+}
 function sanitizeHtml(htmlStr) {
   if (!htmlStr) return "";
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(htmlStr, "text/html");
-    const dangerousTags = doc.querySelectorAll("script, iframe, object, embed, base, link, form, meta");
+    const dangerousTags = doc.querySelectorAll("script, iframe, object, embed, base, link, form, meta, svg, math, style, template");
     dangerousTags.forEach(el => el.remove());
     const allElements = doc.querySelectorAll("*");
     allElements.forEach(el => {
       for (let i = el.attributes.length - 1; i >= 0; i--) {
         const attr = el.attributes[i];
         const attrName = attr.name.toLowerCase();
-        if (attrName.startsWith("on") || (attr.value && attr.value.trim().toLowerCase().startsWith("javascript:"))) {
+        const attrNorm = String(attr.value || "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+        if (
+          attrName.startsWith("on")
+          || attrName === "srcdoc"
+          || ((attrName === "href" || attrName === "src" || attrName === "xlink:href" || attrName === "formaction")
+              && /^(?:javascript|vbscript|data):/i.test(attrNorm))
+        ) {
           el.removeAttribute(attr.name);
         }
       }
@@ -2502,13 +2523,13 @@ function renderCurrentBlogContent() {
     : '';
 
   const displayTitle = (isFuriganaActive && currentBlogReaderPost._furigana_title)
-    ? currentBlogReaderPost._furigana_title
+    ? sanitizeHtml(currentBlogReaderPost._furigana_title)
     : esc(currentBlogReaderPost.title || "无题");
 
   $("brContent").innerHTML =
     '<div class="br-meta">' +
       '<div><span class="br-author">' + esc(currentBlogReaderPost.author) + '</span><span style="margin-left:12px">' + esc((currentBlogReaderPost.date || "").substring(0, 16)) + '</span></div>' +
-      '<a class="br-link" href="' + esc(currentBlogReaderPost.url) + '" target="_blank">阅读原文 ↗</a>' +
+      '<a class="br-link" href="' + esc(safeHref(currentBlogReaderPost.url)) + '" target="_blank" rel="noopener noreferrer">阅读原文 ↗</a>' +
     '</div>' +
     modelTag +
     '<h1 style="margin-top:0; font-size:24px;">' + displayTitle + '</h1>' +

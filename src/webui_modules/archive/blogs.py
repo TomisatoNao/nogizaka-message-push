@@ -874,7 +874,9 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         if handler.command != "POST":
             _send_json_resp(handler, {"ok": False, "msg": "Method not allowed"}, 405)
             return True
-        body_data = read_body_json_fn() or {}
+        body_data = read_body_json_fn()
+        if body_data is None:
+            return True
         blog_id = body_data.get("id")
         raw_html = body_data.get("html")
         raw_title = body_data.get("title")

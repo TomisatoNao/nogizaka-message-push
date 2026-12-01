@@ -10015,7 +10015,14 @@ $("btnApplyJson").addEventListener("click", () => {
 $("rawJson").addEventListener("input", updateRawJsonSyncStatus);
 
 // ── 小工具 ───────────────────────────────────────
-function esc(s) { const d = document.createElement("div"); d.textContent = String(s); return d.innerHTML; }
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 function mkBtn(text, onClick, extraCls) {
   const b = document.createElement("button");
   b.className = "btn small" + (extraCls ? " " + extraCls : "");
@@ -10479,7 +10486,8 @@ function renderSocialToolResult(data) {
       } else if (m.type === "video") {
         const vTag = document.createElement("div");
         vTag.className = "admin-social-video-link";
-        vTag.innerHTML = '🎬 视频媒体 (' + (m.url ? '<a href="' + m.url + '" target="_blank" rel="noopener">直链</a>' : '本地已下载') + ')';
+        const safeMediaUrl = (m.url && /^https?:\/\//i.test(String(m.url).trim())) ? String(m.url).trim() : "";
+        vTag.innerHTML = '🎬 视频媒体 (' + (safeMediaUrl ? '<a href="' + esc(safeMediaUrl) + '" target="_blank" rel="noopener noreferrer">直链</a>' : '本地已下载') + ')';
         mediaDiv.appendChild(vTag);
       }
     });

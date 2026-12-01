@@ -525,6 +525,9 @@ def ensure_initial_admin() -> tuple[bool, str, str]:
     return False, "", ""
 
 
+_user_mutation_lock = threading.Lock()
+
+
 def add_user(username: str, password: str, role: str) -> tuple[bool, str]:
     """新增用户。返回 (成功, 说明)。"""
     username = (username or "").strip()
@@ -534,15 +537,17 @@ def add_user(username: str, password: str, role: str) -> tuple[bool, str]:
         return False, f"角色必须是 {' / '.join(ROLES)}"
     if len(password or "") < MIN_PASSWORD_LEN:
         return False, f"密码至少 {MIN_PASSWORD_LEN} 位"
-    users = load_users()
-    if username in users:
-        return False, f"用户已存在: {username}"
-    users[username] = {
-        "role": role,
-        "password": hash_password(password),
-        "created_at": int(time.time()),
-    }
-    save_users(users)
+    pwd_hash = hash_password(password)
+    with _user_mutation_lock:
+        users = load_users()
+        if username in users:
+            return False, f"用户已存在: {username}"
+        users[username] = {
+            "role": role,
+            "password": pwd_hash,
+            "created_at": int(time.time()),
+        }
+        save_users(users)
     return True, f"已创建 {role} 用户: {username}"
 
 
@@ -550,11 +555,13 @@ def set_password(username: str, password: str) -> tuple[bool, str]:
     """重置/修改密码，并销毁该用户所有活跃会话与刷新令牌（强制全端下线）。"""
     if len(password or "") < MIN_PASSWORD_LEN:
         return False, f"密码至少 {MIN_PASSWORD_LEN} 位"
-    users = load_users()
-    if username not in users:
-        return False, f"用户不存在: {username}"
-    users[username]["password"] = hash_password(password)
-    save_users(users)
+    pwd_hash = hash_password(password)
+    with _user_mutation_lock:
+        users = load_users()
+        if username not in users:
+            return False, f"用户不存在: {username}"
+        users[username]["password"] = pwd_hash
+        save_users(users)
     destroy_user_sessions(username)
     destroy_user_refresh_tokens(username)
     return True, f"已重置密码: {username}"
@@ -567,19 +574,20 @@ def change_password(username: str, old_password: str, new_password: str) -> tupl
     """
     if not username:
         return False, "用户名不能为空"
-    users = load_users()
-    record = users.get(username)
-    if not record:
-        return False, f"用户不存在: {username}"
-    if not verify_password(old_password or "", record.get("password") or {}):
-        return False, "当前原密码不正确"
     if len(new_password or "") < MIN_PASSWORD_LEN:
         return False, f"新密码至少 {MIN_PASSWORD_LEN} 位"
     if old_password == new_password:
         return False, "新密码不能与当前原密码相同"
-
-    record["password"] = hash_password(new_password)
-    save_users(users)
+    new_hash = hash_password(new_password)
+    with _user_mutation_lock:
+        users = load_users()
+        record = users.get(username)
+        if not record:
+            return False, f"用户不存在: {username}"
+        if not verify_password(old_password or "", record.get("password") or {}):
+            return False, "当前原密码不正确"
+        record["password"] = new_hash
+        save_users(users)
     destroy_user_sessions(username)
     destroy_user_refresh_tokens(username)
     return True, "密码修改成功"
@@ -587,14 +595,15 @@ def change_password(username: str, old_password: str, new_password: str) -> tupl
 
 def delete_user(username: str) -> tuple[bool, str]:
     """删除用户，并销毁其所有活跃会话与刷新令牌。"""
-    users = load_users()
-    if username not in users:
-        return False, f"用户不存在: {username}"
-    if users[username].get("role") == "admin" and \
-            sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
-        return False, "不能删除最后一个 admin 用户（否则无人能进管理端）"
-    del users[username]
-    save_users(users)
+    with _user_mutation_lock:
+        users = load_users()
+        if username not in users:
+            return False, f"用户不存在: {username}"
+        if users[username].get("role") == "admin" and \
+                sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
+            return False, "不能删除最后一个 admin 用户（否则无人能进管理端）"
+        del users[username]
+        save_users(users)
     destroy_user_sessions(username)
     destroy_user_refresh_tokens(username)
     conn = get_auth_db()
@@ -614,14 +623,15 @@ def set_role(username: str, role: str) -> tuple[bool, str]:
     """修改用户角色，并同步更新该用户所有活跃会话与刷新令牌的角色权限。"""
     if role not in ROLES:
         return False, f"角色必须是 {' / '.join(ROLES)}"
-    users = load_users()
-    if username not in users:
-        return False, f"用户不存在: {username}"
-    if users[username].get("role") == "admin" and role != "admin" and \
-            sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
-        return False, "不能降级最后一个 admin 用户"
-    users[username]["role"] = role
-    save_users(users)
+    with _user_mutation_lock:
+        users = load_users()
+        if username not in users:
+            return False, f"用户不存在: {username}"
+        if users[username].get("role") == "admin" and role != "admin" and \
+                sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
+            return False, "不能降级最后一个 admin 用户"
+        users[username]["role"] = role
+        save_users(users)
     with _lock:
         _load_sessions_from_db()
         for s in _sessions.values():

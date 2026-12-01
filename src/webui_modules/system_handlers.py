@@ -537,11 +537,29 @@ async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
             except Exception:
                 body_json = json.loads(json_str.replace(r'\"', '"'))
 
-            # 从 cURL 中动态提取目标 URL
+            # 从 cURL 中动态提取目标 URL（严格域名白名单，防止 SSRF 打向内网或任意第三方地址）
+            from urllib.parse import urlparse as _urlparse
+
+            _ALLOWED_SIGNIN_HOSTS = (
+                "api.message.nogizaka46.com",
+                "api.message.sakurazaka46.com",
+                "api.message.hinatazaka46.com",
+                "api.service.yodel-app.com",
+            )
             url = ""
             url_m = re.search(r'(?:--url\s+["\']?|curl\s+["\']?)(https?://[^\s"\'>]+)', cleaned)
             if url_m and "signin" in url_m.group(1).lower():
-                url = url_m.group(1).strip().strip('"').strip("'")
+                candidate_url = url_m.group(1).strip().strip('"').strip("'")
+                parsed_cand = _urlparse(candidate_url)
+                cand_host = (parsed_cand.hostname or "").lower()
+                if parsed_cand.scheme == "https" and (
+                    cand_host in _ALLOWED_SIGNIN_HOSTS
+                    or cand_host.endswith(".nogizaka46.com")
+                    or cand_host.endswith(".sakurazaka46.com")
+                    or cand_host.endswith(".hinatazaka46.com")
+                    or cand_host.endswith(".yodel-app.com")
+                ):
+                    url = candidate_url
             if not url:
                 if acc_api_base:
                     url = f"{acc_api_base.rstrip('/')}/v2/signin"

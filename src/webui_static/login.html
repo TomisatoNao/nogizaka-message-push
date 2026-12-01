@@ -454,7 +454,7 @@ const $ = (id) => document.getElementById(id);
 
 function nextUrl() {
   const p = new URLSearchParams(location.search).get("next") || "/";
-  return (p.startsWith("/") && !p.startsWith("//")) ? p : "/";   // 只接受站内路径，杜绝开放重定向
+  return (p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/\\")) ? p : "/";   // 只接受站内路径，杜绝开放重定向
 }
 
 function getRedirectTarget(user) {

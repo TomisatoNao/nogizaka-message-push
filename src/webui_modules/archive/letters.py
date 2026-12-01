@@ -120,7 +120,9 @@ def handle_letters(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     if sub == "letters/favorite":
         if not guard_fn(need_admin=True):
             return True
-        body = read_body_json_fn() or {}
+        body = read_body_json_fn()
+        if body is None:
+            return True
         if not isinstance(body, dict):
             _send_json_resp(handler, {"ok": False, "errors": ["请求体必须是 JSON 对象"]}, 400)
             return True
