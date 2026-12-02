@@ -189,8 +189,22 @@ def test_test_push_normalizes_legacy_official_channel():
     assert calls == [("qq_official", "bot1|private", "hello")]
 
 
+def _read_admin_frontend_bundle() -> str:
+    static_dir = _ROOT / "src" / "webui_static"
+    parts = [
+        "index.html",
+        "admin_layout.css",
+        "admin_core.js",
+        "admin_settings.js",
+        "admin_accounts.js",
+        "admin_channels.js",
+        "admin_system.js",
+    ]
+    return "\n".join((static_dir / name).read_text(encoding="utf-8") for name in parts)
+
+
 def test_admin_frontend_config_and_dark_select_contracts():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     assert "const configLabel =" in html
     assert '"已载入 " + configLabel' in html
     assert 'opt.style.color = "#000"' not in html
@@ -217,7 +231,7 @@ def test_admin_frontend_config_and_dark_select_contracts():
 
 
 def test_monitor_schedule_frontend_contract_and_responsive_project_containers():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     for element_id in (
         "scheduleDayStart", "scheduleNightStart", "sleepStart", "sleepEnd",
         "schedulePause", "scheduleState", "msgMonitorOn", "dayMin", "dayMax",
@@ -335,7 +349,7 @@ def test_monitor_schedule_frontend_contract_and_responsive_project_containers():
 
 def test_admin_frontend_validation_contract():
     """管理页保存前应严格校验数字、区间、URL 和动态表格字段。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert "const ADMIN_NUMBER_RULES = Object.freeze({" in html
     assert "function strictAdminNumber(" in html
@@ -358,7 +372,7 @@ def test_admin_frontend_validation_contract():
 
 def test_admin_reliability_commit_and_health_contracts():
     """管理端可靠性改造的关键入口和状态反馈必须保持可发现。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     # 普通表单保存必须保留 schema 中未展示的高级字段，并以组合接口提交 Bot 凭证。
     assert "...(config.napcat_inbound || {})" in html
@@ -440,7 +454,7 @@ def test_config_commit_service_rolls_back_both_files_on_env_failure(monkeypatch,
 
 def test_admin_modules_share_grouped_responsive_layout_contract():
     """状态、账号/成员和推送通道统一使用模块/控制/数据/操作层级。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     for section_id in ("tab-status", "tab-monitors", "tab-channels"):
         start = html.index(f'id="{section_id}"')
@@ -494,7 +508,7 @@ def test_admin_modules_share_grouped_responsive_layout_contract():
 
 def test_napcat_endpoint_fields_share_aligned_responsive_group():
     """OneBot 文案中立，历史 ID 与响应式端点布局保持兼容。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert 'class="napcat-endpoint-grid"' in html
     assert "napcat-endpoint-note" in html
@@ -514,7 +528,7 @@ def test_napcat_endpoint_fields_share_aligned_responsive_group():
 
 def test_napcat_advanced_entry_and_dialog_layout_are_single_and_compact():
     """高级入口只保留一个，弹窗采用固定头尾与紧凑响应式表单布局。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert html.count('id="btnNapcatAdvanced"') == 1
     assert "btnNapcatAdvancedQuick" not in html
@@ -536,7 +550,7 @@ def test_napcat_advanced_entry_and_dialog_layout_are_single_and_compact():
 
 def test_secret_dialog_only_shows_smart_parse_for_account_credentials():
     """CPA/NapCat 独立密钥弹窗不得混入账号 signin/Cookie 教程。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert "const showSmartParse = Boolean((opts || {}).showSmartParse);" in html
     assert '$("secretSmartBox").hidden = !showSmartParse;' in html
@@ -545,7 +559,7 @@ def test_secret_dialog_only_shows_smart_parse_for_account_credentials():
 
 def test_table_action_cells_keep_table_column_alignment():
     """表格操作单元格不能继承对话框 .actions 的 flex 布局。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert ".admin-table-actions-cell { display: table-cell;" in html
     assert 'class="admin-history-table"' in html
@@ -557,7 +571,7 @@ def test_table_action_cells_keep_table_column_alignment():
 
 def test_admin_stage6_user_system_advanced_layout_contract():
     """用户、系统、高级和社媒工具页共享模块层级且静态布局不依赖内联样式。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     assert 'class="admin-summary-grid admin-summary-grid--status"' in html
     assert 'class="admin-summary-value admin-summary-state admin-status-badge muted"' in html
@@ -1228,7 +1242,7 @@ def test_archive_message_copy_supports_insecure_context_fallback():
 
 def test_admin_password_reset_dialog_uses_contextual_save_label():
     """管理员重置密码不能复用凭证握手按钮文案。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     assert 'id="secretSave"' in html
     assert 'const isPasswordAction = secretCtx.userAction && secretCtx.userAction.action === "passwd";' in html
     assert '$("secretSave").textContent = isPasswordAction ? "确认修改" : "🔐 保存并自动握手";' in html
@@ -1486,7 +1500,7 @@ def test_mobile_header_2row_layout_and_actions_guard():
 
 
 def test_admin_mobile_member_and_openid_layout_guards_are_present():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     # 各尺寸均保留稳定列宽；手机端与账号池一样由表格容器负责横向滚动。
     assert '<table class="member-table">' in html
@@ -1548,7 +1562,7 @@ def test_admin_mobile_member_and_openid_layout_guards_are_present():
 
 def test_member_picker_uses_step_layout_and_shared_result_components():
     """成员拉取弹窗应以步骤卡片表达选择流程，并将结果项交给统一 CSS 管理。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     dialog_start = html.index('<dialog id="memberPickDialog"')
     dialog_end = html.index("</dialog>", dialog_start)
@@ -1588,7 +1602,7 @@ def test_member_picker_uses_step_layout_and_shared_result_components():
 
 
 def test_admin_restart_and_reload_controls_relocated():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     theme = (_ROOT / "src" / "webui_static" / "theme.css").read_text(encoding="utf-8")
 
     # 顶栏 Actions 不再堆砌管理业务按钮，仅保留主题、用户和消息归档
@@ -1662,7 +1676,7 @@ def test_proxy_test_response_matches_webui_contract(monkeypatch):
 
 
 def test_proxy_test_frontend_has_legacy_field_fallbacks():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     assert "r.name ?? r.target" in html
     assert "r.status_code ?? r.status" in html
 
@@ -1707,7 +1721,7 @@ def test_subscription_sync_reports_partial_failure(monkeypatch):
 
 
 def test_admin_log_view_controls_and_selection_guards():
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     assert 'id="btnPauseLog"' in html
     assert 'id="btnCopyLog"' in html
     assert "hasLogSelection" in html
@@ -1854,7 +1868,7 @@ def test_blog_reader_scroll_preservation_contract():
 
 def test_napcat_ai_and_inbound_webui_contract():
     """验证 NapCat 入站群消息解析、AI 拟人群聊与卡片定制在 WebUI 静态契约中的完整性。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
 
     # 1. 关键 UI DOM 元素唯一性
     for element_id in (
@@ -1920,7 +1934,7 @@ def test_napcat_ai_and_inbound_webui_contract():
 
 def test_users_archive_public_toggle_and_savebar_visibility_contract():
     """用户页「游客免登录」开关必须可弹出底部保存条，且纯筛选控件不误触发脏标记。"""
-    html = (_ROOT / "src" / "webui_static" / "index.html").read_text(encoding="utf-8")
+    html = _read_admin_frontend_bundle()
     assert 'id="authArchivePublic"' in html
     assert "config.auth.archive_public = isPublic;" in html
     # 不再按 status/users/tasks 强行 display:none 屏蔽保存条

@@ -188,25 +188,25 @@ def test_health_snapshot_exposes_startup_state():
 
 
 def test_status_page_exposes_startup_state():
-    html = (Path(__file__).resolve().parent.parent / "src" / "webui_static" / "index.html").read_text(
-        encoding="utf-8"
-    )
+    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    settings_js = (static_dir / "admin_settings.js").read_text(encoding="utf-8")
     assert 'id="stStartup"' in html
-    assert 'startup.state' in html
+    assert 'startup.state' in settings_js
 
 
 def test_status_page_exposes_separate_napcat_readiness_states():
-    html = (Path(__file__).resolve().parent.parent / "src" / "webui_static" / "index.html").read_text(
-        encoding="utf-8"
-    )
+    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    settings_js = (static_dir / "admin_settings.js").read_text(encoding="utf-8")
     assert 'id="stNapcatHealth"' in html
-    assert "api_reachable" in html
-    assert "napcat_send" in html
+    assert "api_reachable" in settings_js
+    assert "napcat_send" in settings_js
     assert 'id="napcatSendTimeout"' in html
     assert 'id="stDeliveryBacklog"' in html
-    assert "delivery_backlog" in html
+    assert "delivery_backlog" in settings_js
     assert 'id="btnCopyDeliveryDiag"' in html
-    assert "buildDeliveryDiagnosticSummary" in html
+    assert "buildDeliveryDiagnosticSummary" in settings_js
 
 
 def test_initial_admin_banner_is_emitted_once():

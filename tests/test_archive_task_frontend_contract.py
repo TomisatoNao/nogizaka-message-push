@@ -7,6 +7,10 @@ STATIC = ROOT / "src" / "webui_static"
 
 def test_admin_task_center_resumes_persisted_tasks_after_page_reload():
     page = (STATIC / "index.html").read_text(encoding="utf-8")
+    admin_js = "\n".join(
+        (STATIC / name).read_text(encoding="utf-8")
+        for name in ("admin_core.js", "admin_system.js")
+    )
     script = (STATIC / "admin_tasks.js").read_text(encoding="utf-8")
 
     # The admin tab and panel remain addressable after reload, and the page loads
@@ -14,14 +18,14 @@ def test_admin_task_center_resumes_persisted_tasks_after_page_reload():
     assert 'id="tabTasks"' in page and 'data-tab="tasks"' in page
     assert 'id="tab-tasks"' in page
     assert page.count('/static/admin_tasks.js?v=20261031_4') == 1
-    assert '"tasks"' in page[page.index("const validTabs") : page.index("const validTabs") + 180]
+    assert '"tasks"' in admin_js[admin_js.index("const validTabs") : admin_js.index("const validTabs") + 180]
 
     # Auth controls the entry point, while the task controller waits for the
     # auth-ready event before enabling requests.
-    assert 'if ($("tabTasks")) $("tabTasks").hidden = !isAdmin;' in page
-    assert 'if ($("tab-tasks")) $("tab-tasks").hidden = !isAdmin;' in page
+    assert 'if ($("tabTasks")) $("tabTasks").hidden = !isAdmin;' in admin_js
+    assert 'if ($("tab-tasks")) $("tab-tasks").hidden = !isAdmin;' in admin_js
     assert 'window.addEventListener("webadminauthready", initializeForRole' in script
-    assert 'window.syncArchiveTaskPolling?.(targetTab === "tasks")' in page
+    assert 'window.syncArchiveTaskPolling?.(targetTab === "tasks")' in admin_js
 
     # Re-entering the task tab, page restore, or becoming visible reloads the
     # server-backed list with no-store caching; the rendered card shows status,
@@ -58,7 +62,7 @@ def test_admin_message_backfill_dialog_member_picker_contract():
     assert 'class="bm-member-selection-summary"' in page
     assert 'id="btnArchiveMsgSelectAll"' in page
     assert 'id="btnArchiveMsgClear"' in page
-    assert "window.config = data.config;" in page
+    assert "window.config = data.config;" in (STATIC / "admin_core.js").read_text(encoding="utf-8")
 
     # Contract 2: theme.css provides shared token for member selection summary
     assert ".bm-member-selection-summary" in theme

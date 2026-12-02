@@ -7,18 +7,27 @@
 from pathlib import Path
 
 
-HTML_PATH = Path(__file__).resolve().parents[1] / "src" / "webui_static" / "index.html"
+STATIC_DIR = Path(__file__).resolve().parents[1] / "src" / "webui_static"
+HTML_PATH = STATIC_DIR / "index.html"
+CHANNELS_JS_PATH = STATIC_DIR / "admin_channels.js"
+
+
+def _read_admin_bundle() -> str:
+    return "\n".join(
+        (STATIC_DIR / name).read_text(encoding="utf-8")
+        for name in ("index.html", "admin_settings.js", "admin_channels.js")
+    )
 
 
 def test_subscription_summary_has_a_distinct_paused_state():
-    html = HTML_PATH.read_text(encoding="utf-8")
+    html = _read_admin_bundle()
     assert 'class="sub-filter-tag paused">已暂停</span>' in html
     assert "enabledSubscriptions(item)" in html
     assert "未设置过滤（接收全部）" in html
 
 
 def test_subscription_dialog_explains_empty_filters_and_direct_delivery():
-    html = HTML_PATH.read_text(encoding="utf-8")
+    html = _read_admin_bundle()
     assert "官方博客团体过滤（留空 = 全部团体）" in html
     assert "手动指定目标会直达所选通道，不读取该通道的订阅类型和白名单过滤规则" in html
     assert "测试推送直达目标，不读取该目标的订阅过滤规则" in html
@@ -26,7 +35,7 @@ def test_subscription_dialog_explains_empty_filters_and_direct_delivery():
 
 def test_subscription_ui_defaults_match_backend_compatibility_defaults():
     """缺字段的旧配置继续使用兼容默认值，避免历史路由被静默改动。"""
-    html = HTML_PATH.read_text(encoding="utf-8")
+    html = _read_admin_bundle()
     definition_lines = {
         line.strip()
         for line in html.splitlines()
@@ -50,7 +59,7 @@ def test_subscription_ui_defaults_match_backend_compatibility_defaults():
 
 def test_new_channel_targets_start_with_incremental_zero_subscriptions():
     """新建的 QQ/NapCat/TG 目标显式关闭全部订阅，按需增量勾选。"""
-    html = HTML_PATH.read_text(encoding="utf-8")
+    html = _read_admin_bundle()
 
     defaults_start = html.index("const INCREMENTAL_SUBSCRIPTION_DEFAULTS")
     defaults_end = html.index("function createIncrementalSubscriptionDefaults", defaults_start)

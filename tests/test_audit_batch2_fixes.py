@@ -78,17 +78,20 @@ def test_p1_s4_redact_and_restore_legacy_napcat_api_and_proxy_credentials():
 def test_p1_s1_and_p2_6_frontend_xss_and_open_redirect_guards():
     root = Path(__file__).resolve().parent.parent / "src" / "webui_static"
     archive_js = (root / "archive.js").read_text(encoding="utf-8")
-    index_html = (root / "index.html").read_text(encoding="utf-8")
+    admin_js = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in ("admin_core.js", "admin_settings.js", "admin_accounts.js", "admin_channels.js", "admin_system.js")
+    )
     login_html = (root / "login.html").read_text(encoding="utf-8")
 
     # esc() 必须同时转义双引号和单引号
     assert '.replace(/"/g, "&quot;")' in archive_js
     assert ".replace(/'/g, \"&#39;\")" in archive_js
-    assert '.replace(/"/g, "&quot;")' in index_html
-    assert ".replace(/'/g, \"&#39;\")" in index_html
+    assert '.replace(/"/g, "&quot;")' in admin_js
+    assert ".replace(/'/g, \"&#39;\")" in admin_js
     # 振假名标题走 sanitizeHtml，社媒直链走 https? 校验 + esc()
     assert "sanitizeHtml(currentBlogReaderPost._furigana_title)" in archive_js
-    assert "safeMediaUrl" in index_html
+    assert "safeMediaUrl" in admin_js
     # 登录页拦截 /\evil.com 开放重定向
     assert '!p.startsWith("/\\\\")' in login_html
 
