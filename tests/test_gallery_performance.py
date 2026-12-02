@@ -123,7 +123,7 @@ def test_gallery_selection_starts_unfiltered_photos_before_metadata():
     node = shutil.which('node')
     if not node:
         pytest.skip('Node.js is required for JS scheduling regression')
-    js = (Path(__file__).parents[1] / 'src/webui_static/archive.js').read_text(encoding='utf-8')
+    js = (Path(__file__).parents[1] / 'src/webui_static/archive_letters_gallery.js').read_text(encoding='utf-8')
     fn = js[js.index('async function selectGalleryMember'):js.index('function getGalleryGridCols')]
     script = r'''
 const vm = require('node:vm');

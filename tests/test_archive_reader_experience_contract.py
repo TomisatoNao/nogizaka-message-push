@@ -165,7 +165,7 @@ def test_logout_invalidates_an_in_flight_archive_auth_refresh():
     if not node:
         pytest.skip("Node.js is unavailable for the auth refresh race simulation")
 
-    source = (STATIC / "archive.js").read_text(encoding="utf-8")
+    source = _read_archive_js_bundle()
     start = source.index("let _authInitPromise = null;")
     end = source.index("async function initAuth({ refresh = false } = {})", start)
     helpers = source[start:end]
@@ -219,7 +219,7 @@ def test_logout_clears_scoped_state_before_pending_logout_fetch_resolves():
     if not node:
         pytest.skip("Node.js is unavailable for the pending logout simulation")
 
-    source = (STATIC / "archive.js").read_text(encoding="utf-8")
+    source = _read_archive_js_bundle()
     clear_start = source.index("function clearArchiveBrowserStateForLogout(")
     clear_end = source.index("// 旧版缓存没有身份范围", clear_start)
     clear_state = source[clear_start:clear_end]
@@ -345,7 +345,7 @@ def test_failed_logout_revalidates_identity_without_reusing_previous_user_scope(
     if not node:
         pytest.skip("Node.js is unavailable for the failed logout revalidation simulation")
 
-    source = (STATIC / "archive.js").read_text(encoding="utf-8")
+    source = _read_archive_js_bundle()
     auth_start = source.index("let _authInitPromise = null;")
     auth_end = source.index("\ninitAuth();", auth_start)
     auth_code = source[auth_start:auth_end]
@@ -518,7 +518,7 @@ def test_archive_storage_initializers_survive_unavailable_or_throwing_storage():
     if not node:
         pytest.skip("Node.js is unavailable for the storage fallback simulation")
 
-    source = (STATIC / "archive.js").read_text(encoding="utf-8")
+    source = _read_archive_js_bundle()
     helper = source[source.index("function archiveStorage(name)") : source.index("function setArchiveCacheIdentity")]
     initializers = "\n".join(
         line for line in source.splitlines()
