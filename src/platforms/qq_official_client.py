@@ -13,12 +13,17 @@ from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
 from src.platforms.qq_official_media import (
     _MEDIA_FILE_TYPES,
+    _compress_image_if_needed,
+    _compress_video_if_needed,
     compress_media_deduped,
     _resolve_media_type,
     _safe_media_filename,
     _transcode_audio_to_silk,
 )
 from src.utils import RateLimiter
+
+_DEFAULT_COMPRESS_IMAGE = _compress_image_if_needed
+_DEFAULT_COMPRESS_VIDEO = _compress_video_if_needed
 
 
 # QQ 官方 Bot 的简单 ``file_data`` 接口限制的是整个 JSON 请求体，
@@ -541,8 +546,16 @@ class QQOfficialClient:
 
             compressed = content
             if media_type in {"image", "video"}:
+                custom_fn = None
+                if media_type == "image" and _compress_image_if_needed is not _DEFAULT_COMPRESS_IMAGE:
+                    custom_fn = _compress_image_if_needed
+                elif media_type == "video" and _compress_video_if_needed is not _DEFAULT_COMPRESS_VIDEO:
+                    custom_fn = _compress_video_if_needed
                 compressed = await compress_media_deduped(
-                    media_type, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES
+                    media_type,
+                    content,
+                    max_bytes=_DIRECT_FILE_DATA_MAX_BYTES,
+                    compress_fn=custom_fn,
                 )
             if len(compressed) < size_bytes:
                 log_all(

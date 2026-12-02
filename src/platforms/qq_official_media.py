@@ -357,6 +357,8 @@ async def compress_media_deduped(
     media_type: str,
     content: bytes,
     max_bytes: int,
+    *,
+    compress_fn=None,
 ) -> bytes:
     """进程内全局去重 + 串行化（并发上限 1）的大媒体压缩兜底入口。
 
@@ -382,9 +384,13 @@ async def compress_media_deduped(
                 _COMPRESS_CACHE.move_to_end(cache_key)
                 return cached
         async with sem:
-            if media_type == "image":
-                return await asyncio.to_thread(_compress_image_if_needed, content, max_bytes=max_bytes)
-            return await asyncio.to_thread(_compress_video_if_needed, content, max_bytes=max_bytes)
+            fn = compress_fn
+            if fn is None:
+                fn = _compress_image_if_needed if media_type == "image" else _compress_video_if_needed
+            result = await asyncio.to_thread(fn, content, max_bytes=max_bytes)
+            if isinstance(result, (bytes, bytearray)) and len(result) < len(content):
+                _cache_compressed_media(cache_key, bytes(result))
+            return result
 
 
 def _compress_image_if_needed(content: bytes, max_bytes: int = int(2.8 * 1024 * 1024)) -> bytes:
