@@ -1,41 +1,59 @@
 # ============================================================
-# archive.py — 消息归档：按 成员/年/月 落地 messages.json 与媒体文件
-# ============================================================
-# 目录布局（借鉴 nogizaka-message-archive，修正其反斜杠路径问题）：
-#   {ARCHIVE_DIR}/{成员名}/{YYYY}/{MM}/
-#       messages.json     # 该月全部消息（含 _translation / _local_file 附加字段）
-#       images/ videos/ audio/ others/
-# 媒体文件名: {YYYYMMDD_HHMMSS}_{消息id}{ext}（UTC updated_at）
-#
-# 写入语义：
-#   - 幂等合并：按消息 id 合并进当月 JSON，按 updated_at 排序，原子写
-#   - 两段式：先落 JSON（保住消息本体），再下载媒体回填 _local_file
-#     —— 进程中途退出最多丢媒体文件，不丢消息；失败标记 _download_failed
-#     供回填工具重试
-#   - 所有相对路径使用正斜杠（跨平台，网页端直接可用）
+# archive.py — 消息归档门面（SQLite 索引、月文件合并与消息归档）
 # ============================================================
 from __future__ import annotations
 
 import asyncio
-from contextlib import ExitStack, contextmanager
-import hashlib
+from datetime import datetime
 import json
 import os
 import re
 import sqlite3
-import stat
-import tempfile
 import threading
-import uuid
-from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import httpx
-import portalocker
 
 import src.config.config as cfg
 from src.logger import log_all
 from src.async_utils import cancel_tasks_bounded, gather_cancel_safe
+from src.archive_modules import (  # noqa: F401
+    ArchiveDataError,
+    ArchiveIndexSyncError,
+    ArchiveWriteError,
+    ArchiveWriteLockTimeout,
+    _EXT_MAP,
+    _archive_letters_by_id,
+    _atomic_write_bytes,
+    _atomic_write_json,
+    _download_media,
+    _fsync_directory,
+    _guess_extension,
+    _is_complete_letter_jpeg,
+    _is_complete_letter_jpeg_bytes,
+    _load_month_for_write,
+    _locked_file,
+    _locked_months,
+    _media_headers_for_message,
+    _media_subdir,
+    _member_letters_dir,
+    _member_root,
+    _mkdir_durable,
+    _month_dir,
+    _month_lock_path,
+    _parse_utc,
+    _sniff_content_type,
+    archive_letters_batch,
+    archive_root,
+    archive_single_letter,
+    extract_upload_time,
+    find_media_bytes_by_url,
+    infer_member_group,
+    member_dir_name,
+    parse_jst_datetime,
+    realign_archive_timezones,
+    resolve_local_media_path,
+)
 from src.archive_query import (
     _day_cache,
     _jst_date,
@@ -101,22 +119,6 @@ __all__ = [
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _FILENAME_ILLEGAL = re.compile(r'[<>:"/\\|?*]')
 
-_EXT_MAP = {
-
-    "image/jpeg":      ".jpg",
-    "image/png":       ".png",
-    "image/gif":       ".gif",
-    "image/webp":      ".webp",
-    "video/mp4":       ".mp4",
-    "video/quicktime": ".mov",
-    "audio/mp4":       ".m4a",
-    "audio/mpeg":      ".mp3",
-    "audio/ogg":       ".ogg",
-    "audio/webm":      ".webm",
-    "audio/x-m4a":     ".m4a",
-    "audio/aac":       ".aac",
-}
-
 _MEDIA_TYPES = {"image", "picture", "video", "voice"}
 
 # ---- 模块级状态 ----
@@ -129,25 +131,7 @@ _sqlite_conn: sqlite3.Connection | None = None
 _schema_initialized: bool = False
 _schema_lock = threading.Lock()
 _has_fts5: bool = False
-# 归档 JSON 中的自定义标签由管理端直接编辑。索引版本用于在升级后只做一次
-# 全量重建，补齐旧版本已经保存到 JSON、但尚未写入 SQLite/FTS 的标签。
 _MESSAGE_INDEX_VERSION = 3
-
-
-class ArchiveWriteError(RuntimeError):
-    """归档月文件或对应索引无法安全更新。"""
-
-
-class ArchiveWriteLockTimeout(ArchiveWriteError):
-    """等待归档月锁超时，可在稍后重试。"""
-
-
-class ArchiveIndexSyncError(ArchiveWriteError):
-    """JSON 已保存，但 SQLite 搜索索引尚未同步。"""
-
-
-class ArchiveDataError(ArchiveWriteError):
-    """归档月 JSON 不可读取或结构不符合预期。"""
 
 
 def get_db_path() -> Path:
@@ -430,33 +414,6 @@ def _messages_index_dirty_path() -> Path:
     return archive_root() / ".messages-index-dirty"
 
 
-def _fsync_directory(path: Path) -> None:
-    """Persist directory entry changes on POSIX filesystems such as the NAS Btrfs volume."""
-    if os.name == "nt":
-        return
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _mkdir_durable(path: Path) -> None:
-    """Create missing directories and persist their entries up to the existing parent."""
-    missing: list[Path] = []
-    cursor = path
-    while not cursor.exists():
-        missing.append(cursor)
-        if cursor.parent == cursor:
-            break
-        cursor = cursor.parent
-    path.mkdir(parents=True, exist_ok=True)
-    if missing and os.name != "nt":
-        for directory in missing:
-            _fsync_directory(directory)
-        _fsync_directory(cursor)
-
-
 def _mark_messages_index_dirty() -> bool:
     marker = _messages_index_dirty_path()
     try:
@@ -486,44 +443,6 @@ def _clear_messages_index_dirty() -> bool:
 
 def _messages_index_lock_path() -> Path:
     return archive_root() / ".locks" / "messages-index.lock"
-
-
-@contextmanager
-def _locked_file(path: Path, *, timeout: float = 15):
-    """Acquire a persistent cross-process lock without masking body errors."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock = portalocker.Lock(
-        path,
-        mode="a",
-        timeout=timeout,
-        check_interval=0.05,
-        flags=portalocker.LockFlags.EXCLUSIVE | portalocker.LockFlags.NON_BLOCKING,
-    )
-    try:
-        lock.acquire()
-    except portalocker.exceptions.AlreadyLocked as exc:
-        raise ArchiveWriteLockTimeout(f"等待归档锁超时: {path.name}") from exc
-    except portalocker.exceptions.LockException as exc:
-        raise ArchiveWriteError(f"归档文件锁不可用: {type(exc).__name__}") from exc
-    except OSError as exc:
-        raise ArchiveWriteError(f"归档文件锁不可用: {type(exc).__name__}") from exc
-    try:
-        yield
-    finally:
-        lock.release()
-
-
-@contextmanager
-def _locked_months(m_name: str, months: set[tuple[int, int]]):
-    """Acquire month locks in stable path order; callers hold the index lock first."""
-    paths = sorted(
-        {_month_lock_path(m_name, year, month) for year, month in months},
-        key=lambda path: str(path),
-    )
-    with ExitStack() as stack:
-        for path in paths:
-            stack.enter_context(_locked_file(path))
-        yield
 
 
 def _save_msgs_to_sqlite(member_name: str, year: int, month: int, msgs: list[dict]) -> bool:
@@ -751,117 +670,6 @@ def rebind_client(client: httpx.AsyncClient) -> None:
     _media_client = client
 
 
-
-# ──────────────────────────────────────────────
-# 路径工具
-# ──────────────────────────────────────────────
-def member_dir_name(m_name: str) -> str:
-    """返回成员在归档根目录下的子文件夹名。
-
-    1. 智能复用：优先匹配磁盘上已存在的归档目录（忽略全半角空格与下划线差异），
-       防止修改成员显示名（如 '冨里奈央' 变为 '冨里 奈央'）时导致归档数据分叉。
-    2. 新建目录：默认去除空格生成紧凑规范的目录名。
-    """
-    root = archive_root()
-    norm = _FILENAME_ILLEGAL.sub("", m_name.replace(" ", "").replace("　", "").replace("_", ""))
-    if root.is_dir():
-        for d in root.iterdir():
-            if d.is_dir():
-                d_norm = _FILENAME_ILLEGAL.sub("", d.name.replace(" ", "").replace("　", "").replace("_", ""))
-                if d_norm == norm:
-                    return d.name
-    return _FILENAME_ILLEGAL.sub("_", m_name.replace(" ", "_").replace("　", "_"))
-
-
-def archive_root() -> Path:
-    return Path(cfg.ARCHIVE_DIR)
-
-
-def _member_root(m_name: str) -> Path:
-    return archive_root() / member_dir_name(m_name)
-
-
-def _month_dir(m_name: str, dt: datetime) -> Path:
-    return _member_root(m_name) / f"{dt.year:04d}" / f"{dt.month:02d}"
-
-
-JST_TZ = timezone(timedelta(hours=9))
-
-
-def parse_jst_datetime(ts_str: str) -> datetime:
-    """将时间戳统一解析为日本标准时间 (JST, UTC+9) 的 datetime 对象。"""
-    if not ts_str:
-        raise ValueError("Empty timestamp string")
-    s = str(ts_str).strip()
-    if s.endswith("Z"):
-        dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return dt.astimezone(JST_TZ)
-    if "+" in s or (s.count("-") >= 3 and "T" in s):
-        dt = datetime.fromisoformat(s)
-        return dt.astimezone(JST_TZ)
-    s_iso = s.replace(" ", "T")
-    try:
-        dt = datetime.fromisoformat(s_iso).replace(tzinfo=timezone.utc)
-        return dt.astimezone(JST_TZ)
-    except Exception:
-        dt = datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        return dt.astimezone(JST_TZ)
-
-
-def _parse_utc(utc_str: str) -> datetime:
-    """兼容旧接口：返回 JST 归档时间的 datetime。"""
-    return parse_jst_datetime(utc_str)
-
-
-def _media_subdir(msg_type: str) -> str:
-    if msg_type in ("image", "picture"):
-        return "images"
-    if msg_type == "video":
-        return "videos"
-    if msg_type == "voice":
-        return "audio"
-    return "others"
-
-
-def _guess_extension(url: str, content_type: str | None) -> str:
-    if content_type:
-        ct = content_type.split(";")[0].strip().lower()
-        if ct in _EXT_MAP:
-            return _EXT_MAP[ct]
-    url_path = url.split("?")[0]
-    ext = os.path.splitext(url_path)[1]
-    if ext and len(ext) <= 5 and ext.isascii():
-        return ext.lower()
-    return ".bin"
-
-
-def _sniff_content_type(path: Path, declared_type: str = "") -> str | None:
-    """魔数嗅探：voice/video 的 URL 后缀经常是骗人的。
-
-    M4A 与 MP4 共用 ``ftyp`` 容器头，消息业务类型在此处比容器头更可靠；
-    明确声明为 voice/audio 时返回 ``audio/mp4``，避免归档把语音再次保存成
-    ``.mp4``。
-    """
-    try:
-        header = path.open("rb").read(12)
-    except OSError:
-        return None
-    if header[4:8] == b"ftyp":
-        if declared_type in {"voice", "audio", "record"}:
-            return "audio/mp4"
-        return "video/mp4"
-    if header[:3] == b"ID3" or header[:2] == b"\xff\xfb":
-        return "audio/mpeg"
-    if header[:4] == b"RIFF":
-        return "audio/wav"
-    if header[:4] == b"OggS":
-        return "audio/ogg"
-    return None
-
-
-# ──────────────────────────────────────────────
-# 月度 JSON 读写（幂等合并 + 原子写）
-# ──────────────────────────────────────────────
 def load_month(m_name: str, year: int, month: int) -> list[dict]:
     json_path = _member_root(m_name) / f"{year:04d}" / f"{month:02d}" / "messages.json"
     if not json_path.exists():
@@ -965,115 +773,6 @@ def load_messages_by_ids(m_name: str | None, message_ids: list[str] | set[str] |
     return records
 
 
-def _month_lock_path(m_name: str, year: int, month: int) -> Path:
-    """Return a stable sidecar path shared by every writer of one archive month."""
-    root = archive_root()
-    key = f"{member_dir_name(m_name)}\0{year:04d}\0{month:02d}"
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    return root / ".locks" / f"{digest}.lock"
-
-
-def _load_month_for_write(m_name: str, year: int, month: int) -> tuple[Path, list[dict]]:
-    """Read a month without treating corruption or I/O errors as an empty archive."""
-    member_root = _member_root(m_name)
-    candidates = [
-        member_root / f"{year:04d}" / f"{month:02d}" / "messages.json",
-        member_root / f"{year:04d}" / str(month) / "messages.json",
-    ]
-    for json_path in dict.fromkeys(candidates):
-        try:
-            with json_path.open("r", encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise ArchiveDataError(f"无法安全读取归档文件 {json_path}: {type(exc).__name__}") from exc
-        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
-            raise ArchiveDataError(f"归档文件结构无效，拒绝覆盖: {json_path}")
-        return json_path, data
-    return candidates[0], []
-
-
-def _atomic_write_json(json_path: Path, data: list[dict]) -> None:
-    """Write JSON through a unique same-directory file, then atomically replace."""
-    _mkdir_durable(json_path.parent)
-    try:
-        mode = stat.S_IMODE(json_path.stat().st_mode)
-    except FileNotFoundError:
-        mode = 0o644
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{json_path.name}.", suffix=".tmp", dir=json_path.parent
-    )
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, json_path)
-        _fsync_directory(json_path.parent)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-
-
-def _atomic_write_bytes(path: Path, data: bytes) -> None:
-    """Write media through a same-directory temporary file and atomic replace."""
-    _mkdir_durable(path.parent)
-    try:
-        mode = stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        mode = 0o644
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, path)
-        _fsync_directory(path.parent)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-
-
-def _is_complete_letter_jpeg(path: Path) -> bool:
-    """Reject the truncated JPEGs left by pre-atomic letter downloads."""
-    try:
-        if path.stat().st_size < 4:
-            return False
-        with path.open("rb") as f:
-            if f.read(2) != b"\xff\xd8":
-                return False
-            f.seek(-2, os.SEEK_END)
-            return f.read(2) == b"\xff\xd9"
-    except OSError:
-        return False
-
-
-def _is_complete_letter_jpeg_bytes(data: bytes) -> bool:
-    """Check JPEG start/end markers before accepting an official letter card."""
-    return len(data) >= 4 and data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9")
-
-
-def _archive_letters_by_id(letters: list[dict]) -> dict[str, dict]:
-    """Index letter records by ID while keeping JSON-only legacy metadata."""
-    result: dict[str, dict] = {}
-    for item in letters:
-        if isinstance(item, dict) and item.get("id") is not None:
-            result[str(item["id"])] = dict(item)
-    return result
-
-
 def _merge_month_records(
     m_name: str,
     year: int,
@@ -1139,263 +838,6 @@ async def _merge_write(m_name: str, dt: datetime, record: dict) -> None:
     await asyncio.to_thread(_merge_month_records, m_name, dt.year, dt.month, [record])
 
 
-
-
-# ──────────────────────────────────────────────
-# ──────────────────────────────────────────────
-# 媒体下载与复用
-# ──────────────────────────────────────────────
-def find_media_bytes_by_url(m_name: str, file_url: str) -> bytes | None:
-    """根据成员名与媒体 URL 查找本地已有归档文件，返回字节内容。用于多通道直接复用已下载媒体。"""
-    if not m_name or not file_url:
-        return None
-    root = _member_root(m_name)
-    if not root.exists():
-        return None
-
-    # 从 URL 提取 msg_id（例如 /172506-20260827-1122 -> 172506）
-    m_match = re.search(r'/(\d+)[-_]', file_url)
-    msg_id = m_match.group(1) if m_match else ""
-    if not msg_id:
-        id_match = re.search(r'/(\d{4,})', file_url)
-        msg_id = id_match.group(1) if id_match else ""
-
-    # 优先从 SQLite 索引中直接根据 msg_id 查询本地已落盘文件相对路径（O(1) 秒级定位）
-    if msg_id:
-        conn = init_db()
-        if conn:
-            try:
-                m_dir = member_dir_name(m_name)
-                cur = conn.cursor()
-                cur.execute("SELECT local_file FROM messages WHERE member_dir = ? AND id = ?;", (m_dir, msg_id))
-                row = cur.fetchone()
-                if row and row[0]:
-                    p = root / row[0]
-                    if p.exists() and p.stat().st_size > 0:
-                        return p.read_bytes()
-            except Exception:  # nosec B110
-                pass
-
-    # 降级：按 URL 中的日期定位年月目录（如 20260827 -> 2026/08）
-    d_match = re.search(r'[-_](\d{4})(\d{2})\d{2}', file_url)
-    target_dirs = []
-    if d_match:
-        year_str, month_str = d_match.group(1), d_match.group(2)
-        m_dir = root / year_str / month_str
-        if m_dir.exists():
-            target_dirs.append(m_dir)
-        m_dir2 = root / (year_str + month_str)
-        if m_dir2.exists():
-            target_dirs.append(m_dir2)
-
-    if not target_dirs:
-        try:
-            for y_dir in root.iterdir():
-                if y_dir.is_dir():
-                    for m_sub in y_dir.iterdir():
-                        if m_sub.is_dir():
-                            target_dirs.append(m_sub)
-                    target_dirs.append(y_dir)
-        except OSError:
-            return None
-
-    for m_dir in target_dirs:
-        for sub in ("images", "videos", "audio", "others", "voice", "other"):
-            sub_dir = m_dir / sub
-            if not sub_dir.exists():
-                continue
-            try:
-                for f in os.listdir(sub_dir):
-                    if f.endswith(".tmp"):
-                        continue
-                    if msg_id and (f"_{msg_id}." in f or f"_{msg_id}_" in f or f.startswith(f"{msg_id}_") or f.endswith(f"_{msg_id}")):
-                        p = sub_dir / f
-                        if p.stat().st_size > 0:
-                            return p.read_bytes()
-            except OSError:
-                pass
-    return None
-
-
-def _media_headers_for_message(m_name: str, msg: dict) -> dict[str, str] | None:
-    """Resolve account authentication for a private source media URL."""
-    try:
-        from src.config.credentials import get_source_headers_for_account
-
-        account_id = msg.get("account_id", "")
-        group_type = msg.get("group_type", "")
-        if not account_id or not group_type:
-            from src.config.config import MONITOR_LIST
-
-            for monitor in MONITOR_LIST:
-                if monitor.get("m_name") == m_name or monitor.get("name") == m_name:
-                    account_id = account_id or monitor.get("account_id", "")
-                    group_type = group_type or monitor.get("group_type", "")
-                    break
-        if account_id and group_type:
-            return get_source_headers_for_account(account_id, group_type)
-    except Exception:  # nosec B110
-        pass
-    return None
-
-
-async def _download_media(m_name: str, dt: datetime, msg: dict, headers: dict[str, str] | None = None) -> dict:
-    """下载消息媒体，返回带 _local_file / _download_failed 字段的增量记录。"""
-    file_url = msg.get("file", "")
-    thumb_url = msg.get("thumbnail", "")
-    msg_id = str(msg.get("id", "0"))
-    ts = dt.strftime("%Y%m%d_%H%M%S")
-    dest_dir = _month_dir(m_name, dt) / _media_subdir(msg.get("type", ""))
-    _mkdir_durable(dest_dir)
-    member_root = _member_root(m_name)
-
-    # 已有本地文件（按 时间戳_id 前缀匹配，扩展名无关）→ 检查大小后直接复用
-    for existing in os.listdir(dest_dir):
-        if (
-            existing.startswith(f"{ts}_{msg_id}.")
-            or existing.startswith(f"{ts}_{msg_id}_")
-            or f"_{msg_id}." in existing
-            or f"_{msg_id}_" in existing
-        ) and not existing.endswith(".tmp"):
-            f_path = dest_dir / existing
-            try:
-                if f_path.stat().st_size > 0:
-                    rel = f_path.relative_to(member_root).as_posix()
-                    return {"id": msg.get("id"), "updated_at": msg.get("updated_at"), "_local_file": rel}
-                else:
-                    f_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    tmp_path = dest_dir / f".{ts}_{hashlib.sha256(msg_id.encode('utf-8')).hexdigest()[:16]}-{uuid.uuid4().hex}.tmp"
-    ok = False
-    used_url = file_url
-    if _media_sem is None:
-        raise RuntimeError("archive.initialize() 未调用")
-
-    # 自动解析账号凭据 headers（私有媒体资源需附带鉴权请求头）
-    if not headers:
-        headers = _media_headers_for_message(m_name, msg)
-
-    # 优先下载主媒体文件；主文件失效/404 时若为图片且有缩略图则回退
-    candidate_urls = [u for u in [file_url, thumb_url] if u]
-    if not candidate_urls:
-        return {"id": msg.get("id"), "updated_at": msg.get("updated_at"), "_download_failed": True}
-
-    try:
-        async with _media_sem:
-            client = _media_client
-            for u in candidate_urls:
-                if ok:
-                    break
-                for attempt in range(3):
-                    try:
-                        if client is not None and not getattr(client, "is_closed", False):
-                            resp = await client.get(u, headers=headers or {}, timeout=60, follow_redirects=True)
-                        else:
-                            async with httpx.AsyncClient(timeout=60, follow_redirects=True) as fallback_client:
-                                resp = await fallback_client.get(u, headers=headers or {})
-
-                        if resp.status_code == 200 and resp.content:
-                            with open(tmp_path, "wb") as f:
-                                f.write(resp.content)
-                                f.flush()
-                                os.fsync(f.fileno())
-                            if tmp_path.exists() and tmp_path.stat().st_size > 0:
-                                ok = True
-                                used_url = u
-                                break
-                            else:
-                                log_all(f"⚠️ 归档媒体下载为空文件 (第 {attempt+1} 次尝试): {u[:80]}", is_debug=True)
-                        elif resp.status_code in (403, 404, 410):
-                            log_all(f"⚠️ 归档媒体下载 HTTP {resp.status_code} (资源已失效或无权访问): {u[:80]}", is_debug=True)
-                            break
-                        else:
-                            log_all(f"⚠️ 归档媒体下载 HTTP {resp.status_code} (第 {attempt+1} 次重试): {u[:80]}", is_debug=True)
-                    except asyncio.CancelledError:
-                        # 不吞掉停机/轮次超时取消；finally 会清理未完成的临时文件。
-                        raise
-                    except Exception as e:
-                        log_all(f"⚠️ 归档媒体下载异常 (第 {attempt+1} 次重试): {u[:80]} — {type(e).__name__}: {e}", is_debug=True)
-                    if attempt < 2:
-                        await asyncio.sleep(1.0 * (attempt + 1))
-    finally:
-        # 取消发生在网络等待、信号量等待或文件写入期间时，确保 .tmp 不会
-        # 被下一轮误认为可复用，也不会持续污染归档目录。
-        if not ok:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    if not ok:
-        return {"id": msg.get("id"), "updated_at": msg.get("updated_at"), "_download_failed": True}
-
-    try:
-        ext = _guess_extension(used_url, _sniff_content_type(tmp_path, str(msg.get("type", ""))))
-        final_path = dest_dir / f"{ts}_{msg_id}{ext}"
-        os.replace(tmp_path, final_path)
-        _fsync_directory(final_path.parent)
-    except asyncio.CancelledError:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-    rel = final_path.relative_to(member_root).as_posix()
-    return {"id": msg.get("id"), "updated_at": msg.get("updated_at"), "_local_file": rel}
-
-
-_FN_TIMESTAMP_RE = re.compile(r'(\d{8})[-_](\d{6})')
-
-
-def extract_upload_time(msg: dict) -> str | None:
-    """从消息的媒体文件 URL 中提取成员真实上传时间戳 (ISO 8601 UTC 字符串)。"""
-    file_url = msg.get("file") or msg.get("thumbnail") or ""
-    if not file_url and msg.get("raw_json"):
-        try:
-            raw = json.loads(msg["raw_json"]) if isinstance(msg["raw_json"], str) else msg["raw_json"]
-            file_url = raw.get("file") or raw.get("thumbnail") or ""
-        except Exception:  # nosec B110
-            pass
-    if not file_url:
-        return None
-    m = _FN_TIMESTAMP_RE.search(file_url)
-    if not m:
-        return None
-    date_str, time_str = m.group(1), m.group(2)
-    try:
-        from datetime import timezone
-        dt_utc = datetime.strptime(f"{date_str}{time_str}", "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
-        return dt_utc.isoformat()
-    except Exception:
-        return None
-
-
-def infer_member_group(name: str) -> str:
-    """根据成员姓名或配置推断所属团体：'nogizaka' | 'sakurazaka' | 'hinatazaka' | 'yodel' | ''。"""
-    import src.config.config as cfg
-    from src.sakamichi_roster import infer_group
-    norm = name.replace(" ", "").replace("　", "").replace("_", "")
-    for m in getattr(cfg, "MONITOR_LIST", []):
-        m_norm = m.get("m_name", "").replace(" ", "").replace("　", "").replace("_", "")
-        if m_norm == norm:
-            gt = m.get("group_type", "")
-            if gt:
-                return infer_group(name, gt)
-
-    return infer_group(name)
-
-
-# ──────────────────────────────────────────────
-# 公开接口
-# ──────────────────────────────────────────────
 async def archive_message(member: dict, msg: dict, translated: str = "") -> None:
     """归档单条消息：按 JST 日本标准时间划分年月，先落 JSON，再下载媒体回填。幂等，可安全重复调用。"""
     m_name = member.get("m_name", "") or member.get("name", "")
@@ -1430,48 +872,6 @@ async def archive_message(member: dict, msg: dict, translated: str = "") -> None
     except Exception:
         import traceback
         log_all(f"⚠️ 归档失败 [{m_name}] id={msg.get('id')}:\n{traceback.format_exc()}", is_error=True)
-
-
-def resolve_local_media_path(member: dict, msg: dict) -> Path | None:
-    """解析单条消息已落盘的本地归档媒体文件路径（供语音 AI 识别等下游免重复下载复用）。"""
-    m_name = member.get("m_name", "") or member.get("name", "")
-    if not m_name:
-        return None
-    member_root = _member_root(m_name)
-    rel = str(msg.get("_local_file") or "").strip()
-    if rel:
-        candidate = member_root / rel
-        try:
-            if candidate.is_file() and candidate.stat().st_size > 0:
-                return candidate
-        except OSError:
-            pass
-
-    ts_str = msg.get("published_at") or msg.get("updated_at", "")
-    msg_id = str(msg.get("id") or "")
-    if not ts_str or not msg_id:
-        return None
-    try:
-        dt = parse_jst_datetime(ts_str)
-    except (ValueError, TypeError):
-        return None
-    dest_dir = _month_dir(m_name, dt) / _media_subdir(str(msg.get("type", "")))
-    if not dest_dir.is_dir():
-        return None
-    ts = dt.strftime("%Y%m%d_%H%M%S")
-    try:
-        for existing in os.listdir(dest_dir):
-            if (
-                existing.startswith(f"{ts}_{msg_id}")
-                or f"_{msg_id}." in existing
-                or f"_{msg_id}_" in existing
-            ) and not existing.endswith(".tmp"):
-                candidate = dest_dir / existing
-                if candidate.is_file() and candidate.stat().st_size > 0:
-                    return candidate
-    except OSError:
-        return None
-    return None
 
 
 async def archive_messages_batch(
@@ -1583,289 +983,3 @@ async def wait_pending(timeout: float = 60) -> None:
                 f"⚠️ 归档后台任务未能在收尾预算内全部结束 | pending={len(pending)}",
                 is_error=True,
             )
-
-
-# ──────────────────────────────────────────────
-# 粉丝信件 (Fan Letters) 归档与查询
-# ──────────────────────────────────────────────
-def _member_letters_dir(m_name: str) -> Path:
-    d = _member_root(m_name) / "letters"
-    _mkdir_durable(d)
-    return d
-
-
-async def archive_single_letter(
-    member_name: str, letter: dict, headers: dict | None = None, *,
-    client: httpx.AsyncClient | None = None, semaphore: asyncio.Semaphore | None = None,
-) -> dict:
-    """归档单封粉丝信件：下载高清信纸卡片、持久化至 SQLite letters 表和本地文件。"""
-    letter_id = letter.get("id")
-    if not letter_id or not member_name:
-        return letter
-
-    m_dir = member_dir_name(member_name)
-    raw_json = json.dumps(letter, ensure_ascii=False)
-    created_at = letter.get("created_at") or ""
-    updated_at = letter.get("updated_at") or created_at
-    text = letter.get("text") or ""
-    file_url = letter.get("file") or ""
-    thumbnail_url = letter.get("thumbnail") or ""
-    is_favorite = 1 if letter.get("is_favorite") else 0
-    group_id = letter.get("group_id") or letter.get("member_id") or 0
-
-    # 尝试解析时间并下载信纸原图卡片
-    local_file = ""
-    if file_url or created_at:
-        try:
-            dt = parse_jst_datetime(created_at) if created_at else datetime.now(JST_TZ)
-            time_prefix = dt.strftime("%Y%m%d_%H%M%S")
-            letters_dir = _member_letters_dir(member_name)
-            target_path = letters_dir / f"{time_prefix}_{letter_id}.jpg"
-
-            if _is_complete_letter_jpeg(target_path):
-                local_file = f"{m_dir}/letters/{target_path.name}"
-            elif file_url:
-                # An explicitly supplied client belongs to the caller's loop;
-                # never pair it with the monitor's cross-loop semaphore.
-                download_client = client if client is not None else _media_client
-                sem = semaphore
-                if sem is None:
-                    sem = _media_sem if client is None and _media_sem is not None else asyncio.Semaphore(3)
-                async with sem:
-                    try:
-                        if download_client is not None:
-                            if download_client.is_closed:
-                                raise RuntimeError("Provided letter download client is closed")
-                            resp = await download_client.get(file_url, headers=headers, timeout=30.0)
-                        else:
-                            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as temp_c:
-                                resp = await temp_c.get(file_url, headers=headers)
-                        if resp.status_code == 200 and _is_complete_letter_jpeg_bytes(resp.content):
-                            _atomic_write_bytes(target_path, resp.content)
-                            local_file = f"{m_dir}/letters/{target_path.name}"
-                            log_all(f"✉️ [信件归档] 成功保存信件卡片: {m_dir}/letters/{target_path.name} ({len(resp.content)/1024:.1f} KB)", is_debug=True)
-                        elif resp.status_code == 200:
-                            raise ValueError("下载内容不是完整的 JPEG 图片")
-                    except Exception as ex:
-                        log_all(f"⚠️ [信件归档] 下载信件卡片失败 (ID: {letter_id}): {ex}", is_debug=True)
-        except Exception as ex:
-            log_all(f"⚠️ [信件归档] 处理信件媒体异常 (ID: {letter_id}): {ex}", is_debug=True)
-
-    # 写入/更新 SQLite
-    conn = init_db()
-    if not conn:
-        raise RuntimeError(f"无法初始化信件归档数据库 (ID: {letter_id})")
-    try:
-        with conn:
-            conn.execute("""
-                INSERT INTO letters (id, group_id, member_name, member_dir, created_at, updated_at, text, file_url, local_file, thumbnail_url, is_favorite, raw_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    group_id=excluded.group_id,
-                    member_name=excluded.member_name,
-                    member_dir=excluded.member_dir,
-                    created_at=excluded.created_at,
-                    updated_at=excluded.updated_at,
-                    text=excluded.text,
-                    file_url=excluded.file_url,
-                    local_file=CASE
-                        WHEN excluded.local_file != '' THEN excluded.local_file
-                        WHEN excluded.file_url != '' THEN ''
-                        ELSE letters.local_file
-                    END,
-                    thumbnail_url=excluded.thumbnail_url,
-                    is_favorite=excluded.is_favorite,
-                    raw_json=excluded.raw_json;
-            """, (letter_id, group_id, member_name, m_dir, created_at, updated_at, text, file_url, local_file, thumbnail_url, is_favorite, raw_json))
-    except Exception as ex:
-        log_all(f"⚠️ 保存信件到 SQLite 失败 (ID: {letter_id}): {ex}", is_error=True)
-        raise
-
-    res = dict(letter)
-    if local_file:
-        res["local_file"] = local_file
-    res["_media_download_failed"] = bool(file_url and not local_file)
-    return res
-
-
-async def archive_letters_batch(
-    member_name: str, letters: list[dict], headers: dict | None = None, *,
-    client: httpx.AsyncClient | None = None,
-) -> list[dict]:
-    """批量归档信件列表，并发下载信纸原图并更新本地 letters.json 汇总与 SQLite。"""
-    if not member_name or not letters:
-        return []
-
-    sem = _media_sem if client is None and _media_sem is not None else asyncio.Semaphore(3)
-    tasks = [archive_single_letter(member_name, l_item, headers=headers, client=client, semaphore=sem)
-             for l_item in letters]
-    results = await gather_cancel_safe(tasks, cleanup_timeout=5.0)
-
-    # 按照 created_at DESC 排序整理
-    sorted_results = sorted(
-        results,
-        key=lambda x: x.get("created_at") or x.get("updated_at") or "",
-        reverse=True
-    )
-
-    # 锁内重新读取并合并数据库与旧 JSON，避免并发同步用较旧批次覆盖新信件。
-    m_dir = member_dir_name(member_name)
-    letters_dir = _member_letters_dir(member_name)
-    json_path = letters_dir / "letters.json"
-    member_lock = archive_root() / ".locks" / f"letters-{m_dir}.lock"
-    with _locked_file(member_lock, timeout=120):
-        stored = _archive_letters_by_id(get_archive_letters(m_dir))
-        for item in sorted_results:
-            if item.get("id") is None:
-                continue
-            key = str(item["id"])
-            current = stored.setdefault(key, {})
-            current.update({key: value for key, value in item.items() if key != "_media_download_failed"})
-        merged = sorted(
-            stored.values(),
-            key=lambda item: item.get("created_at") or item.get("updated_at") or "",
-            reverse=True,
-        )
-        _atomic_write_json(json_path, merged)
-
-    return sorted_results
-
-
-def realign_archive_timezones(force: bool = False) -> int:
-    """全自动历史数据对齐：扫描全部已归档消息，按 JST (UTC+9) 真实年月纠正跨月错位数据。
-    返回修正的消息条数。
-    """
-    root = archive_root()
-    if not root.is_dir():
-        return 0
-
-    marker_file = root / ".timezone_realigned"
-    try:
-        with _locked_file(_messages_index_lock_path(), timeout=120):
-            if not force and marker_file.exists():
-                return 0
-
-            dirty_marker = _messages_index_dirty_path()
-            dirty_was_present = dirty_marker.exists()
-            dirty_marked = False
-            realigned_count = 0
-            for member_path in sorted(root.iterdir()):
-                if not member_path.is_dir() or member_path.name.startswith("."):
-                    continue
-                m_dir = member_path.name
-                processed_months: set[tuple[int, int]] = set()
-                json_files = sorted(member_path.glob("[0-9]*/[0-9]*/messages.json"))
-                for json_file in json_files:
-                    try:
-                        cur_year = int(json_file.parent.parent.name)
-                        cur_month = int(json_file.parent.name)
-                    except ValueError:
-                        continue
-                    source_month = (cur_year, cur_month)
-                    if source_month in processed_months:
-                        continue
-                    processed_months.add(source_month)
-
-                    source_path, msgs = _load_month_for_write(m_dir, cur_year, cur_month)
-                    stay_msgs: list[dict] = []
-                    moved_records: list[tuple[int, int, dict]] = []
-                    for message in msgs:
-                        published_at = message.get("published_at") or message.get("updated_at") or ""
-                        try:
-                            dt = parse_jst_datetime(published_at)
-                        except Exception:
-                            stay_msgs.append(message)
-                            continue
-                        if (dt.year, dt.month) == source_month:
-                            stay_msgs.append(message)
-                        else:
-                            moved_records.append((dt.year, dt.month, dict(message)))
-
-                    if not moved_records:
-                        continue
-
-                    target_months = {(year, month) for year, month, _ in moved_records}
-                    with _locked_months(m_dir, target_months | {source_month}):
-                        # Re-read after all relevant month locks are held.
-                        source_path, msgs = _load_month_for_write(m_dir, cur_year, cur_month)
-                        stay_msgs = []
-                        moved_records = []
-                        for message in msgs:
-                            published_at = message.get("published_at") or message.get("updated_at") or ""
-                            try:
-                                dt = parse_jst_datetime(published_at)
-                            except Exception:
-                                stay_msgs.append(message)
-                                continue
-                            if (dt.year, dt.month) == source_month:
-                                stay_msgs.append(message)
-                            else:
-                                moved_records.append((dt.year, dt.month, dict(message)))
-                        if not moved_records:
-                            continue
-
-                        if not dirty_marked:
-                            if not _mark_messages_index_dirty():
-                                raise ArchiveWriteError("无法建立索引恢复标记，拒绝迁移归档")
-                            dirty_marked = True
-
-                        target_groups: dict[tuple[int, int], list[dict]] = {}
-                        for target_year, target_month, message in moved_records:
-                            target_month_dir = member_path / f"{target_year:04d}" / f"{target_month:02d}"
-                            local_file = message.get("_local_file")
-                            if local_file:
-                                old_path = member_path / local_file
-                                new_path = target_month_dir / _media_subdir(message.get("type", "")) / Path(local_file).name
-                                if old_path.exists() and old_path != new_path:
-                                    _mkdir_durable(new_path.parent)
-                                    if not new_path.exists():
-                                        import shutil
-                                        shutil.move(str(old_path), str(new_path))
-                                        _fsync_directory(old_path.parent)
-                                        _fsync_directory(new_path.parent)
-                                if new_path.is_file():
-                                    message["_local_file"] = new_path.relative_to(member_path).as_posix()
-                            target_groups.setdefault((target_year, target_month), []).append(message)
-
-                        # Write destinations first. A restart can safely merge these by ID again.
-                        for (target_year, target_month), records in target_groups.items():
-                            target_path, target_msgs = _load_month_for_write(m_dir, target_year, target_month)
-                            by_id = {str(item.get("id", "")): item for item in target_msgs}
-                            for record in records:
-                                rid = str(record.get("id", ""))
-                                if rid:
-                                    by_id[rid] = {**by_id.get(rid, {}), **record}
-                            _atomic_write_json(
-                                target_path,
-                                sorted(by_id.values(), key=lambda item: item.get("updated_at", "")),
-                            )
-
-                        # Remove moved messages only after every destination is durable.
-                        _atomic_write_json(source_path, stay_msgs)
-                        if not stay_msgs:
-                            source_path.unlink(missing_ok=True)
-                            try:
-                                source_path.parent.rmdir()
-                                year_dir = source_path.parent.parent
-                                if year_dir.exists() and not any(year_dir.iterdir()):
-                                    year_dir.rmdir()
-                            except OSError:
-                                pass
-
-                        for (target_year, target_month), records in target_groups.items():
-                            if not _save_msgs_to_sqlite(m_dir, target_year, target_month, records):
-                                raise ArchiveIndexSyncError("时区迁移已写入 JSON，SQLite 索引待修复")
-                        realigned_count += len(moved_records)
-
-            if dirty_marked and not dirty_was_present:
-                _clear_messages_index_dirty()
-            _day_cache.clear()
-            marker_file.touch(exist_ok=True)
-    except ArchiveWriteError:
-        raise
-    except OSError as exc:
-        raise ArchiveWriteError(f"时区迁移写入失败: {type(exc).__name__}") from exc
-
-    if realigned_count > 0:
-        log_all(f"🕒 历史归档时区自动自愈完成：已纠正 {realigned_count} 条跨月时区错位消息至 JST 年月")
-    return realigned_count
