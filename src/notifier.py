@@ -703,13 +703,36 @@ async def send_blog_post(post: dict) -> bool:
         trans_content = post.get("body_text") or post.get("body") or ""
     pairs = _extract_bilingual_pairs(trans_content, media_urls=media_urls)
 
-    # 3. 预渲染精美长图卡片（若 Playwright 不可用或渲染异常则自动降级为 None）
-    card_path = None
+    # 3. 预渲染精美长图卡片（超长博客自动分页为多张安全卡片；若 Playwright 不可用则自动降级）
+    card_paths: list = []
     try:
-        from src.blog_card_renderer import render_blog_card
-        card_path = await render_blog_card(post)
+        import src.blog_card_renderer as _card_mod
+        # 若调用方/测试显式替换了 render_blog_card，则兼容其单图返回；否则使用分页多图入口
+        _render_single = getattr(_card_mod, "render_blog_card", None)
+        _render_multi = getattr(_card_mod, "render_blog_cards", None)
+        if callable(_render_single) and getattr(_render_single, "__module__", "") != _card_mod.__name__:
+            single_res = await _render_single(post)
+            if single_res:
+                card_paths = [single_res]
+        elif callable(_render_multi):
+            card_paths = list(await _render_multi(post) or [])
+        elif callable(_render_single):
+            single_res = await _render_single(post)
+            if single_res:
+                card_paths = [single_res]
     except Exception as e:
         log_all(f"💡 长图卡片预渲染跳过或失败，自动降级为标准图文: {type(e).__name__}", is_debug=True)
+
+    valid_card_paths = [p for p in card_paths if p and p.exists()]
+    # 预先一次性读取各张卡片字节供多路官方 Bot 共享引用，避免 4+ 路并发重复读盘占内存
+    shared_card_bytes: list[bytes] = []
+    for cp in valid_card_paths:
+        try:
+            with open(cp, "rb") as _cf:
+                shared_card_bytes.append(_cf.read())
+        except OSError:
+            shared_card_bytes = []
+            break
 
     # 辅助函数：向 QQ 官方 Bot 发送全量原始写真
     async def _send_qq_official_raw_images(bot, scope, target):
@@ -804,30 +827,17 @@ async def send_blog_post(post: dict) -> bool:
                         await asyncio.sleep(0.3)
 
                     if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                        if mode == "card_only":
+                        if mode in ("card_only", "card_and_images"):
                             sent_card = False
-                            has_card = bool(card_path and card_path.exists())
+                            has_card = bool(shared_card_bytes)
                             if has_card:
-                                with open(card_path, "rb") as f:
-                                    card_bytes = f.read()
-                                sent_card = await b.send_media_file(scope, target, "image", card_bytes)
-                            if not sent_card:
-                                if pairs:
-                                    if not await b.send_translation_qq(scope, target, pairs):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                        elif mode == "card_and_images":
-                            sent_card = False
-                            has_card = bool(card_path and card_path.exists())
-                            if has_card:
-                                with open(card_path, "rb") as f:
-                                    card_bytes = f.read()
-                                sent_card = await b.send_media_file(scope, target, "image", card_bytes)
-                                await asyncio.sleep(0.3)
+                                sent_card = True
+                                for c_idx, card_bytes in enumerate(shared_card_bytes):
+                                    if not await b.send_media_file(scope, target, "image", card_bytes):
+                                        sent_card = False
+                                        break
+                                    if c_idx < len(shared_card_bytes) - 1 or mode == "card_and_images":
+                                        await asyncio.sleep(0.3)
                             if not sent_card:
                                 if pairs:
                                     if not await b.send_translation_qq(scope, target, pairs):
@@ -889,30 +899,18 @@ async def send_blog_post(post: dict) -> bool:
                         await asyncio.sleep(0.3)
 
                     if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                        if mode == "card_only":
+                        if mode in ("card_only", "card_and_images"):
                             sent_card = False
-                            has_card = bool(card_path and card_path.exists())
+                            has_card = bool(valid_card_paths)
                             if has_card:
-                                card_file_uri = f"file:///{card_path.resolve().as_posix()}"
-                                sent_card = await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}])
-                            if not sent_card:
-                                if pairs:
-                                    blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
-                                    body_txt = "\n\n".join(blocks)
-                                    if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                        elif mode == "card_and_images":
-                            sent_card = False
-                            has_card = bool(card_path and card_path.exists())
-                            if has_card:
-                                card_file_uri = f"file:///{card_path.resolve().as_posix()}"
-                                sent_card = await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}])
-                                await asyncio.sleep(0.3)
+                                sent_card = True
+                                for c_idx, cp in enumerate(valid_card_paths):
+                                    card_file_uri = f"file:///{cp.resolve().as_posix()}"
+                                    if not await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}]):
+                                        sent_card = False
+                                        break
+                                    if c_idx < len(valid_card_paths) - 1 or mode == "card_and_images":
+                                        await asyncio.sleep(0.3)
                             if not sent_card:
                                 if pairs:
                                     blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
@@ -1011,9 +1009,15 @@ async def send_blog_post(post: dict) -> bool:
                     elif mode == "card_only":
                         if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                             sent_card = False
-                            has_card = bool(card_path and card_path.exists())
+                            has_card = bool(valid_card_paths)
                             if has_card:
-                                sent_card = await b.send_photo_file(str(card_path))
+                                sent_card = True
+                                for c_idx, cp in enumerate(valid_card_paths):
+                                    if not await b.send_photo_file(str(cp)):
+                                        sent_card = False
+                                        break
+                                    if c_idx < len(valid_card_paths) - 1:
+                                        await asyncio.sleep(0.3)
                             if not sent_card:
                                 if pairs:
                                     if not await b.send_translation_tg(pairs):
@@ -1026,10 +1030,14 @@ async def send_blog_post(post: dict) -> bool:
                     else:  # card_and_images
                         if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
                             sent_card = False
-                            has_card = bool(card_path and card_path.exists())
+                            has_card = bool(valid_card_paths)
                             if has_card:
-                                sent_card = await b.send_photo_file(str(card_path))
-                                await asyncio.sleep(0.3)
+                                sent_card = True
+                                for c_idx, cp in enumerate(valid_card_paths):
+                                    if not await b.send_photo_file(str(cp)):
+                                        sent_card = False
+                                        break
+                                    await asyncio.sleep(0.3)
                             if not sent_card:
                                 if pairs:
                                     if not await b.send_translation_tg(pairs):

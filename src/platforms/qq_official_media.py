@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
+import gc
 import hashlib
 import os
 from pathlib import Path
@@ -322,8 +323,72 @@ def _compress_video_if_needed(content: bytes, max_bytes: int = int(7.8 * 1024 * 
     return content
 
 
+_MAX_COMPRESS_HEIGHT = 16000
+_MAX_COMPRESS_PIXELS = 24_000_000
+_LARGE_MEDIA_COMPRESS_THREAD_LOCK = threading.Lock()
+_ASYNC_COMPRESS_STATE_LOCK = threading.Lock()
+_ASYNC_COMPRESS_LOOPS: dict[int, tuple[asyncio.Semaphore, dict[tuple[str, str, int], asyncio.Lock]]] = {}
+
+
+def _get_async_compress_primitives(
+    cache_key: tuple[str, str, int],
+) -> tuple[asyncio.Semaphore, asyncio.Lock]:
+    """按事件循环返回大图压缩并发信号量(1)与按 key 去重的异步单飞锁。"""
+    loop = asyncio.get_running_loop()
+    loop_id = id(loop)
+    with _ASYNC_COMPRESS_STATE_LOCK:
+        entry = _ASYNC_COMPRESS_LOOPS.get(loop_id)
+        if entry is None:
+            entry = (asyncio.Semaphore(1), {})
+            _ASYNC_COMPRESS_LOOPS[loop_id] = entry
+        sem, key_locks = entry
+        key_lock = key_locks.get(cache_key)
+        if key_lock is None:
+            # 防止长期运行 key 字典无限增长
+            if len(key_locks) > 256:
+                for old_k in [k for k, lk in list(key_locks.items()) if not lk.locked()][:128]:
+                    key_locks.pop(old_k, None)
+            key_lock = asyncio.Lock()
+            key_locks[cache_key] = key_lock
+        return sem, key_lock
+
+
+async def compress_media_deduped(
+    media_type: str,
+    content: bytes,
+    max_bytes: int,
+) -> bytes:
+    """进程内全局去重 + 串行化（并发上限 1）的大媒体压缩兜底入口。
+
+    多路官方 Bot 并发上传同一张超长博客卡片失败时，仅由首个到达的协程执行
+    一次解码压缩，其余 Bot 等待单飞锁后直接复用缓存结果，彻底杜绝多路并发
+    重复解码巨图引发宿主机 OOM / Swap 死锁。
+    """
+    if not content or len(content) <= max_bytes or media_type not in {"image", "video"}:
+        return content
+
+    cache_key = (media_type, hashlib.sha256(content).hexdigest(), int(max_bytes))
+    with _COMPRESS_CACHE_LOCK:
+        cached = _COMPRESS_CACHE.get(cache_key)
+        if cached is not None:
+            _COMPRESS_CACHE.move_to_end(cache_key)
+            return cached
+
+    sem, key_lock = _get_async_compress_primitives(cache_key)
+    async with key_lock:
+        with _COMPRESS_CACHE_LOCK:
+            cached = _COMPRESS_CACHE.get(cache_key)
+            if cached is not None:
+                _COMPRESS_CACHE.move_to_end(cache_key)
+                return cached
+        async with sem:
+            if media_type == "image":
+                return await asyncio.to_thread(_compress_image_if_needed, content, max_bytes=max_bytes)
+            return await asyncio.to_thread(_compress_video_if_needed, content, max_bytes=max_bytes)
+
+
 def _compress_image_if_needed(content: bytes, max_bytes: int = int(2.8 * 1024 * 1024)) -> bytes:
-    """如果图片体积超过腾讯开放平台直传限制(~3MB)，通过 PIL 动态无损/高保真压缩。"""
+    """如果图片体积超过腾讯开放平台直传限制(~3MB)，通过 PIL 串行安全压缩。"""
     if not content or len(content) <= max_bytes:
         return content
 
@@ -334,39 +399,88 @@ def _compress_image_if_needed(content: bytes, max_bytes: int = int(2.8 * 1024 * 
             _COMPRESS_CACHE.move_to_end(cache_key)
             return cached
 
-    try:
-        import io
-        from PIL import Image
-        img = Image.open(io.BytesIO(content))
-        
-        img_rgb = img.convert("RGB") if img.mode != "RGB" else img
-        for quality in (85, 78, 70, 60):
-            buf = io.BytesIO()
-            img_rgb.save(buf, format="JPEG", quality=quality, optimize=True, progressive=True)
-            res = buf.getvalue()
-            if len(res) <= max_bytes:
-                _cache_compressed_media(cache_key, res)
-                return res
-        
-        w, h = img.size
-        scale = 0.85
-        while scale >= 0.5:
-            new_w = max(400, int(w * scale))
-            new_h = int(h * (new_w / w))
-            resized = img_rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            resized.save(buf, format="JPEG", quality=75, optimize=True)
-            res = buf.getvalue()
-            if len(res) <= max_bytes:
-                _cache_compressed_media(cache_key, res)
-                return res
-            scale -= 0.15
+    large_input = len(content) >= 2 * 1024 * 1024
+    with _LARGE_MEDIA_COMPRESS_THREAD_LOCK:
+        with _COMPRESS_CACHE_LOCK:
+            cached = _COMPRESS_CACHE.get(cache_key)
+            if cached is not None:
+                _COMPRESS_CACHE.move_to_end(cache_key)
+                return cached
 
-        _cache_compressed_media(cache_key, res)
-        return res
-    except Exception as e:
-        log_all(f"⚠️ 图片自动高保真压缩异常: {e}", is_debug=True)
-        return content
+        img_rgb = None
+        working_img = None
+        try:
+            import io
+            from PIL import Image
+
+            with Image.open(io.BytesIO(content)) as img:
+                w, h = img.size
+                pixels = w * h
+                if pixels >= 8_000_000:
+                    large_input = True
+
+                # 超高/超像素保护：先按比例安全缩放，避免数万像素巨图解码占用数百 MB 内存
+                scale_cap = 1.0
+                if h > _MAX_COMPRESS_HEIGHT:
+                    scale_cap = min(scale_cap, _MAX_COMPRESS_HEIGHT / float(h))
+                if pixels > _MAX_COMPRESS_PIXELS:
+                    scale_cap = min(scale_cap, (_MAX_COMPRESS_PIXELS / float(pixels)) ** 0.5)
+
+                img_rgb = img.convert("RGB") if img.mode != "RGB" else img.copy()
+                if scale_cap < 1.0:
+                    cap_w = max(320, int(w * scale_cap))
+                    cap_h = max(320, int(h * scale_cap))
+                    working_img = img_rgb.resize((cap_w, cap_h), Image.Resampling.LANCZOS)
+                    img_rgb.close()
+                    img_rgb = working_img
+                    working_img = None
+                    w, h = img_rgb.size
+
+            res = content
+            for quality in (85, 78, 70, 60):
+                buf = io.BytesIO()
+                img_rgb.save(buf, format="JPEG", quality=quality, optimize=True, progressive=True)
+                res = buf.getvalue()
+                buf.close()
+                if len(res) <= max_bytes:
+                    _cache_compressed_media(cache_key, res)
+                    return res
+
+            scale = 0.85
+            while scale >= 0.4:
+                new_w = max(320, int(w * scale))
+                new_h = max(320, int(h * (new_w / max(1, w))))
+                resized = img_rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                try:
+                    buf = io.BytesIO()
+                    resized.save(buf, format="JPEG", quality=72, optimize=True)
+                    res = buf.getvalue()
+                    buf.close()
+                finally:
+                    resized.close()
+                if len(res) <= max_bytes:
+                    _cache_compressed_media(cache_key, res)
+                    return res
+                scale -= 0.15
+
+            _cache_compressed_media(cache_key, res)
+            return res
+        except Exception as e:
+            log_all(f"⚠️ 图片自动高保真压缩异常: {e}", is_debug=True)
+            return content
+        finally:
+            if working_img is not None:
+                try:
+                    working_img.close()
+                except Exception:  # nosec B110
+                    pass
+            if img_rgb is not None:
+                try:
+                    img_rgb.close()
+                except Exception:  # nosec B110
+                    pass
+            if large_input:
+                gc.collect()
 
 
 def _cache_compressed_media(key: tuple[str, str, int], content: bytes) -> None:

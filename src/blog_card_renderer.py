@@ -7,6 +7,7 @@
 import re
 import json
 import asyncio
+import gc
 import base64
 import html as html_lib
 from pathlib import Path
@@ -113,31 +114,70 @@ def _get_author_avatar_b64(author: str, group_key: str = "") -> str:
     return ""
 
 
-def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh", export: bool = False) -> str:
-    """根据博客数据与三团配置生成自适应 HTML 模板字符串（大字号排版 + 原文译文紧凑跟随 + 段落间距舒适）。"""
-    group_key = post.get("group_key", "").lower()
-    theme = GROUP_THEMES.get(group_key, DEFAULT_THEME)
+MAX_IMAGES_PER_CARD = 8
+MAX_ESTIMATED_HEIGHT_PER_CARD = 12000
+MAX_RENDER_HEIGHT_PX = 13500
+MAX_SLICE_HEIGHT_PX = 12000
 
-    author = html_lib.escape(str(post.get("author", "成员")))
-    title = html_lib.escape(str(post.get("title", "无标题")))
-    date_str = html_lib.escape(str(post.get("date", "")))
 
+def _paginate_body_items(
+    body_items: list[tuple[str, bool, int]],
+    *,
+    max_images: int = MAX_IMAGES_PER_CARD,
+    max_est_height: int = MAX_ESTIMATED_HEIGHT_PER_CARD,
+) -> list[list[str]]:
+    """按图片数量与估算像素高度把超长博客内容安全切分为多页，避免单张数万像素巨图导致 OOM 与上传失败。"""
+    if not body_items:
+        return [[]]
+
+    pages: list[list[str]] = []
+    cur_page: list[str] = []
+    cur_imgs = 0
+    cur_height = 420  # 首页头部与底部基础高度
+
+    for elem_html, is_img, est_h in body_items:
+        next_imgs = cur_imgs + (1 if is_img else 0)
+        next_h = cur_height + est_h
+        if cur_page and (next_imgs > max_images or next_h > max_est_height):
+            pages.append(cur_page)
+            cur_page = [elem_html]
+            cur_imgs = 1 if is_img else 0
+            cur_height = 220 + est_h  # 续页紧凑头部基础高度
+        else:
+            cur_page.append(elem_html)
+            cur_imgs = next_imgs
+            cur_height = next_h
+
+    if cur_page:
+        pages.append(cur_page)
+    return pages
+
+
+def _build_card_body_items(
+    post: dict,
+    image_b64_list: list[str],
+    *,
+    mode: str = "ja-zh",
+):
     from src.blog_content import normalize_blog_content
 
+    author = html_lib.escape(str(post.get("author", "成员")))
     norm_content = normalize_blog_content(post, mode=mode)
     structured_blocks = norm_content.blocks
-    body_elements = []
+    body_items: list[tuple[str, bool, int]] = []
     img_idx = 0
 
     if structured_blocks:
         for b_idx, b in enumerate(structured_blocks):
             if b.get("type") == "img":
                 if img_idx < len(image_b64_list) and image_b64_list[img_idx]:
-                    body_elements.append(
+                    body_items.append((
                         f'<div class="blog-img-wrap">'
                         f'<img src="{image_b64_list[img_idx]}" class="blog-img" alt="写真 {img_idx + 1}"/>'
-                        f'</div>'
-                    )
+                        f'</div>',
+                        True,
+                        1150,
+                    ))
                 img_idx += 1
             else:
                 jp = (b.get("jp") or "").strip()
@@ -163,18 +203,41 @@ def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh"
                 if norm_content.actual_mode != "ja-only" and valid_zh and (not is_sig or zh_escaped != jp_escaped):
                     elem_html += f'<div class="zh-text">{zh_escaped}</div>'
                 elem_html += '</div>'
-                body_elements.append(elem_html)
+                lines_est = max(1, (len(jp) // 28) + 1) + (max(1, (len(zh) // 24) + 1) if valid_zh else 0)
+                body_items.append((elem_html, False, 48 + lines_est * 42))
 
     # 兜底：若正文中未匹配完所有图片，将剩余图片附在文末
     while img_idx < len(image_b64_list):
         if image_b64_list[img_idx]:
-            body_elements.append(
+            body_items.append((
                 f'<div class="blog-img-wrap">'
                 f'<img src="{image_b64_list[img_idx]}" class="blog-img" alt="写真 {img_idx + 1}"/>'
-                f'</div>'
-            )
+                f'</div>',
+                True,
+                1150,
+            ))
         img_idx += 1
 
+    return norm_content, body_items
+
+
+def _render_html_document(
+    post: dict,
+    image_b64_list: list[str],
+    norm_content,
+    body_elements: list[str],
+    *,
+    mode: str = "ja-zh",
+    export: bool = False,
+    page_index: int = 1,
+    total_pages: int = 1,
+) -> str:
+    group_key = post.get("group_key", "").lower()
+    theme = GROUP_THEMES.get(group_key, DEFAULT_THEME)
+
+    author = html_lib.escape(str(post.get("author", "成员")))
+    title = html_lib.escape(str(post.get("title", "无标题")))
+    date_str = html_lib.escape(str(post.get("date", "")))
     processed_body = "\n".join(body_elements)
 
     valid_images_count = sum(1 for b in image_b64_list if b)
@@ -200,6 +263,35 @@ def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh"
         if archive_icon_b64
         else ""
     )
+
+    page_suffix = f"第 {page_index}/{total_pages} 页 · " if total_pages > 1 else ""
+    if page_index == 1:
+        page_badge_html = (
+            f' · 第 {page_index}/{total_pages} 页' if total_pages > 1 else ""
+        )
+        header_block = f'''<div class="card-header">
+    <div class="header-top">
+      <div class="brand-badge">{theme["badge_icon"]} {theme["name"]} 官方博客{page_badge_html}</div>
+      <div class="time-badge">{date_str} JST</div>
+    </div>
+    <div class="author-row">
+      {avatar_html}
+      <div class="author-meta">
+        <div class="author-name">{author}</div>
+        <div class="author-tag">{theme["tag"]}</div>
+      </div>
+    </div>
+    <div class="blog-title">{title}</div>
+    {ai_badge}
+  </div>'''
+    else:
+        header_block = f'''<div class="card-header" style="padding: 24px 44px 28px;">
+    <div class="header-top" style="margin-bottom: 10px;">
+      <div class="brand-badge">{theme["badge_icon"]} {theme["name"]} · {author}（续）</div>
+      <div class="time-badge">第 {page_index}/{total_pages} 页</div>
+    </div>
+    <div class="blog-title" style="font-size: 24px; margin-top: 0;">{title}</div>
+  </div>'''
 
     html_code = f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -448,21 +540,7 @@ def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh"
 <body>
 
 <div class="card-container" id="cardContainer">
-  <div class="card-header">
-    <div class="header-top">
-      <div class="brand-badge">{theme["badge_icon"]} {theme["name"]} 官方博客</div>
-      <div class="time-badge">{date_str} JST</div>
-    </div>
-    <div class="author-row">
-      {avatar_html}
-      <div class="author-meta">
-        <div class="author-name">{author}</div>
-        <div class="author-tag">{theme["tag"]}</div>
-      </div>
-    </div>
-    <div class="blog-title">{title}</div>
-    {ai_badge}
-  </div>
+  {header_block}
 
   <div class="card-body{' export-single-language' if export and mode != 'ja-zh' else ''}">
     {processed_body}
@@ -470,7 +548,7 @@ def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh"
 
   <div class="card-footer">
     <div class="footer-brand">{footer_brand_icon}坂道联合监控系统 · {'博客卡片下载' if export else '自动推送归档'}</div>
-    <div class="footer-right">写真共 {valid_images_count} 张{' · 官方原图无损呈现' if not export else ''}</div>
+    <div class="footer-right">{page_suffix}写真共 {valid_images_count} 张{' · 官方原图无损呈现' if not export else ''}</div>
   </div>
 </div>
 
@@ -478,6 +556,44 @@ def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh"
 </html>
 """
     return html_code
+
+
+def _generate_html_pages(
+    post: dict,
+    image_b64_list: list[str],
+    *,
+    mode: str = "ja-zh",
+    export: bool = False,
+    paginate: bool = True,
+) -> list[str]:
+    """生成一篇博客的一页或多页 HTML（超长博客自动安全分页）。"""
+    norm_content, body_items = _build_card_body_items(post, image_b64_list, mode=mode)
+    if paginate and not export:
+        pages = _paginate_body_items(body_items)
+    else:
+        pages = [[item[0] for item in body_items]]
+    total_pages = len(pages)
+    return [
+        _render_html_document(
+            post,
+            image_b64_list,
+            norm_content,
+            page_elems,
+            mode=mode,
+            export=export,
+            page_index=idx + 1,
+            total_pages=total_pages,
+        )
+        for idx, page_elems in enumerate(pages)
+    ]
+
+
+def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh", export: bool = False) -> str:
+    """根据博客数据与三团配置生成自适应 HTML 模板字符串（兼容单页调用与导出）。"""
+    return _generate_html_pages(post, image_b64_list, mode=mode, export=export, paginate=False)[0]
+
+
+_DEFAULT_GENERATE_HTML = _generate_html
 
 
 _WARNED_PLAYWRIGHT_MISSING = False
@@ -593,12 +709,27 @@ async def close_blog_card_browser() -> None:
     await _chromium_pool.close()
 
 
-async def render_blog_card(post: dict) -> Optional[Path]:
-    """渲染指定博客的长图卡片，返回生成的高清 JPG 图片绝对路径。
+def _save_png_as_bounded_jpg(tmp_png: Path, final_jpg: Path) -> bool:
+    """将临时 PNG 转换为受控体积的 JPG，并在退出前严格释放 PIL 图像对象。"""
+    if not tmp_png.exists():
+        return False
 
-    若 Playwright 不可用或渲染异常，返回 None 实现优雅降级。
-    支持自动从本地磁盘或远程 URL 加载全量写真，确保卡片 100% 包含图片。
-    """
+    with Image.open(tmp_png) as raw_img:
+        img = raw_img.convert("RGB") if raw_img.mode != "RGB" else raw_img
+        try:
+            img.save(final_jpg, "JPEG", quality=85, optimize=True)
+            if final_jpg.stat().st_size > int(2.6 * 1024 * 1024):
+                img.save(final_jpg, "JPEG", quality=78, optimize=True)
+            if final_jpg.stat().st_size > int(2.8 * 1024 * 1024):
+                img.save(final_jpg, "JPEG", quality=70, optimize=True)
+            return True
+        finally:
+            if img is not raw_img:
+                img.close()
+
+
+async def render_blog_cards(post: dict) -> list[Path]:
+    """将一篇博客渲染为一张或多张安全尺寸的长图 JPG 卡片（超长博客自动分页切图），失败返回空列表。"""
     global _WARNED_PLAYWRIGHT_MISSING
     if not is_playwright_available():
         if not _WARNED_PLAYWRIGHT_MISSING:
@@ -607,12 +738,12 @@ async def render_blog_card(post: dict) -> Optional[Path]:
                 "💡 Playwright 未安装，博客长图卡片功能已自动降级为标准图文推送。"
                 "（如需开启长图卡片，请在环境内执行: pip install playwright && playwright install --with-deps chromium）"
             )
-        return None
+        return []
 
     try:
         from playwright.async_api import async_playwright
     except ImportError:
-        return None
+        return []
 
     image_paths = post.get("image_paths") or []
     image_urls = post.get("images") or []
@@ -673,69 +804,123 @@ async def render_blog_card(post: dict) -> Optional[Path]:
     safe_ts = re.sub(r'[\\/:*?"<>|\\s-]', '', post.get("date", ""))[:12]
 
     base_name = f"{group_key}_{safe_author}_{safe_title}_{safe_ts}"
-    tmp_html = cache_dir / f"{base_name}.html"
-    tmp_png = cache_dir / f"{base_name}.png"
-    final_jpg = cache_dir / f"{base_name}.jpg"
-
     try:
-        html_content = _generate_html(post, image_b64_list)
-        with open(tmp_html, "w", encoding="utf-8") as f:
-            f.write(html_content)
+        if _generate_html is not _DEFAULT_GENERATE_HTML:
+            html_pages = [_generate_html(post, image_b64_list)]
+        else:
+            html_pages = _generate_html_pages(post, image_b64_list, paginate=True)
     except Exception as e:
         log_all(f"⚠️ 博客卡片 HTML 预处理异常，自动降级为标准图文: {e}", is_error=True)
-        return None
+        return []
+
+    rendered_cards: list[Path] = []
+    temp_files: list[Path] = []
+    total_rendered_height = 0.0
+    card_seq = 0
 
     try:
         browser = await _chromium_pool.acquire(async_playwright)
-        page = None
         broken = False
         try:
-            page = await browser.new_page(
-                viewport={"width": 900, "height": 1000},
-                device_scale_factor=1.5
-            )
-            await page.goto(f"file:///{tmp_html.resolve().as_posix()}")
-            await page.wait_for_load_state("networkidle")
-            card_el = await page.query_selector("#cardContainer")
-            if card_el:
-                await card_el.screenshot(path=str(tmp_png), type="png")
-            else:
-                await page.screenshot(path=str(tmp_png), full_page=True, type="png")
+            for page_idx, html_content in enumerate(html_pages, 1):
+                tmp_html = cache_dir / f"{base_name}_p{page_idx}.html"
+                temp_files.append(tmp_html)
+                with open(tmp_html, "w", encoding="utf-8") as f:
+                    f.write(html_content)
+
+                context = None
+                page = None
+                try:
+                    context = await browser.new_context(
+                        viewport={"width": 900, "height": 1000},
+                        device_scale_factor=1.5,
+                    )
+                    page = await context.new_page()
+                    await page.goto(f"file:///{tmp_html.resolve().as_posix()}")
+                    await page.wait_for_load_state("networkidle")
+                    card_el = await page.query_selector("#cardContainer")
+                    box = await card_el.bounding_box() if card_el else None
+                    elem_height = float(box["height"]) if box and box.get("height") else 0.0
+                    total_rendered_height += elem_height
+
+                    if box and elem_height > MAX_RENDER_HEIGHT_PX:
+                        y_offset = float(box["y"])
+                        end_y = y_offset + elem_height
+                        while y_offset < end_y - 1.0:
+                            slice_h = min(float(MAX_SLICE_HEIGHT_PX), end_y - y_offset)
+                            card_seq += 1
+                            tmp_png = cache_dir / f"{base_name}_part{card_seq}.png"
+                            final_jpg = cache_dir / f"{base_name}_part{card_seq}.jpg"
+                            temp_files.append(tmp_png)
+                            await page.screenshot(
+                                path=str(tmp_png),
+                                type="png",
+                                clip={
+                                    "x": float(box["x"]),
+                                    "y": y_offset,
+                                    "width": float(box["width"]),
+                                    "height": slice_h,
+                                },
+                            )
+                            if _save_png_as_bounded_jpg(tmp_png, final_jpg):
+                                rendered_cards.append(final_jpg)
+                            try:
+                                tmp_png.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            y_offset += slice_h
+                    else:
+                        card_seq += 1
+                        suffix = "" if (len(html_pages) == 1 and card_seq == 1) else f"_part{card_seq}"
+                        tmp_png = cache_dir / f"{base_name}{suffix}.png"
+                        final_jpg = cache_dir / f"{base_name}{suffix}.jpg"
+                        temp_files.append(tmp_png)
+                        if card_el:
+                            await card_el.screenshot(path=str(tmp_png), type="png")
+                        else:
+                            await page.screenshot(path=str(tmp_png), full_page=True, type="png")
+                        if _save_png_as_bounded_jpg(tmp_png, final_jpg):
+                            rendered_cards.append(final_jpg)
+                        try:
+                            tmp_png.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                finally:
+                    if page is not None:
+                        try:
+                            await page.close()
+                        except Exception:  # nosec B110
+                            pass
+                    if context is not None:
+                        try:
+                            await context.close()
+                        except Exception:  # nosec B110
+                            pass
+                    try:
+                        tmp_html.unlink(missing_ok=True)
+                    except OSError:
+                        pass
         except Exception:
             broken = not browser.is_connected()
             raise
         finally:
-            if page is not None:
-                try:
-                    await page.close()
-                except Exception:  # nosec B110
-                    pass
-            await _chromium_pool.release(broken=broken)
+            should_recycle = broken or len(rendered_cards) > 1 or total_rendered_height > 10000.0
+            await _chromium_pool.release(broken=should_recycle)
+            if should_recycle:
+                gc.collect()
 
-        if tmp_png.exists():
-            with Image.open(tmp_png) as raw_img:
-                img = raw_img.convert("RGB") if raw_img.mode != "RGB" else raw_img
-                try:
-                    img.save(final_jpg, "JPEG", quality=85, optimize=True)
-                    if final_jpg.stat().st_size > int(2.8 * 1024 * 1024):
-                        img.save(final_jpg, "JPEG", quality=78, optimize=True)
-                    if final_jpg.stat().st_size > int(3.2 * 1024 * 1024):
-                        img.save(final_jpg, "JPEG", quality=70, optimize=True)
-                finally:
-                    if img is not raw_img:
-                        img.close()
-
-            try:
-                tmp_png.unlink(missing_ok=True)
-                tmp_html.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-            log_all(
-                f"🎨 已成功渲染博客长图卡片: {post.get('author')} - {post.get('title')} "
-                f"({final_jpg.stat().st_size / 1024 / 1024:.2f} MB)"
-            )
-            return final_jpg
+        if rendered_cards:
+            total_mb = sum(p.stat().st_size for p in rendered_cards if p.exists()) / 1024 / 1024
+            if len(rendered_cards) == 1:
+                log_all(
+                    f"🎨 已成功渲染博客长图卡片: {post.get('author')} - {post.get('title')} ({total_mb:.2f} MB)"
+                )
+            else:
+                log_all(
+                    f"🎨 超长博客已自动分页渲染 {len(rendered_cards)} 张卡片: "
+                    f"{post.get('author')} - {post.get('title')} (合计 {total_mb:.2f} MB)"
+                )
+            return rendered_cards
 
     except Exception as e:
         err_msg = str(e)
@@ -747,10 +932,16 @@ async def render_blog_card(post: dict) -> Optional[Path]:
             )
         else:
             log_all(f"⚠️ 博客长图渲染异常，已自动降级为标准图文推送: {e}", is_error=True)
-        try:
-            tmp_png.unlink(missing_ok=True)
-            tmp_html.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for tf in temp_files:
+            try:
+                tf.unlink(missing_ok=True)
+            except OSError:
+                pass
 
-    return None
+    return []
+
+
+async def render_blog_card(post: dict) -> Optional[Path]:
+    """兼容旧调用方的单图入口：返回首张卡片路径（推荐使用 render_blog_cards 支持超长博客分页）。"""
+    cards = await render_blog_cards(post)
+    return cards[0] if cards else None

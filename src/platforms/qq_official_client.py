@@ -13,8 +13,7 @@ from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
 from src.platforms.qq_official_media import (
     _MEDIA_FILE_TYPES,
-    _compress_image_if_needed,
-    _compress_video_if_needed,
+    compress_media_deduped,
     _resolve_media_type,
     _safe_media_filename,
     _transcode_audio_to_silk,
@@ -541,10 +540,10 @@ class QQOfficialClient:
             )
 
             compressed = content
-            if media_type == "image":
-                compressed = await asyncio.to_thread(_compress_image_if_needed, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
-            elif media_type == "video":
-                compressed = await asyncio.to_thread(_compress_video_if_needed, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES)
+            if media_type in {"image", "video"}:
+                compressed = await compress_media_deduped(
+                    media_type, content, max_bytes=_DIRECT_FILE_DATA_MAX_BYTES
+                )
             if len(compressed) < size_bytes:
                 log_all(
                     f"📦 官方 QQ Bot [{self.name}] 分片失败后单次压缩兜底 "
