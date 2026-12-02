@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 
 import src.config.config as cfg
@@ -202,7 +203,9 @@ def _get_ordered_models(scenario: str = "default") -> list[dict]:
     4. 冷却中的模型降级排至队尾兜底（若全部模型皆处于冷却期则全部放行兜底）；
     5. 支持 Failover 逐级降级。
     """
-    models = _get_active_models(scenario=scenario)
+    t_mod = sys.modules.get("src.translator")
+    get_active = getattr(t_mod, "_get_active_models", _get_active_models) if t_mod is not None else _get_active_models
+    models = get_active(scenario=scenario)
     if not models:
         return []
     healthy = [m for m in models if not is_model_cooling(m.get("cooldown_key") or m.get("name", ""))]
