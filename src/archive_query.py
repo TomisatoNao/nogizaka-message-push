@@ -623,16 +623,37 @@ def _get_random_photo_counts(member_dir: str | None = None) -> tuple[int, int]:
                 else:
                     b_where.append("1=0")
             try:
-                b_sql = f"""
-                    SELECT SUM(json_array_length(CASE WHEN image_paths_json IS NOT NULL AND image_paths_json != '[]' AND image_paths_json != '' THEN image_paths_json ELSE images_json END))
-                    FROM blog_posts
-                    WHERE {' AND '.join(b_where)};
-                """
-                r = blog_db.execute(b_sql, b_params).fetchone()[0]
-                c_blog = int(r or 0)
+                # 优先走 image_count 覆盖索引（<2ms），避免全表扫描 372MB blogs.db 并逐行解析 JSON
+                fast_where = ["image_count > 0"]
+                fast_params: list[object] = []
+                if norm_m:
+                    if matched:
+                        placeholders = ", ".join(["?"] * len(matched))
+                        fast_where.append(f"author IN ({placeholders})")
+                        fast_params.extend(matched)
+                    else:
+                        fast_where.append("1=0")
+                has_null = blog_db.execute("SELECT 1 FROM blog_posts WHERE image_count IS NULL LIMIT 1").fetchone()
+                if has_null is None:
+                    r = blog_db.execute(
+                        f"SELECT COALESCE(SUM(image_count), 0) FROM blog_posts WHERE {' AND '.join(fast_where)};",
+                        fast_params,
+                    ).fetchone()[0]
+                    c_blog = int(r or 0)
+                else:
+                    raise sqlite3.OperationalError("image_count_incomplete")
             except Exception:
-                cnt_posts = blog_db.execute(f"SELECT COUNT(*) FROM blog_posts WHERE {' AND '.join(b_where)};", b_params).fetchone()[0]
-                c_blog = int(cnt_posts or 0) * 3
+                try:
+                    b_sql = f"""
+                        SELECT SUM(json_array_length(CASE WHEN image_paths_json IS NOT NULL AND image_paths_json != '[]' AND image_paths_json != '' THEN image_paths_json ELSE images_json END))
+                        FROM blog_posts
+                        WHERE {' AND '.join(b_where)};
+                    """
+                    r = blog_db.execute(b_sql, b_params).fetchone()[0]
+                    c_blog = int(r or 0)
+                except Exception:
+                    cnt_posts = blog_db.execute(f"SELECT COUNT(*) FROM blog_posts WHERE {' AND '.join(b_where)};", b_params).fetchone()[0]
+                    c_blog = int(cnt_posts or 0) * 3
     except Exception as ex:
         log_all(f"⚠️ 统计博客图片数量异常: {ex}", is_debug=True)
 
@@ -648,19 +669,30 @@ def _draw_message_photo(member_dir: str | None = None) -> dict | None:
 
     root = _get_archive_root()
     params: list[object] = []
-    sql = """
-        SELECT id, member_name, member_dir, published_at, updated_at, text, translation, local_file, raw_json
+    id_sql = """
+        SELECT rowid
         FROM messages
         WHERE type IN ('picture', 'image') AND local_file IS NOT NULL AND local_file != ''
     """
     if member_dir:
-        sql += " AND member_dir = ?"
+        id_sql += " AND member_dir = ?"
         params.append(member_dir)
 
-    sql += " ORDER BY RANDOM() LIMIT 20;"
-
     try:
-        rows = conn.execute(sql, params).fetchall()
+        candidate_rowids = [r[0] for r in conn.execute(id_sql, params).fetchall()]
+        if not candidate_rowids:
+            return None
+        sampled = random.sample(candidate_rowids, min(20, len(candidate_rowids)))
+        placeholders = ", ".join(["?"] * len(sampled))
+        rows = conn.execute(
+            f"""
+            SELECT id, member_name, member_dir, published_at, updated_at, text, translation, local_file, raw_json
+            FROM messages
+            WHERE rowid IN ({placeholders});
+            """,
+            sampled,
+        ).fetchall()
+        random.shuffle(rows)
         for r in rows:
             m_dir = r[2]
             rel = r[7]
@@ -714,13 +746,49 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
             else:
                 b_where.append("1=0")
 
-        b_sql = f"""
-            SELECT id, group_key, author, title, date, image_paths_json
-            FROM blog_posts
-            WHERE {' AND '.join(b_where)}
-            ORDER BY RANDOM() LIMIT 20;
-        """
-        b_rows = blog_db.execute(b_sql, b_params).fetchall()
+        # 优先通过 image_count > 0 覆盖索引抽取候选主键，再按主键回表，避免在 372MB 大表上 ORDER BY RANDOM()
+        b_rows = []
+        try:
+            fast_where = ["image_count > 0"]
+            fast_params: list[object] = []
+            if norm_m:
+                if matched:
+                    placeholders = ", ".join(["?"] * len(matched))
+                    fast_where.append(f"author IN ({placeholders})")
+                    fast_params.extend(matched)
+                else:
+                    fast_where.append("1=0")
+            has_null = blog_db.execute("SELECT 1 FROM blog_posts WHERE image_count IS NULL LIMIT 1").fetchone()
+            if has_null is not None:
+                raise sqlite3.OperationalError("image_count_incomplete")
+            cand_ids = [
+                r[0]
+                for r in blog_db.execute(
+                    f"SELECT id FROM blog_posts WHERE {' AND '.join(fast_where)};",
+                    fast_params,
+                ).fetchall()
+            ]
+            if cand_ids:
+                sampled_ids = random.sample(cand_ids, min(24, len(cand_ids)))
+                id_ph = ", ".join(["?"] * len(sampled_ids))
+                b_rows = blog_db.execute(
+                    f"""
+                    SELECT id, group_key, author, title, date, image_paths_json
+                    FROM blog_posts
+                    WHERE id IN ({id_ph})
+                      AND image_paths_json IS NOT NULL AND image_paths_json != '[]' AND image_paths_json != '';
+                    """,
+                    sampled_ids,
+                ).fetchall()
+                random.shuffle(b_rows)
+        except sqlite3.OperationalError:
+            b_sql = f"""
+                SELECT id, group_key, author, title, date, image_paths_json
+                FROM blog_posts
+                WHERE {' AND '.join(b_where)}
+                ORDER BY RANDOM() LIMIT 20;
+            """
+            b_rows = blog_db.execute(b_sql, b_params).fetchall()
         for br in b_rows:
             paths = json.loads(br[5]) if br[5] else []
             valid_paths = [p for p in paths if p]
@@ -751,14 +819,38 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
             matched = _get_matching_blog_authors(blog_db, norm_m)
             if matched:
                 placeholders = ", ".join(["?"] * len(matched))
-                r_sql = f"""
-                    SELECT id, group_key, author, title, date, images_json
-                    FROM blog_posts
-                    WHERE images_json IS NOT NULL AND images_json != '[]' AND images_json != ''
-                      AND author IN ({placeholders})
-                    ORDER BY RANDOM() LIMIT 20;
-                """
-                r_rows = blog_db.execute(r_sql, matched).fetchall()
+                try:
+                    cand_r = [
+                        r[0]
+                        for r in blog_db.execute(
+                            f"SELECT id FROM blog_posts WHERE image_count > 0 AND author IN ({placeholders});",
+                            matched,
+                        ).fetchall()
+                    ]
+                    if cand_r:
+                        sampled_r = random.sample(cand_r, min(20, len(cand_r)))
+                        r_ph = ", ".join(["?"] * len(sampled_r))
+                        r_rows = blog_db.execute(
+                            f"""
+                            SELECT id, group_key, author, title, date, images_json
+                            FROM blog_posts
+                            WHERE id IN ({r_ph})
+                              AND images_json IS NOT NULL AND images_json != '[]' AND images_json != '';
+                            """,
+                            sampled_r,
+                        ).fetchall()
+                        random.shuffle(r_rows)
+                    else:
+                        r_rows = []
+                except sqlite3.OperationalError:
+                    r_sql = f"""
+                        SELECT id, group_key, author, title, date, images_json
+                        FROM blog_posts
+                        WHERE images_json IS NOT NULL AND images_json != '[]' AND images_json != ''
+                          AND author IN ({placeholders})
+                        ORDER BY RANDOM() LIMIT 20;
+                    """
+                    r_rows = blog_db.execute(r_sql, matched).fetchall()
             else:
                 r_rows = []
             for rr in r_rows:
@@ -847,7 +939,7 @@ def get_gallery_photos(
     root = _get_archive_root()
     order_dir = "ASC" if str(order).lower() == "asc" else "DESC"
 
-    where_clauses = ["type IN ('picture', 'image')", "local_file IS NOT NULL", "local_file != ''"]
+    where_clauses = ["+type IN ('picture', 'image')", "local_file IS NOT NULL", "local_file != ''"]
     params: list[object] = []
 
     if member_dir:

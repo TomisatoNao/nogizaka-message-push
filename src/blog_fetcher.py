@@ -237,18 +237,30 @@ def heal_corrupt_blog_images(db: sqlite3.Connection | None = None, force: bool =
                     pass
 
             if changed:
+                img_cnt = max(
+                    sum(1 for v in (new_imgs or []) if str(v or "").strip()),
+                    sum(1 for v in (new_paths or []) if str(v or "").strip()),
+                )
                 updates.append((
                     json.dumps(new_imgs, ensure_ascii=False) if new_imgs else "[]",
                     json.dumps(new_paths, ensure_ascii=False) if new_paths else "[]",
+                    img_cnt,
                     post_id,
                 ))
 
         if updates:
-            conn.executemany("""
-                UPDATE blog_posts
-                SET images_json = ?, image_paths_json = ?
-                WHERE id = ?;
-            """, updates)
+            try:
+                conn.executemany("""
+                    UPDATE blog_posts
+                    SET images_json = ?, image_paths_json = ?, image_count = ?
+                    WHERE id = ?;
+                """, updates)
+            except sqlite3.OperationalError:
+                conn.executemany("""
+                    UPDATE blog_posts
+                    SET images_json = ?, image_paths_json = ?
+                    WHERE id = ?;
+                """, [(u[0], u[1], u[3]) for u in updates])
             conn.commit()
             stats["healed_posts"] = len(updates)
             log_all(f"🩺 博客图片自愈完成: 清理了 {stats['deleted_files']} 个损坏/空文件，修正了 {stats['healed_posts']} 篇博文元数据")
@@ -338,6 +350,7 @@ def init_blog_db() -> sqlite3.Connection:
                     translation_updated_at TEXT,
                     images_json TEXT,
                     image_paths_json TEXT,
+                    image_count INTEGER,
                     raw_json TEXT NOT NULL,
                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
                 );
@@ -373,6 +386,62 @@ def init_blog_db() -> sqlite3.Connection:
                     conn.execute(f"ALTER TABLE blog_posts ADD COLUMN {col} TEXT")
                 except sqlite3.OperationalError:
                     pass  # 列已存在
+            try:
+                conn.execute("ALTER TABLE blog_posts ADD COLUMN image_count INTEGER")
+            except sqlite3.OperationalError:
+                pass  # 列已存在
+            for _idx_sql in (
+                "CREATE INDEX IF NOT EXISTS idx_blog_image_count ON blog_posts(image_count) WHERE image_count > 0;",
+                "CREATE INDEX IF NOT EXISTS idx_blog_author_image_count ON blog_posts(author, image_count) WHERE image_count > 0;",
+            ):
+                try:
+                    conn.execute(_idx_sql)
+                except sqlite3.OperationalError:
+                    pass
+            # 启动静默自愈：一次性回填历史博文的 image_count，加速首页汇总与随机看图（<2ms）
+            try:
+                if conn.execute("SELECT 1 FROM blog_posts WHERE image_count IS NULL LIMIT 1").fetchone():
+                    try:
+                        conn.execute("""
+                            UPDATE blog_posts
+                            SET image_count = MAX(
+                                CASE
+                                    WHEN images_json IS NOT NULL AND images_json != '' AND json_valid(images_json) AND json_type(images_json) = 'array'
+                                    THEN json_array_length(images_json)
+                                    ELSE 0
+                                END,
+                                CASE
+                                    WHEN image_paths_json IS NOT NULL AND image_paths_json != '' AND json_valid(image_paths_json) AND json_type(image_paths_json) = 'array'
+                                    THEN json_array_length(image_paths_json)
+                                    ELSE 0
+                                END
+                            )
+                            WHERE image_count IS NULL;
+                        """)
+                    except sqlite3.OperationalError:
+                        pending_rows = conn.execute(
+                            "SELECT id, images_json, image_paths_json FROM blog_posts WHERE image_count IS NULL"
+                        ).fetchall()
+                        patch = []
+                        for r in pending_rows:
+                            c1 = c2 = 0
+                            try:
+                                v1 = json.loads(r[1] or "[]")
+                                if isinstance(v1, list):
+                                    c1 = sum(1 for x in v1 if str(x or "").strip())
+                            except (TypeError, ValueError):
+                                pass
+                            try:
+                                v2 = json.loads(r[2] or "[]")
+                                if isinstance(v2, list):
+                                    c2 = sum(1 for x in v2 if str(x or "").strip())
+                            except (TypeError, ValueError):
+                                pass
+                            patch.append((max(c1, c2), r[0]))
+                        if patch:
+                            conn.executemany("UPDATE blog_posts SET image_count = ? WHERE id = ?;", patch)
+            except sqlite3.Error:
+                pass
             conn.commit()
             _blog_db_schema_ready.add(db_key)
 
@@ -646,12 +715,18 @@ async def _process_single_post(post: dict, key: str, group_name: str,
 def _store_blog_post(db: sqlite3.Connection, post: dict) -> bool:
     """Commit one article before the group's watermark can advance."""
     with db:
+        imgs_list = post.get("images") or []
+        paths_list = post.get("image_paths") or []
+        img_count = max(
+            sum(1 for v in imgs_list if str(v or "").strip()) if isinstance(imgs_list, list) else 0,
+            sum(1 for v in paths_list if str(v or "").strip()) if isinstance(paths_list, list) else 0,
+        )
         cursor = db.execute("""
             INSERT OR IGNORE INTO blog_posts
             (group_key, author, title, url, date, body_html, body_text, translation, content_json, translation_model,
              translation_status, translation_error, translation_request_id, translation_updated_at,
-             images_json, image_paths_json, raw_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             images_json, image_paths_json, image_count, raw_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             post.get("group_key", ""), post.get("author", ""), post.get("title", ""), post["url"],
             _normalize_date(post.get("date", "")),
@@ -663,8 +738,9 @@ def _store_blog_post(db: sqlite3.Connection, post: dict) -> bool:
             post.get("translation_error", ""),
             post.get("translation_request_id", ""),
             post.get("translation_updated_at", ""),
-            json.dumps(post.get("images") or [], ensure_ascii=False),
-            json.dumps(post.get("image_paths") or [], ensure_ascii=False),
+            json.dumps(imgs_list, ensure_ascii=False),
+            json.dumps(paths_list, ensure_ascii=False),
+            img_count,
             json.dumps(post, ensure_ascii=False, default=str),
         ))
     return cursor.rowcount > 0

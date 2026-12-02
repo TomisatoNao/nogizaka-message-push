@@ -241,6 +241,20 @@ def init_db() -> sqlite3.Connection | None:
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_msg_member_type_pub ON messages(member_dir, type, published_at DESC);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_msg_member_type_ym ON messages(member_dir, type, year, month);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_msg_member_updated ON messages(member_dir, updated_at DESC);")
+                # 画廊与随机看图专用部分索引：直接覆盖 type IN ('picture', 'image') 且有本地文件的记录，
+                # 消除 ORDER BY COALESCE(published_at, updated_at) DESC 触发的 TEMP B-TREE 排序。
+                for _idx_sql in (
+                    "CREATE INDEX IF NOT EXISTS idx_msg_gallery_sort "
+                    "ON messages(COALESCE(published_at, updated_at) DESC, id DESC) "
+                    "WHERE local_file IS NOT NULL AND local_file != '';",
+                    "CREATE INDEX IF NOT EXISTS idx_msg_gallery_member_sort "
+                    "ON messages(member_dir, COALESCE(published_at, updated_at) DESC, id DESC) "
+                    "WHERE local_file IS NOT NULL AND local_file != '';",
+                ):
+                    try:
+                        conn.execute(_idx_sql)
+                    except sqlite3.OperationalError:
+                        pass
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS archive_meta (
                         key TEXT PRIMARY KEY,
@@ -298,6 +312,21 @@ def init_db() -> sqlite3.Connection | None:
                         );
                     """)
                     _has_fts5 = True
+                    # 一次性将 messages_fts.rowid 与 messages.rowid 对齐，
+                    # 使后续增量写入的 DELETE FROM messages_fts WHERE rowid = ? 从 O(N) 全表扫描降为 O(log N)。
+                    aligned_row = conn.execute(
+                        "SELECT value FROM archive_meta WHERE key = 'fts_rowid_aligned';"
+                    ).fetchone()
+                    if not aligned_row or str(aligned_row[0]) != "1":
+                        conn.execute("DELETE FROM messages_fts;")
+                        conn.execute("""
+                            INSERT INTO messages_fts (rowid, id, member_dir, member_name, text, translation, tags)
+                            SELECT rowid, id, member_dir, member_name, text, translation, tags FROM messages;
+                        """)
+                        conn.execute(
+                            "INSERT INTO archive_meta(key, value) VALUES ('fts_rowid_aligned', '1') "
+                            "ON CONFLICT(key) DO UPDATE SET value = '1';"
+                        )
                 except sqlite3.OperationalError:
                     _has_fts5 = False
 
@@ -548,11 +577,23 @@ def _save_msgs_to_sqlite(member_name: str, year: int, month: int, msgs: list[dic
                     raw_json=excluded.raw_json;
             """, rows)
             if _has_fts5 and fts_rows:
-                conn.executemany("DELETE FROM messages_fts WHERE member_dir = ? AND id = ?;", [(r[1], r[0]) for r in fts_rows])
-                conn.executemany("""
-                    INSERT INTO messages_fts (id, member_dir, member_name, text, translation, tags)
-                    VALUES (?, ?, ?, ?, ?, ?);
-                """, fts_rows)
+                aligned_fts = []
+                for r in fts_rows:
+                    row_pk = conn.execute(
+                        "SELECT rowid FROM messages WHERE member_dir = ? AND id = ?;",
+                        (r[1], r[0]),
+                    ).fetchone()
+                    if row_pk is not None:
+                        aligned_fts.append((int(row_pk[0]), r[0], r[1], r[2], r[3], r[4], r[5]))
+                if aligned_fts:
+                    conn.executemany(
+                        "DELETE FROM messages_fts WHERE rowid = ?;",
+                        [(item[0],) for item in aligned_fts],
+                    )
+                    conn.executemany("""
+                        INSERT INTO messages_fts (rowid, id, member_dir, member_name, text, translation, tags)
+                        VALUES (?, ?, ?, ?, ?, ?, ?);
+                    """, aligned_fts)
     except Exception as e:
         log_all(f"⚠️ SQLite 保存消息数据失败: {e}", is_error=True)
         _mark_messages_index_dirty()
@@ -670,10 +711,14 @@ def _sync_all_to_sqlite_locked(root: Path, conn: sqlite3.Connection, *, force: b
                         raw_json=excluded.raw_json;
                 """, all_rows)
                 if _has_fts5 and fts_rows:
-                    conn.executemany("""
-                        INSERT INTO messages_fts (id, member_dir, member_name, text, translation, tags)
-                        VALUES (?, ?, ?, ?, ?, ?);
-                    """, fts_rows)
+                    conn.execute("""
+                        INSERT INTO messages_fts (rowid, id, member_dir, member_name, text, translation, tags)
+                        SELECT rowid, id, member_dir, member_name, text, translation, tags FROM messages;
+                    """)
+                    conn.execute(
+                        "INSERT INTO archive_meta(key, value) VALUES ('fts_rowid_aligned', '1') "
+                        "ON CONFLICT(key) DO UPDATE SET value = '1';"
+                    )
             # 只有整批同步事务成功后才写入版本标记；异常时下次启动仍会重建。
             conn.execute(
                 "INSERT INTO archive_meta(key, value) VALUES (?, ?) "

@@ -59,6 +59,21 @@ def _blog_media_totals(blog_db: sqlite3.Connection | None) -> dict[str, int]:
             return 0
         return sum(1 for value in values if str(value or "").strip())
 
+    try:
+        has_null = blog_db.execute(
+            "SELECT 1 FROM blog_posts WHERE image_count IS NULL LIMIT 1"
+        ).fetchone()
+        if has_null is None:
+            fast_total = int(
+                blog_db.execute(
+                    "SELECT COALESCE(SUM(image_count), 0) FROM blog_posts WHERE image_count > 0"
+                ).fetchone()[0]
+                or 0
+            )
+            return {"pictures": fast_total, "total": fast_total}
+    except (sqlite3.Error, TypeError, ValueError):
+        pass
+
     total = 0
     try:
         rows = blog_db.execute(
