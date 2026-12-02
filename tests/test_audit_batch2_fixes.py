@@ -77,7 +77,13 @@ def test_p1_s4_redact_and_restore_legacy_napcat_api_and_proxy_credentials():
 
 def test_p1_s1_and_p2_6_frontend_xss_and_open_redirect_guards():
     root = Path(__file__).resolve().parent.parent / "src" / "webui_static"
-    archive_js = (root / "archive.js").read_text(encoding="utf-8")
+    archive_js = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in (
+            "archive_core.js", "archive_blogs.js", "archive_reader.js",
+            "archive_home.js", "archive_letters_gallery.js", "archive.js",
+        )
+    )
     admin_js = "\n".join(
         (root / name).read_text(encoding="utf-8")
         for name in ("admin_core.js", "admin_settings.js", "admin_accounts.js", "admin_channels.js", "admin_system.js")

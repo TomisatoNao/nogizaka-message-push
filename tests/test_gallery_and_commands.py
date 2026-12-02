@@ -298,13 +298,29 @@ def test_get_gallery_photos_hole_filling(temp_archive_env):
     assert all(p["id"] != "msg_missing" for p in data["photos"])
 
 
+def _read_archive_js_bundle() -> str:
+    from pathlib import Path
+    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
+    return "\n".join(
+        (static_dir / name).read_text(encoding="utf-8")
+        for name in (
+            "archive_core.js",
+            "archive_blogs.js",
+            "archive_reader.js",
+            "archive_home.js",
+            "archive_letters_gallery.js",
+            "archive.js",
+        )
+    )
+
+
 def test_gallery_tab_selection_and_wording_contract():
     """验证相册画廊与博客/消息模式的 Tab 互斥、预路由隔离、文案与图标契约。"""
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. HTML 中芯片图标与文案必须与顶部导航完全一致化
     assert "💬 消息配图" in html
@@ -666,7 +682,7 @@ def test_gallery_year_chips_and_sort_btn_contract():
     root = Path(__file__).resolve().parent.parent
     html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. archive.html
     assert 'id="galleryYearChips"' in html
@@ -827,7 +843,7 @@ def test_gallery_card_error_handling_contract():
     """验证前端渲染相册卡片绝不强制隐藏卡片，而是优雅展示占位图标。"""
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
 
     # 1. 严禁使用 this.parentElement.style.display='none' 隐藏整个卡片
@@ -844,8 +860,8 @@ def test_gallery_card_error_handling_contract():
 def test_gallery_member_switch_year_fallback_contract():
     """验证成员切换时先完成年份校验与自愈回退，再加载相册图片，杜绝异步竞争导致的 0 张图片空白假象。"""
     from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    Path(__file__).resolve().parent.parent
+    js = _read_archive_js_bundle()
 
     # 1. 切换成员时必须 await loadGalleryYears() 确保年份校验先于 loadGalleryPhotos 完成
     select_fn = js[js.find("async function selectGalleryMember"):js.find("function getGalleryGridCols")]
@@ -1017,8 +1033,8 @@ def test_gallery_per_page_performance_optimization_contract():
     from src.webui_modules.archive.gallery import _get_blog_gallery
     from src.archive_query import get_gallery_photos
 
-    root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    Path(__file__).resolve().parent.parent
+    js = _read_archive_js_bundle()
 
     # 1. 前端计算契约：移动端采用 16 张，桌面端以 20 张为基准（5 列时 4 行共 20 张），消除 40 张导致的渲染与流量负担
     assert "const targetCards = isMobile ? 16 : 20;" in js
@@ -1039,7 +1055,7 @@ def test_gallery_infinite_scroll_contract():
     root = Path(__file__).resolve().parent.parent
     html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. HTML 节点完整性契约：包含加载哨兵/按钮与到底提示
     assert 'id="galleryLoadMore"' in html
@@ -1140,8 +1156,8 @@ def test_gallery_card_thumbnail_frontend_contract():
     """验证前端相册卡片消费 WebP 缩略图（?thumb=1）且与大图预览分离契约。"""
     from pathlib import Path
 
-    root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    Path(__file__).resolve().parent.parent
+    js = _read_archive_js_bundle()
 
     # 验证网格卡片加载时注入 ?thumb=1
     assert 'thumbUrl += (photo.url.includes("?") ? "&thumb=1" : "?thumb=1");' in js
@@ -1158,8 +1174,8 @@ def test_blog_images_optimization_and_fallback_contract():
     """验证博客页卡片封面 WebP 缩略图接入、三级降级容错及阅读器 0ms 占位契约。"""
     from pathlib import Path
 
-    root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    Path(__file__).resolve().parent.parent
+    js = _read_archive_js_bundle()
 
     # 1. 缩略图生成接入契约
     assert "function _getBlogThumbUrl(url)" in js
@@ -1190,7 +1206,7 @@ def test_gallery_lightbox_source_navigation_and_actions_contract():
     root = Path(__file__).resolve().parent.parent
     html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. 来源入口在新标签页打开；不再提供与灯箱重复的“查看原图”按钮。
     assert 'id="lbActions"' in html
@@ -1243,7 +1259,7 @@ def test_view_components_isolation_contract():
     root = Path(__file__).resolve().parent.parent
     html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. 验证 HTML 语义类名与元素 ID
     assert 'class="toolbar msg-search-toolbar"' in html
@@ -1281,8 +1297,8 @@ def test_gallery_pagination_end_of_data_contract(temp_archive_env):
         assert data.get("has_more") is False
 
     # 2. 验证前端 archive.js 触底与哨兵复检契约
-    root = Path(__file__).resolve().parent.parent
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    Path(__file__).resolve().parent.parent
+    js = _read_archive_js_bundle()
     assert "checkGallerySentinelInView" in js
     assert "if (!reset && (!list.length || list.length < curGalleryPerPage))" in js
     assert "curGalleryHasMore = false;" in js
@@ -1557,7 +1573,7 @@ def test_gallery_layout_toggle_assets():
     assert ".has-loaded" in css_content
     assert ".gallery-status-msg" in css_content
 
-    js_content = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js_content = _read_archive_js_bundle()
     assert "curGalleryLayout" in js_content
     assert "switchGalleryLayout" in js_content
     assert "rebalanceMasonry" in js_content
@@ -1571,7 +1587,7 @@ def test_gallery_lightbox_mobile_gesture_and_viewport_recovery_contract():
 
     root = Path(__file__).resolve().parent.parent
     css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = (root / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. CSS 触摸隔离契约：touch-action: none 阻断浏览器默认视口拖拽缩放
     assert "touch-action: none;" in css

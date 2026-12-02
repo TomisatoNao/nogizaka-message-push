@@ -189,6 +189,21 @@ def test_test_push_normalizes_legacy_official_channel():
     assert calls == [("qq_official", "bot1|private", "hello")]
 
 
+def _read_archive_js_bundle() -> str:
+    static_dir = _ROOT / "src" / "webui_static"
+    return "\n".join(
+        (static_dir / name).read_text(encoding="utf-8")
+        for name in (
+            "archive_core.js",
+            "archive_blogs.js",
+            "archive_reader.js",
+            "archive_home.js",
+            "archive_letters_gallery.js",
+            "archive.js",
+        )
+    )
+
+
 def _read_admin_frontend_bundle() -> str:
     static_dir = _ROOT / "src" / "webui_static"
     parts = [
@@ -1170,7 +1185,7 @@ def test_archive_home_warmup_uses_noop_handler(monkeypatch):
 
 
 def test_archive_home_boot_starts_home_request_in_parallel():
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     assert "const homePromise = initialHome ? showHome() : null;" in script
     assert "await Promise.all([authPromise, membersPromise, homePromise].filter(Boolean));" in script
     assert "requestVersion !== _homeRequestVersion" in script
@@ -1180,7 +1195,7 @@ def test_archive_home_boot_starts_home_request_in_parallel():
 
 
 def test_archive_blog_route_and_request_guards_are_present():
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     assert "let blogPageVersion = 0" in script
     assert "if (version !== blogPageVersion || curMode !== \"blog\") return;" in script
     assert "function syncBlogHash(pageNum = page)" in script
@@ -1201,15 +1216,15 @@ def test_archive_blog_route_and_request_guards_are_present():
 def test_archive_home_static_asset_version_bumped():
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     perf = (_ROOT / "tools" / "measure_archive_performance.py").read_text(encoding="utf-8")
-    assert "/static/archive.js?v=20261102_2" in html
+    assert "/static/archive.js?v=20261202_1" in html
     assert "/static/archive.css?v=20261102_2" in html
-    assert "/static/archive.js?v=20261102_2" in perf
+    assert "/static/archive.js?v=20261202_1" in perf
     assert "/static/archive.css?v=20261102_2" in perf
 
 
 def test_archive_day_jump_loads_only_missing_pages_and_invalidates_old_jumps():
     """日期跳转不能每次重载第一页或无条件加载完整月份。"""
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "let dayJumpVersion = 0" in script
     assert "function hasDaySeparator(dateKey)" in script
@@ -1224,14 +1239,14 @@ def test_archive_day_jump_loads_only_missing_pages_and_invalidates_old_jumps():
 
 def test_archive_refresh_reenables_month_navigation_after_months_load():
     """刷新后的月份接口回包必须重新计算上月/下月按钮状态。"""
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     load_months = script.split("async function loadMonths", 1)[1].split("async function selectMember", 1)[0]
     assert "syncMessageMonthNavigation();" in load_months
 
 
 def test_archive_message_copy_supports_insecure_context_fallback():
     """桌面端 HTTP 页面没有 Clipboard API 时，消息复制仍应走兼容回退。"""
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "async function copyTextToClipboard(text)" in script
     assert 'navigator.clipboard && typeof navigator.clipboard.writeText === "function"' in script
@@ -1251,7 +1266,7 @@ def test_admin_password_reset_dialog_uses_contextual_save_label():
 def test_archive_favorite_filter_has_single_entry_point():
     """收藏筛选只保留消息工具栏入口，单条消息收藏按钮仍可用。"""
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert html.count('id="chipFav"') == 1
     assert 'id="menuMyFavorites"' not in html
@@ -1266,7 +1281,7 @@ def test_archive_favorite_filter_has_single_entry_point():
 
 def test_archive_search_calendar_uses_matching_days_and_locks_message_months():
     """搜索跨月显示，月份时间线锁定，日历仍可定位命中日期。"""
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert 'if (searchQuery) calUrl += "&q=" + encodeURIComponent(searchQuery);' in script
     assert "function syncMessageMonthNavigation()" in script
@@ -1285,7 +1300,7 @@ def test_archive_search_calendar_uses_matching_days_and_locks_message_months():
 
 def test_archive_group_blog_backfill_contract():
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert 'id="blogGroupBackfillModal"' in html
     assert 'id="bgbNogizaka"' in html
@@ -1303,7 +1318,7 @@ def test_archive_group_blog_backfill_contract():
 def test_archive_backfill_member_picker_and_blog_url_validation_contract():
     """回填成员只能通过已加载成员复选框选择，博客 URL 在前端先校验。"""
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     styles = (_ROOT / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
 
     assert 'id="bmMemberOptions"' in html
@@ -1332,7 +1347,7 @@ def test_archive_sakurazaka_active_filter_keeps_dark_theme_contrast():
 def test_archive_backfill_picker_uses_current_monitor_members_only():
     """回填选择器必须消费监控成员字段，不能复用归档历史全量列表。"""
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     backend = (_ROOT / "src" / "webui_modules" / "archive" / "messages.py").read_text(encoding="utf-8")
 
     assert "从当前监控成员中选择目标" in html
@@ -1372,7 +1387,7 @@ def test_archive_members_payload_separates_monitor_list(monkeypatch):
 def test_archive_message_month_footer_contract():
     """消息列表底部应提供与顶部一致的可用月份切换入口。"""
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     styles = (_ROOT / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
 
     assert '<nav class="message-month-footer" id="messageMonthFooter"' in html
@@ -1414,7 +1429,7 @@ def test_archive_message_month_footer_contract():
 
 def test_archive_message_media_visibility_contract():
     """Message 媒体离开视野/切后台时必须暂停，且两条创建路径都接入观察器。"""
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "ARCHIVE_MEDIA_VISIBILITY_THRESHOLD = 0.25" in script
     assert "new IntersectionObserver" in script
@@ -1447,7 +1462,7 @@ def test_archive_message_media_visibility_contract():
 
 def test_archive_home_omits_duplicate_history_section():
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     styles = (_ROOT / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
     handler = (_ROOT / "src" / "webui_modules" / "archive_handlers.py").read_text(encoding="utf-8")
 
@@ -1622,7 +1637,7 @@ def test_admin_restart_and_reload_controls_relocated():
 
 
 def test_archive_message_order_controls_and_route_state():
-    script = (_ROOT / "src" / "webui_static" / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     html = (_ROOT / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
     assert 'let messageOrder' in script
     assert 'archiveStorageGet("localStorage", "archive_message_order")' in script
@@ -1846,10 +1861,8 @@ def test_accounts_rename_route(monkeypatch):
 def test_blog_reader_scroll_preservation_contract():
     """验证博客阅读器返回与滚动记忆契约，确保返回列表时不发生重绘或滚动归零。"""
     css_path = _ROOT / "src" / "webui_static" / "archive.css"
-    js_path = _ROOT / "src" / "webui_static" / "archive.js"
-
     css = css_path.read_text(encoding="utf-8")
-    js = js_path.read_text(encoding="utf-8")
+    js = _read_archive_js_bundle()
 
     # 1. CSS 契约：modal-open 不得强制限制 height: 100%，防止浏览器将 scrollTop 强制归零
     assert "body.modal-open" in css

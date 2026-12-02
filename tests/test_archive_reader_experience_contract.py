@@ -39,8 +39,22 @@ def archive_reader_static_server():
         server.server_close()
 
 
+def _read_archive_js_bundle() -> str:
+    return "\n".join(
+        (STATIC / name).read_text(encoding="utf-8")
+        for name in (
+            "archive_core.js",
+            "archive_blogs.js",
+            "archive_reader.js",
+            "archive_home.js",
+            "archive_letters_gallery.js",
+            "archive.js",
+        )
+    )
+
+
 def test_archive_home_cache_is_user_scoped_and_removed_on_logout():
-    script = (STATIC / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     html = (STATIC / "archive.html").read_text(encoding="utf-8")
 
     assert 'key: "user:" + me.user.username' in script
@@ -71,7 +85,7 @@ def test_archive_home_cache_is_user_scoped_and_removed_on_logout():
 
 
 def test_archive_scroll_restore_requires_loaded_route_and_clears_on_route_change():
-    script = (STATIC / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "function markArchiveReadingContentLoaded" in script
     assert "if (!activeReadingRouteKey || !activeReadingRouteLoaded || !archiveCacheIdentity) return;" in script
@@ -91,7 +105,7 @@ def test_archive_scroll_restore_requires_loaded_route_and_clears_on_route_change
 
 
 def test_archive_auth_identity_is_revalidated_on_resume_and_invalidated_during_check():
-    script = (STATIC / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "async function initAuth({ refresh = false } = {})" in script
     assert "if (refresh && _authRefreshInFlight && _authInitPromise) return _authInitPromise;" in script

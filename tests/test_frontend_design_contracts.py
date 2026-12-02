@@ -69,21 +69,35 @@ def test_inline_style_debt_does_not_grow():
         )
 
 
+def _read_archive_js_bundle() -> str:
+    return "\n".join(
+        (STATIC / name).read_text(encoding="utf-8")
+        for name in (
+            "archive_core.js",
+            "archive_blogs.js",
+            "archive_reader.js",
+            "archive_home.js",
+            "archive_letters_gallery.js",
+            "archive.js",
+        )
+    )
+
+
 def test_archive_cache_versions_are_synchronised():
     html = (STATIC / "archive.html").read_text(encoding="utf-8")
     perf = (ROOT / "tools" / "measure_archive_performance.py").read_text(encoding="utf-8")
 
     for resource in (
         "/static/archive.css?v=20261102_2",
-        "/static/archive.js?v=20261102_2",
+        "/static/archive.js?v=20261202_1",
     ):
-        assert html.count(resource) == (2 if resource.endswith("archive.js?v=20261102_2") else 1)
+        assert html.count(resource) == (2 if resource.endswith("archive.js?v=20261202_1") else 1)
         assert resource in perf
 
 
 def test_archive_scroll_media_and_lightbox_contracts():
     styles = (STATIC / "archive.css").read_text(encoding="utf-8")
-    script = (STATIC / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
 
     assert "top: calc(var(--header-height) + var(--space-4));" in styles
     assert "scroll-margin-top: calc(var(--header-height) + var(--space-5) + var(--space-1));" in styles
@@ -120,7 +134,7 @@ def test_message_day_separator_aligns_with_message_cards():
 
 
 def test_member_popovers_support_shared_collapsible_saka_groups():
-    script = (STATIC / "archive.js").read_text(encoding="utf-8")
+    script = _read_archive_js_bundle()
     styles = (STATIC / "archive.css").read_text(encoding="utf-8")
     assert 'const POPOVER_GROUP_STATE_KEY = "archive_popover_collapsed_groups_v1";' in script
     assert "const collapsedPopoverGroups = loadCollapsedPopoverGroups();" in script
