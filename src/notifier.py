@@ -794,6 +794,8 @@ async def send_blog_post(post: dict) -> bool:
 
     tasks = []
 
+    from src.blog_delivery import BlogDeliveryContext, deliver_blog_to_channel
+
     # ----------------------------------------------------
     # Channel 1: QQ 官方 Bot 并发分发
     # ----------------------------------------------------
@@ -811,57 +813,30 @@ async def send_blog_post(post: dict) -> bool:
                 try:
                     scope = "groups" if b.group_openid else "users"
                     target = b.group_openid if b.group_openid else b.target_openid
-                    route_id = f"qq_official:{b.name}:{target}"
-                    receipts = get_blog_delivery_receipts(blog_url, route_id) if durable_enabled else set()
-                    mode = getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
-
-                    if "header" not in receipts:
-                        if scope == "groups":
-                            if not await b.send_group_text(target, header_text):
-                                return False
-                        else:
-                            if not await b.send_private_text(target, header_text):
-                                return False
-                        if durable_enabled:
-                            record_blog_delivery_receipt(blog_url, route_id, "header")
-                        await asyncio.sleep(0.3)
-
-                    if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                        if mode in ("card_only", "card_and_images"):
-                            sent_card = False
-                            has_card = bool(shared_card_bytes)
-                            if has_card:
-                                sent_card = True
-                                for c_idx, card_bytes in enumerate(shared_card_bytes):
-                                    if not await b.send_media_file(scope, target, "image", card_bytes):
-                                        sent_card = False
-                                        break
-                                    if c_idx < len(shared_card_bytes) - 1 or mode == "card_and_images":
-                                        await asyncio.sleep(0.3)
-                            if not sent_card:
-                                if pairs:
-                                    if not await b.send_translation_qq(scope, target, pairs):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                        else:
-                            if pairs:
-                                if not await b.send_translation_qq(scope, target, pairs):
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                    if mode in ("card_and_images", "text_and_images") and media_urls:
-                        if "images" not in receipts:
-                            if not await _send_qq_official_raw_images(b, scope, target):
-                                return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "images")
-
-                    return True
+                    ctx = BlogDeliveryContext(
+                        blog_url=blog_url,
+                        route_id=f"qq_official:{b.name}:{target}",
+                        mode=getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
+                        header_text=header_text,
+                        pairs=pairs,
+                        media_urls=media_urls,
+                        cards=shared_card_bytes,
+                        durable_enabled=durable_enabled,
+                    )
+                    return await deliver_blog_to_channel(
+                        ctx,
+                        send_header=lambda txt: (
+                            b.send_group_text(target, txt)
+                            if scope == "groups"
+                            else b.send_private_text(target, txt)
+                        ),
+                        send_card=lambda data: b.send_media_file(scope, target, "image", data),
+                        send_text=lambda p_list: b.send_translation_qq(scope, target, p_list),
+                        send_images=lambda _urls, _cap: _send_qq_official_raw_images(b, scope, target),
+                        get_receipts=get_blog_delivery_receipts,
+                        record_receipt=record_blog_delivery_receipt,
+                        sleep_fn=asyncio.sleep,
+                    )
                 except (OSError, httpx.HTTPError, ValueError, RuntimeError) as e:
                     b_label = f"{b.remark} ({b.name})" if getattr(b, "remark", None) else b.name
                     log_all(f"⚠️ 官方 QQ Bot 博客推送失败 [{b_label}]: {type(e).__name__}", is_error=True)
@@ -887,59 +862,36 @@ async def send_blog_post(post: dict) -> bool:
             async def _send_napcat_blog(r=route, target_gid=gid):
                 from src.platforms.napcat import send_qq_message
                 try:
-                    route_id = f"napcat:{target_gid}"
-                    receipts = get_blog_delivery_receipts(blog_url, route_id) if durable_enabled else set()
-                    mode = r.get("blog_card_mode") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
+                    ctx = BlogDeliveryContext(
+                        blog_url=blog_url,
+                        route_id=f"napcat:{target_gid}",
+                        mode=r.get("blog_card_mode") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
+                        header_text=header_text,
+                        pairs=pairs,
+                        media_urls=media_urls,
+                        cards=valid_card_paths,
+                        durable_enabled=durable_enabled,
+                    )
 
-                    if "header" not in receipts:
-                        if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": header_text}}]):
-                            return False
-                        if durable_enabled:
-                            record_blog_delivery_receipt(blog_url, route_id, "header")
-                        await asyncio.sleep(0.3)
+                    async def _send_napcat_text(p_list):
+                        blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in p_list]
+                        body_txt = "\n\n".join(blocks)
+                        return await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}])
 
-                    if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                        if mode in ("card_only", "card_and_images"):
-                            sent_card = False
-                            has_card = bool(valid_card_paths)
-                            if has_card:
-                                sent_card = True
-                                for c_idx, cp in enumerate(valid_card_paths):
-                                    card_file_uri = f"file:///{cp.resolve().as_posix()}"
-                                    if not await send_qq_message(int(target_gid), [{"type": "image", "data": {"file": card_file_uri}}]):
-                                        sent_card = False
-                                        break
-                                    if c_idx < len(valid_card_paths) - 1 or mode == "card_and_images":
-                                        await asyncio.sleep(0.3)
-                            if not sent_card:
-                                if pairs:
-                                    blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
-                                    body_txt = "\n\n".join(blocks)
-                                    if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                        else:  # text_and_images
-                            if pairs:
-                                blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in pairs]
-                                body_txt = "\n\n".join(blocks)
-                                if not await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}]):
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                    if mode in ("card_and_images", "text_and_images") and media_urls:
-                        if "images" not in receipts:
-                            raw_chain = [{"type": "image", "data": {"file": u}} for u in media_urls]
-                            if not await send_qq_message(int(target_gid), raw_chain):
-                                return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "images")
-
-                    return True
+                    return await deliver_blog_to_channel(
+                        ctx,
+                        send_header=lambda txt: send_qq_message(int(target_gid), [{"type": "text", "data": {"text": txt}}]),
+                        send_card=lambda cp: send_qq_message(
+                            int(target_gid), [{"type": "image", "data": {"file": f"file:///{cp.resolve().as_posix()}"}}]
+                        ),
+                        send_text=_send_napcat_text,
+                        send_images=lambda urls, _cap: send_qq_message(
+                            int(target_gid), [{"type": "image", "data": {"file": u}} for u in urls]
+                        ),
+                        get_receipts=get_blog_delivery_receipts,
+                        record_receipt=record_blog_delivery_receipt,
+                        sleep_fn=asyncio.sleep,
+                    )
                 except (OSError, ValueError, RuntimeError) as e:
                     r_label = f"{r.get('remark')} ({target_gid})" if r.get("remark") else f"群 {target_gid}"
                     log_all(f"⚠️ NapCat 博客推送失败 [{r_label}]: {type(e).__name__}", is_error=True)
@@ -976,84 +928,29 @@ async def send_blog_post(post: dict) -> bool:
 
             async def _send_tg_blog(b=bot):
                 try:
-                    route_id = f"telegram:{b.name}:{b.target_chat}"
-                    receipts = get_blog_delivery_receipts(blog_url, route_id) if durable_enabled else set()
                     mode = getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
-                    inline_header = mode == "text_and_images" and media_urls and tgbot.media_caption_fits(header_text)
-                    if not inline_header and "header" not in receipts:
-                        if not await b._post_message(b.target_chat, header_text):
-                            return False
-                        if durable_enabled:
-                            record_blog_delivery_receipt(blog_url, route_id, "header")
-                        await asyncio.sleep(0.3)
-
-                    if mode == "text_and_images":
-                        if media_urls and "images" not in receipts:
-                            caption = header_text if (inline_header and "header" not in receipts) else ""
-                            if not await b.send_media_group_photos(
-                                media_urls, caption=caption
-                            ):
-                                return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "images")
-                                if inline_header:
-                                    record_blog_delivery_receipt(blog_url, route_id, "header")
-                            await asyncio.sleep(0.3)
-
-                        if pairs and "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                            if not await b.send_translation_tg(pairs):
-                                return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                    elif mode == "card_only":
-                        if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                            sent_card = False
-                            has_card = bool(valid_card_paths)
-                            if has_card:
-                                sent_card = True
-                                for c_idx, cp in enumerate(valid_card_paths):
-                                    if not await b.send_photo_file(str(cp)):
-                                        sent_card = False
-                                        break
-                                    if c_idx < len(valid_card_paths) - 1:
-                                        await asyncio.sleep(0.3)
-                            if not sent_card:
-                                if pairs:
-                                    if not await b.send_translation_tg(pairs):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                    else:  # card_and_images
-                        if "card_or_body" not in receipts and "card" not in receipts and "body" not in receipts:
-                            sent_card = False
-                            has_card = bool(valid_card_paths)
-                            if has_card:
-                                sent_card = True
-                                for c_idx, cp in enumerate(valid_card_paths):
-                                    if not await b.send_photo_file(str(cp)):
-                                        sent_card = False
-                                        break
-                                    await asyncio.sleep(0.3)
-                            if not sent_card:
-                                if pairs:
-                                    if not await b.send_translation_tg(pairs):
-                                        return False
-                                elif has_card:
-                                    return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "card_or_body")
-
-                        if media_urls and "images" not in receipts:
-                            if not await b.send_media_group_photos(media_urls):
-                                return False
-                            if durable_enabled:
-                                record_blog_delivery_receipt(blog_url, route_id, "images")
-
-                    return True
+                    ctx = BlogDeliveryContext(
+                        blog_url=blog_url,
+                        route_id=f"telegram:{b.name}:{b.target_chat}",
+                        mode=mode,
+                        header_text=header_text,
+                        pairs=pairs,
+                        media_urls=media_urls,
+                        cards=valid_card_paths,
+                        durable_enabled=durable_enabled,
+                        inline_header_on_images=bool(tgbot.media_caption_fits(header_text)),
+                        images_before_text=True,
+                    )
+                    return await deliver_blog_to_channel(
+                        ctx,
+                        send_header=lambda txt: b._post_message(b.target_chat, txt),
+                        send_card=lambda cp: b.send_photo_file(str(cp)),
+                        send_text=lambda p_list: b.send_translation_tg(p_list),
+                        send_images=lambda urls, cap: b.send_media_group_photos(urls, caption=cap),
+                        get_receipts=get_blog_delivery_receipts,
+                        record_receipt=record_blog_delivery_receipt,
+                        sleep_fn=asyncio.sleep,
+                    )
                 except (OSError, ValueError, RuntimeError) as e:
                     b_label = f"{b.remark} ({b.name})" if getattr(b, "remark", None) else b.name
                     log_all(f"⚠️ TG 博客推送失败 [{b_label}]: {type(e).__name__}", is_error=True)
