@@ -1,0 +1,306 @@
+"""src/translation/providers.py — Gemini 与智谱 GLM 模型 HTTP 客户端与推理调用层。"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import sys
+
+import httpx
+
+import src.config.config as cfg
+from src.logger import log_all
+from src.translation.prompts import (
+    _extract_text_gemini,
+    _parse_json_response,
+    _parse_voice_json_response,
+)
+from src.translation.router import (
+    _is_primary_key_invalid_response,
+    _model_timeout,
+    _safe_float_config,
+    clear_model_cooldown,
+    clear_primary_key_cooldown,
+    mark_model_cooldown,
+    mark_primary_key_cooldown,
+)
+
+
+def _translator_mod():
+    return sys.modules.get("src.translator")
+
+
+def _get_httpx():
+    mod = _translator_mod()
+    return getattr(mod, "httpx", httpx) if mod is not None else httpx
+
+
+def _get_limiter():
+    mod = _translator_mod()
+    return getattr(mod, "_limiter", None) if mod is not None else None
+
+
+def _get_http_client():
+    mod = _translator_mod()
+    return getattr(mod, "_http_client", None) if mod is not None else None
+
+
+def _get_post_json():
+    mod = _translator_mod()
+    return getattr(mod, "_post_json", _post_json) if mod is not None else _post_json
+
+
+def create_client(timeout: float | None = None) -> _get_httpx().AsyncClient:
+    """创建与主循环一致的翻译 HTTP 客户端。
+
+    WebUI 手动翻译运行在独立线程/事件循环中，不能直接复用主循环的
+    ``AsyncClient``。该工厂保证它仍使用相同的代理、重定向和连接池策略。
+    """
+    req_timeout = timeout if timeout is not None else _model_timeout()
+    proxy_url = getattr(cfg, "PROXY", "") or None
+    return _get_httpx().AsyncClient(
+        timeout=req_timeout,
+        proxy=proxy_url,
+        follow_redirects=True,
+        limits=_get_httpx().Limits(max_connections=4, max_keepalive_connections=2),
+    )
+
+
+async def _post_json(url: str, payload: dict, headers: dict | None = None, custom_client: _get_httpx().AsyncClient = None, timeout: float | None = None) -> _get_httpx().Response:
+    """发送翻译请求。优先复用当前事件循环内可用的共享连接池。"""
+    req_headers = {"Content-Type": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    req_timeout = timeout if timeout is not None else _model_timeout()
+
+    if custom_client is not None and not custom_client.is_closed:
+        return await custom_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+
+    try:
+        curr_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        curr_loop = None
+
+    if _get_http_client() is not None and not _get_http_client().is_closed and curr_loop is not None and curr_loop.is_running():
+        # 尝试检查 client transport 绑定的 loop
+        transport = getattr(_get_http_client(), "_transport", None)
+        t_loop = getattr(transport, "_loop", None)
+        if t_loop is None or t_loop is curr_loop:
+            try:
+                return await _get_http_client().post(url, json=payload, headers=req_headers, timeout=req_timeout)
+            except RuntimeError as ex:
+                if "Event loop" in str(ex):
+                    pass  # 跨 loop 导致异常，进入下方独立客户端 fallback
+                else:
+                    raise
+
+    proxy_url = getattr(cfg, "PROXY", "") or None
+    async with _get_httpx().AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
+        return await client.post(url, json=payload, headers=req_headers)
+
+
+async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncClient = None) -> str:
+    """按 provider 规范请求单条文本翻译（带 15s 快速超时以保障多模型快速 Failover）。"""
+    provider = model.get("provider", "gemini")
+    text_timeout = getattr(cfg, "TRANSLATE_TEXT_TIMEOUT", 15.0)
+    if provider == "zhipu":
+        url = model.get("url") or "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        headers = {"Authorization": f"Bearer {cfg.ZHIPU_API_KEY}"}
+        payload = {
+            "model": model["name"],
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            "max_tokens": 4096,
+        }
+        resp = await _get_post_json()(url, payload, headers=headers, custom_client=custom_client, timeout=text_timeout)
+        if resp.status_code == 200:
+            data = resp.json()
+            choices = data.get("choices") or []
+            if choices:
+                txt = (choices[0].get("message", {}).get("content") or "").strip()
+                if txt:
+                    clear_model_cooldown(model.get("name", ""))
+                return txt
+        elif resp.status_code in (429, 500, 502, 503, 504):
+            mark_model_cooldown(model.get("name", ""), 60.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        else:
+            log_all(f"⚠️ 智谱模型 {model['name']} 返回 HTTP {resp.status_code}", is_debug=True)
+            return ""
+    else:
+        url = model["url"]
+        tier = model.get("api_key_tier", "default")
+        cooldown_key = model.get("cooldown_key") or model.get("name", "")
+        api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+        headers = {}
+        if "key=" not in url and api_key:
+            headers["x-goog-api-key"] = api_key
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096},
+        }
+        resp = await _get_post_json()(url, payload, headers=headers if headers else None, custom_client=custom_client, timeout=text_timeout)
+        if resp.status_code == 200:
+            res_txt = _extract_text_gemini(resp.json(), model["name"])
+            if res_txt:
+                clear_model_cooldown(cooldown_key)
+                if tier == "primary":
+                    clear_primary_key_cooldown()
+            return res_txt
+        elif tier == "primary" and _is_primary_key_invalid_response(resp.status_code, getattr(resp, "text", "")):
+            mark_primary_key_cooldown(600.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        elif resp.status_code in (429, 500, 502, 503, 504):
+            mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        else:
+            log_all(f"⚠️ Gemini 模型 {model['name']} 返回 HTTP {resp.status_code}", is_debug=True)
+            return ""
+    return ""
+
+async def _call_model_json(
+    model: dict,
+    prompt: str,
+    custom_client: httpx.AsyncClient = None,
+    *,
+    request_id: str = "",
+    batch_index: int = 0,
+    attempt: int = 1,
+) -> dict[str, str]:
+    """按 provider 规范请求结构化 JSON 字典/列表翻译。"""
+    provider = model.get("provider", "gemini")
+    if provider == "zhipu":
+        url = model.get("url") or "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        headers = {"Authorization": f"Bearer {cfg.ZHIPU_API_KEY}"}
+        payload = {
+            "model": model["name"],
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            "max_tokens": 4096,
+        }
+        resp = await _get_post_json()(
+            url,
+            payload,
+            headers=headers,
+            custom_client=custom_client,
+            timeout=_model_timeout(),
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            choices = data.get("choices") or []
+            if choices:
+                raw_text = choices[0].get("message", {}).get("content") or ""
+                parsed = _parse_json_response(raw_text)
+                if parsed:
+                    clear_model_cooldown(model.get("name", ""))
+                return parsed
+        elif resp.status_code in (429, 500, 502, 503, 504):
+            mark_model_cooldown(model.get("name", ""), 60.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        else:
+            raise httpx.HTTPStatusError(
+                f"HTTP {resp.status_code}", request=resp.request, response=resp
+            )
+    else:
+        url = model["url"]
+        tier = model.get("api_key_tier", "default")
+        cooldown_key = model.get("cooldown_key") or model.get("name", "")
+        api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+        headers = {}
+        if "key=" not in url and api_key:
+            headers["x-goog-api-key"] = api_key
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 8192},
+        }
+        resp = await _get_post_json()(
+            url,
+            payload,
+            headers=headers if headers else None,
+            custom_client=custom_client,
+            timeout=_model_timeout(),
+        )
+        if resp.status_code == 200:
+            raw_text = _extract_text_gemini(resp.json(), model["name"])
+            if raw_text:
+                parsed = _parse_json_response(raw_text)
+                if parsed:
+                    clear_model_cooldown(cooldown_key)
+                    if tier == "primary":
+                        clear_primary_key_cooldown()
+                return parsed
+        elif tier == "primary" and _is_primary_key_invalid_response(resp.status_code, getattr(resp, "text", "")):
+            mark_primary_key_cooldown(600.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        elif resp.status_code in (429, 500, 502, 503, 504):
+            mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {resp.status_code}")
+            raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+        else:
+            raise httpx.HTTPStatusError(
+                f"HTTP {resp.status_code}", request=resp.request, response=resp
+            )
+    return {}
+
+
+async def _call_model_audio_json(
+    model: dict,
+    audio_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    custom_client: httpx.AsyncClient = None,
+) -> tuple[str, str]:
+    """调用单个 Gemini 原生多模态模型对音频执行识别与翻译。"""
+    url = model["url"]
+    tier = model.get("api_key_tier", "default")
+    cooldown_key = model.get("cooldown_key") or model.get("name", "")
+    api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+    headers: dict[str, str] = {}
+    if "key=" not in url and api_key:
+        headers["x-goog-api-key"] = api_key
+
+    voice_timeout = _safe_float_config("TRANSLATE_VOICE_TIMEOUT", 60.0, minimum=10.0)
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "inlineData": {
+                            "mimeType": mime_type,
+                            "data": base64.b64encode(audio_bytes).decode("ascii"),
+                        }
+                    },
+                    {"text": prompt},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 4096,
+            "responseMimeType": "application/json",
+        },
+    }
+    resp = await _get_post_json()(
+        url,
+        payload,
+        headers=headers if headers else None,
+        custom_client=custom_client,
+        timeout=voice_timeout,
+    )
+    if resp.status_code == 200:
+        res_txt = _extract_text_gemini(resp.json(), model["name"])
+        if res_txt:
+            transcript, translation = _parse_voice_json_response(res_txt)
+            if transcript or translation:
+                clear_model_cooldown(cooldown_key)
+                if tier == "primary":
+                    clear_primary_key_cooldown()
+                return transcript, translation
+        return "", ""
+    if tier == "primary" and _is_primary_key_invalid_response(resp.status_code, getattr(resp, "text", "")):
+        mark_primary_key_cooldown(600.0, reason=f"语音识别 HTTP {resp.status_code}")
+        raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+    if resp.status_code in (429, 500, 502, 503, 504):
+        mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {resp.status_code}")
+        raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+    log_all(f"⚠️ Gemini 语音模型 {model['name']} 返回 HTTP {resp.status_code}", is_debug=True)
+    return "", ""
