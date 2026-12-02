@@ -13,6 +13,7 @@ import socket
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from urllib.parse import parse_qs
 
 from src.audit import record_event
@@ -118,6 +119,9 @@ from src.webui_modules.social_tool_handlers import (
     handle_manual_push as _social_tool_handle_manual_push,
     handle_parse_post as _social_tool_handle_parse_post,
 )
+from src.webui_modules.health_handlers import handle_health_probe as _handle_health_probe
+from src.webui_modules.router import RouteTable
+from src.webui_modules.secrets_handlers import handle_secrets_write as _handle_secrets_write
 
 __all__ = [
     "CONFIG_PATH",
@@ -306,6 +310,54 @@ def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str
     return config, updates, clean_removes, clean_renames, errors
 
 
+def _route_member_delivery_intents(handler: Any) -> None:
+    if not (handler._current_user() or {}).get("username"):
+        handler._send_json({"ok": False, "error": "authenticated_actor_required"}, 403)
+        return
+    from src.delivery_state import DeliveryStateError
+    from src.member_send_intent import list_protected_send_intents
+
+    try:
+        intents = list_protected_send_intents()
+    except DeliveryStateError:
+        handler._send_json({"ok": False, "error": "delivery_state_unavailable"}, 503)
+    else:
+        handler._send_json({"ok": True, "intents": intents}, 200)
+
+
+def _route_health_probe(handler: Any) -> None:
+    path = handler.path.split("?", 1)[0]
+    _handle_health_probe(
+        handler,
+        path,
+        on_poll_cb=_on_poll_cb,
+        runtime_metadata=_RUNTIME_METADATA,
+    )
+
+
+def _route_delete_route_diagnostics(handler: Any) -> None:
+    handler._pending_headers = [*getattr(handler, "_pending_headers", []), ("Allow", "GET")]
+    handler._send_json({"ok": False, "errors": ["请使用 GET 请求"]}, 405)
+
+
+def _route_delete_archive(handler: Any, sub: str) -> None:
+    _mod_handle_archive(handler, sub, handler._guard, handler._read_body_json)
+
+
+def _route_delete_users(handler: Any, body: dict) -> None:
+    handle_users_write(handler, body, "POST")
+
+
+_GET_ROUTER = RouteTable()
+_GET_ROUTER.add("GET", "/api/member-delivery/intents", _route_member_delivery_intents, need_admin=True)
+_GET_ROUTER.add("GET", ("/api/health", "/api/health/status", "/api/health/live"), _route_health_probe)
+
+_DELETE_ROUTER = RouteTable()
+_DELETE_ROUTER.add("DELETE", "/api/route-diagnostics", _route_delete_route_diagnostics, need_admin=True)
+_DELETE_ROUTER.add_prefix("DELETE", "/api/archive/", _route_delete_archive)
+_DELETE_ROUTER.add("DELETE", ("/api/users", "/api/auth/users"), _route_delete_users, parse_json=True)
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "SakamichiWebUI/1.0"
@@ -433,129 +485,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
 
-        if path == "/api/member-delivery/intents":
-            if not self._guard(need_admin=True):
-                return
-            if not (self._current_user() or {}).get("username"):
-                self._send_json({"ok": False, "error": "authenticated_actor_required"}, 403)
-                return
-            from src.delivery_state import DeliveryStateError
-            from src.member_send_intent import list_protected_send_intents
-
-            try:
-                intents = list_protected_send_intents()
-            except DeliveryStateError:
-                self._send_json({"ok": False, "error": "delivery_state_unavailable"}, 503)
-            else:
-                self._send_json({"ok": True, "intents": intents}, 200)
-            return
-
-        # 0. 健康与就绪探针（免鉴权放行）
-        if path in ("/api/health", "/api/health/status", "/api/health/live"):
-            is_live_probe = path == "/api/health/live"
-            if _on_poll_cb is None:
-                # 独立运行/单测模式：没有嵌入式巡查回调时只证明 WebUI 本身可用。
-                self._send_json({
-                    "ok": True,
-                    "status": "healthy",
-                    "startup_state": "STANDALONE",
-                    "ready": True,
-                    "monitor_healthy": True,
-                    "monitor_reason": "standalone",
-                    **_RUNTIME_METADATA,
-                }, 200)
-                return
-
-            try:
-                from src.health import get_tracker
-                tracker_snapshot = get_tracker().snapshot()
-                startup = tracker_snapshot.get("startup") or {}
-                monitor = tracker_snapshot.get("monitor") or {}
-                state = startup.get("state", "READY")
-                monitor_healthy = bool(monitor.get("monitor_healthy", True))
-                monitor_reason = str(monitor.get("monitor_reason", "unknown"))
-            except Exception as exc:
-                # 保持旧状态页的兼容回退；真正的存活探针不能把读取失败伪装成健康。
-                if is_live_probe:
-                    self._send_json({
-                        "ok": False,
-                        "status": "unavailable",
-                        "startup_state": "UNKNOWN",
-                        "ready": False,
-                        "monitor_healthy": False,
-                        "monitor_reason": f"health_snapshot_error:{type(exc).__name__}",
-                        **_RUNTIME_METADATA,
-                    }, 503)
-                else:
-                    self._send_json({
-                        "ok": True,
-                        "status": "healthy",
-                        "startup_state": "STANDALONE",
-                        "ready": True,
-                        "monitor_healthy": True,
-                        "monitor_reason": "snapshot_unavailable",
-                        **_RUNTIME_METADATA,
-                    }, 200)
-                return
-
-            is_ready = state in ("READY", "SETUP_REQUIRED")
-            reasons = list(startup.get("reasons", []))
-            if is_live_probe:
-                live_ok = is_ready and monitor_healthy
-                live_reasons = reasons
-                if not monitor_healthy:
-                    live_reasons.append(f"后台巡查不可用: {monitor_reason}")
-                self._send_json({
-                    "ok": live_ok,
-                    "status": "healthy" if live_ok else ("degraded" if is_ready else "starting"),
-                    "startup_state": state,
-                    "ready": is_ready,
-                    "monitor_healthy": monitor_healthy,
-                    "monitor_reason": monitor_reason,
-                    "monitor": monitor,
-                    "reasons": live_reasons,
-                    **_RUNTIME_METADATA,
-                }, 200 if live_ok else 503)
-                return
-
-            # /api/health 与 /api/health/status 仍按启动就绪语义返回，新增监控字段供页面渐进迁移。
-            if state == "STARTING":
-                self._send_json({
-                    "ok": False,
-                    "status": "starting",
-                    "startup_state": "STARTING",
-                    "ready": False,
-                    "monitor_healthy": monitor_healthy,
-                    "monitor_reason": monitor_reason,
-                    "monitor": monitor,
-                    "reasons": reasons,
-                    **_RUNTIME_METADATA,
-                }, 503)
-                return
-            if state == "DEGRADED":
-                self._send_json({
-                    "ok": False,
-                    "status": "degraded",
-                    "startup_state": "DEGRADED",
-                    "ready": False,
-                    "monitor_healthy": monitor_healthy,
-                    "monitor_reason": monitor_reason,
-                    "monitor": monitor,
-                    "reasons": reasons,
-                    **_RUNTIME_METADATA,
-                }, 503)
-                return
-            self._send_json({
-                "ok": is_ready,
-                "status": "healthy" if is_ready else "unknown",
-                "startup_state": state,
-                "ready": is_ready,
-                "monitor_healthy": monitor_healthy,
-                "monitor_reason": monitor_reason,
-                "monitor": monitor,
-                "reasons": reasons,
-                **_RUNTIME_METADATA,
-            }, 200 if is_ready else 503)
+        # 0. 声明式路由（成员投递意图、健康与就绪探针等）
+        if _GET_ROUTER.dispatch("GET", path, self):
             return
 
         # 1. 静态页面与资产
@@ -1272,122 +1203,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
 
-        if path == "/api/route-diagnostics":
-            if not self._guard(need_admin=True):
-                return
-            self._pending_headers = [*getattr(self, "_pending_headers", []), ("Allow", "GET")]
-            self._send_json({"ok": False, "errors": ["请使用 GET 请求"]}, 405)
-            return
-
-        if path.startswith("/api/archive/"):
-            sub = path[len("/api/archive/"):]
-            _mod_handle_archive(self, sub, self._guard, self._read_body_json)
-            return
-        if path in ("/api/users", "/api/auth/users"):
-            body = self._read_body_json()
-            if body is None:
-                return
-            handle_users_write(self, body, "POST")
-            return
-        self._send_404()
+        if not _DELETE_ROUTER.dispatch("DELETE", path, self):
+            self._send_404()
 
     def _handle_secrets(self) -> None:
         """写入凭证到 .env。"""
-        if not self._check_auth():
-            return
-        body = self._read_body_json()
-        if body is None:
-            return
-        expected_revision = _read_expected_revision(self, body)
-        if expected_revision is None:
-            return
-        remove = body.get("remove")
-        if isinstance(remove, list) and remove and not body.get("values"):
-            bad = [k for k in remove if not isinstance(k, str) or k in _FORBIDDEN_ENV_KEYS or not _SECRET_KEY_RE.match(k)]
-            if bad:
-                self._send_json({"ok": False, "errors": [f"不允许删除的变量: {bad}"]}, 400)
-                return
-            with _mutation_lock:
-                if _check_expected_revision_locked(self, expected_revision) is None:
-                    return
-                try:
-                    update_env_file({}, remove=remove, path=ENV_PATH)
-                except Exception as e:
-                    self._send_json({"ok": False, "errors": [f"写入 .env 失败: {type(e).__name__}"]}, 500)
-                    return
-                for key in remove:
-                    os.environ.pop(key, None)
-                revision = config_state_revision(CONFIG_PATH, ENV_PATH)
-                report = _trigger_reload_report()
-            raw = None
-            try:
-                raw = _load_raw_config()
-                status = {"cred_status": _cred_status(raw), "qq_bot_status": _qq_bot_status(raw)}
-            except Exception:
-                status = {}
-            self._audit("secrets.remove", details={
-                "keys": ",".join(sorted(remove)),
-                "saved": True,
-                "reloaded": report["reloaded"],
-                "components": report["reload"]["components"],
-            })
-            self._send_json({
-                "ok": True, "saved": True, "revision": revision, **report,
-                "removed": sorted(remove), "env_status": _env_status(raw), **status,
-            })
-            return
-
-        values = body.get("values")
-        if not isinstance(values, dict):
-            self._send_json({"ok": False, "errors": ["缺少 values 对象"]}, 400)
-            return
-
-        errors = redact_config_error_messages(validate_secret_values(values), values)
-        account = body.get("account")
-        if account is not None:
-            try:
-                raw = _load_raw_config()
-            except Exception as e:
-                self._send_json({"ok": False, "errors": [f"读取 config.json 失败: {type(e).__name__}"]}, 500)
-                return
-            if account not in raw.get("accounts", {}):
-                errors.append(f"未知账号: {account!r}")
-        if errors:
-            self._send_json({"ok": False, "errors": errors}, 400)
-            return
-
-        with _mutation_lock:
-            if _check_expected_revision_locked(self, expected_revision) is None:
-                return
-            try:
-                update_env_file(values, path=ENV_PATH)
-            except Exception as e:
-                self._send_json({"ok": False, "errors": [f"写入 .env 失败: {type(e).__name__}"]}, 500)
-                return
-            for key, val in values.items():
-                os.environ[key] = val
-            if account is not None:
-                _rotate_account_creds(account)
-            revision = config_state_revision(CONFIG_PATH, ENV_PATH)
-            report = _trigger_reload_report()
-
-        raw = None
-        try:
-            raw = _load_raw_config()
-            status = {"cred_status": _cred_status(raw), "qq_bot_status": _qq_bot_status(raw)}
-        except Exception:
-            status = {}
-        self._audit("secrets.update", target=str(account or ""),
-                    details={
-                        "keys": ",".join(sorted(values)),
-                        "saved": True,
-                        "reloaded": report["reloaded"],
-                        "components": report["reload"]["components"],
-                    })
-        self._send_json({
-            "ok": True, "saved": True, "revision": revision, **report,
-            "updated": sorted(values), "env_status": _env_status(raw), **status,
-        })
+        _handle_secrets_write(self)
 
     def log_message(self, fmt: str, *args) -> None:
         pass
