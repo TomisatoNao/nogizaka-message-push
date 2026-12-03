@@ -63,6 +63,7 @@ const displayTotal = computed(() => {
 
 async function pickGroup(id: SakaGroupFilter) {
   store.groupFilter = store.groupFilter === id ? "all" : id;
+  store.blogAuthor = "";
   store.blogDate = "";
   await store.loadSection("blogs");
 }

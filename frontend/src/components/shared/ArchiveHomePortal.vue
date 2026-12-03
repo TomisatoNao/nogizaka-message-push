@@ -37,6 +37,8 @@ const GROUP_CHANNELS: Array<{ id: "nogizaka" | "sakurazaka" | "hinatazaka"; name
 
 async function openGroupChannel(groupId: "nogizaka" | "sakurazaka" | "hinatazaka") {
   store.groupFilter = groupId;
+  store.blogAuthor = "";
+  store.blogDate = "";
   await store.loadSection("blogs");
 }
 
