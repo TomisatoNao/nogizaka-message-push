@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { reactive, watch } from "vue";
+import { reactive, ref, watch } from "vue";
 import { X } from "lucide-vue-next";
 import {
   SUBSCRIPTION_KEYS,
   useAdminStore,
   type SubscriptionKey,
 } from "@/core/stores/admin";
+
+const BLOG_GROUP_OPTIONS = [
+  { id: "nogizaka", label: "乃木坂46" },
+  { id: "sakurazaka", label: "櫻坂46" },
+  { id: "hinatazaka", label: "日向坂46" },
+];
 
 const store = useAdminStore();
 const draft = reactive<Record<SubscriptionKey, boolean>>({
@@ -17,6 +23,8 @@ const draft = reactive<Record<SubscriptionKey, boolean>>({
   push_live: true,
   push_alert: false,
 });
+const membersInput = ref("");
+const selectedBlogGroups = ref<string[]>([]);
 
 watch(
   () => store.editingChannel,
@@ -25,13 +33,32 @@ watch(
     for (const def of SUBSCRIPTION_KEYS) {
       draft[def.key] = ch.subFlags[def.key];
     }
+    membersInput.value = ch.members.join(", ");
+    selectedBlogGroups.value = [...ch.blogGroups];
   },
   { immediate: true },
 );
 
+function toggleBlogGroup(id: string) {
+  if (selectedBlogGroups.value.includes(id)) {
+    selectedBlogGroups.value = selectedBlogGroups.value.filter((g) => g !== id);
+  } else {
+    selectedBlogGroups.value = [...selectedBlogGroups.value, id];
+  }
+}
+
 function save() {
   if (!store.editingChannel) return;
-  store.applySubFlags(store.editingChannel.id, { ...draft });
+  const parsedMembers = membersInput.value
+    .split(/[,，\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  store.applySubFlags(
+    store.editingChannel.id,
+    { ...draft },
+    parsedMembers,
+    [...selectedBlogGroups.value],
+  );
 }
 </script>
 
@@ -46,7 +73,7 @@ function save() {
       @click.self="store.closeSubFilter()"
     >
       <div
-        class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl"
+        class="w-full max-w-lg max-h-[90vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl"
         style="border-radius: var(--skin-radius);"
       >
         <div class="flex items-start justify-between gap-3 border-b border-[var(--skin-border)] pb-3">
@@ -65,6 +92,7 @@ function save() {
         </div>
 
         <div class="space-y-2 text-xs">
+          <div class="font-medium text-[var(--skin-muted)]">事件订阅开关（Pub/Sub）</div>
           <label
             v-for="item in SUBSCRIPTION_KEYS"
             :key="item.key"
@@ -74,6 +102,42 @@ function save() {
             <span>{{ item.label }}</span>
             <input v-model="draft[item.key]" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
           </label>
+        </div>
+
+        <!-- Member Whitelist -->
+        <div class="space-y-1.5 text-xs pt-2 border-t border-[var(--skin-border)]">
+          <label class="block font-medium text-[var(--skin-muted)]">
+            成员白名单（留空表示接收全部监控成员，多个成员用逗号分隔）
+          </label>
+          <textarea
+            v-model="membersInput"
+            rows="2"
+            placeholder="例如：遠藤さくら, 賀喜遥香"
+            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          ></textarea>
+        </div>
+
+        <!-- Official Blog Group Filter -->
+        <div class="space-y-1.5 text-xs pt-2 border-t border-[var(--skin-border)]">
+          <div class="font-medium text-[var(--skin-muted)]">官方博客团体过滤（留空表示接收全部三坂博客）</div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="g in BLOG_GROUP_OPTIONS"
+              :key="g.id"
+              type="button"
+              class="px-3 py-1.5 border transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="
+                selectedBlogGroups.includes(g.id)
+                  ? 'bg-[var(--skin-accent)] text-white border-transparent'
+                  : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'
+              "
+              @click="toggleBlogGroup(g.id)"
+            >
+              {{ g.label }}
+            </button>
+          </div>
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--skin-border)] text-xs">

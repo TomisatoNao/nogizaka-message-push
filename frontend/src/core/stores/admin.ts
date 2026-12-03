@@ -14,6 +14,8 @@ export const SUBSCRIPTION_KEYS = [
 
 export type SubscriptionKey = (typeof SUBSCRIPTION_KEYS)[number]["key"];
 
+export type ChannelSectionKey = "qq_official_bots" | "napcat_routes" | "tg_bots";
+
 export interface HealthSnapshot {
   ok: boolean;
   status: string;
@@ -24,21 +26,52 @@ export interface HealthSnapshot {
   git_sha?: string;
 }
 
+export interface StatusSnapshot {
+  ok?: boolean;
+  uptime?: number;
+  now_epoch?: number;
+  embedded?: boolean;
+  delivery_backlog?: {
+    routes: number;
+    messages: number;
+    members: number;
+    suspended_routes: number;
+    suspended_messages: number;
+    suspended_members: number;
+    available?: boolean;
+  };
+  tokens?: Record<string, { status?: string; remaining?: number | null; message?: string }>;
+  instagram_monitor?: { running?: boolean; accounts?: Record<string, unknown> };
+  x_monitor?: { running?: boolean; accounts?: Record<string, unknown> };
+  channels?: Record<string, unknown>;
+  config_application?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export interface ChannelSummary {
   id: string;
-  sectionKey: "qq_official_bots" | "napcat_routes" | "tg_bots";
+  sectionKey: ChannelSectionKey;
   index: number;
   name: string;
   protocol: "QQ_OFFICIAL" | "ONEBOT_V11" | "TG_BOT";
   enabled: boolean;
   subscriptions: string[];
   subFlags: Record<SubscriptionKey, boolean>;
+  members: string[];
+  blogGroups: string[];
+  raw: Record<string, unknown>;
 }
 
 export interface AdminConfigResponse {
   ok: boolean;
   revision?: string;
   config?: Record<string, unknown>;
+  cred_status?: Record<string, unknown>;
+  qq_bot_status?: Record<string, unknown>;
+  env_status?: Record<string, unknown>;
+  can_restart?: boolean;
+  can_poll?: boolean;
+  can_test_push?: boolean;
 }
 
 function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
@@ -54,7 +87,7 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
   const out: ChannelSummary[] = [];
 
   const mappings: Array<{
-    sectionKey: ChannelSummary["sectionKey"];
+    sectionKey: ChannelSectionKey;
     protocol: ChannelSummary["protocol"];
     prefix: string;
     fallbackLabel: string;
@@ -71,6 +104,12 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
       const subs = SUBSCRIPTION_KEYS.filter((d) => subFlags[d.key]).map((d) =>
         d.key.replace("push_", "").toUpperCase(),
       );
+      const rawMembers = Array.isArray(item.members)
+        ? item.members.map(String)
+        : Array.isArray(item.member_filter)
+          ? item.member_filter.map(String)
+          : [];
+      const rawBlogGroups = Array.isArray(item.blog_groups) ? item.blog_groups.map(String) : [];
       out.push({
         id: `${m.prefix}-${idx}`,
         sectionKey: m.sectionKey,
@@ -80,6 +119,9 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
         enabled: item.enabled !== false,
         subscriptions: subs,
         subFlags,
+        members: rawMembers,
+        blogGroups: rawBlogGroups,
+        raw: item,
       });
     });
   }
@@ -89,20 +131,46 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
 
 export const useAdminStore = defineStore("admin", () => {
   const health = ref<HealthSnapshot | null>(null);
+  const statusSnapshot = ref<StatusSnapshot | null>(null);
   const config = ref<Record<string, unknown> | null>(null);
   const savedSnapshotJson = ref<string>("");
   const revision = ref<string>("");
+  const credStatus = ref<Record<string, unknown>>({});
+  const qqBotStatus = ref<Record<string, unknown>>({});
+  const envStatus = ref<Record<string, unknown>>({});
+  const canRestart = ref(false);
+  const canPoll = ref(false);
+  const canTestPush = ref(false);
   const recentLogs = ref<string[]>([]);
   const loading = ref(false);
   const saving = ref(false);
   const error = ref<string | null>(null);
   const saveFeedback = ref<{ type: "ok" | "err" | "conflict"; text: string } | null>(null);
+  const toastMessage = ref<string | null>(null);
+
+  // Modals state
   const editingChannelId = ref<string | null>(null);
+  const channelDialogMode = ref<"closed" | "create" | "edit">("closed");
+  const channelDialogSection = ref<ChannelSectionKey>("qq_official_bots");
+  const channelDialogTargetId = ref<string | null>(null);
+
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  function showToast(msg: string) {
+    toastMessage.value = msg;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastMessage.value = null;
+    }, 3000);
+  }
 
   const channels = computed(() => extractChannels(config.value));
 
   const editingChannel = computed(() =>
     editingChannelId.value ? channels.value.find((c) => c.id === editingChannelId.value) ?? null : null,
+  );
+
+  const dialogChannel = computed(() =>
+    channelDialogTargetId.value ? channels.value.find((c) => c.id === channelDialogTargetId.value) ?? null : null,
   );
 
   const isDirty = computed(() => {
@@ -142,14 +210,111 @@ export const useAdminStore = defineStore("admin", () => {
     editingChannelId.value = null;
   }
 
-  function applySubFlags(id: string, flags: Record<SubscriptionKey, boolean>): void {
+  function applySubFlags(
+    id: string,
+    flags: Record<SubscriptionKey, boolean>,
+    members?: string[],
+    blogGroups?: string[],
+  ): void {
     const raw = getRawChannel(id);
     if (!raw) return;
     for (const def of SUBSCRIPTION_KEYS) {
       raw[def.key] = Boolean(flags[def.key]);
     }
+    if (members !== undefined) {
+      raw.members = members;
+    }
+    if (blogGroups !== undefined) {
+      raw.blog_groups = blogGroups;
+    }
     editingChannelId.value = null;
     saveFeedback.value = null;
+  }
+
+  function openCreateChannel(sectionKey: ChannelSectionKey): void {
+    channelDialogSection.value = sectionKey;
+    channelDialogTargetId.value = null;
+    channelDialogMode.value = "create";
+  }
+
+  function openEditChannel(id: string): void {
+    const ch = channels.value.find((c) => c.id === id);
+    if (!ch) return;
+    channelDialogSection.value = ch.sectionKey;
+    channelDialogTargetId.value = id;
+    channelDialogMode.value = "edit";
+  }
+
+  function closeChannelDialog(): void {
+    channelDialogMode.value = "closed";
+    channelDialogTargetId.value = null;
+  }
+
+  function upsertChannelDraft(
+    sectionKey: ChannelSectionKey,
+    targetId: string | null,
+    payload: Record<string, unknown>,
+  ): void {
+    if (!config.value) return;
+    if (!Array.isArray(config.value[sectionKey])) {
+      config.value[sectionKey] = [];
+    }
+    const list = config.value[sectionKey] as Record<string, unknown>[];
+    if (targetId) {
+      const ch = channels.value.find((c) => c.id === targetId);
+      if (ch && ch.sectionKey === sectionKey && list[ch.index]) {
+        list[ch.index] = { ...list[ch.index], ...payload };
+      }
+    } else {
+      list.push(payload);
+    }
+    saveFeedback.value = null;
+  }
+
+  function deleteChannelDraft(id: string): void {
+    const ch = channels.value.find((c) => c.id === id);
+    if (!ch || !config.value) return;
+    const list = config.value[ch.sectionKey];
+    if (!Array.isArray(list)) return;
+    list.splice(ch.index, 1);
+    saveFeedback.value = null;
+    showToast(`已从草稿移除通道 ${ch.name}（点击底部保存生效）`);
+  }
+
+  async function commitConfigWithSecrets(secrets: Record<string, string>): Promise<boolean> {
+    if (!config.value) return false;
+    saving.value = true;
+    saveFeedback.value = null;
+    try {
+      const res = await apiRequest<{ ok: boolean; revision?: string }>("/api/config/commit", {
+        method: "PUT",
+        body: {
+          config: config.value,
+          secrets,
+          expected_revision: revision.value || undefined,
+        },
+      });
+      if (res.revision) revision.value = res.revision;
+      savedSnapshotJson.value = JSON.stringify(config.value);
+      saveFeedback.value = { type: "ok", text: "配置与凭证已原子提交并触发热重载" };
+      showToast("配置与凭证已原子提交");
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        saveFeedback.value = {
+          type: "conflict",
+          text: "检测到并发修改冲突（HTTP 409），请先刷新获取最新修订号后再保存。",
+        };
+      } else {
+        saveFeedback.value = {
+          type: "err",
+          text: err instanceof Error ? err.message : String(err),
+        };
+      }
+      return false;
+    } finally {
+      saving.value = false;
+    }
   }
 
   function discardChanges(): void {
@@ -197,19 +362,34 @@ export const useAdminStore = defineStore("admin", () => {
     loading.value = true;
     error.value = null;
     try {
-      const [h, cfg, logsRes] = await Promise.all([
+      const [h, st, cfg, logsRes] = await Promise.all([
         apiRequest<HealthSnapshot>("/api/health"),
+        apiRequest<StatusSnapshot>("/api/status").catch(() => null),
         apiRequest<AdminConfigResponse>("/api/config").catch(() => null),
-        apiRequest<{ ok: boolean; lines?: string[] }>("/api/logs?lines=15").catch(() => null),
+        apiRequest<{ ok: boolean; entries?: Array<{ ts?: string; level?: string; text?: string }>; lines?: string[] }>(
+          "/api/logs?source=live&after=0",
+        ).catch(() => null),
       ]);
       health.value = h;
+      if (st) statusSnapshot.value = st;
       if (cfg?.config) {
         config.value = cfg.config;
         savedSnapshotJson.value = JSON.stringify(cfg.config);
         revision.value = cfg.revision ?? "";
+        credStatus.value = cfg.cred_status ?? {};
+        qqBotStatus.value = cfg.qq_bot_status ?? {};
+        envStatus.value = cfg.env_status ?? {};
+        canRestart.value = Boolean(cfg.can_restart);
+        canPoll.value = Boolean(cfg.can_poll);
+        canTestPush.value = Boolean(cfg.can_test_push);
       }
-      if (Array.isArray(logsRes?.lines)) {
-        recentLogs.value = logsRes.lines;
+      if (Array.isArray(logsRes?.entries) && logsRes.entries.length) {
+        recentLogs.value = logsRes.entries.slice(-30).map((e) => {
+          const prefix = e.ts ? `[${e.ts}] ` : "";
+          return `${prefix}${e.text ?? ""}`;
+        });
+      } else if (Array.isArray(logsRes?.lines)) {
+        recentLogs.value = logsRes.lines.slice(-30);
       }
       saveFeedback.value = null;
     } catch (err) {
@@ -221,8 +401,15 @@ export const useAdminStore = defineStore("admin", () => {
 
   return {
     health,
+    statusSnapshot,
     config,
     revision,
+    credStatus,
+    qqBotStatus,
+    envStatus,
+    canRestart,
+    canPoll,
+    canTestPush,
     channels,
     recentLogs,
     accountCount,
@@ -232,13 +419,25 @@ export const useAdminStore = defineStore("admin", () => {
     saving,
     error,
     saveFeedback,
+    toastMessage,
     editingChannelId,
     editingChannel,
+    channelDialogMode,
+    channelDialogSection,
+    channelDialogTargetId,
+    dialogChannel,
+    showToast,
     loadOverview,
     toggleChannelPreview,
     openSubFilter,
     closeSubFilter,
     applySubFlags,
+    openCreateChannel,
+    openEditChannel,
+    closeChannelDialog,
+    upsertChannelDraft,
+    deleteChannelDraft,
+    commitConfigWithSecrets,
     discardChanges,
     saveConfig,
   };

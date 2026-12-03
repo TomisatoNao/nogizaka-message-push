@@ -3,21 +3,37 @@ import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import SubFilterModal from "@/components/shared/SubFilterModal.vue";
+import AdminChannelDialog from "@/components/shared/AdminChannelDialog.vue";
+import AdminChannelsManager from "@/components/shared/AdminChannelsManager.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
 import ThemeManagerPanel from "@/components/shared/ThemeManagerPanel.vue";
 import AdminAccountsPanel from "@/components/shared/AdminAccountsPanel.vue";
 import AdminScheduleAiPanel from "@/components/shared/AdminScheduleAiPanel.vue";
 import AdminToolsPanel from "@/components/shared/AdminToolsPanel.vue";
+import AdminLogsSystemPanel from "@/components/shared/AdminLogsSystemPanel.vue";
+import AdminTasksDiagnosticsPanel from "@/components/shared/AdminTasksDiagnosticsPanel.vue";
+import AdminUsersPanel from "@/components/shared/AdminUsersPanel.vue";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
 
-type AdminTab = "overview" | "accounts" | "schedule" | "tools" | "themes";
+type AdminTab =
+  | "overview"
+  | "accounts"
+  | "schedule"
+  | "tasks"
+  | "logs"
+  | "tools"
+  | "users"
+  | "themes";
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: "overview", label: "运行总览与通道" },
-  { id: "accounts", label: "账号与凭证" },
+  { id: "accounts", label: "账号与监控" },
   { id: "schedule", label: "排班与 AI" },
+  { id: "tasks", label: "任务与诊断" },
+  { id: "logs", label: "日志与存储" },
   { id: "tools", label: "运维工具" },
+  { id: "users", label: "用户权限" },
   { id: "themes", label: "主题管理" },
 ];
 
@@ -71,10 +87,26 @@ onMounted(async () => {
       <ThemeManagerPanel v-if="activeTab === 'themes'" />
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
       <AdminScheduleAiPanel v-else-if="activeTab === 'schedule'" />
+      <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
+      <AdminLogsSystemPanel v-else-if="activeTab === 'logs'" />
       <AdminToolsPanel v-else-if="activeTab === 'tools'" />
-      <SkinSlot v-else name="AdminBody" />
+      <AdminUsersPanel v-else-if="activeTab === 'users'" />
+      <div v-else class="space-y-5">
+        <SkinSlot name="AdminBody" />
+        <AdminChannelsManager />
+      </div>
     </div>
   </SkinSlot>
   <SubFilterModal />
+  <AdminChannelDialog />
   <AdminSaveBar />
+  <Teleport to="body">
+    <div
+      v-if="adminStore.toastMessage"
+      class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg"
+      style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+    >
+      {{ adminStore.toastMessage }}
+    </div>
+  </Teleport>
 </template>

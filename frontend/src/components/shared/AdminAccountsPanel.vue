@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { KeyRound, Sparkles, ShieldCheck } from "lucide-vue-next";
+import { KeyRound, Sparkles, ShieldCheck, Plus, Trash2, CheckCircle2, Users, Pencil } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -9,12 +9,29 @@ const store = useAdminStore();
 const accountEntries = computed(() => {
   const raw = store.config?.accounts;
   if (!raw || typeof raw !== "object") return [];
-  return Object.entries(raw as Record<string, Record<string, unknown>>).map(([name, info]) => ({
-    name,
-    group: String(info?.group || info?.type || "account"),
-    tokenEnv: String(info?.token_env || `${name.toUpperCase()}_TOKEN`),
-  }));
+  return Object.entries(raw as Record<string, Record<string, unknown>>).map(([name, info]) => {
+    const tokenHealth = store.statusSnapshot?.tokens?.[name];
+    return {
+      name,
+      group: String(info?.group || info?.type || "nogizaka"),
+      tokenEnv: String(info?.token_env || `${name.toUpperCase()}_TOKEN`),
+      healthStatus: tokenHealth?.status || (store.credStatus?.[name] ? "configured" : "unknown"),
+    };
+  });
 });
+
+// Add / Rename / Verify account
+const newAccName = ref("");
+const newAccGroup = ref("nogizaka");
+const verifyMsg = ref<Record<string, string>>({});
+const verifyingAcc = ref<string | null>(null);
+
+// Monitor members CRUD
+const availableMembers = ref<Array<{ name: string; group: string }>>([]);
+const memberFilter = ref("");
+const monitorList = computed(() =>
+  Array.isArray(store.config?.monitor) ? (store.config.monitor as Array<Record<string, unknown> | string>) : [],
+);
 
 // Write-only secret writer (values never echoed back)
 const secretKey = ref("");
@@ -27,9 +44,121 @@ const secretBusy = ref(false);
 const rawPaste = ref("");
 const parseMsg = ref("");
 
-// IG session status
+// IG session status & management
 const igStatus = ref<string>("未检测");
+const igCookieInput = ref("");
 const igBusy = ref(false);
+
+function addAccount() {
+  const id = newAccName.value.trim();
+  if (!id || !store.config) return;
+  if (!store.config.accounts || typeof store.config.accounts !== "object") {
+    store.config.accounts = {};
+  }
+  const accs = store.config.accounts as Record<string, Record<string, unknown>>;
+  if (accs[id]) {
+    store.showToast("账号已存在");
+    return;
+  }
+  accs[id] = { group: newAccGroup.value, token_env: `${id.toUpperCase()}_TOKEN` };
+  newAccName.value = "";
+  store.showToast(`已新增账号草稿 ${id}（点击底部保存生效）`);
+}
+
+function deleteAccount(name: string) {
+  if (!store.config?.accounts || typeof store.config.accounts !== "object") return;
+  if (!window.confirm(`确认从草稿删除账号 ${name}？`)) return;
+  delete (store.config.accounts as Record<string, unknown>)[name];
+  store.showToast(`已移除账号 ${name}（点击底部保存生效）`);
+}
+
+async function renameAccount(oldId: string) {
+  const newId = window.prompt(`将账号 ${oldId} 重命名为：`, oldId)?.trim();
+  if (!newId || newId === oldId) return;
+  try {
+    await apiRequest("/api/accounts/rename", {
+      method: "POST",
+      body: { old_id: oldId, new_id: newId },
+    });
+    if (store.config?.accounts && typeof store.config.accounts === "object") {
+      const accs = store.config.accounts as Record<string, unknown>;
+      if (accs[oldId]) {
+        accs[newId] = accs[oldId];
+        delete accs[oldId];
+      }
+    }
+    store.showToast(`账号已重命名：${oldId} → ${newId}`);
+  } catch (err) {
+    store.showToast(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function verifyAccount(name: string) {
+  verifyingAcc.value = name;
+  verifyMsg.value[name] = "验证中...";
+  try {
+    const res = await apiRequest<{ ok: boolean; msg?: string }>("/api/accounts/verify", {
+      method: "POST",
+      body: { account: name },
+    });
+    verifyMsg.value[name] = res.msg || (res.ok ? "凭证有效" : "验证失败");
+  } catch (err) {
+    verifyMsg.value[name] = err instanceof Error ? err.message : String(err);
+  } finally {
+    verifyingAcc.value = null;
+  }
+}
+
+async function loadMembersCatalog() {
+  try {
+    const res = await apiRequest<{
+      ok: boolean;
+      members?: Array<{ name?: string; member?: string; group?: string }> | Record<string, string[]>;
+    }>("/api/members");
+    const out: Array<{ name: string; group: string }> = [];
+    if (Array.isArray(res.members)) {
+      for (const m of res.members) {
+        if (m.name || m.member) out.push({ name: String(m.name || m.member), group: String(m.group || "nogizaka") });
+      }
+    } else if (res.members && typeof res.members === "object") {
+      for (const [grp, arr] of Object.entries(res.members)) {
+        if (Array.isArray(arr)) {
+          arr.forEach((n) => out.push({ name: String(n), group: grp }));
+        }
+      }
+    }
+    availableMembers.value = out;
+  } catch {
+    availableMembers.value = [];
+  }
+}
+
+function memberEntryName(item: Record<string, unknown> | string): string {
+  return typeof item === "string" ? item : String(item.name || item.member || "未知成员");
+}
+
+function addMonitorMember(name: string, group: string) {
+  if (!store.config) return;
+  if (!Array.isArray(store.config.monitor)) store.config.monitor = [];
+  const list = store.config.monitor as Array<Record<string, unknown> | string>;
+  if (list.some((m) => memberEntryName(m) === name)) {
+    store.showToast(`${name} 已在监控列表中`);
+    return;
+  }
+  list.push({ name, group, enabled: true });
+  store.showToast(`已添加监控成员 ${name}`);
+}
+
+function removeMonitorMember(idx: number) {
+  if (!Array.isArray(store.config?.monitor)) return;
+  (store.config.monitor as unknown[]).splice(idx, 1);
+}
+
+const filteredCatalog = computed(() => {
+  const q = memberFilter.value.trim().toLowerCase();
+  if (!q) return availableMembers.value.slice(0, 30);
+  return availableMembers.value.filter((m) => m.name.toLowerCase().includes(q) || m.group.toLowerCase().includes(q)).slice(0, 30);
+});
 
 async function writeSecret() {
   if (!secretKey.value.trim() || !secretVal.value.trim()) {
@@ -61,29 +190,30 @@ async function runSmartParse() {
   if (!rawPaste.value.trim()) return;
   parseMsg.value = "解析中...";
   try {
-    const res = await apiRequest<{ ok: boolean; token?: string; cookie?: string; parsed?: Record<string, string> }>(
+    const res = await apiRequest<{ ok: boolean; token?: string; refresh_token?: string; parsed?: Record<string, string> }>(
       "/api/accounts/smart_parse",
-      { method: "POST", body: { text: rawPaste.value } },
+      { method: "POST", body: { raw: rawPaste.value, account: secretAccount.value || undefined } },
     );
-    const token = res.token || res.parsed?.token;
+    const token = res.token || res.refresh_token || res.parsed?.token;
     if (token) {
       secretVal.value = token;
       parseMsg.value = "已提取凭证并填入下方写入框（不会明文回显到配置）";
     } else {
-      parseMsg.value = "未识别到标准 Token，请手动填入";
+      parseMsg.value = "解析完成，未发现标准 Token 字段";
     }
   } catch (err) {
     parseMsg.value = err instanceof Error ? err.message : String(err);
   }
 }
 
-async function checkIgSession() {
+async function checkIgSession(deepCheck = false) {
   igBusy.value = true;
   try {
-    const res = await apiRequest<{ ok: boolean; valid?: boolean; message?: string; status?: string }>(
-      "/api/social/ig_session/status",
+    const res = await apiRequest<{ ok: boolean; valid?: boolean; configured?: boolean; message?: string; status?: string }>(
+      deepCheck ? "/api/social/ig_session/check" : "/api/social/ig_session",
+      deepCheck ? { method: "POST", body: {} } : undefined,
     );
-    igStatus.value = res.message || res.status || (res.valid ? "有效" : "未配置");
+    igStatus.value = res.message || res.status || (res.valid || res.configured ? "已配置/有效" : "未配置");
   } catch {
     igStatus.value = "状态不可用";
   } finally {
@@ -91,50 +221,202 @@ async function checkIgSession() {
   }
 }
 
+async function saveIgCookie() {
+  if (!igCookieInput.value.trim()) return;
+  igBusy.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; revision?: string; message?: string }>("/api/social/ig_session", {
+      method: "POST",
+      body: {
+        cookie: igCookieInput.value.trim(),
+        expected_revision: store.revision || undefined,
+      },
+    });
+    if (res.revision) store.revision = res.revision;
+    igCookieInput.value = "";
+    igStatus.value = res.message || "Instagram Cookie 已保存";
+  } catch (err) {
+    igStatus.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    igBusy.value = false;
+  }
+}
+
+async function clearIgCookie() {
+  if (!window.confirm("确认清除已保存的 Instagram Cookie？")) return;
+  igBusy.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; revision?: string; message?: string }>("/api/social/ig_session/clear", {
+      method: "POST",
+      body: { expected_revision: store.revision || undefined },
+    });
+    if (res.revision) store.revision = res.revision;
+    igStatus.value = res.message || "已清除";
+  } catch (err) {
+    igStatus.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    igBusy.value = false;
+  }
+}
+
 onMounted(() => {
-  checkIgSession();
+  checkIgSession(false);
+  loadMembersCatalog();
 });
 </script>
 
 <template>
   <div class="space-y-6 text-xs">
-    <!-- Account Pool -->
+    <!-- Account Pool CRUD -->
     <div
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-semibold flex items-center gap-1.5">
           <ShieldCheck class="w-4 h-4" />
-          账号池（{{ accountEntries.length }}）
+          账号池管理（{{ accountEntries.length }}）
         </h3>
-        <span class="font-mono text-[11px] text-[var(--skin-muted)]">凭证仅存 .env，绝不回显</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <input
+            v-model="newAccName"
+            type="text"
+            placeholder="新账号 ID（如 nogi_main）"
+            class="w-36 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+          <select
+            v-model="newAccGroup"
+            class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <option value="nogizaka">乃木坂46</option>
+            <option value="sakurazaka">櫻坂46</option>
+            <option value="hinatazaka">日向坂46</option>
+          </select>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1 text-white"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            @click="addAccount"
+          >
+            <Plus class="w-3.5 h-3.5" />
+            <span>新增</span>
+          </button>
+        </div>
       </div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div
           v-for="acc in accountEntries"
           :key="acc.name"
-          class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
+          class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2"
           style="border-radius: var(--skin-radius-sm);"
         >
-          <div class="min-w-0">
-            <div class="font-semibold truncate">{{ acc.name }}</div>
-            <div class="font-mono text-[10px] text-[var(--skin-muted)] truncate">{{ acc.tokenEnv }}</div>
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold truncate">{{ acc.name }}</div>
+              <div class="font-mono text-[10px] text-[var(--skin-muted)] truncate">{{ acc.group }} · {{ acc.tokenEnv }}</div>
+            </div>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] text-[var(--skin-muted)] shrink-0">
+              {{ acc.healthStatus }}
+            </span>
           </div>
-          <button
-            type="button"
-            class="px-2 py-1 border border-[var(--skin-border)] hover:opacity-80 shrink-0"
-            style="border-radius: var(--skin-radius-sm);"
-            @click="secretKey = acc.tokenEnv; secretAccount = acc.name"
-          >
-            续期
-          </button>
+          <div v-if="verifyMsg[acc.name]" class="text-[11px] font-mono text-[var(--skin-accent)]">
+            {{ verifyMsg[acc.name] }}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="verifyingAcc === acc.name"
+              @click="verifyAccount(acc.name)"
+            >
+              <CheckCircle2 class="w-3 h-3" />
+              <span>验证</span>
+            </button>
+            <button
+              type="button"
+              class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="secretKey = acc.tokenEnv; secretAccount = acc.name"
+            >
+              续期
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="renameAccount(acc.name)"
+            >
+              <Pencil class="w-3 h-3" />
+              <span>改名</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center px-1.5 py-0.5 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="deleteAccount(acc.name)"
+            >
+              <Trash2 class="w-3 h-3" />
+            </button>
+          </div>
         </div>
         <div v-if="!accountEntries.length" class="text-[var(--skin-muted)] py-4">暂无已配置账号</div>
       </div>
     </div>
 
-    <!-- Write-Only Secrets + Smart Parse -->
+    <!-- Monitor Members CRUD -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Users class="w-4 h-4" />
+          监控成员列表（{{ monitorList.length }}）
+        </h3>
+        <input
+          v-model="memberFilter"
+          type="search"
+          placeholder="搜索三坂成员添加至监控..."
+          class="w-48 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+        />
+      </div>
+
+      <div class="flex flex-wrap gap-1.5">
+        <span
+          v-for="(m, idx) in monitorList"
+          :key="idx"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          <span>{{ memberEntryName(m) }}</span>
+          <button type="button" class="text-rose-500 hover:opacity-80" @click="removeMonitorMember(idx)">×</button>
+        </span>
+        <span v-if="!monitorList.length" class="text-[var(--skin-muted)]">暂无监控成员</span>
+      </div>
+
+      <div v-if="filteredCatalog.length" class="pt-2 border-t border-[var(--skin-border)] space-y-1.5">
+        <div class="text-[11px] text-[var(--skin-muted)]">点击快速加入监控草稿：</div>
+        <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+          <button
+            v-for="m in filteredCatalog"
+            :key="`${m.group}-${m.name}`"
+            type="button"
+            class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @click="addMonitorMember(m.name, m.group)"
+          >
+            + {{ m.name }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Write-Only Secrets + Smart Parse & IG Cookie -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <div
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
@@ -180,11 +462,11 @@ onMounted(() => {
       >
         <h3 class="text-sm font-semibold flex items-center gap-1.5">
           <Sparkles class="w-4 h-4" />
-          抓包文本智能解析 & IG 会话
+          抓包文本智能解析 & IG 会话管理
         </h3>
         <textarea
           v-model="rawPaste"
-          rows="3"
+          rows="2"
           placeholder="粘贴抓包 Header / curl 文本，自动提取 Token..."
           class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px]"
           style="border-radius: var(--skin-radius-sm);"
@@ -193,24 +475,39 @@ onMounted(() => {
           <span class="text-[11px] text-[var(--skin-muted)] truncate">{{ parseMsg }}</span>
           <button
             type="button"
-            class="px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0"
+            class="px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0"
             style="border-radius: var(--skin-radius-sm);"
             @click="runSmartParse"
           >
             智能解析
           </button>
         </div>
-        <div class="pt-2 border-t border-[var(--skin-border)] flex items-center justify-between">
-          <span class="text-[var(--skin-muted)]">Instagram Cookie 状态：<strong class="text-[var(--skin-text)]">{{ igStatus }}</strong></span>
-          <button
-            type="button"
-            class="px-2.5 py-1 border border-[var(--skin-border)]"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="igBusy"
-            @click="checkIgSession"
-          >
-            检测
-          </button>
+        <div class="pt-2 border-t border-[var(--skin-border)] space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[var(--skin-muted)]">Instagram Cookie：<strong class="text-[var(--skin-text)]">{{ igStatus }}</strong></span>
+            <div class="flex gap-1.5">
+              <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" :disabled="igBusy" @click="checkIgSession(true)">深度检测</button>
+              <button type="button" class="px-2 py-0.5 border border-rose-500/30 text-rose-500" :disabled="igBusy" @click="clearIgCookie">清除</button>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <input
+              v-model="igCookieInput"
+              type="password"
+              placeholder="粘贴新的 Instagram Cookie / sessionid..."
+              class="flex-1 min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+            />
+            <button
+              type="button"
+              class="px-3 py-1.5 text-white shrink-0 disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="igBusy"
+              @click="saveIgCookie"
+            >
+              写入 Cookie
+            </button>
+          </div>
         </div>
       </div>
     </div>
