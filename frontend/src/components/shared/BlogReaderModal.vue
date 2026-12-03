@@ -164,6 +164,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         </div>
 
         <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
+        <div v-if="archiveStore.blogDetailLoading" class="text-xs font-mono text-[var(--skin-muted)]">正在加载博客完整正文...</div>
 
         <div v-if="archiveStore.activeBlog.translated_content" class="space-y-2">
           <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">中文译文</div>

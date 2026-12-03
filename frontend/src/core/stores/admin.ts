@@ -26,7 +26,7 @@ export interface HealthSnapshot {
 
 export interface ChannelSummary {
   id: string;
-  sectionKey: "qq_official_bots" | "napcat_targets" | "telegram_targets";
+  sectionKey: "qq_official_bots" | "napcat_routes" | "tg_bots";
   index: number;
   name: string;
   protocol: "QQ_OFFICIAL" | "ONEBOT_V11" | "TG_BOT";
@@ -60,8 +60,8 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
     fallbackLabel: string;
   }> = [
     { sectionKey: "qq_official_bots", protocol: "QQ_OFFICIAL", prefix: "qq", fallbackLabel: "QQ Official" },
-    { sectionKey: "napcat_targets", protocol: "ONEBOT_V11", prefix: "napcat", fallbackLabel: "NapCat" },
-    { sectionKey: "telegram_targets", protocol: "TG_BOT", prefix: "tg", fallbackLabel: "Telegram" },
+    { sectionKey: "napcat_routes", protocol: "ONEBOT_V11", prefix: "napcat", fallbackLabel: "NapCat" },
+    { sectionKey: "tg_bots", protocol: "TG_BOT", prefix: "tg", fallbackLabel: "Telegram" },
   ];
 
   for (const m of mappings) {

@@ -140,7 +140,7 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 15));
         v-for="b in store.filteredBlogs"
         :key="b.id"
         class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-4 items-baseline cursor-pointer hover:opacity-80 transition"
-        @click="store.activeBlog = b"
+        @click="store.openBlogDetail(b)"
       >
         <div class="sm:col-span-3 text-xs font-mono text-[var(--skin-muted)]">
           {{ b.published_at || b.date || "" }} · {{ groupLabel(b.group) }}

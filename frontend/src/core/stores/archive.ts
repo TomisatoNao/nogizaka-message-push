@@ -7,9 +7,11 @@ export type SakaGroupFilter = "all" | "nogizaka" | "sakurazaka" | "hinatazaka";
 
 export interface ArchiveMember {
   name: string;
+  display?: string;
   group?: string;
   count?: number;
   latest?: string;
+  stats?: { total?: number };
 }
 
 export interface ArchiveMessageItem {
@@ -34,11 +36,15 @@ export interface ArchiveBlogItem {
   author?: string;
   member?: string;
   group?: string;
+  group_key?: string;
   published_at?: string;
   date?: string;
   summary?: string;
+  excerpt?: string;
   content?: string;
+  body_text?: string;
   translated_content?: string;
+  translation?: string;
   cover?: string;
   images?: string[];
 }
@@ -47,7 +53,9 @@ export interface ArchiveGalleryItem {
   id?: string | number;
   url: string;
   thumb?: string;
+  thumb_url?: string;
   member?: string;
+  member_display?: string;
   source?: string;
   published_at?: string;
   caption?: string;
@@ -64,12 +72,21 @@ export interface ArchiveLetterItem {
 
 export interface ArchiveHomePayload {
   ok: boolean;
+  summary?: {
+    total_messages?: number;
+    total_blogs?: number;
+    total_media?: number;
+    member_count?: number;
+  };
   stats?: {
     messages?: number;
     blogs?: number;
     photos?: number;
     members?: number;
   };
+  members?: ArchiveMember[];
+  recent_feed?: Array<Record<string, unknown>>;
+  recent_pics?: Array<Record<string, unknown>>;
   recent_messages?: ArchiveMessageItem[];
   recent_blogs?: ArchiveBlogItem[];
   recent_photos?: ArchiveGalleryItem[];
@@ -99,6 +116,84 @@ export function groupDotColor(raw?: string): string {
   return "#9ca3af";
 }
 
+function normalizeTags(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === "string") {
+    return raw.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeMessage(raw: Record<string, unknown>, fallbackMember = "", fallbackGroup = ""): ArchiveMessageItem {
+  return {
+    id: (raw.id as string | number) ?? "",
+    member: String(raw.member_display || raw.member || fallbackMember || "坂道成员"),
+    group: String(raw.group || raw.group_key || fallbackGroup || ""),
+    published_at: String(raw.published_at || raw.time || ""),
+    text: String(raw.text || ""),
+    translation: String(raw.translation || raw.translated_text || ""),
+    translated_text: String(raw.translated_text || raw.translation || ""),
+    type: String(raw.type || "text"),
+    media_url: typeof raw.media_url === "string" ? raw.media_url : typeof raw.pic_url === "string" ? raw.pic_url : typeof raw.url === "string" ? raw.url : undefined,
+    tags: normalizeTags(raw.tags),
+    favorited: Boolean(raw.is_favorite ?? raw.favorited),
+  };
+}
+
+function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
+  let images: string[] = [];
+  if (Array.isArray(raw.images)) {
+    images = raw.images.map(String).filter(Boolean);
+  } else {
+    const pathsRaw = raw.image_paths_json;
+    const origRaw = raw.images_json;
+    const parseArr = (v: unknown): string[] => {
+      if (Array.isArray(v)) return v.map(String).filter(Boolean);
+      if (typeof v === "string" && v.trim()) {
+        try {
+          const parsed = JSON.parse(v);
+          return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    };
+    const localPaths = parseArr(pathsRaw).map((p) =>
+      p.startsWith("/api/") || p.startsWith("http") ? p : `/api/archive/blog_media/${p.replace(/^\/+/, "")}`,
+    );
+    images = localPaths.length ? localPaths : parseArr(origRaw);
+  }
+  return {
+    id: (raw.id as string | number) ?? "",
+    title: String(raw.title || raw.text || "无标题博客"),
+    author: String(raw.author || raw.member || ""),
+    member: String(raw.author || raw.member || ""),
+    group: String(raw.group_key || raw.group || ""),
+    group_key: String(raw.group_key || raw.group || ""),
+    published_at: String(raw.date || raw.published_at || ""),
+    date: String(raw.date || raw.published_at || ""),
+    summary: String(raw.excerpt || raw.summary || ""),
+    content: String(raw.body_text || raw.content || ""),
+    translated_content: String(raw.translation || raw.translated_content || ""),
+    cover: typeof raw.cover === "string" ? raw.cover : undefined,
+    images,
+  };
+}
+
+function normalizePhoto(raw: Record<string, unknown>): ArchiveGalleryItem {
+  const url = String(raw.url || "");
+  return {
+    id: raw.id as string | number | undefined,
+    url,
+    thumb: String(raw.thumb_url || raw.thumb || url),
+    member: String(raw.member_display || raw.member || ""),
+    source: typeof raw.source === "string" ? raw.source : undefined,
+    published_at: String(raw.published_at || raw.date || ""),
+    caption: typeof raw.text === "string" ? raw.text : typeof raw.caption === "string" ? raw.caption : undefined,
+  };
+}
+
 export const useArchiveStore = defineStore("archive", () => {
   const section = ref<ArchiveSection>("messages");
   const groupFilter = ref<SakaGroupFilter>("all");
@@ -116,6 +211,7 @@ export const useArchiveStore = defineStore("archive", () => {
 
   const loading = ref(false);
   const loadingMore = ref(false);
+  const blogDetailLoading = ref(false);
   const error = ref<string | null>(null);
   const pages = ref<Record<ArchiveSection, number>>({
     messages: 1,
@@ -130,7 +226,6 @@ export const useArchiveStore = defineStore("archive", () => {
     letters: false,
   });
 
-  // Shared modal states
   const activeBlog = ref<ArchiveBlogItem | null>(null);
   const lightboxItems = ref<ArchiveGalleryItem[]>([]);
   const lightboxIndex = ref<number>(-1);
@@ -143,7 +238,7 @@ export const useArchiveStore = defineStore("archive", () => {
       if (groupFilter.value !== "all" && normalizeGroupKey(m.group) !== groupFilter.value) {
         return false;
       }
-      if (selectedMember.value && m.member !== selectedMember.value) {
+      if (selectedMember.value && !m.member.includes(selectedMember.value)) {
         return false;
       }
       if (selectedDate.value && !(m.published_at ?? "").startsWith(selectedDate.value)) {
@@ -160,7 +255,7 @@ export const useArchiveStore = defineStore("archive", () => {
   const filteredBlogs = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
     return blogs.value.filter((b) => {
-      if (groupFilter.value !== "all" && normalizeGroupKey(b.group) !== groupFilter.value) {
+      if (groupFilter.value !== "all" && normalizeGroupKey(b.group || b.group_key) !== groupFilter.value) {
         return false;
       }
       if (q) {
@@ -190,6 +285,46 @@ export const useArchiveStore = defineStore("archive", () => {
     lightboxIndex.value = (lightboxIndex.value + delta + len) % len;
   }
 
+  async function openBlogDetail(blog: ArchiveBlogItem): Promise<void> {
+    activeBlog.value = blog;
+    if (blog.content || blog.translated_content) return;
+    blogDetailLoading.value = true;
+    try {
+      const res = await apiRequest<{ ok: boolean; post?: Record<string, unknown> }>(
+        `/api/archive/blogs?id=${encodeURIComponent(String(blog.id))}`,
+      );
+      if (res.post && activeBlog.value?.id === blog.id) {
+        activeBlog.value = normalizeBlog(res.post);
+      }
+    } catch {
+      // Keep summary view if detail request fails.
+    } finally {
+      blogDetailLoading.value = false;
+    }
+  }
+
+  async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean }> {
+    const groupsToFetch: string[] =
+      groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
+    const results = await Promise.all(
+      groupsToFetch.map((g) =>
+        apiRequest<{ ok: boolean; posts?: Record<string, unknown>[]; total_pages?: number }>(
+          `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=15`,
+        ).catch(() => ({ ok: false, posts: [], total_pages: 1 })),
+      ),
+    );
+    const merged: ArchiveBlogItem[] = [];
+    let anyMore = false;
+    for (const r of results) {
+      if (Array.isArray(r.posts)) {
+        for (const p of r.posts) merged.push(normalizeBlog(p));
+      }
+      if ((r.total_pages ?? 1) > page) anyMore = true;
+    }
+    merged.sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
+    return { items: merged, hasMore: anyMore };
+  }
+
   async function loadHome(): Promise<void> {
     const ver = ++reqVersion;
     loading.value = true;
@@ -204,15 +339,68 @@ export const useArchiveStore = defineStore("archive", () => {
       ]);
       if (ver !== reqVersion) return;
       home.value = homeRes;
-      members.value = Array.isArray(membersRes.members) ? membersRes.members : [];
-      if (Array.isArray(homeRes.recent_messages) && homeRes.recent_messages.length) {
+
+      const rawMembers = (Array.isArray(homeRes.members) && homeRes.members.length ? homeRes.members : membersRes.members) ?? [];
+      members.value = rawMembers.map((m) => ({
+        name: m.name,
+        display: m.display || m.name,
+        group: m.group,
+        count: m.count ?? m.stats?.total ?? 0,
+      }));
+
+      // Map real /api/archive/home recent_feed + recent_pics (while keeping demo fallback keys)
+      const feed = Array.isArray(homeRes.recent_feed) ? homeRes.recent_feed : [];
+      const pics = Array.isArray(homeRes.recent_pics) ? homeRes.recent_pics : [];
+      const msgPicById = new Map<string, string>();
+      for (const p of pics) {
+        if (p.type === "msg" && p.id != null && typeof p.url === "string") {
+          msgPicById.set(String(p.id), p.url);
+        }
+      }
+      const memberGroupMap = new Map<string, string>();
+      for (const m of members.value) {
+        if (m.group) memberGroupMap.set(m.name, m.group);
+      }
+
+      if (feed.length) {
+        const msgFeed = feed
+          .filter((item) => item.type === "msg")
+          .map((item) => {
+            const norm = normalizeMessage(
+              item,
+              String(item.member_display || item.member || ""),
+              memberGroupMap.get(String(item.member || "")) || "",
+            );
+            if (!norm.media_url && msgPicById.has(String(norm.id))) {
+              norm.media_url = msgPicById.get(String(norm.id));
+            }
+            return norm;
+          });
+        if (msgFeed.length) messages.value = msgFeed;
+
+        const blogFeed = feed
+          .filter((item) => item.type === "blog")
+          .map((item) => normalizeBlog(item));
+        if (blogFeed.length) blogs.value = blogFeed;
+      } else if (Array.isArray(homeRes.recent_messages) && homeRes.recent_messages.length) {
         messages.value = homeRes.recent_messages;
       }
-      if (Array.isArray(homeRes.recent_blogs) && homeRes.recent_blogs.length) {
-        blogs.value = homeRes.recent_blogs;
-      }
-      if (Array.isArray(homeRes.recent_photos) && homeRes.recent_photos.length) {
+
+      if (pics.length) {
+        gallery.value = pics.map((p) => normalizePhoto(p));
+      } else if (Array.isArray(homeRes.recent_photos) && homeRes.recent_photos.length) {
         gallery.value = homeRes.recent_photos;
+      }
+
+      // If no recent text messages in feed, automatically fetch the first member's messages so timeline is never blank
+      if (!messages.value.length && members.value.length) {
+        const first = members.value[0].name;
+        const mRes = await apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[] }>(
+          `/api/archive/messages?member=${encodeURIComponent(first)}&page=1&per_page=25`,
+        ).catch(() => null);
+        if (ver === reqVersion && mRes?.messages?.length) {
+          messages.value = mRes.messages.map((r) => normalizeMessage(r, mRes.member || first, mRes.group || ""));
+        }
       }
     } catch (err) {
       if (ver !== reqVersion) return;
@@ -224,6 +412,7 @@ export const useArchiveStore = defineStore("archive", () => {
 
   async function loadSection(target: ArchiveSection): Promise<void> {
     section.value = target;
+    pages.value[target] = 1;
     const ver = ++reqVersion;
     loading.value = true;
     error.value = null;
@@ -233,25 +422,26 @@ export const useArchiveStore = defineStore("archive", () => {
           const url = searchQuery.value.trim()
             ? `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1`
             : `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30`;
-          const data = await apiRequest<{ ok: boolean; messages?: ArchiveMessageItem[]; items?: ArchiveMessageItem[] }>(url);
+          const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
           if (ver !== reqVersion) return;
-          messages.value = data.messages ?? data.items ?? [];
+          const rawList = data.messages ?? data.items ?? [];
+          messages.value = rawList.map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
+          hasMore.value.messages = (data.total_pages ?? 1) > 1;
         } else {
           await loadHome();
         }
       } else if (target === "blogs") {
-        const grp = groupFilter.value === "all" ? "all" : groupFilter.value;
-        const data = await apiRequest<{ ok: boolean; posts?: ArchiveBlogItem[]; blogs?: ArchiveBlogItem[] }>(
-          `/api/archive/blogs?group=${encodeURIComponent(grp)}&page=1&per_page=24`,
-        );
+        const { items, hasMore: more } = await fetchBlogsForFilter(1);
         if (ver !== reqVersion) return;
-        blogs.value = data.posts ?? data.blogs ?? [];
+        blogs.value = items;
+        hasMore.value.blogs = more;
       } else if (target === "gallery") {
-        const data = await apiRequest<{ ok: boolean; photos?: ArchiveGalleryItem[]; items?: ArchiveGalleryItem[] }>(
+        const data = await apiRequest<{ ok: boolean; photos?: Record<string, unknown>[]; items?: Record<string, unknown>[]; has_more?: boolean }>(
           "/api/archive/gallery?page=1&per_page=36&source=all&order=desc",
         );
         if (ver !== reqVersion) return;
-        gallery.value = data.photos ?? data.items ?? [];
+        gallery.value = (data.photos ?? data.items ?? []).map((p) => normalizePhoto(p));
+        hasMore.value.gallery = Boolean(data.has_more);
       } else if (target === "letters") {
         const member = selectedMember.value || members.value[0]?.name || "";
         const url = member
@@ -260,6 +450,7 @@ export const useArchiveStore = defineStore("archive", () => {
         const data = await apiRequest<{ ok: boolean; letters?: ArchiveLetterItem[]; items?: ArchiveLetterItem[] }>(url);
         if (ver !== reqVersion) return;
         letters.value = data.letters ?? data.items ?? [];
+        hasMore.value.letters = false;
       }
       selectedMessageIndex.value = 0;
     } catch (err) {
@@ -277,39 +468,35 @@ export const useArchiveStore = defineStore("archive", () => {
     const nextPage = pages.value[target] + 1;
     try {
       if (target === "messages" && selectedMember.value) {
-        const data = await apiRequest<{ ok: boolean; messages?: ArchiveMessageItem[]; items?: ArchiveMessageItem[]; has_more?: boolean }>(
+        const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[] }>(
           `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=${nextPage}&per_page=30`,
         );
-        const rows = data.messages ?? data.items ?? [];
+        const rows = (data.messages ?? []).map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
         const seen = new Set(messages.value.map((m) => String(m.id)));
         for (const r of rows) {
           if (!seen.has(String(r.id))) messages.value.push(r);
         }
         pages.value.messages = nextPage;
-        hasMore.value.messages = data.has_more ?? rows.length >= 30;
+        hasMore.value.messages = (data.total_pages ?? 1) > nextPage;
       } else if (target === "blogs") {
-        const grp = groupFilter.value === "all" ? "all" : groupFilter.value;
-        const data = await apiRequest<{ ok: boolean; posts?: ArchiveBlogItem[]; blogs?: ArchiveBlogItem[]; has_more?: boolean }>(
-          `/api/archive/blogs?group=${encodeURIComponent(grp)}&page=${nextPage}&per_page=24`,
-        );
-        const rows = data.posts ?? data.blogs ?? [];
+        const { items, hasMore: more } = await fetchBlogsForFilter(nextPage);
         const seen = new Set(blogs.value.map((b) => String(b.id)));
-        for (const r of rows) {
+        for (const r of items) {
           if (!seen.has(String(r.id))) blogs.value.push(r);
         }
         pages.value.blogs = nextPage;
-        hasMore.value.blogs = data.has_more ?? rows.length >= 24;
+        hasMore.value.blogs = more;
       } else if (target === "gallery") {
-        const data = await apiRequest<{ ok: boolean; photos?: ArchiveGalleryItem[]; items?: ArchiveGalleryItem[]; has_more?: boolean }>(
+        const data = await apiRequest<{ ok: boolean; photos?: Record<string, unknown>[]; has_more?: boolean }>(
           `/api/archive/gallery?page=${nextPage}&per_page=36&source=all&order=desc`,
         );
-        const rows = data.photos ?? data.items ?? [];
+        const rows = (data.photos ?? []).map((p) => normalizePhoto(p));
         const seen = new Set(gallery.value.map((p) => p.url));
         for (const r of rows) {
           if (!seen.has(r.url)) gallery.value.push(r);
         }
         pages.value.gallery = nextPage;
-        hasMore.value.gallery = data.has_more ?? rows.length >= 36;
+        hasMore.value.gallery = Boolean(data.has_more);
       } else {
         hasMore.value[target] = false;
       }
@@ -353,6 +540,7 @@ export const useArchiveStore = defineStore("archive", () => {
     letters,
     loading,
     loadingMore,
+    blogDetailLoading,
     pages,
     hasMore,
     error,
@@ -365,6 +553,7 @@ export const useArchiveStore = defineStore("archive", () => {
     loadHome,
     loadSection,
     loadMore,
+    openBlogDetail,
     toggleFavorite,
     openLightbox,
     closeLightbox,

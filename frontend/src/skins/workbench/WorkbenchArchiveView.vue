@@ -173,7 +173,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             v-for="b in store.filteredBlogs"
             :key="b.id"
             class="hover:bg-[var(--skin-surface-2)] cursor-pointer"
-            @click="store.activeBlog = b"
+            @click="store.openBlogDetail(b)"
           >
             <td class="py-2 px-3 font-mono text-[var(--skin-muted)] whitespace-nowrap">{{ b.published_at || b.date || "" }}</td>
             <td class="py-2 px-3 font-mono">{{ groupLabel(b.group) }}</td>

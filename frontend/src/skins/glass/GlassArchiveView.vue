@@ -133,7 +133,7 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
             v-for="b in store.filteredBlogs.slice(0, 3)"
             :key="b.id"
             class="p-3 rounded-2xl bg-[var(--skin-surface-2)] cursor-pointer hover:opacity-85 transition"
-            @click="store.activeBlog = b"
+            @click="store.openBlogDetail(b)"
           >
             <div class="text-xs font-semibold">{{ b.title }}</div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">{{ b.author || b.member }} · {{ groupLabel(b.group) }}</div>
@@ -149,7 +149,7 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
         :key="b.id"
         class="rounded-[24px] p-5 border border-[var(--skin-border)] shadow-lg cursor-pointer space-y-2"
         style="background: var(--skin-surface); backdrop-filter: blur(22px);"
-        @click="store.activeBlog = b"
+        @click="store.openBlogDetail(b)"
       >
         <div class="text-xs text-[var(--skin-muted)]">{{ groupLabel(b.group) }} · {{ b.author || b.member }} · {{ b.published_at || b.date }}</div>
         <h3 class="text-base font-semibold">{{ b.title }}</h3>

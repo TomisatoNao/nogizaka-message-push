@@ -40,7 +40,7 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
             v-if="heroBlog"
             type="button"
             class="px-5 py-2 rounded-full bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition"
-            @click="store.activeBlog = heroBlog"
+            @click="store.openBlogDetail(heroBlog)"
           >
             ▶ 进入全屏阅读
           </button>
@@ -105,7 +105,7 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
         v-for="b in store.filteredBlogs"
         :key="b.id"
         class="rounded-xl p-5 bg-[#12131a] border border-white/10 hover:border-fuchsia-400/50 cursor-pointer space-y-2 transition"
-        @click="store.activeBlog = b"
+        @click="store.openBlogDetail(b)"
       >
         <div class="text-[11px] font-mono text-fuchsia-300">{{ groupLabel(b.group) }} · {{ b.published_at || b.date }}</div>
         <h3 class="text-base font-semibold text-white">{{ b.title }}</h3>
