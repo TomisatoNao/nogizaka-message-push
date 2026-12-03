@@ -391,14 +391,26 @@ export const useArchiveStore = defineStore("archive", () => {
     }, 2400);
   }
 
+  function normalizeMemberKey(raw?: string): string {
+    return (raw || "").replace(/[\s　_]+/g, "").toLowerCase();
+  }
+
   const filteredMessages = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
+    const selNorm = normalizeMemberKey(selectedMember.value);
     return messages.value.filter((m) => {
-      if (groupFilter.value !== "all" && normalizeGroupKey(m.group) !== groupFilter.value) {
+      // When a specific member is selected (Messages timeline), never let the Blog tab's
+      // groupFilter hide that member's messages; when viewing unfiltered/all-member feeds,
+      // preserve groupFilter support.
+      if (!selNorm && groupFilter.value !== "all" && normalizeGroupKey(m.group) !== groupFilter.value) {
         return false;
       }
-      if (selectedMember.value && !m.member.includes(selectedMember.value)) {
-        return false;
+      // Normalize spaces/underscores so "冨里 奈央" matches directory key "冨里_奈央".
+      if (selNorm && section.value === "messages") {
+        const msgNorm = normalizeMemberKey(m.member);
+        if (msgNorm && msgNorm !== selNorm && !msgNorm.includes(selNorm) && !selNorm.includes(msgNorm)) {
+          return false;
+        }
       }
       if (starredOnly.value && !m.favorited) {
         return false;
@@ -878,7 +890,7 @@ export const useArchiveStore = defineStore("archive", () => {
   async function loadSection(target: ArchiveSection): Promise<void> {
     section.value = target;
     pages.value[target] = 1;
-    const ver = ++reqVersion;
+    let ver = ++reqVersion;
     loading.value = true;
     error.value = null;
     try {
@@ -895,7 +907,7 @@ export const useArchiveStore = defineStore("archive", () => {
         } else {
           if (!members.value.length) {
             await loadHome();
-            if (ver !== reqVersion) return;
+            ver = ++reqVersion;
           }
           // 消息抄为按成员归档的时间线：未指定成员时自动选中消息最多的活跃成员，避免空态
           if (!selectedMember.value && members.value.length) {
@@ -908,6 +920,7 @@ export const useArchiveStore = defineStore("archive", () => {
           }
           if (selectedMember.value) {
             await loadMemberMonthsAndCalendar();
+            if (ver !== reqVersion) return;
             let url: string;
             const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
             const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
@@ -949,7 +962,7 @@ export const useArchiveStore = defineStore("archive", () => {
       } else if (target === "letters") {
         if (!members.value.length) {
           await loadHome();
-          if (ver !== reqVersion) return;
+          ver = ++reqVersion;
         }
         const curObj = members.value.find((m) => m.name === selectedMember.value);
         if (!selectedMember.value || (curObj && (curObj.letters_total ?? 0) === 0)) {

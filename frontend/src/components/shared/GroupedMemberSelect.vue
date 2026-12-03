@@ -21,12 +21,16 @@ const props = withDefaults(
     countUnit?: string;
     placeholder?: string;
     fullWidth?: boolean;
+    allowAll?: boolean;
+    triggerLabelOverride?: string;
   }>(),
   {
     allLabel: "全部成员",
     countUnit: "",
     placeholder: "输入姓名快速查找...",
     fullWidth: false,
+    allowAll: true,
+    triggerLabelOverride: "",
   },
 );
 
@@ -87,6 +91,7 @@ const selectedOption = computed(() =>
 const personalCount = computed(() => props.options.filter((o) => !o.isSpecial).length);
 
 const buttonText = computed(() => {
+  if (props.triggerLabelOverride) return props.triggerLabelOverride;
   if (selectedOption.value) {
     const c = selectedOption.value.count;
     const u = selectedOption.value.countUnit ?? props.countUnit;
@@ -144,11 +149,11 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
 </script>
 
 <template>
-  <div ref="rootEl" class="relative text-xs" :class="fullWidth ? 'block w-full' : 'inline-block'">
+  <div ref="rootEl" class="relative text-xs" :class="fullWidth ? 'block w-full' : 'block w-full md:inline-block md:w-auto'">
     <button
       type="button"
-      class="inline-flex items-center justify-between gap-2 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
-      :class="fullWidth ? 'w-full min-h-[40px] py-2' : 'min-w-[148px] max-w-[230px]'"
+      class="inline-flex items-center justify-between gap-2 px-3 py-2 md:py-1.5 min-h-[40px] md:min-h-0 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+      :class="fullWidth ? 'w-full' : 'w-full md:w-auto md:min-w-[148px] md:max-w-[230px]'"
       style="border-radius: var(--skin-radius-sm);"
       @click="open = !open"
     >
@@ -158,7 +163,7 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
 
     <div
       v-if="open"
-      class="absolute left-0 top-full mt-1.5 z-50 w-72 sm:w-80 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden"
+      class="absolute left-0 top-full mt-1.5 z-50 w-full md:w-80 max-w-[calc(100vw-32px)] border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden"
       style="border-radius: var(--skin-radius);"
     >
       <!-- Search & Expand All Header -->
@@ -189,6 +194,7 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
       <div class="max-h-80 overflow-y-auto divide-y divide-[var(--skin-border)]/60">
         <!-- All Members Entry -->
         <button
+          v-if="allowAll && !query.trim()"
           type="button"
           class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--skin-surface-2)] transition"
           :class="!modelValue ? 'bg-[var(--skin-surface-2)] font-semibold text-[var(--skin-accent)]' : ''"

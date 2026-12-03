@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { Search, SlidersHorizontal } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { ChevronDown, ChevronUp, Search } from "lucide-vue-next";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
@@ -9,8 +9,7 @@ import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
 import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
 import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
-import MobileFilterBottomSheet from "@/components/shared/MobileFilterBottomSheet.vue";
-import UnifiedMemberSelector, { type UnifiedMemberItem } from "@/components/shared/UnifiedMemberSelector.vue";
+import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -41,17 +40,18 @@ const currentMemberDisplay = computed(() => {
   return (hit?.display || store.selectedMember || "").replace(/_/g, " ");
 });
 
-const unifiedMessageMembers = computed<UnifiedMemberItem[]>(() =>
+const messageMemberOptions = computed<GroupedMemberOption[]>(() =>
   store.members.map((m) => ({
     value: m.name,
     label: (m.display || m.name).replace(/_/g, " "),
     group: m.group,
     count: m.count ?? 0,
     countUnit: " 条",
+    avatar: m.avatar,
   })),
 );
 
-const unifiedLetterMembers = computed<UnifiedMemberItem[]>(() => {
+const letterMemberOptions = computed<GroupedMemberOption[]>(() => {
   const withLetters = store.members.filter((m) => (m.letters_total ?? 0) > 0);
   const src = withLetters.length ? withLetters : store.members;
   return src.map((m) => ({
@@ -60,10 +60,11 @@ const unifiedLetterMembers = computed<UnifiedMemberItem[]>(() => {
     group: m.group,
     count: m.letters_total ?? 0,
     countUnit: " 封",
+    avatar: m.avatar,
   }));
 });
 
-async function onUnifiedMemberPicked(name: string) {
+async function onMemberPicked(name: string) {
   store.selectedMember = name;
   store.selectedMonth = "";
   store.selectedDate = "";
@@ -80,39 +81,41 @@ function calcMasonryCols(): number {
 
 const masonryColCount = ref<number>(calcMasonryCols());
 const compactSticky = ref(false);
-const mobileFiltersOpen = ref(false);
 
-// Auto-collapse mobile message filter drawer after user picks a filter option
-watch(
-  () => [
-    store.selectedMember,
-    store.selectedMonth,
-    store.selectedDate,
-    store.messageType,
-    store.messageOrder,
-    store.starredOnly,
-    store.showAutoTags,
-  ],
-  () => {
-    if (mobileFiltersOpen.value) {
-      mobileFiltersOpen.value = false;
-    }
-  },
-);
-
-// Dot indicator: ONLY true when non-default data filter is active
-// (type !== '', month !== latest month, specific date, starredOnly, or autoTags toggled);
-// member and sort order do NOT count.
-const hasActiveMessageFilter = computed(() => {
-  if (store.messageType !== "") return true;
-  if (store.selectedDate) return true;
-  if (store.starredOnly) return true;
-  if (!store.showAutoTags) return true;
-  if (store.selectedMonth && store.months.length) {
-    const latestYm = `${store.months[0].year}-${String(store.months[0].month).padStart(2, "0")}`;
-    if (store.selectedMonth !== latestYm) return true;
+const MSG_COLLAPSE_KEY = "sakamichi_v2_filter_collapsed_messages";
+function readMsgCollapsed(): boolean {
+  try {
+    return sessionStorage.getItem(MSG_COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
   }
-  return false;
+}
+const msgFilterCollapsed = ref<boolean>(readMsgCollapsed());
+function toggleMsgFilterCollapsed() {
+  msgFilterCollapsed.value = !msgFilterCollapsed.value;
+  try {
+    sessionStorage.setItem(MSG_COLLAPSE_KEY, msgFilterCollapsed.value ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const MSG_TYPE_LABELS: Record<string, string> = {
+  "": "全部类型",
+  text: "文字",
+  picture: "图片",
+  voice: "语音",
+  video: "视频",
+};
+
+const messageSummaryText = computed(() => {
+  const member = currentMemberDisplay.value || "全部成员";
+  const month = store.selectedMonth ? store.selectedMonth.replace("-", "/") : "全部月份";
+  const date = store.selectedDate ? ` · ${store.selectedDate}` : "";
+  const type = MSG_TYPE_LABELS[store.messageType] || "全部类型";
+  const fav = store.starredOnly ? " · 仅看收藏" : "";
+  const q = store.searchQuery.trim() ? ` · 「${store.searchQuery.trim()}」` : "";
+  return `${member} · ${month}${date} · ${type}${fav}${q}`;
 });
 
 async function resetMessageFilters() {
@@ -121,9 +124,9 @@ async function resetMessageFilters() {
   store.starredOnly = false;
   store.messageOrder = "desc";
   store.showAutoTags = true;
+  store.searchQuery = "";
   if (store.months.length) {
-    const latestYm = `${store.months[0].year}-${String(store.months[0].month).padStart(2, "0")}`;
-    store.selectedMonth = latestYm;
+    store.selectedMonth = `${store.months[0].year}-${String(store.months[0].month).padStart(2, "0")}`;
   }
   await store.loadSection("messages");
 }
@@ -194,66 +197,70 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       </div>
     </div>
 
-    <!-- Mobile Full-Width Search + Collapsible Filter Bar for Messages / Blogs / Letters -->
-    <div v-if="store.section === 'messages'" class="space-y-2.5">
-      <div class="flex md:hidden items-center gap-2">
-        <div class="relative flex-1 min-w-0">
-          <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            v-model="store.searchQuery"
-            type="search"
-            placeholder="检索当前成员消息..."
-            class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
-            style="border-radius: var(--skin-radius-sm);"
-            @keyup.enter="store.loadSection('messages')"
-          />
+    <!-- Messages Single Desktop-Baseline Filter Section (collapsible on mobile with live summary) -->
+    <section
+      v-if="store.section === 'messages'"
+      class="text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
+      style="border-radius: var(--skin-radius-sm);"
+    >
+      <!-- Mobile Collapsible Header / Summary Row -->
+      <div class="flex md:hidden items-center justify-between gap-2">
+        <div class="min-w-0 flex-1 truncate text-[11px] text-[var(--skin-muted)]">
+          {{ msgFilterCollapsed ? messageSummaryText : "消息筛选条件" }}
         </div>
         <button
           type="button"
-          class="shrink-0 relative inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 border text-xs transition"
-          style="border-radius: var(--skin-radius-sm);"
-          :class="hasActiveMessageFilter ? 'border-[var(--skin-accent)] text-[var(--skin-accent)] bg-[var(--skin-surface-2)] font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
-          @click="mobileFiltersOpen = true"
+          class="shrink-0 inline-flex items-center gap-1 min-h-[34px] px-2 text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] transition"
+          @click="toggleMsgFilterCollapsed"
         >
-          <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" />
-          <span>筛选</span>
-          <span
-            v-if="hasActiveMessageFilter"
-            class="w-1.5 h-1.5 rounded-full shrink-0"
-            style="background: var(--skin-accent);"
-            aria-hidden="true"
-          />
+          <span>{{ msgFilterCollapsed ? "展开" : "收起" }}</span>
+          <ChevronDown v-if="msgFilterCollapsed" class="w-3.5 h-3.5" />
+          <ChevronUp v-else class="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <!-- Desktop inline filters -->
-      <div class="hidden md:block">
-        <ArchiveMonthCalendar />
-      </div>
-
-      <!-- Unified Mobile Bottom-Sheet Filter Drawer (inline member selector prevents left overflow) -->
-      <MobileFilterBottomSheet
-        :open="mobileFiltersOpen"
-        title="消息筛选"
-        @close="mobileFiltersOpen = false"
-        @reset="resetMessageFilters"
-      >
-        <div class="space-y-2">
-          <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">成员切换</div>
-          <UnifiedMemberSelector
+      <div :class="msgFilterCollapsed ? 'hidden md:block' : 'block'" class="space-y-2.5">
+        <!-- Mobile Search + Full-Width Member Dropdown (desktop has both in top sub-nav bar) -->
+        <div class="md:hidden space-y-2">
+          <div class="relative w-full">
+            <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              v-model="store.searchQuery"
+              type="search"
+              placeholder="检索当前成员消息..."
+              class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @keyup.enter="store.loadSection('messages')"
+            />
+          </div>
+          <GroupedMemberSelect
+            v-if="messageMemberOptions.length"
             :model-value="store.selectedMember"
-            :options="unifiedMessageMembers"
-            mode="inline"
+            :options="messageMemberOptions"
             :allow-all="false"
             all-label="选择成员"
-            placeholder="搜索成员姓名..."
             count-unit=" 条"
-            @change="onUnifiedMemberPicked"
+            full-width
+            @change="onMemberPicked"
           />
         </div>
-        <ArchiveMonthCalendar drawer-mode />
-      </MobileFilterBottomSheet>
-    </div>
+
+        <ArchiveMonthCalendar />
+
+        <div
+          v-if="store.selectedDate || store.messageType || store.starredOnly || store.searchQuery.trim()"
+          class="md:hidden pt-0.5"
+        >
+          <button
+            type="button"
+            class="min-h-[34px] text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline"
+            @click="resetMessageFilters"
+          >
+            重置筛选
+          </button>
+        </div>
+      </div>
+    </section>
 
     <BlogFilterBar v-else-if="store.section === 'blogs'" />
 
@@ -413,20 +420,19 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       <div v-else class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
     </template>
 
-    <!-- LETTERS (single-row merged toolbar on mobile: clickable member+count on left, sync button on right) -->
+    <!-- LETTERS (single-row merged toolbar on mobile: clickable member+count dropdown on left, sync button on right) -->
     <div v-else class="w-full space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div class="md:hidden flex-1 min-w-0">
-          <UnifiedMemberSelector
+          <GroupedMemberSelect
             :model-value="store.selectedMember"
-            :options="unifiedLetterMembers"
-            mode="sheet"
+            :options="letterMemberOptions"
             :allow-all="false"
-            sheet-title="选择信件成员"
-            placeholder="搜索成员姓名..."
+            all-label="选择成员"
             count-unit=" 封"
+            full-width
             :trigger-label-override="`${currentMemberDisplay || '选择成员'}（${store.letters.length} 封信件）`"
-            @change="onUnifiedMemberPicked"
+            @change="onMemberPicked"
           />
         </div>
         <span class="hidden md:inline text-xs text-[var(--skin-muted)] font-mono">

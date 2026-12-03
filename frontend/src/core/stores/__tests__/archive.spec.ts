@@ -26,6 +26,18 @@ describe("useArchiveStore", () => {
     expect(store.filteredMessages.map((m) => m.id)).toEqual([2]);
   });
 
+  it("does not drop member messages when directory key uses underscore or blog groupFilter is set", () => {
+    const store = useArchiveStore();
+    store.section = "messages";
+    store.selectedMember = "冨里_奈央";
+    store.groupFilter = "sakurazaka"; // leftover from Blogs tab
+    store.messages = [
+      { id: 101, member: "冨里 奈央", group: "", text: "12月メッセージ1" },
+      { id: 102, member: "冨里奈央", group: "nogizaka", text: "12月メッセージ2" },
+    ];
+    expect(store.filteredMessages.map((m) => m.id)).toEqual([101, 102]);
+  });
+
   it("cycles lightbox items cleanly and closes", () => {
     const store = useArchiveStore();
     store.openLightbox([{ url: "/a.jpg" }, { url: "/b.jpg" }], 0);
