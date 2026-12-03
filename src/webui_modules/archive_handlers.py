@@ -66,11 +66,11 @@ _READ_ROUTES = frozenset({
     "blog_authors", "blogs", "blogs/card_status", "blogs/card_file",
     "gallery", "gallery_members", "gallery_years",
 })
-_ADMIN_GET_ROUTES = frozenset({"integrity"})
+_ADMIN_GET_ROUTES = frozenset({"integrity", "blogs/local_images_summary"})
 _ADMIN_POST_ROUTES = frozenset({
     "tags", "retry_download", "messages/backfill", "letters_sync", "letters/favorite",
     "blogs/archive_groups", "blogs/archive_member", "blogs/delete_translation",
-    "integrity/check",
+    "blogs/purge_local_images", "integrity/check",
 })
 _CAPABILITY_POST_ROUTES = {
     "blogs/translate": "archive.blog.translate",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Terminal, HardDrive, RefreshCw, Power, Trash2, Activity } from "lucide-vue-next";
+import { Terminal, HardDrive, RefreshCw, Power, Trash2, Activity, ImageOff, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -186,6 +186,148 @@ function isProtectedStorageCategory(cat: StorageCategory): boolean {
   return false;
 }
 
+function isBlogImagesCategory(cat: StorageCategory): boolean {
+  const k = (cat.key || "").toLowerCase();
+  const l = (cat.label || "").toLowerCase();
+  return k === "blog_images" || k === "blog_media" || l.includes("博客原图");
+}
+
+// Per-member local blog image slimming modal (Issue #34: deletes local files only, preserves text & official CDN URLs)
+interface BlogLocalImgMember {
+  group_key: string;
+  author: string;
+  post_count: number;
+  file_count: number;
+  total_bytes: number;
+  human_size: string;
+  roster_index: number;
+}
+
+const blogPurgeOpen = ref(false);
+const blogPurgeLoading = ref(false);
+const blogPurgeBusy = ref(false);
+const blogPurgeErr = ref("");
+const blogPurgeItems = ref<BlogLocalImgMember[]>([]);
+const blogPurgeSelected = ref<string[]>([]);
+const blogPurgeGroup = ref<"all" | "nogizaka" | "sakurazaka" | "hinatazaka">("all");
+const blogPurgeSearch = ref("");
+const blogPurgeSort = ref<"size" | "roster">("size");
+const blogPurgeAck = ref(false);
+
+const BLOG_GROUP_LABELS: Record<string, string> = {
+  nogizaka: "乃木坂46",
+  sakurazaka: "櫻坂46",
+  hinatazaka: "日向坂46",
+};
+
+function blogTargetKey(item: { group_key: string; author: string }): string {
+  return `${item.group_key}::${item.author}`;
+}
+
+function formatHumanBytes(bytes: number): string {
+  let val = Math.max(0, bytes);
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  for (const unit of units) {
+    if (val < 1024 || unit === "TB") {
+      return unit === "B" ? `${Math.round(val)} B` : `${val.toFixed(1)} ${unit}`;
+    }
+    val /= 1024;
+  }
+  return "0 B";
+}
+
+const filteredBlogPurgeItems = computed(() => {
+  const q = blogPurgeSearch.value.trim().toLowerCase();
+  const list = blogPurgeItems.value.filter((it) => {
+    if (blogPurgeGroup.value !== "all" && it.group_key !== blogPurgeGroup.value) return false;
+    if (q && !it.author.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  return [...list].sort((a, b) =>
+    blogPurgeSort.value === "roster"
+      ? a.roster_index - b.roster_index
+      : b.total_bytes - a.total_bytes || a.roster_index - b.roster_index,
+  );
+});
+
+const blogPurgeSelectedSummary = computed(() => {
+  const sel = new Set(blogPurgeSelected.value);
+  let files = 0;
+  let posts = 0;
+  let bytes = 0;
+  for (const it of blogPurgeItems.value) {
+    if (sel.has(blogTargetKey(it))) {
+      files += it.file_count;
+      posts += it.post_count;
+      bytes += it.total_bytes;
+    }
+  }
+  return { count: sel.size, files, posts, bytes, human: formatHumanBytes(bytes) };
+});
+
+async function openBlogPurgeModal() {
+  blogPurgeOpen.value = true;
+  blogPurgeSelected.value = [];
+  blogPurgeAck.value = false;
+  blogPurgeErr.value = "";
+  blogPurgeLoading.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; items?: BlogLocalImgMember[] }>(
+      "/api/archive/blogs/local_images_summary",
+    );
+    blogPurgeItems.value = res.items ?? [];
+  } catch (err) {
+    blogPurgeErr.value = err instanceof Error ? err.message : "加载本地博客原图统计失败";
+    blogPurgeItems.value = [];
+  } finally {
+    blogPurgeLoading.value = false;
+  }
+}
+
+function toggleBlogPurgeItem(it: BlogLocalImgMember) {
+  const key = blogTargetKey(it);
+  const idx = blogPurgeSelected.value.indexOf(key);
+  if (idx >= 0) blogPurgeSelected.value.splice(idx, 1);
+  else blogPurgeSelected.value.push(key);
+}
+
+function selectAllVisibleBlogPurge() {
+  const next = new Set(blogPurgeSelected.value);
+  for (const it of filteredBlogPurgeItems.value) next.add(blogTargetKey(it));
+  blogPurgeSelected.value = Array.from(next);
+}
+
+async function submitBlogPurge() {
+  if (!blogPurgeSelected.value.length || !blogPurgeAck.value) return;
+  blogPurgeBusy.value = true;
+  blogPurgeErr.value = "";
+  const targets = blogPurgeSelected.value.map((k) => {
+    const sep = k.indexOf("::");
+    return { group_key: k.slice(0, sep), author: k.slice(sep + 2) };
+  });
+  try {
+    const res = await apiRequest<{
+      ok: boolean;
+      deleted_files?: number;
+      freed_human?: string;
+      affected_posts?: number;
+    }>("/api/archive/blogs/purge_local_images", {
+      method: "POST",
+      body: { targets, dry_run: false },
+    });
+    const summaryText = `已释放 ${res.deleted_files ?? 0} 张本地博客原图（${res.freed_human || "0 B"}），正文与官方 CDN 链接已完整保留`;
+    sysMsg.value = summaryText;
+    store.showToast(summaryText);
+    blogPurgeSelected.value = [];
+    blogPurgeAck.value = false;
+    await Promise.all([openBlogPurgeModal(), fetchStorage(true)]);
+  } catch (err) {
+    blogPurgeErr.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    blogPurgeBusy.value = false;
+  }
+}
+
 const restartConfirmOpen = ref(false);
 
 function gracefulRestart() {
@@ -308,12 +450,21 @@ onBeforeUnmount(() => {
             <Trash2 class="w-3 h-3" />
             <span>清理</span>
           </button>
-          <span
-            v-else-if="isProtectedStorageCategory(cat)"
-            class="text-[10px] font-mono text-[var(--skin-muted)] shrink-0"
-          >
-            核心归档受保护
-          </span>
+          <div v-else-if="isProtectedStorageCategory(cat)" class="flex items-center gap-1.5 shrink-0">
+            <button
+              v-if="isBlogImagesCategory(cat)"
+              type="button"
+              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="openBlogPurgeModal"
+            >
+              <ImageOff class="w-3 h-3" />
+              <span>按成员瘦身</span>
+            </button>
+            <span v-else class="text-[10px] font-mono text-[var(--skin-muted)]">
+              核心归档受保护
+            </span>
+          </div>
         </div>
         <div v-if="!storageCategories.length" class="text-[var(--skin-muted)] py-3">暂无存储分项数据</div>
       </div>
@@ -435,6 +586,140 @@ onBeforeUnmount(() => {
             >
               确认重启
             </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Per-Member Blog Local Image Slimming Modal (Issue #34) -->
+    <Teleport to="body">
+      <div
+        v-if="blogPurgeOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="!blogPurgeBusy && (blogPurgeOpen = false)"
+      >
+        <div
+          class="w-full max-w-2xl max-h-[84vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2">
+            <div class="text-sm font-semibold flex items-center gap-1.5">
+              <ImageOff class="w-4 h-4 text-[var(--skin-accent)]" />
+              <span>按成员释放本地博客原图（保留正文与官方 CDN）</span>
+            </div>
+            <button
+              type="button"
+              class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              :disabled="blogPurgeBusy"
+              @click="blogPurgeOpen = false"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-4 border-b border-[var(--skin-border)] space-y-2.5">
+            <div class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px] text-[var(--skin-muted)] leading-relaxed" style="border-radius: var(--skin-radius-sm);">
+              仅删除所选成员已落盘到服务器硬盘的博客原图文件，并自动切换回官方 CDN 链接加载；<strong class="text-[var(--skin-text)]">博客正文、AI 译文、评论检索记录均完整保留</strong>。
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1">
+                <button
+                  v-for="g in ([['all','全部三坂'],['nogizaka','乃木坂46'],['sakurazaka','櫻坂46'],['hinatazaka','日向坂46']] as const)"
+                  :key="g[0]"
+                  type="button"
+                  class="px-2 py-1 border text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="blogPurgeGroup === g[0] ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
+                  @click="blogPurgeGroup = g[0]"
+                >
+                  {{ g[1] }}
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  v-model="blogPurgeSearch"
+                  type="search"
+                  placeholder="搜索成员名..."
+                  class="w-32 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                />
+                <select
+                  v-model="blogPurgeSort"
+                  class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <option value="size">按占用从大到小</option>
+                  <option value="roster">按组合期别五十音</option>
+                </select>
+                <button type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" @click="selectAllVisibleBlogPurge">全选</button>
+                <button type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" @click="blogPurgeSelected = []">清空</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 overflow-y-auto flex-1 space-y-1.5">
+            <div v-if="blogPurgeLoading" class="py-10 text-center text-[var(--skin-muted)]">正在扫描每位成员的本地博客原图占用...</div>
+            <div v-else-if="!filteredBlogPurgeItems.length" class="py-10 text-center text-[var(--skin-muted)]">当前没有已落盘本地原图的匹配成员</div>
+            <label
+              v-for="it in filteredBlogPurgeItems"
+              :key="blogTargetKey(it)"
+              class="flex items-center justify-between gap-3 px-3 py-2 border cursor-pointer transition-colors"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="blogPurgeSelected.includes(blogTargetKey(it)) ? 'border-[var(--skin-accent)] bg-[var(--skin-surface-2)]' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] hover:bg-[var(--skin-surface-2)]/60'"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <input
+                  type="checkbox"
+                  class="accent-[var(--skin-accent)] shrink-0"
+                  :checked="blogPurgeSelected.includes(blogTargetKey(it))"
+                  @change="toggleBlogPurgeItem(it)"
+                />
+                <span class="font-medium truncate">{{ it.author }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] text-[var(--skin-muted)] shrink-0">
+                  {{ BLOG_GROUP_LABELS[it.group_key] || it.group_key }}
+                </span>
+              </span>
+              <span class="font-mono text-[11px] text-[var(--skin-muted)] shrink-0">
+                {{ it.post_count }} 篇 · {{ it.file_count }} 张 · <strong class="text-[var(--skin-text)]">{{ it.human_size }}</strong>
+              </span>
+            </label>
+          </div>
+
+          <div class="px-5 py-3.5 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2.5">
+            <div v-if="blogPurgeErr" class="text-rose-500 font-mono text-[11px]">{{ blogPurgeErr }}</div>
+            <label v-if="blogPurgeSelectedSummary.count" class="flex items-center gap-2 cursor-pointer text-[11px]">
+              <input v-model="blogPurgeAck" type="checkbox" class="accent-[var(--skin-accent)]" />
+              <span>
+                我已确认：释放所选 <strong>{{ blogPurgeSelectedSummary.count }}</strong> 位成员的
+                <strong>{{ blogPurgeSelectedSummary.files }}</strong> 张本地原图（预计释放
+                <strong class="font-mono text-rose-500">{{ blogPurgeSelectedSummary.human }}</strong>），保留正文与官方 CDN 链接。
+              </span>
+            </label>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-mono text-[var(--skin-muted)]">
+                已选 {{ blogPurgeSelectedSummary.count }} 位成员 · {{ blogPurgeSelectedSummary.files }} 张 · 预计释放 {{ blogPurgeSelectedSummary.human }}
+              </span>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :disabled="blogPurgeBusy"
+                  @click="blogPurgeOpen = false"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  class="px-4 py-1.5 text-white font-medium disabled:opacity-40"
+                  style="background: #dc2626; border-radius: var(--skin-radius-sm);"
+                  :disabled="blogPurgeBusy || !blogPurgeSelectedSummary.count || !blogPurgeAck"
+                  @click="submitBlogPurge"
+                >
+                  {{ blogPurgeBusy ? "释放中..." : "确认释放本地原图" }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

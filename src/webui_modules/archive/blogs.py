@@ -246,6 +246,16 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     if sub == "blogs/archive_member":
         handle_member_backfill(handler, guard_fn, read_body_json_fn)
         return True
+    if sub == "blogs/local_images_summary":
+        from src.webui_modules.archive.blog_local_images import handle_local_images_summary
+
+        handle_local_images_summary(handler, guard_fn)
+        return True
+    if sub == "blogs/purge_local_images":
+        from src.webui_modules.archive.blog_local_images import handle_purge_local_images
+
+        handle_purge_local_images(handler, guard_fn, read_body_json_fn)
+        return True
     qs = parse_qs(handler.path.partition("?")[2])
 
     def qp(key: str, default: str = "") -> str:
