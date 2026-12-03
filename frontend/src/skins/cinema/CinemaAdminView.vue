@@ -44,8 +44,15 @@ const store = useAdminStore();
           </button>
         </div>
         <div class="text-base font-semibold text-white truncate">{{ c.name }}</div>
-        <div class="text-xs font-mono text-zinc-500 pt-2 border-t border-white/10 truncate">
-          {{ c.subscriptions.join(" · ") || "NO SUBSCRIPTIONS" }}
+        <div class="flex items-center justify-between gap-2 text-xs font-mono text-zinc-500 pt-2 border-t border-white/10">
+          <span class="truncate">{{ c.subscriptions.join(" · ") || "NO SUBSCRIPTIONS" }}</span>
+          <button
+            type="button"
+            class="text-fuchsia-300 hover:underline shrink-0"
+            @click="store.openSubFilter(c.id)"
+          >
+            配置 →
+          </button>
         </div>
       </div>
       <div v-if="!store.channels.length" class="col-span-full py-10 text-center text-xs font-mono text-zinc-500">

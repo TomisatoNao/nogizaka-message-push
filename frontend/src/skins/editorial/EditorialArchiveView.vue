@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
+import ArchiveCalendarCard from "@/components/shared/ArchiveCalendarCard.vue";
 import {
   groupLabel,
   useArchiveStore,
@@ -54,6 +56,7 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 15));
         >
           {{ g.label }}
         </button>
+        <MemberPickerBar />
         <input
           v-model="store.searchQuery"
           type="search"
@@ -62,6 +65,8 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 15));
         />
       </div>
     </div>
+
+    <ArchiveCalendarCard v-if="store.section === 'messages'" />
 
     <div v-if="store.loading" class="py-12 text-center text-xs text-[var(--skin-muted)] font-mono tracking-widest">
       LOADING ARCHIVE EDITION...

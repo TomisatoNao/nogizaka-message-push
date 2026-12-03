@@ -102,6 +102,7 @@ export const useArchiveStore = defineStore("archive", () => {
   const section = ref<ArchiveSection>("messages");
   const groupFilter = ref<SakaGroupFilter>("all");
   const selectedMember = ref<string>("");
+  const selectedDate = ref<string>("");
   const searchQuery = ref<string>("");
   const selectedMessageIndex = ref<number>(0);
 
@@ -129,6 +130,9 @@ export const useArchiveStore = defineStore("archive", () => {
         return false;
       }
       if (selectedMember.value && m.member !== selectedMember.value) {
+        return false;
+      }
+      if (selectedDate.value && !(m.published_at ?? "").startsWith(selectedDate.value)) {
         return false;
       }
       if (q) {
@@ -256,6 +260,7 @@ export const useArchiveStore = defineStore("archive", () => {
     section,
     groupFilter,
     selectedMember,
+    selectedDate,
     searchQuery,
     selectedMessageIndex,
     home,

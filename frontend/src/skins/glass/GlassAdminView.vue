@@ -62,15 +62,24 @@ const store = useAdminStore();
               {{ c.protocol }} · {{ c.subscriptions.join(" · ") || "未订阅" }}
             </div>
           </div>
-          <button
-            type="button"
-            class="w-12 h-7 rounded-full p-0.5 transition flex items-center shrink-0"
-            :class="c.enabled ? 'bg-emerald-500 justify-end' : 'bg-slate-400/50 justify-start'"
-            :aria-pressed="c.enabled"
-            @click="store.toggleChannelPreview(c.id)"
-          >
-            <span class="w-6 h-6 rounded-full bg-white shadow"></span>
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="px-2.5 py-1 rounded-full text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+              @click="store.openSubFilter(c.id)"
+            >
+              订阅
+            </button>
+            <button
+              type="button"
+              class="w-12 h-7 rounded-full p-0.5 transition flex items-center shrink-0"
+              :class="c.enabled ? 'bg-emerald-500 justify-end' : 'bg-slate-400/50 justify-start'"
+              :aria-pressed="c.enabled"
+              @click="store.toggleChannelPreview(c.id)"
+            >
+              <span class="w-6 h-6 rounded-full bg-white shadow"></span>
+            </button>
+          </div>
         </div>
         <div v-if="!store.channels.length" class="py-6 text-center text-xs text-[var(--skin-muted)]">暂无通道配置</div>
       </div>

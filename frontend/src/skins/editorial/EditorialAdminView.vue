@@ -52,14 +52,23 @@ const store = useAdminStore();
               {{ c.protocol }} · {{ c.subscriptions.join(" / ") || "NONE" }}
             </div>
           </div>
-          <button
-            type="button"
-            class="text-xs px-3 py-1.5 border shrink-0 transition"
-            :class="c.enabled ? 'border-[var(--skin-text)] bg-[var(--skin-text)] text-[var(--skin-bg)]' : 'border-[var(--skin-border)] text-[var(--skin-muted)]'"
-            @click="store.toggleChannelPreview(c.id)"
-          >
-            {{ c.enabled ? "已启用" : "已暂停" }}
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="text-xs px-2.5 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              @click="store.openSubFilter(c.id)"
+            >
+              订阅
+            </button>
+            <button
+              type="button"
+              class="text-xs px-3 py-1.5 border shrink-0 transition"
+              :class="c.enabled ? 'border-[var(--skin-text)] bg-[var(--skin-text)] text-[var(--skin-bg)]' : 'border-[var(--skin-border)] text-[var(--skin-muted)]'"
+              @click="store.toggleChannelPreview(c.id)"
+            >
+              {{ c.enabled ? "已启用" : "已暂停" }}
+            </button>
+          </div>
         </div>
         <div v-if="!store.channels.length" class="py-6 text-xs text-[var(--skin-muted)]">当前配置未声明推送通道或需管理员登录查看。</div>
       </div>

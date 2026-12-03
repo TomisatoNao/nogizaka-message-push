@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
+import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
+import ArchiveCalendarCard from "@/components/shared/ArchiveCalendarCard.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -71,18 +73,21 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           {{ g.label }}
         </button>
       </div>
-      <div class="flex items-center gap-2 w-full sm:w-auto">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <MemberPickerBar />
         <input
           v-model="store.searchQuery"
           type="search"
           placeholder="Filter messages / blogs..."
-          class="px-2.5 py-1 rounded border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs w-full sm:w-48 focus:outline-none"
+          class="px-2.5 py-1 rounded border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs w-full sm:w-44 focus:outline-none"
         />
         <span class="hidden sm:inline font-mono text-[10px] px-1.5 py-0.5 rounded border border-[var(--skin-border)] text-[var(--skin-muted)]">
           J / K
         </span>
       </div>
     </div>
+
+    <ArchiveCalendarCard v-if="store.section === 'messages'" />
 
     <div v-if="store.loading" class="py-10 text-center font-mono text-[var(--skin-muted)]">LOADING...</div>
     <div v-else-if="store.error" class="p-3 rounded border border-red-500/40 text-red-400 font-mono">

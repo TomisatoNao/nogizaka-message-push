@@ -1,6 +1,18 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import { apiRequest } from "@/core/api/client";
+import { ApiError, apiRequest } from "@/core/api/client";
+
+export const SUBSCRIPTION_KEYS = [
+  { key: "push_message", label: "成员消息", defaultVal: true },
+  { key: "push_blog", label: "官方博客", defaultVal: false },
+  { key: "push_x", label: "X / Twitter", defaultVal: true },
+  { key: "push_instagram", label: "Instagram", defaultVal: true },
+  { key: "push_tiktok", label: "TikTok", defaultVal: true },
+  { key: "push_live", label: "直播提醒", defaultVal: true },
+  { key: "push_alert", label: "系统告警", defaultVal: false },
+] as const;
+
+export type SubscriptionKey = (typeof SUBSCRIPTION_KEYS)[number]["key"];
 
 export interface HealthSnapshot {
   ok: boolean;
@@ -14,10 +26,13 @@ export interface HealthSnapshot {
 
 export interface ChannelSummary {
   id: string;
+  sectionKey: "qq_official_bots" | "napcat_targets" | "telegram_targets";
+  index: number;
   name: string;
   protocol: "QQ_OFFICIAL" | "ONEBOT_V11" | "TG_BOT";
   enabled: boolean;
   subscriptions: string[];
+  subFlags: Record<SubscriptionKey, boolean>;
 }
 
 export interface AdminConfigResponse {
@@ -26,51 +41,48 @@ export interface AdminConfigResponse {
   config?: Record<string, unknown>;
 }
 
+function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
+  const flags = {} as Record<SubscriptionKey, boolean>;
+  for (const def of SUBSCRIPTION_KEYS) {
+    flags[def.key] = raw[def.key] === undefined ? def.defaultVal : Boolean(raw[def.key]);
+  }
+  return flags;
+}
+
 function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] {
   if (!cfg) return [];
   const out: ChannelSummary[] = [];
 
-  const bots = Array.isArray(cfg.qq_official_bots) ? cfg.qq_official_bots : [];
-  bots.forEach((b: Record<string, unknown>, idx: number) => {
-    const subs = ["push_message", "push_blog", "push_x", "push_instagram", "push_tiktok", "push_live", "push_alert"]
-      .filter((k) => b[k] !== false)
-      .map((k) => k.replace("push_", "").toUpperCase());
-    out.push({
-      id: `qq-${idx}`,
-      name: String(b.remark || b.name || `QQ Official #${idx + 1}`),
-      protocol: "QQ_OFFICIAL",
-      enabled: b.enabled !== false,
-      subscriptions: subs,
-    });
-  });
+  const mappings: Array<{
+    sectionKey: ChannelSummary["sectionKey"];
+    protocol: ChannelSummary["protocol"];
+    prefix: string;
+    fallbackLabel: string;
+  }> = [
+    { sectionKey: "qq_official_bots", protocol: "QQ_OFFICIAL", prefix: "qq", fallbackLabel: "QQ Official" },
+    { sectionKey: "napcat_targets", protocol: "ONEBOT_V11", prefix: "napcat", fallbackLabel: "NapCat" },
+    { sectionKey: "telegram_targets", protocol: "TG_BOT", prefix: "tg", fallbackLabel: "Telegram" },
+  ];
 
-  const napcat = Array.isArray(cfg.napcat_targets) ? cfg.napcat_targets : [];
-  napcat.forEach((t: Record<string, unknown>, idx: number) => {
-    const subs = ["push_message", "push_blog", "push_x", "push_instagram", "push_tiktok", "push_live", "push_alert"]
-      .filter((k) => t[k] !== false)
-      .map((k) => k.replace("push_", "").toUpperCase());
-    out.push({
-      id: `napcat-${idx}`,
-      name: String(t.remark || t.group_id || t.user_id || `NapCat #${idx + 1}`),
-      protocol: "ONEBOT_V11",
-      enabled: t.enabled !== false,
-      subscriptions: subs,
+  for (const m of mappings) {
+    const arr = Array.isArray(cfg[m.sectionKey]) ? (cfg[m.sectionKey] as Record<string, unknown>[]) : [];
+    arr.forEach((item, idx) => {
+      const subFlags = buildSubFlags(item);
+      const subs = SUBSCRIPTION_KEYS.filter((d) => subFlags[d.key]).map((d) =>
+        d.key.replace("push_", "").toUpperCase(),
+      );
+      out.push({
+        id: `${m.prefix}-${idx}`,
+        sectionKey: m.sectionKey,
+        index: idx,
+        name: String(item.remark || item.name || item.group_id || item.chat_id || `${m.fallbackLabel} #${idx + 1}`),
+        protocol: m.protocol,
+        enabled: item.enabled !== false,
+        subscriptions: subs,
+        subFlags,
+      });
     });
-  });
-
-  const tg = Array.isArray(cfg.telegram_targets) ? cfg.telegram_targets : [];
-  tg.forEach((t: Record<string, unknown>, idx: number) => {
-    const subs = ["push_message", "push_blog", "push_x", "push_instagram", "push_tiktok", "push_live", "push_alert"]
-      .filter((k) => t[k] !== false)
-      .map((k) => k.replace("push_", "").toUpperCase());
-    out.push({
-      id: `tg-${idx}`,
-      name: String(t.remark || t.chat_id || `Telegram #${idx + 1}`),
-      protocol: "TG_BOT",
-      enabled: t.enabled !== false,
-      subscriptions: subs,
-    });
-  });
+  }
 
   return out;
 }
@@ -78,11 +90,25 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
 export const useAdminStore = defineStore("admin", () => {
   const health = ref<HealthSnapshot | null>(null);
   const config = ref<Record<string, unknown> | null>(null);
+  const savedSnapshotJson = ref<string>("");
   const revision = ref<string>("");
-  const channels = ref<ChannelSummary[]>([]);
   const recentLogs = ref<string[]>([]);
   const loading = ref(false);
+  const saving = ref(false);
   const error = ref<string | null>(null);
+  const saveFeedback = ref<{ type: "ok" | "err" | "conflict"; text: string } | null>(null);
+  const editingChannelId = ref<string | null>(null);
+
+  const channels = computed(() => extractChannels(config.value));
+
+  const editingChannel = computed(() =>
+    editingChannelId.value ? channels.value.find((c) => c.id === editingChannelId.value) ?? null : null,
+  );
+
+  const isDirty = computed(() => {
+    if (!config.value || !savedSnapshotJson.value) return false;
+    return JSON.stringify(config.value) !== savedSnapshotJson.value;
+  });
 
   const accountCount = computed(() => {
     const acc = config.value?.accounts;
@@ -93,9 +119,78 @@ export const useAdminStore = defineStore("admin", () => {
     Array.isArray(config.value?.monitor) ? config.value.monitor.length : 0,
   );
 
+  function getRawChannel(id: string): Record<string, unknown> | null {
+    const summary = channels.value.find((c) => c.id === id);
+    if (!summary || !config.value) return null;
+    const list = config.value[summary.sectionKey];
+    if (!Array.isArray(list)) return null;
+    return (list[summary.index] as Record<string, unknown>) ?? null;
+  }
+
   function toggleChannelPreview(id: string): void {
-    const item = channels.value.find((c) => c.id === id);
-    if (item) item.enabled = !item.enabled;
+    const raw = getRawChannel(id);
+    if (!raw) return;
+    raw.enabled = raw.enabled === false;
+    saveFeedback.value = null;
+  }
+
+  function openSubFilter(id: string): void {
+    editingChannelId.value = id;
+  }
+
+  function closeSubFilter(): void {
+    editingChannelId.value = null;
+  }
+
+  function applySubFlags(id: string, flags: Record<SubscriptionKey, boolean>): void {
+    const raw = getRawChannel(id);
+    if (!raw) return;
+    for (const def of SUBSCRIPTION_KEYS) {
+      raw[def.key] = Boolean(flags[def.key]);
+    }
+    editingChannelId.value = null;
+    saveFeedback.value = null;
+  }
+
+  function discardChanges(): void {
+    if (!savedSnapshotJson.value) return;
+    config.value = JSON.parse(savedSnapshotJson.value) as Record<string, unknown>;
+    saveFeedback.value = null;
+  }
+
+  async function saveConfig(): Promise<boolean> {
+    if (!config.value) return false;
+    saving.value = true;
+    saveFeedback.value = null;
+    try {
+      const payload = {
+        ...config.value,
+        expected_revision: revision.value || undefined,
+      };
+      const res = await apiRequest<{ ok: boolean; revision?: string }>("/api/config", {
+        method: "PUT",
+        body: payload,
+      });
+      if (res.revision) revision.value = res.revision;
+      savedSnapshotJson.value = JSON.stringify(config.value);
+      saveFeedback.value = { type: "ok", text: "配置已保存并触发热重载" };
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        saveFeedback.value = {
+          type: "conflict",
+          text: "检测到并发修改冲突（HTTP 409），请先刷新获取最新修订号后再保存。",
+        };
+      } else {
+        saveFeedback.value = {
+          type: "err",
+          text: err instanceof Error ? err.message : String(err),
+        };
+      }
+      return false;
+    } finally {
+      saving.value = false;
+    }
   }
 
   async function loadOverview(): Promise<void> {
@@ -110,12 +205,13 @@ export const useAdminStore = defineStore("admin", () => {
       health.value = h;
       if (cfg?.config) {
         config.value = cfg.config;
+        savedSnapshotJson.value = JSON.stringify(cfg.config);
         revision.value = cfg.revision ?? "";
-        channels.value = extractChannels(cfg.config);
       }
       if (Array.isArray(logsRes?.lines)) {
         recentLogs.value = logsRes.lines;
       }
+      saveFeedback.value = null;
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err);
     } finally {
@@ -131,9 +227,19 @@ export const useAdminStore = defineStore("admin", () => {
     recentLogs,
     accountCount,
     monitorCount,
+    isDirty,
     loading,
+    saving,
     error,
+    saveFeedback,
+    editingChannelId,
+    editingChannel,
     loadOverview,
     toggleChannelPreview,
+    openSubFilter,
+    closeSubFilter,
+    applySubFlags,
+    discardChanges,
+    saveConfig,
   };
 });

@@ -42,7 +42,14 @@ const store = useAdminStore();
               <td class="py-2 px-3 font-medium">{{ c.name }}</td>
               <td class="py-2 px-3 font-mono text-[var(--skin-muted)]">{{ c.protocol }}</td>
               <td class="py-2 px-3 font-mono text-[var(--skin-muted)]">{{ c.subscriptions.join(", ") || "-" }}</td>
-              <td class="py-2 px-3 text-right">
+              <td class="py-2 px-3 text-right whitespace-nowrap space-x-1.5">
+                <button
+                  type="button"
+                  class="px-2 py-0.5 rounded font-mono text-[10px] border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+                  @click="store.openSubFilter(c.id)"
+                >
+                  SUBS
+                </button>
                 <button
                   type="button"
                   class="px-2 py-0.5 rounded font-mono text-[10px] border"
