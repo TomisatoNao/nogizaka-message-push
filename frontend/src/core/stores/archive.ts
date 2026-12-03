@@ -215,6 +215,8 @@ export const useArchiveStore = defineStore("archive", () => {
   const searchQuery = ref<string>("");
   const starredOnly = ref<boolean>(false);
   const showAutoTags = ref<boolean>(true);
+  const messageType = ref<"" | "text" | "picture" | "voice" | "video">("");
+  const messageOrder = ref<"desc" | "asc">("desc");
   const selectedMessageIndex = ref<number>(0);
 
   // Month & Calendar metadata
@@ -224,6 +226,9 @@ export const useArchiveStore = defineStore("archive", () => {
   // Blog filters
   const blogAuthor = ref<string>("");
   const blogAuthors = ref<string[]>([]);
+  const blogDate = ref<string>("");
+  const blogCalendarDays = ref<Record<string, number>>({});
+  const blogGroupCounts = ref<Record<string, number>>({});
 
   // Gallery filters
   const gallerySource = ref<GallerySource>("all");
@@ -395,21 +400,41 @@ export const useArchiveStore = defineStore("archive", () => {
 
   async function loadBlogAuthors(): Promise<void> {
     const groupsToFetch = groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
-    const results = await Promise.all(
-      groupsToFetch.map((g) =>
-        apiRequest<{ ok: boolean; authors?: Array<string | { author?: string; name?: string }> }>(
-          `/api/archive/blog_authors?group=${encodeURIComponent(g)}`,
-        ).catch(() => ({ ok: false, authors: [] })),
+    const [authorResults, groupRes] = await Promise.all([
+      Promise.all(
+        groupsToFetch.map((g) =>
+          apiRequest<{ ok: boolean; authors?: Array<string | { author?: string; name?: string }> }>(
+            `/api/archive/blog_authors?group=${encodeURIComponent(g)}`,
+          ).catch(() => ({ ok: false, authors: [] })),
+        ),
       ),
-    );
+      apiRequest<{ ok: boolean; groups?: Array<{ group?: string; group_key?: string; count?: number }> }>(
+        "/api/archive/blog_groups",
+      ).catch(() => ({ ok: false, groups: [] })),
+    ]);
     const set = new Set<string>();
-    for (const r of results) {
+    for (const r of authorResults) {
       for (const a of r.authors ?? []) {
         const name = typeof a === "string" ? a : a.author || a.name || "";
         if (name) set.add(name);
       }
     }
     blogAuthors.value = Array.from(set).sort();
+
+    const gCounts: Record<string, number> = {};
+    for (const g of groupRes.groups ?? []) {
+      const k = String(g.group_key || g.group || "");
+      if (k) gCounts[k] = Number(g.count || 0);
+    }
+    blogGroupCounts.value = gCounts;
+
+    // Fetch current month blog calendar for active group
+    const now = new Date();
+    const calGroup = groupFilter.value === "all" ? "nogizaka" : groupFilter.value;
+    const calRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
+      `/api/archive/blog_calendar?group=${encodeURIComponent(calGroup)}&year=${now.getFullYear()}&month=${now.getMonth() + 1}`,
+    ).catch(() => ({ ok: false, days: {} }));
+    blogCalendarDays.value = calRes.days ?? {};
   }
 
   async function loadGalleryMeta(): Promise<void> {
@@ -622,13 +647,15 @@ export const useArchiveStore = defineStore("archive", () => {
         } else if (selectedMember.value) {
           await loadMemberMonthsAndCalendar();
           let url: string;
+          const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
+          const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
           if (searchQuery.value.trim()) {
-            url = `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1`;
+            url = `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1${typeParam}${orderParam}`;
           } else {
             const ymParams = selectedMonth.value
               ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
               : "";
-            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30${ymParams}`;
+            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30${ymParams}${typeParam}${orderParam}`;
           }
           const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
           if (ver !== reqVersion) return;
@@ -829,11 +856,16 @@ export const useArchiveStore = defineStore("archive", () => {
     searchQuery,
     starredOnly,
     showAutoTags,
+    messageType,
+    messageOrder,
     selectedMessageIndex,
     months,
     calendarDays,
     blogAuthor,
     blogAuthors,
+    blogDate,
+    blogCalendarDays,
+    blogGroupCounts,
     gallerySource,
     galleryOrder,
     galleryLayout,

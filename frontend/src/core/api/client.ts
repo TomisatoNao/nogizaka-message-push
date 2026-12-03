@@ -27,6 +27,26 @@ export interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  skipAuthRefresh?: boolean;
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = fetch("/api/auth/refresh", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
 }
 
 export async function apiRequest<T>(
@@ -43,14 +63,29 @@ export async function apiRequest<T>(
     body = JSON.stringify(options.body);
   }
 
-  const res = await fetch(path, {
-    method: options.method ?? "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers,
-    body,
-    signal: options.signal,
-  });
+  const doFetch = () =>
+    fetch(path, {
+      method: options.method ?? "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers,
+      body,
+      signal: options.signal,
+    });
+
+  let res = await doFetch();
+
+  // Automatic 401 session refresh (matches V1 /api/auth/refresh flow)
+  if (
+    res.status === 401 &&
+    !options.skipAuthRefresh &&
+    !path.startsWith("/api/auth/")
+  ) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
 
   const text = await res.text();
   let data: Record<string, unknown> = {};

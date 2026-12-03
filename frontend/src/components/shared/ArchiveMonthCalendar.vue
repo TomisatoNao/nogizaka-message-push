@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Calendar, Star, Tag, X } from "lucide-vue-next";
+import { Calendar, Star, Tag, X, ArrowUpDown } from "lucide-vue-next";
 import { useArchiveStore } from "@/core/stores/archive";
 
 const store = useArchiveStore();
+
+const TYPE_OPTIONS: Array<{ id: "" | "text" | "picture" | "voice" | "video"; label: string }> = [
+  { id: "", label: "全部" },
+  { id: "text", label: "文字" },
+  { id: "picture", label: "图片" },
+  { id: "voice", label: "语音" },
+  { id: "video", label: "视频" },
+];
 
 const monthOptions = computed(() =>
   store.months.map((m) => ({
@@ -17,6 +25,16 @@ const activeDays = computed(() =>
     .filter(([, cnt]) => cnt > 0)
     .sort((a, b) => a[0].localeCompare(b[0])),
 );
+
+async function setType(t: "" | "text" | "picture" | "voice" | "video") {
+  store.messageType = t;
+  await store.loadSection("messages");
+}
+
+async function toggleOrder() {
+  store.messageOrder = store.messageOrder === "desc" ? "asc" : "desc";
+  await store.loadSection("messages");
+}
 
 async function toggleStarredOnly() {
   store.starredOnly = !store.starredOnly;
@@ -37,6 +55,21 @@ async function toggleStarredOnly() {
       >
         <option v-for="m in monthOptions" :key="m.ym" :value="m.ym">{{ m.label }}</option>
       </select>
+
+      <!-- Message Type Filter Chips -->
+      <div class="flex flex-wrap items-center gap-1">
+        <button
+          v-for="opt in TYPE_OPTIONS"
+          :key="opt.id"
+          type="button"
+          class="px-2 py-0.5 border text-[11px] transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="store.messageType === opt.id ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          @click="setType(opt.id)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
 
       <!-- Calendar Heatmap Days -->
       <div v-if="activeDays.length" class="flex flex-wrap items-center gap-1">
@@ -65,7 +98,16 @@ async function toggleStarredOnly() {
       </div>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+        style="border-radius: var(--skin-radius-sm);"
+        @click="toggleOrder"
+      >
+        <ArrowUpDown class="w-3 h-3" />
+        <span>{{ store.messageOrder === "desc" ? "最新优先" : "最早优先" }}</span>
+      </button>
       <button
         type="button"
         class="inline-flex items-center gap-1 px-2.5 py-1 border transition"

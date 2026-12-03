@@ -1,10 +1,32 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from "lucide-vue-next";
+import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, ExternalLink } from "lucide-vue-next";
 import { useArchiveStore } from "@/core/stores/archive";
 
 const archiveStore = useArchiveStore();
 const scale = ref(1);
+
+async function goToSource() {
+  const item = archiveStore.currentLightboxItem;
+  if (!item) return;
+  archiveStore.closeLightbox();
+  if (item.source === "blog" && item.id) {
+    await archiveStore.openBlogDetail({
+      id: item.id,
+      title: item.caption || item.member || "官方博客",
+      author: item.member,
+      published_at: item.published_at,
+    });
+    return;
+  }
+  if (item.member) {
+    archiveStore.selectedMember = item.member;
+    if (item.published_at) {
+      archiveStore.selectedDate = item.published_at.slice(0, 10);
+    }
+    await archiveStore.loadSection("messages");
+  }
+}
 
 watch(
   () => archiveStore.lightboxIndex,
@@ -78,11 +100,20 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           :style="{ transform: `scale(${scale})` }"
           @dblclick="toggleDoubleZoom"
         />
-        <div class="text-xs text-zinc-300 font-mono flex items-center gap-3">
+        <div class="text-xs text-zinc-300 font-mono flex flex-wrap items-center justify-center gap-3">
           <span>{{ archiveStore.currentLightboxItem.member || "坂道归档" }}</span>
           <span v-if="archiveStore.currentLightboxItem.published_at">{{ archiveStore.currentLightboxItem.published_at }}</span>
           <span>{{ Math.round(scale * 100) }}%</span>
           <span>{{ archiveStore.lightboxIndex + 1 }} / {{ archiveStore.lightboxItems.length }}</span>
+          <button
+            v-if="archiveStore.currentLightboxItem.member || archiveStore.currentLightboxItem.id"
+            type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white transition"
+            @click="goToSource"
+          >
+            <ExternalLink class="w-3 h-3" />
+            <span>前往原文</span>
+          </button>
         </div>
       </div>
 
