@@ -549,7 +549,7 @@ export const useArchiveStore = defineStore("archive", () => {
         if (name) set.add(name);
       }
     }
-    blogAuthors.value = Array.from(set).sort();
+    blogAuthors.value = Array.from(set);
 
     const gCounts: Record<string, number> = {};
     for (const g of groupRes.groups ?? []) {

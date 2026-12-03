@@ -16,7 +16,7 @@ const summary = computed(() => {
     todayMsgs: s?.today_stats?.messages ?? 0,
     todayBlogs: s?.today_stats?.blogs ?? 0,
     weekTotal: s?.week_stats?.this_week ?? 0,
-    dateSpan: s?.first_date && s?.last_date ? `${s.first_date} — ${s.last_date}` : "",
+    dateSpan: s?.first_date && s?.last_date ? `${s.first_date}–${s.last_date}` : "",
     lastUpdated: formatLocalTime(s?.last_updated || "", true),
   };
 });
@@ -107,14 +107,14 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </button>
 
       <div
-        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] min-w-0 overflow-hidden"
         style="border-radius: var(--skin-radius);"
       >
-        <div class="flex items-center justify-between text-xs text-[var(--skin-muted)]">
-          <span>{{ summary.dateSpan ? "全站归档年谱" : "归档成员" }}</span>
-          <Users class="w-4 h-4" />
+        <div class="flex items-center justify-between gap-1 text-xs text-[var(--skin-muted)]">
+          <span class="truncate">{{ summary.dateSpan ? "全站归档年谱" : "归档成员" }}</span>
+          <Users class="w-4 h-4 shrink-0" />
         </div>
-        <div class="text-base sm:text-lg font-bold font-mono mt-2.5 whitespace-nowrap">
+        <div class="text-[13px] sm:text-lg font-bold font-mono mt-2.5 tracking-tight truncate" :title="summary.dateSpan || ''">
           {{ summary.dateSpan || summary.members }}
         </div>
         <div class="text-[11px] text-[var(--skin-muted)] mt-1 truncate" :title="summary.lastUpdated ? `含早期官方博客；最近更新 ${summary.lastUpdated}` : ''">

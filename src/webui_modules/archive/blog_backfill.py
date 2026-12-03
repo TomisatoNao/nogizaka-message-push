@@ -213,11 +213,15 @@ def handle_member_backfill(handler, guard_fn, read_body_json_fn) -> None:
         return
     url = body.get("url")
     translate = body.get("translate", False)
+    download_images = body.get("download_images", True)
     if not isinstance(url, str) or len(url) > 2048 or not _valid_target(url.strip()):
         _send_json_resp(handler, {"ok": False, "msg": "请输入三坂官方成员博客列表页链接，需包含数字 ct 成员编号"}, 400)
         return
     if not isinstance(translate, bool):
         _send_json_resp(handler, {"ok": False, "msg": "translate 必须是布尔值"}, 400)
+        return
+    if not isinstance(download_images, bool):
+        _send_json_resp(handler, {"ok": False, "msg": "download_images 必须是布尔值"}, 400)
         return
 
     request_id = uuid.uuid4().hex[:12]
@@ -225,15 +229,17 @@ def handle_member_backfill(handler, guard_fn, read_body_json_fn) -> None:
     command = [sys.executable, "-u", str(script), url.strip()]
     if translate:
         command.append("--translate")
+    if not download_images:
+        command.append("--no-images")
     _start_process(
         handler, command, request_id, "member_url",
-        label=f"translate={translate}",
-        params={"kind": "member_url", "url": url.strip(), "translate": translate},
+        label=f"translate={translate} | download_images={str(download_images).lower()}",
+        params={"kind": "member_url", "url": url.strip(), "translate": translate, "download_images": download_images},
     )
 
 
 def handle_group_backfill(handler, guard_fn, read_body_json_fn) -> None:
-    """启动选定团体的全量博客归档（正文 + 本地图片，不自动翻译）。"""
+    """启动选定团体的全量博客归档（可选是否下载本地图片，不自动翻译）。"""
     if not guard_fn(need_admin=True):
         return
     if handler.command != "POST":
@@ -253,17 +259,22 @@ def handle_group_backfill(handler, guard_fn, read_body_json_fn) -> None:
             "allowed": list(BLOG_GROUP_KEYS),
         }, 400)
         return
+    download_images = body.get("download_images", True)
+    if not isinstance(download_images, bool):
+        _send_json_resp(handler, {"ok": False, "msg": "download_images 必须是布尔值"}, 400)
+        return
 
     request_id = uuid.uuid4().hex[:12]
     script = _ROOT / "tools" / "backfill_blogs.py"
     command = [sys.executable, "-u", str(script)]
     for group in groups:
         command.extend(["--group", group])
-    command.append("--download-images")
+    if download_images:
+        command.append("--download-images")
     _start_process(
         handler, command, request_id, "groups",
-        label=f"groups={','.join(groups)} | translate=false | download_images=true",
-        params={"kind": "groups", "groups": groups, "download_images": True},
+        label=f"groups={','.join(groups)} | translate=false | download_images={str(download_images).lower()}",
+        params={"kind": "groups", "groups": groups, "download_images": download_images},
     )
 
 
@@ -317,6 +328,8 @@ def retry_blog_task(handler, parent_task_id: str) -> None:
         command = [sys.executable, "-u", str(script), str(params.get("url") or "")]
         if params.get("translate") is True:
             command.append("--translate")
+        if params.get("download_images") is False:
+            command.append("--no-images")
         label = "failed member retry"
         kind = "member_url"
     else:

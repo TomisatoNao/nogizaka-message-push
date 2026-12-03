@@ -33,6 +33,7 @@ from src import translator  # noqa: E402
 
 _TASK_ID: str | None = None
 _TASK_ERROR = ""
+_DOWNLOAD_IMAGES = True
 
 
 def _task_fail(error: object) -> None:
@@ -429,7 +430,7 @@ async def _process_and_save_posts(client: httpx.AsyncClient, db: sqlite3.Connect
         safe_log(f"[{idx+1}/{len(posts)}] ⬇️ 正在归档: {p['author']} - {p['title']}")
         try:
             image_paths = []
-            if p.get("images"):
+            if p.get("images") and _DOWNLOAD_IMAGES:
                 image_paths = await _download_images(
                     client, p["images"], group_key,
                     p["author"], p.get("title", ""),
@@ -481,9 +482,12 @@ async def main():
     parser.add_argument("--group", choices=["nogizaka", "sakurazaka", "hinatazaka"], help="团体名称 (nogizaka / sakurazaka / hinatazaka)")
     parser.add_argument("--ct", help="成员 ct 代码 (例如 48017 / 59 / 12)")
     parser.add_argument("--translate", action="store_true", help="是否同时调用 Gemini 进行 AI 中日双语翻译 (默认关闭，仅归档正文与图片)")
+    parser.add_argument("--no-images", action="store_true", help="跳过下载本地图片，仅保留官方 CDN 图片链接")
     parser.add_argument("--task-id", default="", help=argparse.SUPPRESS)
     
     args = parser.parse_args()
+    global _DOWNLOAD_IMAGES
+    _DOWNLOAD_IMAGES = not args.no_images
     
     task_store = None
     heartbeat_stop = None

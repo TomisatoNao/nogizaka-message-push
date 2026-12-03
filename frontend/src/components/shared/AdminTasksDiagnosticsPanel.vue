@@ -59,6 +59,7 @@ function toggleBackfillMember(name: string) {
 const blogBackfillOpen = ref(false);
 const selectedBlogGroups = ref<string[]>(["nogizaka"]);
 const backfillBlogUrl = ref("");
+const blogSkipImages = ref(false);
 const blogBackfillErr = ref("");
 
 const BLOG_GROUP_OPTIONS = [
@@ -318,18 +319,18 @@ async function startBlogBackfill(mode: "groups" | "member") {
     if (mode === "groups") {
       await apiRequest("/api/archive/blogs/archive_groups", {
         method: "POST",
-        body: { groups: [...selectedBlogGroups.value] },
+        body: { groups: [...selectedBlogGroups.value], download_images: !blogSkipImages.value },
       });
       const labels = selectedBlogGroups.value.map(
         (id) => BLOG_GROUP_OPTIONS.find((g) => g.id === id)?.label || id,
       );
-      taskMsg.value = `已启动博客回填任务（${labels.join("、")}）`;
+      taskMsg.value = `已启动博客回填任务（${labels.join("、")}${blogSkipImages.value ? " · 仅官方 CDN 图" : ""}）`;
     } else {
       await apiRequest("/api/archive/blogs/archive_member", {
         method: "POST",
-        body: { url: backfillBlogUrl.value.trim() },
+        body: { url: backfillBlogUrl.value.trim(), download_images: !blogSkipImages.value },
       });
-      taskMsg.value = "已启动单成员博客回填任务";
+      taskMsg.value = `已启动单成员博客回填任务${blogSkipImages.value ? "（仅官方 CDN 图）" : ""}`;
     }
     store.showToast(taskMsg.value);
     blogBackfillOpen.value = false;
@@ -1030,6 +1031,15 @@ onMounted(() => {
                   <span>{{ g.label }}</span>
                 </label>
               </div>
+              <label class="flex items-start gap-2 p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+                <input v-model="blogSkipImages" type="checkbox" class="mt-0.5 accent-[var(--skin-accent)]" />
+                <div>
+                  <div class="font-medium">不抓取本地图片（仅使用官方 CDN 图片）</div>
+                  <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                    勾选后仅归档博客正文与官方图片 URL，不向服务器硬盘下载原图，可大幅节省存储空间（同时适用于按团与单成员回填）。
+                  </div>
+                </div>
+              </label>
               <div class="flex justify-end pt-1">
                 <button
                   type="button"

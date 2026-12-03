@@ -28,7 +28,7 @@ const tabs = computed<Array<{ id: ArchiveSection; label: string }>>(() => {
     { id: "gallery", label: "写真帖" },
   ];
   if (authStore.isAdmin) {
-    base.push({ id: "letters", label: "来信" });
+    base.push({ id: "letters", label: "信件" });
   }
   return base;
 });
@@ -119,8 +119,8 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     <!-- HOME -->
     <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
-    <!-- MESSAGES: Centered Editorial Journal Timeline (visual centerpiece, full list without 20-item cap) -->
-    <div v-else-if="store.section === 'messages'" class="max-w-3xl mx-auto space-y-5">
+    <!-- MESSAGES: Full-width Editorial Journal Timeline (aligned with Blogs & Gallery) -->
+    <div v-else-if="store.section === 'messages'" class="w-full space-y-5">
       <div class="flex items-center justify-between text-[11px] tracking-[0.18em] uppercase text-[var(--skin-muted)] border-b border-[var(--skin-border)] pb-2 font-mono">
         <span>MESSAGE JOURNAL · {{ currentMemberDisplay || "SAKAMICHI" }}</span>
         <span>已加载 {{ store.filteredMessages.length }} 条</span>
@@ -252,10 +252,10 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     </template>
 
     <!-- LETTERS -->
-    <div v-else class="max-w-3xl mx-auto space-y-4">
+    <div v-else class="w-full space-y-4">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs text-[var(--skin-muted)] font-mono">
-          当前成员：{{ currentMemberDisplay || "未选择" }}（{{ store.letters.length }} 封来信）
+          当前成员：{{ currentMemberDisplay || "未选择" }}（{{ store.letters.length }} 封信件）
         </span>
         <button
           type="button"

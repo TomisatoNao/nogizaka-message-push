@@ -46,7 +46,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="min-h-screen flex flex-col bg-[var(--skin-bg)] text-[var(--skin-text)]">
-    <header class="max-w-6xl w-full mx-auto px-6 sm:px-8 pt-7 pb-5 border-b border-[var(--skin-border)]">
+    <header class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-[var(--skin-border)]">
       <div class="flex items-center justify-between text-[11px] tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
         <span>SAKAMICHI ARCHIVE JOURNAL · V2</span>
       </div>
@@ -77,10 +77,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
-    <main class="max-w-6xl w-full mx-auto px-6 sm:px-8 py-8 flex-1">
+    <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex-1">
       <slot />
     </main>
-    <footer class="max-w-6xl w-full mx-auto px-6 sm:px-8 py-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3">
+    <footer class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3 font-mono">
         <span>Sakamichi Archive V2</span>
         <span v-if="appVersion">· {{ appVersion }}</span>

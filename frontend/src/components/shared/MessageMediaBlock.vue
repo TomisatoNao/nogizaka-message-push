@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RefreshCw } from "lucide-vue-next";
 import AudioPlayerBar from "@/components/shared/AudioPlayerBar.vue";
 import { useArchiveStore, type ArchiveMessageItem } from "@/core/stores/archive";
@@ -9,6 +9,8 @@ const props = defineProps<{
 }>();
 
 const store = useArchiveStore();
+const videoEl = ref<HTMLVideoElement | null>(null);
+let observer: IntersectionObserver | null = null;
 
 const mediaUrl = computed(() => props.msg.media_url || props.msg.file || "");
 const kind = computed<"audio" | "video" | "image" | "none">(() => {
@@ -18,6 +20,59 @@ const kind = computed<"audio" | "video" | "image" | "none">(() => {
   if (t === "voice" || t === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/.test(url)) return "audio";
   if (t === "video" || /\.(mp4|mov|webm)(\?|$)/.test(url)) return "video";
   return "image";
+});
+
+function pauseIfPlaying() {
+  const el = videoEl.value;
+  if (el && !el.paused) {
+    el.pause();
+  }
+}
+
+function onVideoPlay() {
+  const self = videoEl.value;
+  if (!self || typeof document === "undefined") return;
+  document.querySelectorAll("video, audio").forEach((node) => {
+    const media = node as HTMLMediaElement;
+    if (media !== self && !media.paused) {
+      media.pause();
+    }
+  });
+}
+
+function onVisibilityChange() {
+  if (document.hidden) pauseIfPlaying();
+}
+
+onMounted(() => {
+  if (typeof window === "undefined") return;
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("blur", pauseIfPlaying);
+  if (videoEl.value && typeof IntersectionObserver !== "undefined") {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
+            pauseIfPlaying();
+          }
+        }
+      },
+      { threshold: [0, 0.25] },
+    );
+    observer.observe(videoEl.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("blur", pauseIfPlaying);
+  }
+  if (observer) {
+    observer.disconnect();
+    observer = null;
+  }
+  pauseIfPlaying();
 });
 </script>
 
@@ -39,12 +94,14 @@ const kind = computed<"audio" | "video" | "image" | "none">(() => {
 
   <video
     v-else-if="kind === 'video'"
+    ref="videoEl"
     :src="mediaUrl"
     controls
     playsinline
     preload="metadata"
     class="block max-w-full w-auto h-auto max-h-[560px] border border-[var(--skin-border)]"
     style="border-radius: var(--skin-radius-sm);"
+    @play="onVideoPlay"
   />
 
   <img
