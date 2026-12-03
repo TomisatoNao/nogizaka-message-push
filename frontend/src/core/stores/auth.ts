@@ -13,6 +13,7 @@ interface AuthMeResponse {
   auth_enabled?: boolean;
   user?: AuthUser | null;
   capabilities?: string[];
+  refresh_available?: boolean;
 }
 
 export const useAuthStore = defineStore("auth", () => {
@@ -41,8 +42,17 @@ export const useAuthStore = defineStore("auth", () => {
     loading.value = true;
     inflight = (async () => {
       try {
-        const data = await apiRequest<AuthMeResponse>("/api/auth/me");
+        let data = await apiRequest<AuthMeResponse>("/api/auth/me");
         if (ver !== requestVersion) return;
+        if (data.auth_enabled && !data.user && data.refresh_available) {
+          try {
+            await apiRequest("/api/auth/refresh", { method: "POST", skipAuthRefresh: true });
+            data = await apiRequest<AuthMeResponse>("/api/auth/me");
+            if (ver !== requestVersion) return;
+          } catch {
+            // Refresh failed; keep unauthenticated state.
+          }
+        }
         authEnabled.value = Boolean(data.auth_enabled);
         user.value = data.user ?? null;
         capabilities.value = Array.isArray(data.capabilities)

@@ -13,6 +13,38 @@ interface DiagSummary {
 }
 const diagSummary = ref<DiagSummary | null>(null);
 const storageHuman = ref<string>("—");
+const revExpanded = ref(false);
+const revCopied = ref(false);
+
+const fullRevision = computed(() => String(store.revision || "").trim());
+const shortRevision = computed(() => {
+  if (!fullRevision.value) return "readonly";
+  return fullRevision.value.length > 8 ? fullRevision.value.slice(0, 8) : fullRevision.value;
+});
+
+async function copyRevision() {
+  if (!fullRevision.value) return;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(fullRevision.value);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = fullRevision.value;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    revCopied.value = true;
+    setTimeout(() => {
+      revCopied.value = false;
+    }, 1500);
+  } catch {
+    // Ignore copy error.
+  }
+}
 
 function formatRemaining(sec: number | null | undefined): string {
   if (sec === null || sec === undefined || Number.isNaN(sec)) return "—";
@@ -26,25 +58,44 @@ function formatRemaining(sec: number | null | undefined): string {
   return `${mins} 分 ${remSec} 秒`;
 }
 
-function tokenStatusLabel(status?: string): { text: string; cls: string } {
+function resolveTokenRowState(
+  status?: string,
+  remaining?: number | null,
+): { text: string; cls: string; remainingText: string } {
   const s = (status || "").toLowerCase();
-  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "text-emerald-500" };
-  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "text-amber-500" };
-  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效/异常", cls: "text-rose-500" };
-  return { text: "待检测", cls: "text-[var(--skin-muted)]" };
+  const hasRemaining = typeof remaining === "number" && !Number.isNaN(remaining);
+  if (s === "normal" || s === "ok" || s === "valid") {
+    return { text: "✓ 正常", cls: "text-emerald-500", remainingText: formatRemaining(remaining) };
+  }
+  if (s === "expiring" || s === "refreshing") {
+    return { text: "即将自动续期", cls: "text-amber-500", remainingText: formatRemaining(remaining) };
+  }
+  if (s === "expired" || s === "error" || s === "invalid") {
+    return { text: "已失效/异常", cls: "text-rose-500", remainingText: formatRemaining(remaining) };
+  }
+  if (hasRemaining && remaining <= 0) {
+    return { text: "已失效/异常", cls: "text-rose-500", remainingText: "已过期" };
+  }
+  if (hasRemaining && remaining > 0) {
+    return { text: "✓ 正常", cls: "text-emerald-500", remainingText: formatRemaining(remaining) };
+  }
+  return { text: "检测中…", cls: "text-[var(--skin-muted)]", remainingText: "—" };
 }
 
+const tokenChecking = computed(() => !store.statusSnapshot);
+
 const tokenRows = computed(() => {
+  if (!store.statusSnapshot) return [];
   const tokens = store.statusSnapshot?.tokens ?? {};
   const accounts = (store.config?.accounts as Record<string, Record<string, unknown>>) ?? {};
   const ids = Array.from(new Set([...Object.keys(accounts), ...Object.keys(tokens)]));
   return ids.map((id) => {
     const t = tokens[id];
-    const st = tokenStatusLabel(t?.status);
+    const st = resolveTokenRowState(t?.status, t?.remaining);
     return {
       id,
       group: String(accounts[id]?.group || accounts[id]?.type || "—"),
-      remaining: formatRemaining(t?.remaining),
+      remaining: st.remainingText,
       statusText: st.text,
       statusCls: st.cls,
       message: t?.message || "",
@@ -106,14 +157,40 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-7 text-xs">
-    <div class="flex flex-wrap items-baseline justify-between gap-4 border-b border-[var(--skin-border)] pb-3">
-      <div class="text-[11px] font-mono tracking-[0.2em] uppercase text-[var(--skin-muted)]">
-        EDITION CONTROL · 运行状态总览（rev: {{ store.revision || "readonly" }}）
+  <div class="w-full min-w-0 space-y-6 md:space-y-7 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--skin-border)] pb-3">
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)]">
+          <span>EDITION CONTROL · 运行状态总览</span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] normal-case tracking-normal transition"
+            style="border-radius: var(--skin-radius-sm);"
+            :title="fullRevision ? '点击展开或收起完整 REV 哈希' : ''"
+            @click="revExpanded = !revExpanded"
+          >
+            <span>rev: {{ shortRevision }}</span>
+          </button>
+          <button
+            v-if="fullRevision"
+            type="button"
+            class="text-[10px] underline normal-case tracking-normal text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+            @click="copyRevision"
+          >
+            {{ revCopied ? "已复制" : "复制" }}
+          </button>
+        </div>
+        <div
+          v-if="revExpanded && fullRevision"
+          class="font-mono text-[10px] text-[var(--skin-muted)] bg-[var(--skin-surface-2)] px-2 py-1 border border-[var(--skin-border)] break-all"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          {{ fullRevision }}
+        </div>
       </div>
       <button
         type="button"
-        class="px-4 py-1.5 text-xs bg-[var(--skin-text)] text-[var(--skin-bg)] tracking-wider"
+        class="shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-text)] text-[var(--skin-bg)] tracking-wider"
         @click="refreshAll"
       >
         刷新状态
@@ -163,22 +240,25 @@ onMounted(() => {
             管理账号 →
           </button>
         </div>
-        <div v-if="tokenRows.length" class="overflow-x-auto">
+        <div v-if="tokenChecking" class="py-6 text-center text-[var(--skin-muted)] font-mono">
+          凭证状态检测中…
+        </div>
+        <div v-else-if="tokenRows.length" class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead>
               <tr class="border-b border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)]">
-                <th class="py-2 pr-3 font-normal">账号</th>
-                <th class="py-2 pr-3 font-normal">分组</th>
-                <th class="py-2 pr-3 font-normal">状态</th>
-                <th class="py-2 font-normal text-right">剩余有效时间</th>
+                <th class="py-2 pr-3 font-normal whitespace-nowrap">账号</th>
+                <th class="py-2 pr-3 font-normal whitespace-nowrap">分组</th>
+                <th class="py-2 pr-3 font-normal whitespace-nowrap">状态</th>
+                <th class="py-2 font-normal text-right whitespace-nowrap">剩余有效时间</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--skin-border)]">
               <tr v-for="row in tokenRows" :key="row.id">
-                <td class="py-2 pr-3 font-mono font-medium">{{ row.id }}</td>
-                <td class="py-2 pr-3 text-[var(--skin-muted)]">{{ row.group }}</td>
-                <td class="py-2 pr-3 font-medium" :class="row.statusCls">{{ row.statusText }}</td>
-                <td class="py-2 text-right font-mono">{{ row.remaining }}</td>
+                <td class="py-2 pr-3 font-mono font-medium break-anywhere">{{ row.id }}</td>
+                <td class="py-2 pr-3 text-[var(--skin-muted)] whitespace-nowrap">{{ row.group }}</td>
+                <td class="py-2 pr-3 font-medium whitespace-nowrap" :class="row.statusCls">{{ row.statusText }}</td>
+                <td class="py-2 text-right font-mono tabular-nums whitespace-nowrap">{{ row.remaining }}</td>
               </tr>
             </tbody>
           </table>

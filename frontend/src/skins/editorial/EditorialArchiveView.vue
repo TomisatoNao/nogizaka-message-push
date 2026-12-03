@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { Search, SlidersHorizontal } from "lucide-vue-next";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
@@ -47,13 +48,36 @@ function calcMasonryCols(): number {
 }
 
 const masonryColCount = ref<number>(calcMasonryCols());
+const compactSticky = ref(false);
+const mobileFiltersOpen = ref(false);
+
+const activeMessageFilterCount = computed(() => {
+  let count = 0;
+  if (store.selectedDate) count += 1;
+  if (store.messageType) count += 1;
+  if (store.starredOnly) count += 1;
+  if (store.messageOrder !== "desc") count += 1;
+  if (!store.showAutoTags) count += 1;
+  return count;
+});
 
 function onResize() {
   masonryColCount.value = calcMasonryCols();
 }
 
-onMounted(() => window.addEventListener("resize", onResize, { passive: true }));
-onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+function onScroll() {
+  compactSticky.value = window.scrollY > 96;
+}
+
+onMounted(() => {
+  window.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onResize);
+  window.removeEventListener("scroll", onScroll);
+});
 
 const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: number }>>>(() => {
   const n = Math.max(1, masonryColCount.value);
@@ -66,37 +90,117 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
 </script>
 
 <template>
-  <div class="space-y-7">
-    <!-- Editorial Section & Group Hairline Bar -->
-    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--skin-border)] pb-3 text-xs">
-      <div class="flex flex-wrap items-center gap-5 tracking-widest">
+  <div class="space-y-5 md:space-y-7 min-w-0">
+    <!-- Editorial Section Bar: sticks as compact 1-line (tabs + search icon) on mobile scroll -->
+    <div
+      class="sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
+      :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-nowrap items-center gap-4 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
+          <button
+            v-for="t in tabs"
+            :key="t.id"
+            type="button"
+            class="shrink-0 whitespace-nowrap inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition"
+            :class="store.section === t.id ? 'border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="store.loadSection(t.id)"
+          >
+            {{ t.label }}
+          </button>
+        </div>
+        <!-- Compact search icon on mobile sticky bar -->
         <button
-          v-for="t in tabs"
-          :key="t.id"
           type="button"
-          class="pb-1.5 transition"
-          :class="store.section === t.id ? 'border-b border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          @click="store.loadSection(t.id)"
+          class="md:hidden shrink-0 inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] transition"
+          aria-label="全文搜索"
+          title="全文搜索"
+          @click="store.searchModalOpen = true"
         >
-          {{ t.label }}
+          <Search class="w-4 h-4" />
         </button>
-      </div>
-      <div v-if="store.section !== 'home'" class="flex flex-wrap items-center gap-3">
-        <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
-        <input
-          v-if="store.section === 'messages' || store.section === 'blogs'"
-          v-model="store.searchQuery"
-          type="search"
-          :placeholder="store.section === 'blogs' ? '检索博客标题或正文...' : '检索当前成员消息...'"
-          class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-44"
-          @keyup.enter="store.loadSection(store.section)"
-        />
+        <!-- Desktop inline member picker & unified search input -->
+        <div v-if="store.section !== 'home'" class="hidden md:flex items-center gap-3 shrink-0">
+          <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
+          <div v-if="store.section === 'messages' || store.section === 'blogs'" class="relative">
+            <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              v-model="store.searchQuery"
+              type="search"
+              :placeholder="store.section === 'blogs' ? '检索博客标题或正文...' : '检索当前成员消息...'"
+              class="w-60 pl-8 pr-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @keyup.enter="store.loadSection(store.section)"
+            />
+          </div>
+        </div>
       </div>
     </div>
 
-    <ArchiveMonthCalendar v-if="store.section === 'messages'" />
-    <BlogFilterBar v-else-if="store.section === 'blogs'" />
+    <!-- Mobile Full-Width Search + Collapsible Filter Bar for Messages / Blogs / Letters -->
+    <div v-if="store.section === 'messages'" class="space-y-2.5">
+      <div class="flex md:hidden items-center gap-2">
+        <div class="relative flex-1 min-w-0">
+          <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            v-model="store.searchQuery"
+            type="search"
+            placeholder="检索当前成员消息..."
+            class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @keyup.enter="store.loadSection('messages')"
+          />
+        </div>
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 border text-xs transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="mobileFiltersOpen || activeMessageFilterCount > 0 ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
+          @click="mobileFiltersOpen = !mobileFiltersOpen"
+        >
+          <SlidersHorizontal class="w-3.5 h-3.5" />
+          <span>筛选</span>
+          <span v-if="activeMessageFilterCount > 0" class="px-1 text-[10px] font-mono bg-white/20 rounded">
+            {{ activeMessageFilterCount }}
+          </span>
+        </button>
+      </div>
+
+      <!-- Mobile collapsible filter drawer; always visible on desktop (md:block) -->
+      <div
+        :class="mobileFiltersOpen ? 'block' : 'hidden md:block'"
+        class="space-y-2.5 p-3 md:p-0 border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent"
+        style="border-radius: var(--skin-radius-sm);"
+      >
+        <div class="flex md:hidden items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)]">
+          <span class="text-[11px] text-[var(--skin-muted)]">成员切换</span>
+          <MemberPickerBar />
+        </div>
+        <ArchiveMonthCalendar />
+      </div>
+    </div>
+
+    <div v-else-if="store.section === 'blogs'" class="space-y-2.5">
+      <div class="relative md:hidden">
+        <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          v-model="store.searchQuery"
+          type="search"
+          placeholder="检索博客标题或正文..."
+          class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+          style="border-radius: var(--skin-radius-sm);"
+          @keyup.enter="store.loadSection('blogs')"
+        />
+      </div>
+      <BlogFilterBar />
+    </div>
+
     <GalleryFilterBar v-else-if="store.section === 'gallery'" />
+
+    <div v-else-if="store.section === 'letters'" class="md:hidden flex items-center justify-between gap-2">
+      <span class="text-xs text-[var(--skin-muted)]">选择成员</span>
+      <MemberPickerBar />
+    </div>
 
     <GallerySkeleton v-if="store.loading && store.section === 'gallery'" :count="8" />
     <div v-else-if="store.loading && store.section === 'home' && !store.home" class="space-y-6 animate-pulse">
@@ -286,12 +390,18 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
               @click="store.openLightbox((l.images?.length ? l.images : [l.url || l.thumbnail_url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             />
           </div>
-          <div class="flex items-center gap-3 text-xs shrink-0">
-            <button type="button" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★ 已收藏" : "☆ 收藏" }}</button>
+          <div class="flex items-center gap-2 text-xs shrink-0">
+            <button
+              type="button"
+              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 hover:opacity-80"
+              @click="store.toggleLetterFavorite(l)"
+            >
+              {{ l.is_favorite ? "★ 已收藏" : "☆ 收藏" }}
+            </button>
             <button
               v-if="l.url || l.images?.[0]"
               type="button"
-              class="underline"
+              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 underline"
               @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             >
               查看大图 →

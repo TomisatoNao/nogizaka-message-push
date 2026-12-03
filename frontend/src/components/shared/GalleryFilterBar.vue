@@ -99,12 +99,15 @@ async function toggleOrder() {
       </div>
     </div>
 
-    <div v-if="store.galleryYears.length" class="flex flex-wrap items-center gap-1.5">
+    <div
+      v-if="store.galleryYears.length"
+      class="flex flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1"
+    >
       <button
         v-for="y in store.galleryYears"
         :key="y.year"
         type="button"
-        class="px-2 py-0.5 font-mono text-[11px] border transition"
+        class="shrink-0 whitespace-nowrap px-2.5 py-1.5 md:py-0.5 font-mono tabular-nums text-[11px] border transition"
         style="border-radius: var(--skin-radius-sm);"
         :class="store.galleryYear === String(y.year) ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] text-[var(--skin-muted)]'"
         @click="pickYear(String(y.year))"

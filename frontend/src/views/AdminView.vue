@@ -86,13 +86,13 @@ onMounted(async () => {
 
 <template>
   <SkinSlot name="AdminShell">
-    <div class="space-y-5 pb-16">
-      <div class="flex flex-wrap items-center gap-2 border-b border-[var(--skin-border)] pb-2.5 text-xs">
+    <div class="w-full min-w-0 space-y-5 pb-16">
+      <div class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-[var(--skin-border)] pb-2.5 -mx-4 px-4 sm:-mx-8 sm:px-8 md:mx-0 md:px-0 text-xs">
         <button
           v-for="t in TABS"
           :key="t.id"
           type="button"
-          class="px-3 py-1.5 border transition"
+          class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3 py-1.5 border transition"
           style="border-radius: var(--skin-radius-sm);"
           :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
           @click="switchTab(t.id)"
@@ -107,11 +107,11 @@ onMounted(async () => {
         <AdminBotAdvancedPanel />
       </div>
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
-      <div v-else-if="activeTab === 'settings'" class="space-y-4">
-        <div class="inline-flex border border-[var(--skin-border)] text-xs overflow-hidden" style="border-radius: var(--skin-radius-sm);">
+      <div v-else-if="activeTab === 'settings'" class="space-y-4 min-w-0">
+        <div class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
-            class="px-3.5 py-1.5 transition"
+            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
             :class="settingsSubTab === 'schedule' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="settingsSubTab = 'schedule'"
           >
@@ -119,7 +119,7 @@ onMounted(async () => {
           </button>
           <button
             type="button"
-            class="px-3.5 py-1.5 transition"
+            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
             :class="settingsSubTab === 'system' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="settingsSubTab = 'system'"
           >
@@ -130,11 +130,11 @@ onMounted(async () => {
         <AdminSystemSettingsPanel v-else />
       </div>
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
-      <div v-else-if="activeTab === 'ops'" class="space-y-4">
-        <div class="inline-flex border border-[var(--skin-border)] text-xs overflow-hidden" style="border-radius: var(--skin-radius-sm);">
+      <div v-else-if="activeTab === 'ops'" class="space-y-4 min-w-0">
+        <div class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
-            class="px-3.5 py-1.5 transition"
+            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
             :class="opsSubTab === 'logs' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="opsSubTab = 'logs'"
           >
@@ -142,7 +142,7 @@ onMounted(async () => {
           </button>
           <button
             type="button"
-            class="px-3.5 py-1.5 transition"
+            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
             :class="opsSubTab === 'tools' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="opsSubTab = 'tools'"
           >
@@ -162,8 +162,8 @@ onMounted(async () => {
   <Teleport to="body">
     <div
       v-if="adminStore.toastMessage"
-      class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg"
-      style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+      class="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg"
+      style="background: var(--skin-accent); border-radius: var(--skin-radius-sm); bottom: calc(4rem + env(safe-area-inset-bottom, 0px));"
     >
       {{ adminStore.toastMessage }}
     </div>

@@ -494,9 +494,17 @@ class _Handler(BaseHTTPRequestHandler):
             return None
 
     def _redirect(self, location: str) -> None:
+        pending_headers = list(getattr(self, "_pending_headers", []))
+        pending_cookies = list(getattr(self, "_pending_set_cookies", []))
+        self._pending_headers = []
+        self._pending_set_cookies = []
         self.send_response(302)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
+        for key, value in pending_headers:
+            self.send_header(key, value)
+        for cookie in pending_cookies:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
 
     # ── 路由派发 ──────────────────────────────────────────

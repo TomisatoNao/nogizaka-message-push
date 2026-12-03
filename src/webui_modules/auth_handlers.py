@@ -261,7 +261,7 @@ def check_origin(handler) -> bool:
 
 def _cookie(name: str, value: str, max_age: int) -> str:
     """统一构造会话 Cookie，并按 HTTPS 部署配置添加 Secure。"""
-    parts = [f"{name}={value}", "Path=/", f"Max-Age={max(0, int(max_age))}", "HttpOnly", "SameSite=Strict"]
+    parts = [f"{name}={value}", "Path=/", f"Max-Age={max(0, int(max_age))}", "HttpOnly", "SameSite=Lax"]
     if bool(getattr(cfg, "AUTH_COOKIE_SECURE", False)):
         parts.append("Secure")
     return "; ".join(parts)
@@ -295,10 +295,18 @@ def send_html_prompt(handler, title: str, message: str, code: int = 200, link: t
 
 
 def redirect(handler, location: str) -> None:
-    """发送 302 重定向。"""
+    """发送 302 重定向，并透传待下发的 Set-Cookie / 响应头避免吞掉 RTR 轮换令牌。"""
+    pending_headers = list(getattr(handler, "_pending_headers", []))
+    pending_cookies = list(getattr(handler, "_pending_set_cookies", []))
+    handler._pending_headers = []
+    handler._pending_set_cookies = []
     handler.send_response(302)
     handler.send_header("Location", location)
     handler.send_header("Content-Length", "0")
+    for key, value in pending_headers:
+        handler.send_header(key, value)
+    for cookie in pending_cookies:
+        handler.send_header("Set-Cookie", cookie)
     handler.end_headers()
 
 

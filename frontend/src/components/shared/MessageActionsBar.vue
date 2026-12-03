@@ -87,32 +87,32 @@ async function submitTag() {
       </span>
     </div>
 
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-1">
       <button
         type="button"
-        class="inline-flex items-center gap-1 hover:text-[var(--skin-text)] transition"
+        class="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 py-2 hover:text-[var(--skin-text)] transition"
         :style="msg.favorited ? { color: '#f59e0b' } : {}"
         @click="store.toggleFavorite(msg)"
       >
-        <Star class="w-3.5 h-3.5" :fill="msg.favorited ? 'currentColor' : 'none'" />
+        <Star class="w-3.5 h-3.5 shrink-0" :fill="msg.favorited ? 'currentColor' : 'none'" />
         <span>{{ msg.favorited ? "已收藏" : "收藏" }}</span>
       </button>
       <button
         v-if="hasCopyableText"
         type="button"
-        class="inline-flex items-center gap-1 hover:text-[var(--skin-text)] transition"
+        class="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 py-2 hover:text-[var(--skin-text)] transition"
         title="复制整条消息与译文"
         @click="copyMessage"
       >
-        <Copy class="w-3.5 h-3.5" />
+        <Copy class="w-3.5 h-3.5 shrink-0" />
         <span>复制</span>
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1 hover:text-[var(--skin-text)] transition"
+        class="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 py-2 hover:text-[var(--skin-text)] transition"
         @click="startEditTag"
       >
-        <Tag class="w-3.5 h-3.5" />
+        <Tag class="w-3.5 h-3.5 shrink-0" />
         <span>标签</span>
       </button>
     </div>

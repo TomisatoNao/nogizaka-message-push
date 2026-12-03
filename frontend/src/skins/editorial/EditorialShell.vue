@@ -45,20 +45,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-[var(--skin-bg)] text-[var(--skin-text)]">
-    <header class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-[var(--skin-border)]">
-      <div class="flex items-center justify-between text-[11px] tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
-        <span>SAKAMICHI ARCHIVE JOURNAL · V2</span>
+  <div class="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-[var(--skin-bg)] text-[var(--skin-text)]">
+    <header class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-3.5 md:pt-7 pb-3 md:pb-5 border-b border-[var(--skin-border)]">
+      <div class="flex items-center justify-between gap-2 text-[9px] md:text-[11px] tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
+        <span class="truncate">SAKAMICHI ARCHIVE JOURNAL · V2</span>
       </div>
-      <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
-        <h1 class="text-2xl sm:text-3xl font-normal tracking-tight" style="font-family: var(--skin-serif);">
+      <div class="mt-1.5 md:mt-3 flex flex-wrap items-end justify-between gap-2.5 md:gap-4">
+        <h1 class="text-[24px] leading-tight md:text-3xl font-normal tracking-tight" style="font-family: var(--skin-serif);">
           {{ route.path.startsWith("/admin") ? "运行状态与投递名录" : "坂道通信与博客手账" }}
         </h1>
-        <div class="flex flex-wrap items-center gap-5 text-xs">
-          <nav class="flex items-center gap-5 tracking-wider">
+        <div class="flex flex-wrap items-center gap-3.5 md:gap-5 text-xs">
+          <nav class="flex items-center gap-4 md:gap-5 tracking-wider">
             <RouterLink
               to="/archive"
-              class="pb-1 transition"
+              class="inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition"
               :class="route.path.startsWith('/archive') ? 'border-b border-[var(--skin-text)] font-medium' : 'text-[var(--skin-muted)]'"
               @click="onArchiveNavClick"
             >
@@ -67,7 +67,7 @@ onBeforeUnmount(() => {
             <RouterLink
               v-if="authStore.isAdmin"
               to="/admin"
-              class="pb-1 transition"
+              class="inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition"
               :class="route.path.startsWith('/admin') ? 'border-b border-[var(--skin-text)] font-medium' : 'text-[var(--skin-muted)]'"
             >
               管理编目
@@ -77,10 +77,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
-    <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex-1">
+    <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-4 md:pt-8 pb-6 md:pb-8 flex-1 min-w-0">
       <slot />
     </main>
-    <footer class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3">
+    <footer
+      class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
+      style="padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));"
+    >
       <div class="flex flex-wrap items-center gap-3 font-mono">
         <span>Sakamichi Archive V2</span>
         <span v-if="appVersion">· {{ appVersion }}</span>
@@ -96,9 +99,13 @@ onBeforeUnmount(() => {
     <button
       v-if="showBackTop"
       type="button"
-      class="fixed right-5 z-40 inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
-      :class="isAdminRoute ? 'bottom-20' : 'bottom-16'"
-      style="border-radius: var(--skin-radius-sm);"
+      class="fixed right-4 md:right-5 z-40 inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
+      :style="{
+        borderRadius: 'var(--skin-radius-sm)',
+        bottom: isAdminRoute
+          ? 'calc(4.75rem + env(safe-area-inset-bottom, 0px))'
+          : 'calc(4.25rem + env(safe-area-inset-bottom, 0px))',
+      }"
       title="回到顶部"
       aria-label="回到顶部"
       @click="scrollToTop"

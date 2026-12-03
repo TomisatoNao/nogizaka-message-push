@@ -297,7 +297,7 @@ def main() -> None:
                                         {"username": "admin1", "password": "adminpass123"})
             assert code == 200 and login_data["user"]["role"] == "admin", f"登录应成功: {login_data}"
             set_cookie = h.get("Set-Cookie", "")
-            assert "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, \
+            assert "HttpOnly" in set_cookie and "SameSite=Lax" in set_cookie, \
                 f"cookie 应带 HttpOnly/SameSite: {set_cookie}"
             assert "token" not in login_data and "refresh_token" not in login_data, \
                 "浏览器登录响应不得暴露会话令牌"

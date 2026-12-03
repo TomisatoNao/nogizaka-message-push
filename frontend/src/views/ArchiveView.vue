@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Search, WifiOff } from "lucide-vue-next";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import ArchiveLightbox from "@/components/shared/ArchiveLightbox.vue";
@@ -13,6 +13,8 @@ import { useSkinStore } from "@/core/stores/skin";
 const archiveStore = useArchiveStore();
 const authStore = useAuthStore();
 const skinStore = useSkinStore();
+const isScrolling = ref(false);
+let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scrollStorageKey(sec: string, member: string) {
   return `sakamichi_v2_scroll_${sec}_${member || "all"}`;
@@ -55,6 +57,11 @@ function onKeydown(e: KeyboardEvent) {
 
 function onScroll() {
   saveScroll(archiveStore.section, archiveStore.selectedMember);
+  isScrolling.value = true;
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
+  scrollIdleTimer = setTimeout(() => {
+    isScrolling.value = false;
+  }, 260);
 }
 
 onMounted(async () => {
@@ -68,6 +75,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("scroll", onScroll);
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
 });
 </script>
 
@@ -85,15 +93,17 @@ onBeforeUnmount(() => {
     <ArchiveLoadMoreBar />
   </SkinSlot>
 
-  <!-- Floating FTS5 Global Search Trigger (Editorial surface-harmonized with Back-to-Top) -->
+  <!-- Floating FTS5 Global Search Trigger (auto-dims/shrinks while scrolling; safe-area aware) -->
   <button
     type="button"
-    class="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
-    style="border-radius: var(--skin-radius-sm);"
+    class="fixed right-4 md:right-5 z-40 inline-flex items-center justify-center gap-1.5 min-h-[42px] min-w-[42px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition-all duration-200"
+    :class="isScrolling ? 'opacity-40 scale-90' : 'opacity-100 scale-100'"
+    style="border-radius: var(--skin-radius-sm); bottom: calc(1rem + env(safe-area-inset-bottom, 0px));"
     title="全站消息与博客全文搜索 (Ctrl+K)"
+    aria-label="全站全文搜索"
     @click="archiveStore.searchModalOpen = true"
   >
-    <Search class="w-3.5 h-3.5" />
+    <Search class="w-4 h-4 md:w-3.5 md:h-3.5" />
     <span class="hidden sm:inline">全文搜索</span>
     <kbd class="hidden sm:inline text-[10px] text-[var(--skin-muted)] font-mono">⌘K</kbd>
   </button>
@@ -103,7 +113,8 @@ onBeforeUnmount(() => {
   <BlogReaderModal />
   <div
     v-if="archiveStore.toastMessage"
-    class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs bg-black/85 text-white rounded-full shadow-lg"
+    class="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs bg-black/85 text-white rounded-full shadow-lg"
+    style="bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));"
   >
     {{ archiveStore.toastMessage }}
   </div>

@@ -129,13 +129,13 @@ async function handleMonthChange(payload: { year: number; month: number }) {
         </div>
       </div>
 
-      <!-- Message Type Filter Chips -->
-      <div class="flex flex-wrap items-center gap-1">
+      <!-- Message Type Filter Chips (single horizontal scroll row on mobile) -->
+      <div class="flex flex-nowrap md:flex-wrap items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
         <button
           v-for="opt in TYPE_OPTIONS"
           :key="opt.id"
           type="button"
-          class="px-2 py-0.5 border text-[11px] transition"
+          class="shrink-0 whitespace-nowrap min-h-[36px] md:min-h-0 px-2.5 py-1 md:py-0.5 border text-[11px] transition"
           style="border-radius: var(--skin-radius-sm);"
           :class="store.messageType === opt.id ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
           @click="setType(opt.id)"

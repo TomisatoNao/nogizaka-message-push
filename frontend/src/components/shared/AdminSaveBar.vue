@@ -7,8 +7,8 @@ const store = useAdminStore();
 <template>
   <div
     v-if="store.isDirty || store.saveFeedback"
-    class="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,760px)] px-4 py-2.5 border bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl flex flex-wrap items-center justify-between gap-3 text-xs transition"
-    style="border-radius: var(--skin-radius);"
+    class="fixed left-1/2 -translate-x-1/2 z-40 w-[min(94vw,760px)] px-4 py-2.5 border bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl flex flex-wrap items-center justify-between gap-3 text-xs transition"
+    style="border-radius: var(--skin-radius); bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));"
     :class="store.isDirty ? 'border-[var(--skin-accent)] ring-1 ring-[var(--skin-accent)]' : 'border-[var(--skin-border)]'"
   >
     <div class="min-w-0 flex-1">
@@ -16,7 +16,7 @@ const store = useAdminStore();
         {{ store.saveFeedback.text }}
       </span>
       <span v-else class="text-[var(--skin-accent)] font-medium">
-        存在未保存的配置改动（修订号 <span class="font-mono">{{ store.revision || "-" }}</span>）
+        存在未保存的配置改动（修订号 <span class="font-mono">{{ store.revision ? store.revision.slice(0, 8) : "-" }}</span>）
       </span>
     </div>
     <div v-if="store.isDirty" class="flex items-center gap-2 shrink-0">

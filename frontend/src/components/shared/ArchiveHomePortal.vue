@@ -1,9 +1,33 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { MessageSquare, BookOpen, Image as ImageIcon, Users } from "lucide-vue-next";
+import { computed, reactive } from "vue";
+import { MessageSquare, BookOpen, Image as ImageIcon, ImageOff, Users } from "lucide-vue-next";
 import { formatLocalTime, groupDotColor, groupLabel, useArchiveStore } from "@/core/stores/archive";
 
 const store = useArchiveStore();
+const failedPhotos = reactive<Record<string, boolean>>({});
+const failedThumbs = reactive<Record<string, boolean>>({});
+
+function formatStatNumber(n: number): string {
+  return Number(n || 0).toLocaleString("en-US");
+}
+
+function messagePreviewText(m: { translated_text?: string; translation?: string; text?: string; type?: string; media_url?: string }): string {
+  const raw = (m.translated_text || m.translation || m.text || "").replace(/\s+/g, " ").trim();
+  if (raw) return raw;
+  const t = (m.type || "").toLowerCase();
+  if (t === "video") return "[视频消息]";
+  if (t === "voice" || t === "audio") return "[语音消息]";
+  if (t === "picture" || t === "image" || m.media_url) return "[图片消息]";
+  return "(媒体消息)";
+}
+
+function isImageMediaUrl(url?: string, type?: string): boolean {
+  if (!url) return false;
+  const t = (type || "").toLowerCase();
+  if (t === "video" || t === "voice" || t === "audio") return false;
+  if (/\.(mp4|mov|webm|m4a|mp3|ogg|wav)(\?|$)/i.test(url)) return false;
+  return true;
+}
 
 const summary = computed(() => {
   const s = store.home?.summary;
@@ -74,8 +98,8 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           <span>Message 消息</span>
           <MessageSquare class="w-4 h-4" />
         </div>
-        <div class="text-2xl font-bold font-mono mt-2">{{ summary.messages.toLocaleString() }}</div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-1">
+        <div class="text-2xl font-bold tabular-nums tracking-tight mt-2">{{ formatStatNumber(summary.messages) }}</div>
+        <div class="text-[11px] text-[var(--skin-muted)] mt-1 tabular-nums">
           今日 +{{ summary.todayMsgs }} · 本周 {{ summary.weekTotal }} ↗
         </div>
       </button>
@@ -90,7 +114,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           <span>官方博客</span>
           <BookOpen class="w-4 h-4" />
         </div>
-        <div class="text-2xl font-bold font-mono mt-2">{{ summary.blogs.toLocaleString() }}</div>
+        <div class="text-2xl font-bold tabular-nums tracking-tight mt-2">{{ formatStatNumber(summary.blogs) }}</div>
         <div class="text-[11px] text-[var(--skin-muted)] mt-1">三坂全量收录 ↗</div>
       </button>
 
@@ -104,7 +128,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           <span>全站媒体写真</span>
           <ImageIcon class="w-4 h-4" />
         </div>
-        <div class="text-2xl font-bold font-mono mt-2">{{ summary.media.toLocaleString() }}</div>
+        <div class="text-2xl font-bold tabular-nums tracking-tight mt-2">{{ formatStatNumber(summary.media) }}</div>
         <div class="text-[11px] text-[var(--skin-muted)] mt-1">进入纯享画廊 ↗</div>
       </button>
 
@@ -116,11 +140,15 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           <span class="truncate">{{ summary.dateSpan ? "全站归档年谱" : "归档成员" }}</span>
           <Users class="w-4 h-4 shrink-0" />
         </div>
-        <div class="text-[13px] sm:text-lg font-bold font-mono mt-2.5 tracking-tight truncate" :title="summary.dateSpan || ''">
+        <div class="text-[13px] sm:text-lg font-bold font-mono tabular-nums mt-2.5 tracking-tight truncate" :title="summary.dateSpan || ''">
           {{ summary.dateSpan || summary.members }}
         </div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-1 truncate" :title="summary.lastUpdated ? `含早期官方博客；最近更新 ${summary.lastUpdated}` : ''">
-          {{ summary.lastUpdated ? `最近更新 ${summary.lastUpdated}` : `${summary.members} 位归档成员` }}
+        <div v-if="summary.lastUpdated" class="text-[10px] leading-snug text-[var(--skin-muted)] mt-1">
+          <div>最近更新</div>
+          <div class="tabular-nums font-mono whitespace-nowrap">{{ summary.lastUpdated }}</div>
+        </div>
+        <div v-else class="text-[11px] text-[var(--skin-muted)] mt-1">
+          {{ summary.members }} 位归档成员
         </div>
       </div>
     </div>
@@ -195,7 +223,22 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           style="border-radius: var(--skin-radius-sm);"
           @click="store.openLightbox(store.gallery, idx)"
         >
-          <img :src="p.thumb || p.url" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
+          <div
+            v-if="failedPhotos[p.url + idx]"
+            class="w-full h-full bg-[var(--skin-surface-2)] flex flex-col items-center justify-center gap-1 text-[10px] text-[var(--skin-muted)]"
+          >
+            <ImageOff class="w-4 h-4 opacity-65" />
+            <span>暂无图片</span>
+          </div>
+          <img
+            v-else
+            :src="p.thumb || p.url"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            class="w-full h-full object-cover transition duration-300 group-hover:scale-105 bg-[var(--skin-surface-2)]"
+            @error="failedPhotos[p.url + idx] = true"
+          />
           <span
             v-if="p.member"
             class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/65 text-white backdrop-blur-sm"
@@ -227,14 +270,32 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             v-for="m in store.messages.slice(0, 5)"
             :key="m.id"
             type="button"
-            class="w-full text-left py-2.5 space-y-1 text-xs hover:opacity-80 transition cursor-pointer"
+            class="w-full text-left py-2.5 flex items-start justify-between gap-3 text-xs hover:opacity-80 transition cursor-pointer"
             @click="jumpToHomeMessage(m)"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold">{{ m.member }} <span class="font-normal text-[var(--skin-muted)]">{{ groupLabel(m.group) }}</span></span>
-              <span class="font-mono text-[10px] text-[var(--skin-muted)]">{{ m.published_at || "" }}</span>
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold truncate">{{ m.member }} <span class="font-normal text-[var(--skin-muted)]">{{ groupLabel(m.group) }}</span></span>
+                <span class="font-mono tabular-nums text-[10px] text-[var(--skin-muted)] shrink-0">{{ m.published_at || "" }}</span>
+              </div>
+              <p class="text-[var(--skin-muted)] line-clamp-2 break-anywhere">{{ messagePreviewText(m) }}</p>
             </div>
-            <p class="text-[var(--skin-muted)] line-clamp-2">{{ m.translated_text || m.translation || m.text || "(媒体消息)" }}</p>
+            <div
+              v-if="isImageMediaUrl(m.media_url, m.type)"
+              class="w-11 h-11 shrink-0 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] overflow-hidden flex items-center justify-center"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <ImageOff v-if="failedThumbs[String(m.id)]" class="w-4 h-4 text-[var(--skin-muted)] opacity-65" />
+              <img
+                v-else
+                :src="m.media_url"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-cover"
+                @error="failedThumbs[String(m.id)] = true"
+              />
+            </div>
           </button>
           <div v-if="!store.messages.length" class="py-6 text-center text-xs text-[var(--skin-muted)]">暂无最近消息</div>
         </div>
