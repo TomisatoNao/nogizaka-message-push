@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
+import { ArrowUp } from "lucide-vue-next";
 import SkinSwitcher from "@/components/shared/SkinSwitcher.vue";
 import { useArchiveStore } from "@/core/stores/archive";
 import { apiRequest } from "@/core/api/client";
@@ -8,19 +9,36 @@ import { apiRequest } from "@/core/api/client";
 const route = useRoute();
 const archiveStore = useArchiveStore();
 const appVersion = ref<string>("");
+const showBackTop = ref(false);
+
+const isAdminRoute = computed(() => route.path.startsWith("/admin"));
 
 function onArchiveNavClick() {
   archiveStore.section = "home";
   void archiveStore.loadHome();
 }
 
+function onWindowScroll() {
+  showBackTop.value = window.scrollY > 400;
+}
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 onMounted(async () => {
+  window.addEventListener("scroll", onWindowScroll, { passive: true });
+  onWindowScroll();
   try {
     const h = await apiRequest<{ version?: string; git_sha?: string }>("/api/health");
     appVersion.value = h.version || h.git_sha || "";
   } catch {
     // Non-critical footer metadata.
   }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("scroll", onWindowScroll);
 });
 </script>
 
@@ -73,5 +91,20 @@ onMounted(async () => {
         <a href="/" class="hover:text-[var(--skin-text)]">旧版后台 ↗</a>
       </div>
     </footer>
+
+    <!-- V1-Parity Editorial Back-to-Top Button (appears when scrolled > 400px) -->
+    <button
+      v-if="showBackTop"
+      type="button"
+      class="fixed right-5 z-40 inline-flex items-center gap-1.5 px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
+      :class="isAdminRoute ? 'bottom-20' : 'bottom-16'"
+      style="border-radius: var(--skin-radius-sm);"
+      title="回到顶部"
+      aria-label="回到顶部"
+      @click="scrollToTop"
+    >
+      <ArrowUp class="w-3.5 h-3.5" />
+      <span class="hidden sm:inline font-mono tracking-wider">TOP</span>
+    </button>
   </div>
 </template>

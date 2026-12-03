@@ -85,12 +85,12 @@ onBeforeUnmount(() => {
     <ArchiveLoadMoreBar />
   </SkinSlot>
 
-  <!-- Floating FTS5 Global Search Trigger -->
+  <!-- Floating FTS5 Global Search Trigger (Editorial theme-harmonized) -->
   <button
     type="button"
-    class="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs text-white shadow-lg hover:opacity-90 transition"
-    style="background: var(--skin-accent); border-radius: 9999px;"
-    title="全文搜索 (Ctrl+K)"
+    class="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs text-white shadow-md hover:opacity-90 transition"
+    style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+    title="全站消息全文搜索 (Ctrl+K)"
     @click="archiveStore.searchModalOpen = true"
   >
     <Search class="w-3.5 h-3.5" />
