@@ -57,6 +57,7 @@ from src.webui_modules.static_handler import (
     INDEX_HTML_PATH,
     LOGIN_HTML_PATH,
     NOT_FOUND_HTML_PATH,  # noqa: F401
+    V2_DIST_DIR,
     compress_if_supported,
     send_404,
     send_html,
@@ -359,6 +360,13 @@ _DELETE_ROUTER.add_prefix("DELETE", "/api/archive/", _route_delete_archive)
 _DELETE_ROUTER.add("DELETE", ("/api/users", "/api/auth/users"), _route_delete_users, parse_json=True)
 
 
+def _prefer_v2_frontend() -> bool:
+    """检查是否通过 WEBUI_FRONTEND=v2 启用 Vue 3 默认入口（且产物存在，否则安全回退旧版）。"""
+    if os.environ.get("WEBUI_FRONTEND", "legacy").strip().lower() != "v2":
+        return False
+    return (V2_DIST_DIR / "index.html").is_file()
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "SakamichiWebUI/1.0"
@@ -495,15 +503,21 @@ class _Handler(BaseHTTPRequestHandler):
             import src.config.config as cfg
             user = self._current_user()
             if user is None and getattr(cfg, "AUTH_ENABLED", False) and getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False):
-                self._redirect("/archive")
+                self._redirect("/v2/archive" if _prefer_v2_frontend() else "/archive")
                 return
             if not self._guard(need_admin=True, is_page=True):
+                return
+            if _prefer_v2_frontend():
+                self._redirect("/v2/admin")
                 return
             self._send_html(INDEX_HTML_PATH)
             return
 
         if path in ("/archive", "/archive.html"):
             if not self._guard(need_admin=False, is_page=True):
+                return
+            if _prefer_v2_frontend():
+                self._redirect("/v2/archive")
                 return
             self._send_html(ARCHIVE_HTML_PATH)
             return

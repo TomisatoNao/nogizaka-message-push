@@ -43,3 +43,27 @@ def test_send_v2_asset_serves_spa_and_hashed_assets_and_blocks_traversal(tmp_pat
     h3 = _make_handler()
     static_handler.send_v2_asset(h3, "../../config/config.json")
     h3.send_response.assert_called_with(404)
+
+
+def test_prefer_v2_frontend_switch_defaults_to_legacy_and_falls_back_safely(tmp_path: Path, monkeypatch):
+    from src import webui
+
+    dist = tmp_path / "dist"
+    monkeypatch.setattr(webui, "V2_DIST_DIR", dist)
+
+    # Default (unset / legacy) -> False
+    monkeypatch.delenv("WEBUI_FRONTEND", raising=False)
+    assert webui._prefer_v2_frontend() is False
+
+    # WEBUI_FRONTEND=v2 without built dist/index.html -> safely falls back to legacy
+    monkeypatch.setenv("WEBUI_FRONTEND", "v2")
+    assert webui._prefer_v2_frontend() is False
+
+    # WEBUI_FRONTEND=v2 with dist/index.html present -> True
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<html>v2</html>", encoding="utf-8")
+    assert webui._prefer_v2_frontend() is True
+
+    # Instant rollback via WEBUI_FRONTEND=legacy
+    monkeypatch.setenv("WEBUI_FRONTEND", "legacy")
+    assert webui._prefer_v2_frontend() is False

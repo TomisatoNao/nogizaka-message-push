@@ -1,5 +1,16 @@
 # ============================================================
-# Dockerfile — 乃木坂/樱坂/日向坂 Message、博客与社交媒体监控推送服务
+# Stage 1: 构建 Vue 3 + Tailwind CSS (/v2) 静态产物（不进入生产镜像）
+# ============================================================
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ============================================================
+# Stage 2: 生产运行镜像（Python 3.12 + Chromium，无 Node 运行时负担）
 # ============================================================
 FROM python:3.12-slim-bookworm
 
@@ -44,6 +55,7 @@ COPY main.py .
 COPY entrypoint.sh .
 COPY config/ ./config/
 COPY src/ ./src/
+COPY --from=frontend-builder /build/src/webui_static/dist ./src/webui_static/dist
 COPY tools/ ./tools/
 COPY config/config.example.json ./config.example.json.default
 
