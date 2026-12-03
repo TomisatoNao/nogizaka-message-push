@@ -11,16 +11,32 @@ const memberGroupTab = ref<"all" | "nogizaka" | "sakurazaka" | "hinatazaka">("al
 const carouselEl = ref<HTMLElement | null>(null);
 const activeCarouselIdx = ref(0);
 
+const CAROUSEL_HEIGHT_PX = 300;
 const latestPhotos = computed(() => store.gallery.slice(0, 6));
+
+function carouselCardWidthStyle(p: { width?: number; height?: number }): string {
+  const w = Number(p.width || 0);
+  const h = Number(p.height || 0);
+  const ratio = w > 0 && h > 0 ? w / h : 0.75;
+  const computedPx = Math.max(148, Math.round(CAROUSEL_HEIGHT_PX * ratio));
+  return `min(86vw, ${computedPx}px)`;
+}
 
 function onCarouselScroll() {
   const el = carouselEl.value;
   if (!el || !latestPhotos.value.length) return;
-  const firstCard = el.firstElementChild as HTMLElement | null;
-  const step = firstCard ? firstCard.offsetWidth + 12 : el.clientWidth * 0.72;
-  if (step <= 0) return;
-  const idx = Math.round(el.scrollLeft / step);
-  activeCarouselIdx.value = Math.max(0, Math.min(latestPhotos.value.length - 1, idx));
+  const scrollLeft = el.scrollLeft;
+  const children = Array.from(el.children) as HTMLElement[];
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < children.length; i += 1) {
+    const dist = Math.abs(children[i].offsetLeft - el.offsetLeft - scrollLeft);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  activeCarouselIdx.value = bestIdx;
 }
 
 function scrollCarouselTo(idx: number) {
@@ -298,8 +314,8 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           v-for="(p, idx) in latestPhotos"
           :key="p.url + idx"
           type="button"
-          class="shrink-0 w-[68%] md:w-auto snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] aspect-[3/4] cursor-zoom-in text-left"
-          style="border-radius: var(--skin-radius-sm);"
+          class="shrink-0 h-[300px] md:h-auto md:!w-auto md:aspect-[3/4] snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-zoom-in text-left"
+          :style="{ borderRadius: 'var(--skin-radius-sm)', width: carouselCardWidthStyle(p) }"
           @click="store.openLightbox(store.gallery, idx)"
         >
           <div
@@ -320,14 +336,15 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           />
           <span
             v-if="p.member"
-            class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/60 text-white backdrop-blur-sm"
+            class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/55 text-white backdrop-blur-sm"
             style="border-radius: var(--skin-radius-sm);"
           >
             {{ p.member }}
           </span>
           <span
             v-if="photoCaption(p.caption, p.member)"
-            class="absolute inset-x-0 bottom-0 px-2.5 py-2 text-[11px] md:text-[10px] text-white bg-gradient-to-t from-black/75 via-black/35 to-transparent truncate"
+            class="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 text-[11px] md:text-[10px] text-white truncate"
+            style="background: linear-gradient(to top, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0) 100%);"
           >
             {{ photoCaption(p.caption, p.member) }}
           </span>

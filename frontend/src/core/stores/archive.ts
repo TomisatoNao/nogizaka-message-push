@@ -75,6 +75,8 @@ export interface ArchiveGalleryItem {
   source?: string;
   published_at?: string;
   caption?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface ArchiveLetterItem {
@@ -253,6 +255,8 @@ function normalizePhoto(raw: Record<string, unknown>): ArchiveGalleryItem {
     source: typeof raw.source === "string" ? raw.source : rawBlogId ? "blog" : undefined,
     published_at: String(raw.published_at || raw.date || ""),
     caption: typeof raw.text === "string" ? raw.text : typeof raw.caption === "string" ? raw.caption : undefined,
+    width: Number(raw.w || raw.width || 0) || undefined,
+    height: Number(raw.h || raw.height || 0) || undefined,
   };
 }
 

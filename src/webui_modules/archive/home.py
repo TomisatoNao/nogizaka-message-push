@@ -19,6 +19,28 @@ from src.webui_modules.archive.common import _send_json_resp
 def get_blog_db() -> sqlite3.Connection:
     return _archive_common.get_blog_db()
 
+
+def _probe_image_size(file_path: Path) -> tuple[int, int] | None:
+    """只读图片文件头解析真实宽高（自动兼容 EXIF 旋转），失败返回 None。"""
+    try:
+        if not file_path.is_file():
+            return None
+        from PIL import Image, ExifTags
+        with Image.open(file_path) as im:
+            w, h = im.size
+            try:
+                exif = im.getexif()
+                orient_key = next((k for k, v in ExifTags.TAGS.items() if v == "Orientation"), None)
+                if orient_key and exif.get(orient_key) in (5, 6, 7, 8):
+                    w, h = h, w
+            except Exception:
+                pass
+            if w > 0 and h > 0:
+                return int(w), int(h)
+    except Exception:
+        return None
+    return None
+
 _home_cache: dict | None = None
 _home_cache_key: tuple[float, float, str] | None = None
 _home_cache_condition = threading.Condition()
@@ -383,10 +405,14 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 })
                 if cover:
                     thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"
+                    blog_img_path = Path("data/archive/blogs") / first_img.lstrip("/")
+                    b_size = _probe_image_size(blog_img_path)
                     blog_pics.append({
                         "type": "blog", "id": bp["id"], "group_key": bp["group_key"], "member": bp["author"],
                         "member_display": f"{gicon} {gname} · {bp['author']}", "text": bp["title"], "url": cover,
                         "thumb_url": thumb_url,
+                        "w": b_size[0] if b_size else None,
+                        "h": b_size[1] if b_size else None,
                         "published_at": bp["date"],
                         "year": int(bp["date"][:4]) if len(bp["date"]) >= 4 and bp["date"][:4].isdigit() else 2026,
                         "month": int(bp["date"][5:7]) if len(bp["date"]) >= 7 and bp["date"][5:7].isdigit() else 8,
@@ -419,12 +445,19 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 disp = monitor_names.get(norm_m) or row[1].replace("_", " ")
                 canonical_m = _archive.member_dir_name(row[1])
                 msg_url = f"/api/archive/media/{canonical_m}/{row[3]}"
+                mw = rj.get("thumbnail_width")
+                mh = rj.get("thumbnail_height")
+                if not (mw and mh):
+                    local_media = _archive.get_archive_root() / canonical_m / row[3]
+                    m_size = _probe_image_size(local_media)
+                    if m_size:
+                        mw, mh = m_size
                 msg_pics.append({
                     "type": "msg", "member": canonical_m, "member_display": disp,
                     "id": row[0], "text": row[2] or "",
                     "url": msg_url,
                     "thumb_url": f"{msg_url}?thumb=1",
-                    "w": rj.get("thumbnail_width"), "h": rj.get("thumbnail_height"),
+                    "w": mw, "h": mh,
                     "published_at": pub, "year": _ym(pub)[0], "month": _ym(pub)[1],
                 })
         except Exception:

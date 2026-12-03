@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ArrowDownUp, LayoutGrid, Columns3, SlidersHorizontal } from "lucide-vue-next";
 import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
 import MobileFilterBottomSheet from "@/components/shared/MobileFilterBottomSheet.vue";
+import UnifiedMemberSelector, { type UnifiedMemberItem } from "@/components/shared/UnifiedMemberSelector.vue";
 import { useArchiveStore, type GallerySource } from "@/core/stores/archive";
 
 const store = useArchiveStore();
@@ -45,6 +46,16 @@ const galleryMemberOptions = computed<GroupedMemberOption[]>(() =>
   })),
 );
 
+const unifiedGalleryMembers = computed<UnifiedMemberItem[]>(() =>
+  store.galleryMembers.map((m) => ({
+    value: m.name,
+    label: m.display || m.name,
+    group: m.group,
+    count: m.count,
+    countUnit: " 张",
+  })),
+);
+
 const sources: Array<{ id: GallerySource; label: string }> = [
   { id: "all", label: "全部图片" },
   { id: "message", label: "消息配图" },
@@ -76,16 +87,17 @@ async function setOrder(order: "desc" | "asc") {
 
 <template>
   <div class="space-y-2.5 text-xs">
-    <!-- Mobile compact 1-row bar: Full-width Member Select + Unified Filter Button (zero gap void) -->
+    <!-- Mobile compact 1-row bar: Unified Member Selector (flex-1) + Unified Filter Button -->
     <div class="flex md:hidden items-center gap-2">
       <div class="flex-1 min-w-0">
-        <GroupedMemberSelect
-          v-if="galleryMemberOptions.length"
+        <UnifiedMemberSelector
+          v-if="unifiedGalleryMembers.length"
           v-model="store.galleryMember"
-          :options="galleryMemberOptions"
+          :options="unifiedGalleryMembers"
+          mode="sheet"
           all-label="全部成员"
+          sheet-title="选择写真成员"
           count-unit=" 张"
-          full-width
           @change="store.galleryYear = ''; store.loadSection('gallery')"
         />
       </div>

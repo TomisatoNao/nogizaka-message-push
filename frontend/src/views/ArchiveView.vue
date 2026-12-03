@@ -93,19 +93,19 @@ onBeforeUnmount(() => {
     <ArchiveLoadMoreBar />
   </SkinSlot>
 
-  <!-- Floating FTS5 Global Search Trigger (Desktop only; z-30 so sheets/modals cover it; 12px below Back-to-Top) -->
+  <!-- Sole Global FTS5 Search Entry (mobile & desktop unified; z-30 so sheets/modals cover it; 12px below Back-to-Top) -->
   <button
     type="button"
-    class="hidden md:inline-flex fixed right-5 z-30 items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition-all duration-200"
+    class="inline-flex fixed right-4 md:right-5 z-30 items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition-all duration-200"
     :class="isScrolling ? 'opacity-40 scale-90' : 'opacity-100 scale-100'"
     style="border-radius: var(--skin-radius-sm); bottom: calc(16px + env(safe-area-inset-bottom, 0px));"
     title="全站消息与博客全文搜索 (Ctrl+K)"
     aria-label="全站全文搜索"
     @click="archiveStore.searchModalOpen = true"
   >
-    <Search class="w-3.5 h-3.5" />
-    <span>全文搜索</span>
-    <kbd class="text-[10px] text-[var(--skin-muted)] font-mono">⌘K</kbd>
+    <Search class="w-4 h-4 md:w-3.5 md:h-3.5" />
+    <span class="hidden sm:inline">全文搜索</span>
+    <kbd class="hidden sm:inline text-[10px] text-[var(--skin-muted)] font-mono">⌘K</kbd>
   </button>
 
   <ArchiveGlobalSearchModal />

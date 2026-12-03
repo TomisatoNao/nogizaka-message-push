@@ -10,6 +10,7 @@ import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
 import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
 import MobileFilterBottomSheet from "@/components/shared/MobileFilterBottomSheet.vue";
+import UnifiedMemberSelector, { type UnifiedMemberItem } from "@/components/shared/UnifiedMemberSelector.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -39,6 +40,35 @@ const currentMemberDisplay = computed(() => {
   const hit = store.members.find((m) => m.name === store.selectedMember);
   return (hit?.display || store.selectedMember || "").replace(/_/g, " ");
 });
+
+const unifiedMessageMembers = computed<UnifiedMemberItem[]>(() =>
+  store.members.map((m) => ({
+    value: m.name,
+    label: (m.display || m.name).replace(/_/g, " "),
+    group: m.group,
+    count: m.count ?? 0,
+    countUnit: " 条",
+  })),
+);
+
+const unifiedLetterMembers = computed<UnifiedMemberItem[]>(() => {
+  const withLetters = store.members.filter((m) => (m.letters_total ?? 0) > 0);
+  const src = withLetters.length ? withLetters : store.members;
+  return src.map((m) => ({
+    value: m.name,
+    label: (m.display || m.name).replace(/_/g, " "),
+    group: m.group,
+    count: m.letters_total ?? 0,
+    countUnit: " 封",
+  }));
+});
+
+async function onUnifiedMemberPicked(name: string) {
+  store.selectedMember = name;
+  store.selectedMonth = "";
+  store.selectedDate = "";
+  await store.loadSection(store.section);
+}
 
 // Stable JS multi-column masonry: item i stays in column (i % colCount) so "Load More" NEVER reshuffles existing photos
 function calcMasonryCols(): number {
@@ -146,16 +176,6 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
             {{ t.label }}
           </button>
         </div>
-        <!-- Mobile unified global search entry (replaces bottom-right FAB) -->
-        <button
-          type="button"
-          class="md:hidden shrink-0 inline-flex items-center justify-center min-w-[40px] min-h-[40px] -mr-1 text-[var(--skin-text)] hover:text-[var(--skin-accent)] transition"
-          aria-label="全站全文搜索"
-          title="全站全文搜索"
-          @click="store.searchModalOpen = true"
-        >
-          <Search class="w-4 h-4" />
-        </button>
         <!-- Desktop inline member picker & unified search input -->
         <div v-if="store.section !== 'home'" class="hidden md:flex items-center gap-3 shrink-0">
           <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
@@ -211,7 +231,7 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         <ArchiveMonthCalendar />
       </div>
 
-      <!-- Unified Mobile Bottom-Sheet Filter Drawer (same component & design system as Gallery) -->
+      <!-- Unified Mobile Bottom-Sheet Filter Drawer (inline member selector prevents left overflow) -->
       <MobileFilterBottomSheet
         :open="mobileFiltersOpen"
         title="消息筛选"
@@ -220,33 +240,24 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       >
         <div class="space-y-2">
           <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">成员切换</div>
-          <MemberPickerBar />
+          <UnifiedMemberSelector
+            :model-value="store.selectedMember"
+            :options="unifiedMessageMembers"
+            mode="inline"
+            :allow-all="false"
+            all-label="选择成员"
+            placeholder="搜索成员姓名..."
+            count-unit=" 条"
+            @change="onUnifiedMemberPicked"
+          />
         </div>
         <ArchiveMonthCalendar drawer-mode />
       </MobileFilterBottomSheet>
     </div>
 
-    <div v-else-if="store.section === 'blogs'" class="space-y-2.5">
-      <div class="relative md:hidden">
-        <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          v-model="store.searchQuery"
-          type="search"
-          placeholder="检索博客标题或正文..."
-          class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
-          style="border-radius: var(--skin-radius-sm);"
-          @keyup.enter="store.loadSection('blogs')"
-        />
-      </div>
-      <BlogFilterBar />
-    </div>
+    <BlogFilterBar v-else-if="store.section === 'blogs'" />
 
     <GalleryFilterBar v-else-if="store.section === 'gallery'" />
-
-    <div v-else-if="store.section === 'letters'" class="md:hidden flex items-center justify-between gap-2">
-      <span class="text-xs text-[var(--skin-muted)]">选择成员</span>
-      <MemberPickerBar />
-    </div>
 
     <GallerySkeleton v-if="store.loading && store.section === 'gallery'" :count="8" />
     <div v-else-if="store.loading && store.section === 'home' && !store.home" class="space-y-6 animate-pulse">
@@ -402,15 +413,29 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       <div v-else class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
     </template>
 
-    <!-- LETTERS -->
+    <!-- LETTERS (single-row merged toolbar on mobile: clickable member+count on left, sync button on right) -->
     <div v-else class="w-full space-y-4">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs text-[var(--skin-muted)] font-mono">
+        <div class="md:hidden flex-1 min-w-0">
+          <UnifiedMemberSelector
+            :model-value="store.selectedMember"
+            :options="unifiedLetterMembers"
+            mode="sheet"
+            :allow-all="false"
+            sheet-title="选择信件成员"
+            placeholder="搜索成员姓名..."
+            count-unit=" 封"
+            :trigger-label-override="`${currentMemberDisplay || '选择成员'}（${store.letters.length} 封信件）`"
+            @change="onUnifiedMemberPicked"
+          />
+        </div>
+        <span class="hidden md:inline text-xs text-[var(--skin-muted)] font-mono">
           当前成员：{{ currentMemberDisplay || "未选择" }}（{{ store.letters.length }} 封信件）
         </span>
         <button
           type="button"
-          class="px-3 py-1.5 text-xs border border-[var(--skin-border)] hover:opacity-80 disabled:opacity-50"
+          class="shrink-0 min-h-[40px] md:min-h-0 px-3 py-2 md:py-1.5 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface-2)] md:bg-transparent hover:opacity-80 disabled:opacity-50"
+          style="border-radius: var(--skin-radius-sm);"
           title="从已配置的订阅账号拉取该成员最新粉丝信件"
           :disabled="store.lettersSyncing"
           @click="store.syncLetters()"
