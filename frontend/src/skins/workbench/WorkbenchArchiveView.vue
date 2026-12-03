@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
-import ArchiveCalendarCard from "@/components/shared/ArchiveCalendarCard.vue";
+import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
+import MessageMediaBlock from "@/components/shared/MessageMediaBlock.vue";
+import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
+import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
+import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -76,12 +80,13 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         </button>
       </div>
       <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-        <MemberPickerBar />
+        <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
         <input
           v-model="store.searchQuery"
           type="search"
           placeholder="Filter messages / blogs..."
           class="px-2.5 py-1 rounded border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs w-full sm:w-44 focus:outline-none"
+          @keyup.enter="store.loadSection(store.section)"
         />
         <span class="hidden sm:inline font-mono text-[10px] px-1.5 py-0.5 rounded border border-[var(--skin-border)] text-[var(--skin-muted)]">
           J / K
@@ -89,7 +94,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       </div>
     </div>
 
-    <ArchiveCalendarCard v-if="store.section === 'messages'" />
+    <ArchiveMonthCalendar v-if="store.section === 'messages'" />
+    <BlogFilterBar v-else-if="store.section === 'blogs'" />
+    <GalleryFilterBar v-else-if="store.section === 'gallery'" />
 
     <div v-if="store.loading" class="py-10 text-center font-mono text-[var(--skin-muted)]">LOADING...</div>
     <div v-else-if="store.error" class="p-3 rounded border border-red-500/40 text-red-400 font-mono">
@@ -137,13 +144,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             <span class="font-semibold">{{ selectedMessage.member }} · Inspector</span>
             <span class="font-mono text-[11px] text-[var(--skin-muted)]">ID-{{ selectedMessage.id }}</span>
           </div>
-          <img
-            v-if="selectedMessage.media_url || selectedMessage.file"
-            :src="selectedMessage.media_url || selectedMessage.file"
-            :alt="selectedMessage.member"
-            class="w-full max-h-64 object-cover rounded border border-[var(--skin-border)] cursor-zoom-in"
-            @click="store.openLightbox([{ url: (selectedMessage.media_url || selectedMessage.file)!, member: selectedMessage.member }], 0)"
-          />
+          <MessageMediaBlock :msg="selectedMessage" />
           <div v-if="selectedMessage.text" class="space-y-1">
             <div class="font-mono text-[10px] uppercase text-[var(--skin-muted)]">ORIGINAL (JA)</div>
             <p class="p-2.5 rounded border border-[var(--skin-border)] bg-[var(--skin-surface-2)] leading-relaxed whitespace-pre-line">
@@ -156,13 +157,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               {{ selectedMessage.translated_text || selectedMessage.translation }}
             </p>
           </div>
+          <MessageActionsBar :msg="selectedMessage" />
         </template>
         <div v-else class="py-12 text-center font-mono text-[var(--skin-muted)]">SELECT AN ITEM TO INSPECT</div>
       </div>
     </div>
 
-    <!-- BLOGS: Compact Table -->
-    <div v-else-if="store.section === 'blogs'" class="border border-[var(--skin-border)] rounded overflow-hidden">
+    <!-- BLOGS -->
+    <div v-else-if="store.section === 'blogs'" class="border border-[var(--skin-border)] rounded overflow-x-auto">
       <table class="w-full text-left border-collapse">
         <thead>
           <tr class="border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[10px] text-[var(--skin-muted)]">
@@ -188,13 +190,17 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       </table>
     </div>
 
-    <!-- GALLERY: Dense Thumbnail Matrix -->
-    <div v-else-if="store.section === 'gallery'" class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2">
+    <!-- GALLERY -->
+    <div
+      v-else-if="store.section === 'gallery'"
+      :class="store.galleryLayout === 'masonry' ? 'columns-3 sm:columns-5 lg:columns-6 gap-2 space-y-2' : 'grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2'"
+    >
       <button
         v-for="(p, idx) in store.gallery"
         :key="p.url + idx"
         type="button"
-        class="group relative aspect-square overflow-hidden rounded border border-[var(--skin-border)]"
+        class="group relative overflow-hidden rounded border border-[var(--skin-border)] w-full break-inside-avoid"
+        :class="store.galleryLayout === 'grid' ? 'aspect-square' : ''"
         @click="store.openLightbox(store.gallery, idx)"
       >
         <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full h-full object-cover" />
@@ -202,10 +208,20 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
     </div>
 
     <!-- LETTERS -->
-    <div v-else class="border border-[var(--skin-border)] rounded divide-y divide-[var(--skin-border)]">
-      <div v-for="l in store.letters" :key="l.id" class="px-3 py-2 flex items-center justify-between">
-        <span class="font-medium">{{ l.title || l.member || "Letter" }}</span>
-        <span class="font-mono text-[var(--skin-muted)]">{{ l.published_at || "" }}</span>
+    <div v-else class="space-y-2">
+      <div class="flex justify-end">
+        <button type="button" class="px-2.5 py-1 rounded border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" :disabled="store.lettersSyncing" @click="store.syncLetters()">
+          {{ store.lettersSyncing ? "SYNCING..." : "SYNC LETTERS" }}
+        </button>
+      </div>
+      <div class="border border-[var(--skin-border)] rounded divide-y divide-[var(--skin-border)]">
+        <div v-for="l in store.letters" :key="l.id" class="px-3 py-2 flex items-center justify-between gap-2">
+          <span class="font-medium">{{ l.title || l.member || "Letter" }}</span>
+          <div class="flex items-center gap-3 font-mono text-[var(--skin-muted)]">
+            <button type="button" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+            <span>{{ l.published_at || "" }}</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>

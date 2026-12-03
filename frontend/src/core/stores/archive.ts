@@ -4,6 +4,7 @@ import { apiRequest } from "@/core/api/client";
 
 export type ArchiveSection = "home" | "messages" | "blogs" | "gallery" | "letters";
 export type SakaGroupFilter = "all" | "nogizaka" | "sakurazaka" | "hinatazaka";
+export type GallerySource = "all" | "message" | "blog";
 
 export interface ArchiveMember {
   name: string;
@@ -12,6 +13,12 @@ export interface ArchiveMember {
   count?: number;
   latest?: string;
   stats?: { total?: number };
+}
+
+export interface ArchiveMonthItem {
+  year: number;
+  month: number;
+  count: number;
 }
 
 export interface ArchiveMessageItem {
@@ -26,7 +33,9 @@ export interface ArchiveMessageItem {
   type?: string;
   file?: string;
   media_url?: string;
+  download_failed?: boolean;
   tags?: string[];
+  custom_tags?: string;
   favorited?: boolean;
 }
 
@@ -68,6 +77,7 @@ export interface ArchiveLetterItem {
   title?: string;
   images?: string[];
   url?: string;
+  is_favorite?: boolean;
 }
 
 export interface ArchiveHomePayload {
@@ -77,6 +87,8 @@ export interface ArchiveHomePayload {
     total_blogs?: number;
     total_media?: number;
     member_count?: number;
+    today_stats?: { messages?: number; blogs?: number; total?: number };
+    week_stats?: { this_week?: number; messages_week?: number; blogs_week?: number };
   };
   stats?: {
     messages?: number;
@@ -135,7 +147,9 @@ function normalizeMessage(raw: Record<string, unknown>, fallbackMember = "", fal
     translated_text: String(raw.translated_text || raw.translation || ""),
     type: String(raw.type || "text"),
     media_url: typeof raw.media_url === "string" ? raw.media_url : typeof raw.pic_url === "string" ? raw.pic_url : typeof raw.url === "string" ? raw.url : undefined,
+    download_failed: Boolean(raw.download_failed),
     tags: normalizeTags(raw.tags),
+    custom_tags: typeof raw.custom_tags === "string" ? raw.custom_tags : "",
     favorited: Boolean(raw.is_favorite ?? raw.favorited),
   };
 }
@@ -145,8 +159,6 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
   if (Array.isArray(raw.images)) {
     images = raw.images.map(String).filter(Boolean);
   } else {
-    const pathsRaw = raw.image_paths_json;
-    const origRaw = raw.images_json;
     const parseArr = (v: unknown): string[] => {
       if (Array.isArray(v)) return v.map(String).filter(Boolean);
       if (typeof v === "string" && v.trim()) {
@@ -159,10 +171,10 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
       }
       return [];
     };
-    const localPaths = parseArr(pathsRaw).map((p) =>
+    const localPaths = parseArr(raw.image_paths_json).map((p) =>
       p.startsWith("/api/") || p.startsWith("http") ? p : `/api/archive/blog_media/${p.replace(/^\/+/, "")}`,
     );
-    images = localPaths.length ? localPaths : parseArr(origRaw);
+    images = localPaths.length ? localPaths : parseArr(raw.images_json);
   }
   return {
     id: (raw.id as string | number) ?? "",
@@ -198,10 +210,31 @@ export const useArchiveStore = defineStore("archive", () => {
   const section = ref<ArchiveSection>("home");
   const groupFilter = ref<SakaGroupFilter>("all");
   const selectedMember = ref<string>("");
-  const selectedDate = ref<string>("");
+  const selectedMonth = ref<string>(""); // YYYY-MM
+  const selectedDate = ref<string>("");  // YYYY-MM-DD
   const searchQuery = ref<string>("");
+  const starredOnly = ref<boolean>(false);
+  const showAutoTags = ref<boolean>(true);
   const selectedMessageIndex = ref<number>(0);
 
+  // Month & Calendar metadata
+  const months = ref<ArchiveMonthItem[]>([]);
+  const calendarDays = ref<Record<string, number>>({});
+
+  // Blog filters
+  const blogAuthor = ref<string>("");
+  const blogAuthors = ref<string[]>([]);
+
+  // Gallery filters
+  const gallerySource = ref<GallerySource>("all");
+  const galleryOrder = ref<"desc" | "asc">("desc");
+  const galleryLayout = ref<"grid" | "masonry">("grid");
+  const galleryYear = ref<string>("");
+  const galleryMember = ref<string>("");
+  const galleryMembers = ref<ArchiveMember[]>([]);
+  const galleryYears = ref<Array<{ year: number; count: number }>>([]);
+
+  // Data collections
   const home = ref<ArchiveHomePayload | null>(null);
   const members = ref<ArchiveMember[]>([]);
   const messages = ref<ArchiveMessageItem[]>([]);
@@ -212,7 +245,10 @@ export const useArchiveStore = defineStore("archive", () => {
   const loading = ref(false);
   const loadingMore = ref(false);
   const blogDetailLoading = ref(false);
+  const lettersSyncing = ref(false);
+  const toastMessage = ref<string>("");
   const error = ref<string | null>(null);
+
   const pages = ref<Record<ArchiveSection, number>>({
     home: 1,
     messages: 1,
@@ -234,6 +270,13 @@ export const useArchiveStore = defineStore("archive", () => {
 
   let reqVersion = 0;
 
+  function showToast(msg: string): void {
+    toastMessage.value = msg;
+    setTimeout(() => {
+      if (toastMessage.value === msg) toastMessage.value = "";
+    }, 2400);
+  }
+
   const filteredMessages = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
     return messages.value.filter((m) => {
@@ -243,11 +286,14 @@ export const useArchiveStore = defineStore("archive", () => {
       if (selectedMember.value && !m.member.includes(selectedMember.value)) {
         return false;
       }
+      if (starredOnly.value && !m.favorited) {
+        return false;
+      }
       if (selectedDate.value && !(m.published_at ?? "").startsWith(selectedDate.value)) {
         return false;
       }
       if (q) {
-        const hay = `${m.member} ${m.text ?? ""} ${m.translated_text ?? m.translation ?? ""}`.toLowerCase();
+        const hay = `${m.member} ${m.text ?? ""} ${m.translated_text ?? m.translation ?? ""} ${m.custom_tags ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -258,6 +304,9 @@ export const useArchiveStore = defineStore("archive", () => {
     const q = searchQuery.value.trim().toLowerCase();
     return blogs.value.filter((b) => {
       if (groupFilter.value !== "all" && normalizeGroupKey(b.group || b.group_key) !== groupFilter.value) {
+        return false;
+      }
+      if (blogAuthor.value && (b.author || b.member || "") !== blogAuthor.value) {
         return false;
       }
       if (q) {
@@ -299,19 +348,84 @@ export const useArchiveStore = defineStore("archive", () => {
         activeBlog.value = normalizeBlog(res.post);
       }
     } catch {
-      // Keep summary view if detail request fails.
+      // Keep summary if detail fetch fails.
     } finally {
       blogDetailLoading.value = false;
     }
   }
 
+  async function loadMemberMonthsAndCalendar(): Promise<void> {
+    if (!selectedMember.value) {
+      months.value = [];
+      calendarDays.value = {};
+      return;
+    }
+    try {
+      const mRes = await apiRequest<{ ok: boolean; months?: ArchiveMonthItem[] }>(
+        `/api/archive/months?member=${encodeURIComponent(selectedMember.value)}`,
+      );
+      months.value = Array.isArray(mRes.months) ? mRes.months : [];
+      const activeYm = selectedMonth.value || (months.value[0] ? `${months.value[0].year}-${String(months.value[0].month).padStart(2, "0")}` : "");
+      if (activeYm) {
+        selectedMonth.value = activeYm;
+        const [y, mo] = activeYm.split("-");
+        const cRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
+          `/api/archive/calendar?member=${encodeURIComponent(selectedMember.value)}&year=${y}&month=${Number(mo)}`,
+        ).catch(() => ({ ok: true, days: {} }));
+        calendarDays.value = cRes.days ?? {};
+      }
+    } catch {
+      months.value = [];
+      calendarDays.value = {};
+    }
+  }
+
+  async function selectMonth(ym: string): Promise<void> {
+    selectedMonth.value = ym;
+    selectedDate.value = "";
+    await loadMemberMonthsAndCalendar();
+    await loadSection("messages");
+  }
+
+  async function loadBlogAuthors(): Promise<void> {
+    const groupsToFetch = groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
+    const results = await Promise.all(
+      groupsToFetch.map((g) =>
+        apiRequest<{ ok: boolean; authors?: Array<string | { author?: string; name?: string }> }>(
+          `/api/archive/blog_authors?group=${encodeURIComponent(g)}`,
+        ).catch(() => ({ ok: false, authors: [] })),
+      ),
+    );
+    const set = new Set<string>();
+    for (const r of results) {
+      for (const a of r.authors ?? []) {
+        const name = typeof a === "string" ? a : a.author || a.name || "";
+        if (name) set.add(name);
+      }
+    }
+    blogAuthors.value = Array.from(set).sort();
+  }
+
+  async function loadGalleryMeta(): Promise<void> {
+    const [mRes, yRes] = await Promise.all([
+      apiRequest<{ ok: boolean; members?: ArchiveMember[] }>("/api/archive/gallery_members").catch(() => ({ ok: false, members: [] })),
+      apiRequest<{ ok: boolean; years?: Array<{ year: number; count: number }> }>(
+        `/api/archive/gallery_years?source=${encodeURIComponent(gallerySource.value)}${galleryMember.value ? `&member=${encodeURIComponent(galleryMember.value)}` : ""}`,
+      ).catch(() => ({ ok: false, years: [] })),
+    ]);
+    if (Array.isArray(mRes.members)) galleryMembers.value = mRes.members;
+    if (Array.isArray(yRes.years)) galleryYears.value = yRes.years;
+  }
+
   async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean }> {
     const groupsToFetch: string[] =
       groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
+    const authorParam = blogAuthor.value ? `&author=${encodeURIComponent(blogAuthor.value)}` : "";
+    const qParam = searchQuery.value.trim() ? `&q=${encodeURIComponent(searchQuery.value.trim())}` : "";
     const results = await Promise.all(
       groupsToFetch.map((g) =>
         apiRequest<{ ok: boolean; posts?: Record<string, unknown>[]; total_pages?: number }>(
-          `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=15`,
+          `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=15${authorParam}${qParam}`,
         ).catch(() => ({ ok: false, posts: [], total_pages: 1 })),
       ),
     );
@@ -350,7 +464,6 @@ export const useArchiveStore = defineStore("archive", () => {
         count: m.count ?? m.stats?.total ?? 0,
       }));
 
-      // Map real /api/archive/home recent_feed + recent_pics (while keeping demo fallback keys)
       const feed = Array.isArray(homeRes.recent_feed) ? homeRes.recent_feed : [];
       const pics = Array.isArray(homeRes.recent_pics) ? homeRes.recent_pics : [];
       const msgPicById = new Map<string, string>();
@@ -394,7 +507,6 @@ export const useArchiveStore = defineStore("archive", () => {
         gallery.value = homeRes.recent_photos;
       }
 
-      // If no recent text messages in feed, automatically fetch the first member's messages so timeline is never blank
       if (!messages.value.length && members.value.length) {
         const first = members.value[0].name;
         const mRes = await apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[] }>(
@@ -412,6 +524,18 @@ export const useArchiveStore = defineStore("archive", () => {
     }
   }
 
+  function buildGalleryUrl(page: number): string {
+    const params = new URLSearchParams({
+      page: String(page),
+      per_page: "36",
+      source: gallerySource.value,
+      order: galleryOrder.value,
+    });
+    if (galleryMember.value) params.set("member", galleryMember.value);
+    if (galleryYear.value) params.set("year", galleryYear.value);
+    return `/api/archive/gallery?${params.toString()}`;
+  }
+
   async function loadSection(target: ArchiveSection): Promise<void> {
     section.value = target;
     pages.value[target] = 1;
@@ -422,10 +546,24 @@ export const useArchiveStore = defineStore("archive", () => {
       if (target === "home") {
         await loadHome();
       } else if (target === "messages") {
-        if (selectedMember.value) {
-          const url = searchQuery.value.trim()
-            ? `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1`
-            : `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30`;
+        if (starredOnly.value) {
+          const sRes = await apiRequest<{ ok: boolean; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
+            `/api/archive/messages/starred${selectedMember.value ? `?member=${encodeURIComponent(selectedMember.value)}` : ""}`,
+          );
+          if (ver !== reqVersion) return;
+          messages.value = (sRes.messages ?? sRes.items ?? []).map((r) => normalizeMessage(r));
+          hasMore.value.messages = false;
+        } else if (selectedMember.value) {
+          await loadMemberMonthsAndCalendar();
+          let url: string;
+          if (searchQuery.value.trim()) {
+            url = `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1`;
+          } else {
+            const ymParams = selectedMonth.value
+              ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
+              : "";
+            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30${ymParams}`;
+          }
           const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
           if (ver !== reqVersion) return;
           const rawList = data.messages ?? data.items ?? [];
@@ -435,13 +573,15 @@ export const useArchiveStore = defineStore("archive", () => {
           await loadHome();
         }
       } else if (target === "blogs") {
+        await loadBlogAuthors();
         const { items, hasMore: more } = await fetchBlogsForFilter(1);
         if (ver !== reqVersion) return;
         blogs.value = items;
         hasMore.value.blogs = more;
       } else if (target === "gallery") {
+        await loadGalleryMeta();
         const data = await apiRequest<{ ok: boolean; photos?: Record<string, unknown>[]; items?: Record<string, unknown>[]; has_more?: boolean }>(
-          "/api/archive/gallery?page=1&per_page=36&source=all&order=desc",
+          buildGalleryUrl(1),
         );
         if (ver !== reqVersion) return;
         gallery.value = (data.photos ?? data.items ?? []).map((p) => normalizePhoto(p));
@@ -472,8 +612,11 @@ export const useArchiveStore = defineStore("archive", () => {
     const nextPage = pages.value[target] + 1;
     try {
       if (target === "messages" && selectedMember.value) {
+        const ymParams = selectedMonth.value
+          ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
+          : "";
         const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[] }>(
-          `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=${nextPage}&per_page=30`,
+          `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=${nextPage}&per_page=30${ymParams}`,
         );
         const rows = (data.messages ?? []).map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
         const seen = new Set(messages.value.map((m) => String(m.id)));
@@ -492,7 +635,7 @@ export const useArchiveStore = defineStore("archive", () => {
         hasMore.value.blogs = more;
       } else if (target === "gallery") {
         const data = await apiRequest<{ ok: boolean; photos?: Record<string, unknown>[]; has_more?: boolean }>(
-          `/api/archive/gallery?page=${nextPage}&per_page=36&source=all&order=desc`,
+          buildGalleryUrl(nextPage),
         );
         const rows = (data.photos ?? []).map((p) => normalizePhoto(p));
         const seen = new Set(gallery.value.map((p) => p.url));
@@ -517,15 +660,69 @@ export const useArchiveStore = defineStore("archive", () => {
     try {
       await apiRequest("/api/archive/message/interaction", {
         method: "POST",
-        body: {
-          member: msg.member,
-          message_id: msg.id,
-          action: "favorite",
-          value: msg.favorited,
-        },
+        body: { member: msg.member, message_id: msg.id, action: "favorite", value: msg.favorited },
       });
+      showToast(msg.favorited ? "已收藏消息" : "已取消收藏");
     } catch {
       msg.favorited = prev;
+      showToast("收藏操作失败（需登录账号）");
+    }
+  }
+
+  async function saveCustomTags(msg: ArchiveMessageItem, customTags: string): Promise<boolean> {
+    try {
+      await apiRequest(`/api/archive/tags?member=${encodeURIComponent(msg.member)}`, {
+        method: "POST",
+        body: { id: msg.id, custom_tags: customTags },
+      });
+      msg.custom_tags = customTags;
+      showToast("标签已保存");
+      return true;
+    } catch {
+      showToast("保存标签失败");
+      return false;
+    }
+  }
+
+  async function retryMediaDownload(msg: ArchiveMessageItem): Promise<boolean> {
+    try {
+      await apiRequest(`/api/archive/retry_download?member=${encodeURIComponent(msg.member)}`, {
+        method: "POST",
+        body: { id: msg.id },
+      });
+      msg.download_failed = false;
+      showToast("已触发媒体重试下载");
+      return true;
+    } catch {
+      showToast("重试下载失败");
+      return false;
+    }
+  }
+
+  async function syncLetters(): Promise<void> {
+    if (lettersSyncing.value) return;
+    lettersSyncing.value = true;
+    try {
+      await apiRequest("/api/archive/letters_sync", { method: "POST", body: {} });
+      showToast("信件同步已触发");
+      await loadSection("letters");
+    } catch {
+      showToast("信件同步失败（仅管理员可操作）");
+    } finally {
+      lettersSyncing.value = false;
+    }
+  }
+
+  async function toggleLetterFavorite(letter: ArchiveLetterItem): Promise<void> {
+    const prev = Boolean(letter.is_favorite);
+    letter.is_favorite = !prev;
+    try {
+      await apiRequest("/api/archive/letters/favorite", {
+        method: "POST",
+        body: { id: letter.id, member: letter.member, value: letter.is_favorite },
+      });
+    } catch {
+      letter.is_favorite = prev;
     }
   }
 
@@ -533,9 +730,23 @@ export const useArchiveStore = defineStore("archive", () => {
     section,
     groupFilter,
     selectedMember,
+    selectedMonth,
     selectedDate,
     searchQuery,
+    starredOnly,
+    showAutoTags,
     selectedMessageIndex,
+    months,
+    calendarDays,
+    blogAuthor,
+    blogAuthors,
+    gallerySource,
+    galleryOrder,
+    galleryLayout,
+    galleryYear,
+    galleryMember,
+    galleryMembers,
+    galleryYears,
     home,
     members,
     messages,
@@ -545,6 +756,8 @@ export const useArchiveStore = defineStore("archive", () => {
     loading,
     loadingMore,
     blogDetailLoading,
+    lettersSyncing,
+    toastMessage,
     pages,
     hasMore,
     error,
@@ -554,11 +767,17 @@ export const useArchiveStore = defineStore("archive", () => {
     currentLightboxItem,
     filteredMessages,
     filteredBlogs,
+    showToast,
     loadHome,
     loadSection,
     loadMore,
+    selectMonth,
     openBlogDetail,
     toggleFavorite,
+    saveCustomTags,
+    retryMediaDownload,
+    syncLetters,
+    toggleLetterFavorite,
     openLightbox,
     closeLightbox,
     stepLightbox,

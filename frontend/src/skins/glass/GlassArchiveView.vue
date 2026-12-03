@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
+import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
+import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
+import MessageMediaBlock from "@/components/shared/MessageMediaBlock.vue";
+import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
+import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
+import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -22,7 +28,7 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
     <!-- Floating Sub-filter Pill -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div
-        class="inline-flex items-center gap-1 p-1 rounded-full border border-[var(--skin-border)] shadow-sm"
+        class="inline-flex flex-wrap items-center gap-1 p-1 rounded-full border border-[var(--skin-border)] shadow-sm"
         style="background: var(--skin-surface); backdrop-filter: blur(18px);"
       >
         <button
@@ -36,20 +42,28 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
           {{ t.label }}
         </button>
       </div>
-      <input
-        v-model="store.searchQuery"
-        type="search"
-        placeholder="搜索气泡、成员或博客..."
-        class="px-4 py-2 rounded-full text-xs border border-[var(--skin-border)] w-full sm:w-56 focus:outline-none"
-        style="background: var(--skin-surface); backdrop-filter: blur(18px);"
-      />
+      <div class="flex flex-wrap items-center gap-2">
+        <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
+        <input
+          v-model="store.searchQuery"
+          type="search"
+          placeholder="搜索气泡、成员或博客..."
+          class="px-4 py-1.5 rounded-full text-xs border border-[var(--skin-border)] w-44 sm:w-52 focus:outline-none"
+          style="background: var(--skin-surface); backdrop-filter: blur(18px);"
+          @keyup.enter="store.loadSection(store.section)"
+        />
+      </div>
     </div>
+
+    <ArchiveMonthCalendar v-if="store.section === 'messages'" />
+    <BlogFilterBar v-else-if="store.section === 'blogs'" />
+    <GalleryFilterBar v-else-if="store.section === 'gallery'" />
 
     <div v-if="store.loading" class="text-xs text-[var(--skin-muted)] text-center py-10">加载中...</div>
 
     <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
-    <!-- MESSAGES: Bento Grid (Left iOS Chat Bubbles + Right Stacked Glass Widgets) -->
+    <!-- MESSAGES: Bento Grid -->
     <div v-else-if="store.section === 'messages'" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div
         class="lg:col-span-7 rounded-[26px] p-5 border border-[var(--skin-border)] shadow-lg space-y-4"
@@ -63,11 +77,7 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
         </div>
 
         <div class="space-y-4">
-          <div
-            v-for="m in store.filteredMessages"
-            :key="m.id"
-            class="flex gap-3 items-start"
-          >
+          <div v-for="m in store.filteredMessages" :key="m.id" class="flex gap-3 items-start">
             <div
               class="w-9 h-9 rounded-full shrink-0 text-white text-xs font-bold flex items-center justify-center shadow"
               :style="{ background: groupDotColor(m.group) }"
@@ -85,25 +95,18 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
               <p v-if="m.text" class="text-sm leading-relaxed whitespace-pre-line">{{ m.text }}</p>
               <p
                 v-if="m.translated_text || m.translation"
-                class="text-xs leading-relaxed rounded-xl px-3 py-2 bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+                class="text-xs leading-relaxed rounded-xl px-3 py-2 bg-[var(--skin-surface)] text-[var(--skin-muted)] whitespace-pre-line"
               >
                 {{ m.translated_text || m.translation }}
               </p>
-              <img
-                v-if="m.media_url || m.file"
-                :src="m.media_url || m.file"
-                :alt="m.member"
-                loading="lazy"
-                class="w-full max-h-60 object-cover rounded-xl cursor-zoom-in"
-                @click="store.openLightbox([{ url: (m.media_url || m.file)!, member: m.member }], 0)"
-              />
+              <MessageMediaBlock :msg="m" />
+              <MessageActionsBar :msg="m" />
             </div>
           </div>
           <div v-if="!store.filteredMessages.length" class="py-8 text-center text-xs text-[var(--skin-muted)]">暂无消息</div>
         </div>
       </div>
 
-      <!-- Right Stacked Bento Widgets -->
       <aside class="lg:col-span-5 space-y-5">
         <div
           class="rounded-[26px] p-5 border border-[var(--skin-border)] shadow-lg space-y-3"
@@ -162,39 +165,52 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
     </div>
 
     <!-- GALLERY -->
-    <div v-else-if="store.section === 'gallery'" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+    <div
+      v-else-if="store.section === 'gallery'"
+      :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-4 space-y-4' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4'"
+    >
       <div
         v-for="(p, idx) in store.gallery"
         :key="p.url + idx"
-        class="rounded-[22px] overflow-hidden border border-[var(--skin-border)] shadow-md cursor-zoom-in"
+        class="rounded-[22px] overflow-hidden border border-[var(--skin-border)] shadow-md cursor-zoom-in break-inside-avoid"
         style="background: var(--skin-surface);"
         @click="store.openLightbox(store.gallery, idx)"
       >
-        <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full aspect-[3/4] object-cover" />
+        <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full object-cover" :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''" />
       </div>
     </div>
 
     <!-- LETTERS -->
-    <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div
-        v-for="l in store.letters"
-        :key="l.id"
-        class="rounded-[22px] p-4 border border-[var(--skin-border)] shadow flex items-center justify-between"
-        style="background: var(--skin-surface);"
-      >
-        <div>
-          <div class="text-sm font-semibold">{{ l.title || l.member }}</div>
-          <div class="text-xs text-[var(--skin-muted)]">{{ l.published_at || "" }}</div>
-        </div>
-        <button
-          v-if="l.url || l.images?.[0]"
-          type="button"
-          class="px-3 py-1.5 rounded-full text-xs text-white"
-          style="background: var(--skin-accent);"
-          @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
-        >
-          打开
+    <div v-else class="space-y-4">
+      <div class="flex justify-end">
+        <button type="button" class="px-4 py-1.5 rounded-full text-xs text-white" style="background: var(--skin-accent);" :disabled="store.lettersSyncing" @click="store.syncLetters()">
+          {{ store.lettersSyncing ? "同步中..." : "同步信件" }}
         </button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          v-for="l in store.letters"
+          :key="l.id"
+          class="rounded-[22px] p-4 border border-[var(--skin-border)] shadow flex items-center justify-between gap-2"
+          style="background: var(--skin-surface);"
+        >
+          <div>
+            <div class="text-sm font-semibold">{{ l.title || l.member }}</div>
+            <div class="text-xs text-[var(--skin-muted)]">{{ l.published_at || "" }}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="text-xs" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+            <button
+              v-if="l.url || l.images?.[0]"
+              type="button"
+              class="px-3 py-1.5 rounded-full text-xs text-white"
+              style="background: var(--skin-accent);"
+              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
+            >
+              打开
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

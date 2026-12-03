@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import { X, Languages, Download } from "lucide-vue-next";
+import { X, Languages, Download, Sparkles, Trash2 } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
 
@@ -10,6 +10,7 @@ const furiganaLoading = ref(false);
 const furiganaHtml = ref<string>("");
 const cardStatus = ref<string>("");
 const cardBusy = ref(false);
+const translateBusy = ref(false);
 
 function sanitizeRubyHtml(raw: string): string {
   // Only allow safe <ruby>, <rt>, <rp>, <br>, <p> tags to prevent XSS.
@@ -98,6 +99,47 @@ async function generateBlogCard() {
   }
 }
 
+async function triggerBlogTranslate() {
+  const b = archiveStore.activeBlog;
+  if (!b || translateBusy.value) return;
+  translateBusy.value = true;
+  cardStatus.value = "正在触发 AI 翻译...";
+  try {
+    const res = await apiRequest<{ ok: boolean; translation?: string }>(
+      "/api/archive/blogs/translate",
+      { method: "POST", body: { id: b.id } },
+    );
+    if (res.translation && archiveStore.activeBlog?.id === b.id) {
+      archiveStore.activeBlog.translated_content = res.translation;
+    }
+    cardStatus.value = "翻译已完成";
+  } catch (err) {
+    cardStatus.value = `翻译失败：${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    translateBusy.value = false;
+  }
+}
+
+async function deleteBlogTranslation() {
+  const b = archiveStore.activeBlog;
+  if (!b || translateBusy.value) return;
+  translateBusy.value = true;
+  try {
+    await apiRequest("/api/archive/blogs/delete_translation", {
+      method: "POST",
+      body: { id: b.id },
+    });
+    if (archiveStore.activeBlog?.id === b.id) {
+      archiveStore.activeBlog.translated_content = "";
+    }
+    cardStatus.value = "已删除译文";
+  } catch (err) {
+    cardStatus.value = `删除失败：${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    translateBusy.value = false;
+  }
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && archiveStore.activeBlog) {
     archiveStore.activeBlog = null;
@@ -140,6 +182,27 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             >
               <Languages class="w-3.5 h-3.5" />
               <span>{{ furiganaLoading ? "注音中" : "振假名" }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="translateBusy"
+              @click="triggerBlogTranslate"
+            >
+              <Sparkles class="w-3.5 h-3.5" />
+              <span>{{ translateBusy ? "翻译中" : "翻译" }}</span>
+            </button>
+            <button
+              v-if="archiveStore.activeBlog.translated_content"
+              type="button"
+              class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-red-500"
+              style="border-radius: var(--skin-radius-sm);"
+              title="删除译文"
+              :disabled="translateBusy"
+              @click="deleteBlogTranslation"
+            >
+              <Trash2 class="w-3.5 h-3.5" />
             </button>
             <button
               type="button"

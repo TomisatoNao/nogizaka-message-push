@@ -23,4 +23,10 @@ onMounted(async () => {
   </SkinSlot>
   <ArchiveLightbox />
   <BlogReaderModal />
+  <div
+    v-if="archiveStore.toastMessage"
+    class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs bg-black/85 text-white rounded-full shadow-lg"
+  >
+    {{ archiveStore.toastMessage }}
+  </div>
 </template>

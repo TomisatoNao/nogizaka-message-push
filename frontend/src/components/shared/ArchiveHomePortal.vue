@@ -13,6 +13,9 @@ const summary = computed(() => {
     blogs: s?.total_blogs ?? fallback?.blogs ?? store.blogs.length,
     media: s?.total_media ?? fallback?.photos ?? store.gallery.length,
     members: s?.member_count ?? fallback?.members ?? store.members.length,
+    todayMsgs: s?.today_stats?.messages ?? 0,
+    todayBlogs: s?.today_stats?.blogs ?? 0,
+    weekTotal: s?.week_stats?.this_week ?? 0,
   };
 });
 
@@ -37,7 +40,9 @@ async function jumpToMember(name: string) {
           <MessageSquare class="w-4 h-4" />
         </div>
         <div class="text-2xl font-bold font-mono mt-2">{{ summary.messages.toLocaleString() }}</div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-1">点击进入消息时间线 ↗</div>
+        <div class="text-[11px] text-[var(--skin-muted)] mt-1">
+          今日 +{{ summary.todayMsgs }} · 本周 {{ summary.weekTotal }} ↗
+        </div>
       </button>
 
       <button

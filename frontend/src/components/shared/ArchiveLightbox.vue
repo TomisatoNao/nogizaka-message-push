@@ -1,15 +1,34 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
-import { X, ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from "lucide-vue-next";
 import { useArchiveStore } from "@/core/stores/archive";
 
 const archiveStore = useArchiveStore();
+const scale = ref(1);
+
+watch(
+  () => archiveStore.lightboxIndex,
+  () => {
+    scale.value = 1;
+  },
+);
+
+function zoomBy(delta: number) {
+  scale.value = Math.max(0.5, Math.min(3, Number((scale.value + delta).toFixed(2))));
+}
+
+function toggleDoubleZoom() {
+  scale.value = scale.value > 1 ? 1 : 2;
+}
 
 function onKeydown(e: KeyboardEvent) {
   if (archiveStore.lightboxIndex < 0) return;
   if (e.key === "Escape") archiveStore.closeLightbox();
   else if (e.key === "ArrowLeft") archiveStore.stepLightbox(-1);
   else if (e.key === "ArrowRight") archiveStore.stepLightbox(1);
+  else if (e.key === "+" || e.key === "=") zoomBy(0.35);
+  else if (e.key === "-") zoomBy(-0.35);
+  else if (e.key === "0") scale.value = 1;
 }
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
@@ -26,34 +45,43 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       aria-label="图片预览"
       @click.self="archiveStore.closeLightbox()"
     >
-      <button
-        type="button"
-        class="fixed top-4 right-4 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center"
-        aria-label="关闭图片预览"
-        @click="archiveStore.closeLightbox()"
-      >
-        <X class="w-5 h-5" />
-      </button>
+      <div class="fixed top-4 right-4 flex items-center gap-2 z-10">
+        <button type="button" class="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center" aria-label="放大" @click="zoomBy(0.35)">
+          <ZoomIn class="w-4 h-4" />
+        </button>
+        <button type="button" class="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center" aria-label="缩小" @click="zoomBy(-0.35)">
+          <ZoomOut class="w-4 h-4" />
+        </button>
+        <button type="button" class="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center" aria-label="重置缩放" @click="scale = 1">
+          <RotateCcw class="w-4 h-4" />
+        </button>
+        <button type="button" class="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center" aria-label="关闭图片预览" @click="archiveStore.closeLightbox()">
+          <X class="w-5 h-5" />
+        </button>
+      </div>
 
       <button
         v-if="archiveStore.lightboxItems.length > 1"
         type="button"
-        class="fixed left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center"
+        class="fixed left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center z-10"
         aria-label="上一张图片"
         @click="archiveStore.stepLightbox(-1)"
       >
         <ChevronLeft class="w-5 h-5" />
       </button>
 
-      <div class="max-w-5xl max-h-[86vh] flex flex-col items-center gap-3">
+      <div class="max-w-5xl max-h-[86vh] flex flex-col items-center gap-3 overflow-hidden">
         <img
           :src="archiveStore.currentLightboxItem.url"
           :alt="archiveStore.currentLightboxItem.caption || archiveStore.currentLightboxItem.member || '图片'"
-          class="max-w-full max-h-[78vh] object-contain select-none"
+          class="max-w-full max-h-[78vh] object-contain select-none transition-transform duration-150 cursor-zoom-in"
+          :style="{ transform: `scale(${scale})` }"
+          @dblclick="toggleDoubleZoom"
         />
         <div class="text-xs text-zinc-300 font-mono flex items-center gap-3">
           <span>{{ archiveStore.currentLightboxItem.member || "坂道归档" }}</span>
           <span v-if="archiveStore.currentLightboxItem.published_at">{{ archiveStore.currentLightboxItem.published_at }}</span>
+          <span>{{ Math.round(scale * 100) }}%</span>
           <span>{{ archiveStore.lightboxIndex + 1 }} / {{ archiveStore.lightboxItems.length }}</span>
         </div>
       </div>
@@ -61,7 +89,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       <button
         v-if="archiveStore.lightboxItems.length > 1"
         type="button"
-        class="fixed right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center"
+        class="fixed right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center z-10"
         aria-label="下一张图片"
         @click="archiveStore.stepLightbox(1)"
       >

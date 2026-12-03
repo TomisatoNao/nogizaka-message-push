@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
+import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
+import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
+import MessageMediaBlock from "@/components/shared/MessageMediaBlock.vue";
+import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
+import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
+import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import {
   groupLabel,
   useArchiveStore,
@@ -60,45 +66,47 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
       </div>
     </section>
 
+    <ArchiveMonthCalendar v-if="store.section === 'messages'" />
+    <BlogFilterBar v-else-if="store.section === 'blogs'" />
+    <GalleryFilterBar v-else-if="store.section === 'gallery'" />
+
     <div v-if="store.loading" class="text-xs font-mono text-zinc-500 py-8 text-center">LOADING REEL...</div>
 
     <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
     <!-- MESSAGES: Filmstrip Cards -->
     <div v-else-if="store.section === 'messages'" class="space-y-4">
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-mono tracking-widest uppercase text-zinc-400">TONIGHT'S FILMSTRIP · {{ store.filteredMessages.length }} FRAMES</span>
-        <input
-          v-model="store.searchQuery"
-          type="search"
-          placeholder="搜索展厅..."
-          class="px-3 py-1.5 rounded-full bg-white/5 border border-white/15 text-xs text-white focus:outline-none w-44"
-        />
+        <div class="flex items-center gap-2">
+          <MemberPickerBar />
+          <input
+            v-model="store.searchQuery"
+            type="search"
+            placeholder="搜索展厅..."
+            class="px-3 py-1.5 rounded-full bg-white/5 border border-white/15 text-xs text-white focus:outline-none w-40"
+            @keyup.enter="store.loadSection('messages')"
+          />
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <article
           v-for="m in store.filteredMessages"
           :key="m.id"
-          class="rounded-xl overflow-hidden bg-[#12131a] border border-white/10 hover:border-fuchsia-400/50 transition flex flex-col"
+          class="rounded-xl overflow-hidden bg-[#12131a] border border-white/10 hover:border-fuchsia-400/50 transition flex flex-col p-3.5 space-y-2.5"
         >
-          <img
-            v-if="m.media_url || m.file"
-            :src="m.media_url || m.file"
-            :alt="m.member"
-            loading="lazy"
-            class="w-full aspect-[16/10] object-cover cursor-zoom-in"
-            @click="store.openLightbox([{ url: (m.media_url || m.file)!, member: m.member }], 0)"
-          />
-          <div class="p-4 space-y-1.5 flex-1">
+          <MessageMediaBlock :msg="m" />
+          <div class="space-y-1.5 flex-1">
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-white">{{ m.member }} <span class="text-zinc-500 font-normal">· {{ groupLabel(m.group) }}</span></span>
               <span class="font-mono text-[11px] text-zinc-500">{{ m.published_at || m.time || "" }}</span>
             </div>
-            <p v-if="m.translated_text || m.translation" class="text-xs text-zinc-300 leading-relaxed">
+            <p v-if="m.translated_text || m.translation" class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">
               {{ m.translated_text || m.translation }}
             </p>
-            <p v-if="m.text" class="text-[11px] text-zinc-500 line-clamp-2">{{ m.text }}</p>
+            <p v-if="m.text" class="text-[11px] text-zinc-500 whitespace-pre-line">{{ m.text }}</p>
           </div>
+          <MessageActionsBar :msg="m" />
         </article>
       </div>
     </div>
@@ -118,37 +126,50 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
     </div>
 
     <!-- GALLERY -->
-    <div v-else-if="store.section === 'gallery'" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+    <div
+      v-else-if="store.section === 'gallery'"
+      :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-3 space-y-3' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3'"
+    >
       <button
         v-for="(p, idx) in store.gallery"
         :key="p.url + idx"
         type="button"
-        class="rounded-xl overflow-hidden border border-white/10 hover:border-fuchsia-400/60 transition"
+        class="rounded-xl overflow-hidden border border-white/10 hover:border-fuchsia-400/60 transition w-full break-inside-avoid"
         @click="store.openLightbox(store.gallery, idx)"
       >
-        <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full aspect-[3/4] object-cover" />
+        <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full object-cover" :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''" />
       </button>
     </div>
 
     <!-- LETTERS -->
-    <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div
-        v-for="l in store.letters"
-        :key="l.id"
-        class="rounded-xl p-4 bg-[#12131a] border border-white/10 flex items-center justify-between"
-      >
-        <div>
-          <div class="text-sm font-semibold text-white">{{ l.title || l.member }}</div>
-          <div class="text-xs font-mono text-zinc-500">{{ l.published_at || "" }}</div>
-        </div>
-        <button
-          v-if="l.url || l.images?.[0]"
-          type="button"
-          class="px-3 py-1 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
-          @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
-        >
-          展映
+    <div v-else class="space-y-4">
+      <div class="flex justify-end">
+        <button type="button" class="px-3.5 py-1.5 rounded-full bg-white/10 text-xs text-white hover:bg-white/20" :disabled="store.lettersSyncing" @click="store.syncLetters()">
+          {{ store.lettersSyncing ? "同步中..." : "同步信件" }}
         </button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          v-for="l in store.letters"
+          :key="l.id"
+          class="rounded-xl p-4 bg-[#12131a] border border-white/10 flex items-center justify-between"
+        >
+          <div>
+            <div class="text-sm font-semibold text-white">{{ l.title || l.member }}</div>
+            <div class="text-xs font-mono text-zinc-500">{{ l.published_at || "" }}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="text-xs text-amber-400" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+            <button
+              v-if="l.url || l.images?.[0]"
+              type="button"
+              class="px-3 py-1 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
+              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
+            >
+              展映
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
