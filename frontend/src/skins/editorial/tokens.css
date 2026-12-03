@@ -1,0 +1,23 @@
+/* Skin A: 日系纸媒杂志风 (Editorial Journal) */
+html[data-skin="editorial"] {
+  --skin-bg: #f9f7f2;
+  --skin-surface: #f9f7f2;
+  --skin-surface-2: #f1eee7;
+  --skin-border: rgba(27, 25, 23, 0.14);
+  --skin-text: #1b1917;
+  --skin-muted: #78716c;
+  --skin-accent: #6d4c7d;
+  --skin-radius: 0px;
+  --skin-radius-sm: 0px;
+  --skin-serif: Georgia, "Noto Serif SC", "Songti SC", "STSong", serif;
+}
+
+html[data-skin="editorial"][data-theme="dark"] {
+  --skin-bg: #151412;
+  --skin-surface: #1b1917;
+  --skin-surface-2: #24211d;
+  --skin-border: rgba(245, 240, 230, 0.14);
+  --skin-text: #f3efe8;
+  --skin-muted: #a69f95;
+  --skin-accent: #c4a1d6;
+}

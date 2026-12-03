@@ -63,6 +63,7 @@ from src.webui_modules.static_handler import (
     send_html_text,
     send_json,
     send_static,
+    send_v2_asset,
 )
 from src.webui_modules.auth_handlers import (
     LOOPBACK_HOSTS,
@@ -505,6 +506,14 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._guard(need_admin=False, is_page=True):
                 return
             self._send_html(ARCHIVE_HTML_PATH)
+            return
+
+        if path == "/v2" or path.startswith("/v2/"):
+            sub = path[len("/v2"):].lstrip("/")
+            if not sub.startswith("assets/"):
+                if not self._guard(need_admin=False, is_page=True):
+                    return
+            send_v2_asset(self, sub)
             return
 
         if path == "/favicon.ico":

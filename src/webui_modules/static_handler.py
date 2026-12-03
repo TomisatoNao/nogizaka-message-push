@@ -23,6 +23,19 @@ INDEX_HTML_PATH = STATIC_DIR / "index.html"
 ARCHIVE_HTML_PATH = STATIC_DIR / "archive.html"
 LOGIN_HTML_PATH = STATIC_DIR / "login.html"
 NOT_FOUND_HTML_PATH = STATIC_DIR / "404.html"
+V2_DIST_DIR = STATIC_DIR / "dist"
+
+_V2_EXT_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
+    ".json": "application/json; charset=utf-8",
+}
 
 _STATIC_MIME = {
     "theme.css": "text/css",
@@ -235,6 +248,63 @@ def send_html_text(handler, title: str, message: str, code: int = 200, redirect_
     handler.end_headers()
     if getattr(handler, "command", "") != "HEAD":
             handler.wfile.write(body)
+
+
+def send_v2_asset(handler, sub_path: str) -> None:
+    """托管 Vue 3 (/v2/*) 灰度构建产物（含路径穿越防护与 SPA 回退）。"""
+    dist_root = V2_DIST_DIR.resolve()
+    index_path = dist_root / "index.html"
+    if not index_path.is_file():
+        send_404(handler, "Vue 3 前端产物尚未构建（请先在 frontend/ 运行 npm run build）")
+        return
+
+    clean = sub_path.lstrip("/")
+    if not clean or "/" not in clean and "." not in clean:
+        send_html(handler, index_path)
+        return
+
+    try:
+        candidate = (dist_root / clean).resolve()
+        candidate.relative_to(dist_root)
+    except ValueError:
+        send_404(handler, "非法静态路径")
+        return
+
+    if candidate.is_file():
+        mime = _V2_EXT_MIME.get(candidate.suffix.lower())
+        if not mime:
+            send_404(handler, "不支持的静态资源类型")
+            return
+        if candidate.suffix.lower() == ".html":
+            send_html(handler, candidate)
+            return
+        body = candidate.read_bytes()
+        etag = f'"{hashlib.md5(body).hexdigest()}"'
+        if handler.headers.get("If-None-Match") == etag:
+            handler.send_response(304)
+            handler.send_header("ETag", etag)
+            handler.end_headers()
+            return
+        body, enc_headers = compress_if_supported(handler, body)
+        cache_ctrl = "public, max-age=31536000, immutable" if clean.startswith("assets/") else "no-cache"
+        handler.send_response(200)
+        handler.send_header("Content-Type", mime)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.send_header("Cache-Control", cache_ctrl)
+        handler.send_header("ETag", etag)
+        handler.send_header("Vary", "Accept-Encoding")
+        for k, v in enc_headers.items():
+            handler.send_header(k, v)
+        handler.end_headers()
+        if getattr(handler, "command", "") != "HEAD":
+            handler.wfile.write(body)
+        return
+
+    # SPA 前端路由（如 /v2/archive, /v2/admin）回退至 dist/index.html
+    if "." not in Path(clean).name:
+        send_html(handler, index_path)
+        return
+    send_404(handler, "资源不存在")
 
 
 def send_404(handler, message: str = "未知路径") -> None:

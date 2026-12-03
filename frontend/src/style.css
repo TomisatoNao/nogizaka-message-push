@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --skin-bg: #faf9f6;
+  --skin-surface: #ffffff;
+  --skin-surface-2: #f3f1ec;
+  --skin-border: rgba(28, 25, 23, 0.12);
+  --skin-text: #1c1917;
+  --skin-muted: #78716c;
+  --skin-accent: #6d4c7d;
+  --skin-radius: 8px;
+  --skin-radius-sm: 4px;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--skin-bg);
+  color: var(--skin-text);
+  min-height: 100%;
+}

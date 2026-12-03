@@ -54,3 +54,7 @@ tools/deploy_*.py
 tools/deploy_to_nas.py
 # 通用的无密码、固定镜像版本部署器需要随仓库维护。
 !tools/deploy_release.py
+
+# Vue 3 前端依赖与构建产物
+frontend/node_modules/
+src/webui_static/dist/

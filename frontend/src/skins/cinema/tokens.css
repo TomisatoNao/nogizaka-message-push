@@ -1,0 +1,12 @@
+/* Skin C: 暗黑影院展厅风 (Immersive Cinema Gallery) */
+html[data-skin="cinema"] {
+  --skin-bg: #050507;
+  --skin-surface: #111218;
+  --skin-surface-2: #191b24;
+  --skin-border: rgba(255, 255, 255, 0.10);
+  --skin-text: #f5f5f7;
+  --skin-muted: #9398ac;
+  --skin-accent: #e879f9;
+  --skin-radius: 14px;
+  --skin-radius-sm: 10px;
+}
