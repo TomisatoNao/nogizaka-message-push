@@ -21,6 +21,8 @@ describe("SkinPlugin registry & store", () => {
     for (const skin of SKIN_LIST) {
       expect(typeof skin.slots.ArchiveShell).toBe("function");
       expect(typeof skin.slots.AdminShell).toBe("function");
+      expect(typeof skin.slots.ArchiveBody).toBe("function");
+      expect(typeof skin.slots.AdminBody).toBe("function");
       expect(getSkinPlugin(skin.id).id).toBe(skin.id);
     }
   });
