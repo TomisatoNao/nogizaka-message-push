@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { X, Languages, Download, Sparkles, Trash2 } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
@@ -11,18 +11,63 @@ const furiganaHtml = ref<string>("");
 const cardStatus = ref<string>("");
 const cardBusy = ref(false);
 const translateBusy = ref(false);
+const showRawOriginal = ref(false);
 
-function sanitizeRubyHtml(raw: string): string {
-  // Only allow safe <ruby>, <rt>, <rp>, <br>, <p> tags to prevent XSS.
-  const escaped = raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  return escaped.replace(
-    /&lt;(\/?)(ruby|rt|rp|br|p)&gt;/gi,
-    "<$1$2>",
-  );
+const ALLOWED_TAGS = new Set([
+  "EM", "SPAN", "BR", "P", "DIV", "B", "STRONG", "I", "U", "RUBY", "RT", "RP", "IMG", "A", "HR",
+]);
+
+function sanitizeBlogHtml(raw: string): string {
+  if (!raw) return "";
+  if (typeof DOMParser === "undefined") {
+    return raw.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  }
+  const hasHtml = /<(?:em|span|br|p|div|img|ruby|b|strong|a)\b/i.test(raw);
+  const input = hasHtml ? raw : raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const doc = new DOMParser().parseFromString(input, "text/html");
+
+  function cleanNode(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.textContent || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as Element;
+    const tag = el.tagName.toUpperCase();
+    const inner = Array.from(el.childNodes).map(cleanNode).join("");
+    if (!ALLOWED_TAGS.has(tag)) return inner;
+    if (tag === "BR" || tag === "HR") return `<${tag.toLowerCase()}>`;
+    if (tag === "IMG") {
+      const src = (el.getAttribute("src") || "").trim();
+      if (!/^(https?:\/\/|\/api\/)/i.test(src)) return "";
+      const safeSrc = src.replace(/"/g, "&quot;");
+      return `<img src="${safeSrc}" loading="lazy" class="my-3 max-w-full rounded border border-[var(--skin-border)]" />`;
+    }
+    if (tag === "A") {
+      const href = (el.getAttribute("href") || "").trim();
+      if (!/^https?:\/\//i.test(href)) return inner;
+      const safeHref = href.replace(/"/g, "&quot;");
+      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)]">${inner}</a>`;
+    }
+    return `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>`;
+  }
+
+  return Array.from(doc.body.childNodes).map(cleanNode).join("");
 }
+
+const renderedTranslationHtml = computed(() =>
+  sanitizeBlogHtml(archiveStore.activeBlog?.translated_content || ""),
+);
+
+const isBilingualTranslation = computed(() =>
+  /<em\b/i.test(archiveStore.activeBlog?.translated_content || ""),
+);
+
+const renderedOriginalHtml = computed(() =>
+  sanitizeBlogHtml(archiveStore.activeBlog?.content || archiveStore.activeBlog?.summary || ""),
+);
 
 watch(
   () => archiveStore.activeBlog,
@@ -31,6 +76,7 @@ watch(
     furiganaHtml.value = "";
     cardStatus.value = "";
     cardBusy.value = false;
+    showRawOriginal.value = false;
   },
 );
 
@@ -43,6 +89,7 @@ async function toggleFurigana() {
   }
   if (furiganaHtml.value) {
     furiganaOn.value = true;
+    showRawOriginal.value = true;
     return;
   }
   furiganaLoading.value = true;
@@ -52,8 +99,9 @@ async function toggleFurigana() {
       { method: "POST", body: { id: b.id } },
     );
     const raw = res.furigana_html || res.html || "";
-    furiganaHtml.value = raw ? sanitizeRubyHtml(raw) : "";
+    furiganaHtml.value = raw ? sanitizeBlogHtml(raw) : "";
     furiganaOn.value = Boolean(furiganaHtml.value);
+    if (furiganaOn.value) showRawOriginal.value = true;
   } catch {
     furiganaOn.value = false;
   } finally {
@@ -171,7 +219,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             </div>
             <h3 class="text-xl font-semibold mt-1">{{ archiveStore.activeBlog.title }}</h3>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
             <button
               type="button"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] hover:opacity-85 transition"
@@ -229,24 +277,43 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
         <div v-if="archiveStore.blogDetailLoading" class="text-xs font-mono text-[var(--skin-muted)]">正在加载博客完整正文...</div>
 
-        <div v-if="archiveStore.activeBlog.translated_content" class="space-y-2">
-          <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">中文译文</div>
-          <p class="text-sm leading-7 whitespace-pre-line">{{ archiveStore.activeBlog.translated_content }}</p>
+        <!-- Bilingual / Translated HTML Content -->
+        <div v-if="renderedTranslationHtml" class="space-y-2">
+          <div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
+            <span>{{ isBilingualTranslation ? "双语精翻对照" : "中文译文" }}</span>
+            <button
+              v-if="isBilingualTranslation && (archiveStore.activeBlog.content || archiveStore.activeBlog.summary)"
+              type="button"
+              class="underline normal-case"
+              @click="showRawOriginal = !showRawOriginal"
+            >
+              {{ showRawOriginal ? "隐藏纯日文原文" : "展开纯日文原文" }}
+            </button>
+          </div>
+          <div class="blog-rich-body text-sm leading-7" v-html="renderedTranslationHtml"></div>
         </div>
 
-        <div v-if="archiveStore.activeBlog.content || archiveStore.activeBlog.summary" class="space-y-2 pt-2 border-t border-[var(--skin-border)]">
-          <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">原文</div>
+        <!-- Original Text (shown when no bilingual translation, or when toggled / furigana enabled) -->
+        <div
+          v-if="(archiveStore.activeBlog.content || archiveStore.activeBlog.summary) && (!isBilingualTranslation || showRawOriginal || furiganaOn)"
+          class="space-y-2 pt-2 border-t border-[var(--skin-border)]"
+        >
+          <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
+            {{ furiganaOn ? "日文原文（振假名注音）" : "日文原文" }}
+          </div>
           <div
             v-if="furiganaOn && furiganaHtml"
-            class="text-sm leading-8 text-[var(--skin-muted)]"
+            class="blog-rich-body text-sm leading-8 text-[var(--skin-muted)]"
             v-html="furiganaHtml"
           ></div>
-          <p v-else class="text-sm leading-7 whitespace-pre-line text-[var(--skin-muted)]">
-            {{ archiveStore.activeBlog.content || archiveStore.activeBlog.summary }}
-          </p>
+          <div
+            v-else
+            class="blog-rich-body text-sm leading-7 text-[var(--skin-muted)]"
+            v-html="renderedOriginalHtml"
+          ></div>
         </div>
 
-        <div v-if="archiveStore.activeBlog.images?.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div v-if="archiveStore.activeBlog.images?.length && !isBilingualTranslation" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <img
             v-for="(img, idx) in archiveStore.activeBlog.images"
             :key="img"
@@ -262,3 +329,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.blog-rich-body :deep(em) {
+  font-style: normal;
+  color: var(--skin-muted);
+  display: inline;
+}
+.blog-rich-body :deep(span) {
+  color: var(--skin-text);
+}
+</style>

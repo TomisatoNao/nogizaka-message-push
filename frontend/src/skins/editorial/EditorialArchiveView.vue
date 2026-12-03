@@ -168,10 +168,10 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
       :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-5 space-y-5' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6'"
     >
       <figure
-        v-for="(p, idx) in store.gallery"
+        v-for="(p, idx) in store.filteredGallery"
         :key="p.url + idx"
         class="space-y-2 cursor-zoom-in break-inside-avoid"
-        @click="store.openLightbox(store.gallery, idx)"
+        @click="store.openLightbox(store.filteredGallery, idx)"
       >
         <img
           :src="p.thumb || p.url"
@@ -185,12 +185,15 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
           <span>{{ String(idx + 1).padStart(2, "0") }}</span>
         </figcaption>
       </figure>
-      <div v-if="!store.gallery.length" class="col-span-full py-10 text-xs text-[var(--skin-muted)]">暂无画廊图片。</div>
+      <div v-if="!store.filteredGallery.length" class="col-span-full py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
     </div>
 
     <!-- LETTERS -->
     <div v-else class="space-y-4">
-      <div class="flex justify-end">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs text-[var(--skin-muted)] font-mono">
+          当前成员：{{ store.selectedMember || store.members[0]?.name || "未选择" }}（{{ store.letters.length }} 封来信）
+        </span>
         <button
           type="button"
           class="px-3 py-1.5 text-xs border border-[var(--skin-border)] hover:opacity-80 disabled:opacity-50"
@@ -201,20 +204,31 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
         </button>
       </div>
       <div class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
-        <div v-for="l in store.letters" :key="l.id" class="py-4 flex items-center justify-between gap-4">
-          <div>
-            <div class="text-base" style="font-family: var(--skin-serif);">{{ l.title || l.member || "粉丝信件" }}</div>
-            <div class="text-xs text-[var(--skin-muted)] font-mono mt-0.5">{{ l.published_at || "" }}</div>
+        <div v-for="l in store.letters" :key="l.id" class="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div class="space-y-1.5 min-w-0 flex-1">
+            <div class="flex items-center gap-2 text-xs text-[var(--skin-muted)] font-mono">
+              <span class="font-semibold text-[var(--skin-text)]">{{ l.member || store.selectedMember || "粉丝信件" }}</span>
+              <span v-if="l.published_at">{{ l.published_at }}</span>
+            </div>
+            <p v-if="l.text" class="text-sm leading-relaxed whitespace-pre-line">{{ l.text }}</p>
+            <img
+              v-if="l.thumbnail_url || l.url"
+              :src="l.thumbnail_url || l.url"
+              :alt="l.member || '信笺图片'"
+              loading="lazy"
+              class="mt-2 max-h-56 object-contain border border-[var(--skin-border)] cursor-zoom-in"
+              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+            />
           </div>
-          <div class="flex items-center gap-3 text-xs">
+          <div class="flex items-center gap-3 text-xs shrink-0">
             <button type="button" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★ 已收藏" : "☆ 收藏" }}</button>
             <button
               v-if="l.url || l.images?.[0]"
               type="button"
               class="underline"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
+              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             >
-              阅览信笺 →
+              查看大图 →
             </button>
           </div>
         </div>

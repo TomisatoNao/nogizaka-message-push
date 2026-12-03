@@ -65,6 +65,7 @@ export interface ArchiveGalleryItem {
   thumb_url?: string;
   member?: string;
   member_display?: string;
+  group?: string;
   source?: string;
   published_at?: string;
   caption?: string;
@@ -75,8 +76,10 @@ export interface ArchiveLetterItem {
   member?: string;
   published_at?: string;
   title?: string;
+  text?: string;
   images?: string[];
   url?: string;
+  thumbnail_url?: string;
   is_favorite?: boolean;
 }
 
@@ -199,10 +202,41 @@ function normalizePhoto(raw: Record<string, unknown>): ArchiveGalleryItem {
     id: raw.id as string | number | undefined,
     url,
     thumb: String(raw.thumb_url || raw.thumb || url),
-    member: String(raw.member_display || raw.member || ""),
+    member: String(raw.member_name || raw.member_display || raw.member || raw.author || ""),
+    group: String(raw.group_key || raw.group || ""),
     source: typeof raw.source === "string" ? raw.source : undefined,
     published_at: String(raw.published_at || raw.date || ""),
     caption: typeof raw.text === "string" ? raw.text : typeof raw.caption === "string" ? raw.caption : undefined,
+  };
+}
+
+function normalizeLetter(raw: Record<string, unknown>, fallbackMember = ""): ArchiveLetterItem {
+  const mediaUrl = typeof raw.media_url === "string" && raw.media_url
+    ? raw.media_url
+    : typeof raw.file_url === "string" && raw.file_url
+      ? raw.file_url
+      : typeof raw.url === "string" && raw.url
+        ? raw.url
+        : undefined;
+  const thumb = typeof raw.thumbnail_url === "string" && raw.thumbnail_url ? raw.thumbnail_url : undefined;
+  const images = Array.isArray(raw.images)
+    ? raw.images.map(String).filter(Boolean)
+    : mediaUrl
+      ? [mediaUrl]
+      : thumb
+        ? [thumb]
+        : [];
+  const text = String(raw.text || raw.body || "").trim();
+  return {
+    id: (raw.id as string | number) ?? "",
+    member: String(raw.member_name || raw.member || fallbackMember || ""),
+    published_at: String(raw.created_at || raw.published_at || raw.updated_at || raw.date || ""),
+    title: String(raw.title || (text ? text.slice(0, 60) : "") || ""),
+    text,
+    url: mediaUrl || thumb,
+    thumbnail_url: thumb || mediaUrl,
+    images,
+    is_favorite: Boolean(raw.is_favorite),
   };
 }
 
@@ -320,8 +354,33 @@ export const useArchiveStore = defineStore("archive", () => {
       if (blogAuthor.value && (b.author || b.member || "") !== blogAuthor.value) {
         return false;
       }
+      if (blogDate.value && !(b.published_at || b.date || "").startsWith(blogDate.value)) {
+        return false;
+      }
       if (q) {
         const hay = `${b.title} ${b.author ?? b.member ?? ""} ${b.summary ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  });
+
+  const filteredGallery = computed(() => {
+    const q = searchQuery.value.trim().toLowerCase();
+    const memberGroupLookup = new Map<string, string>();
+    for (const m of members.value) {
+      if (m.group) {
+        memberGroupLookup.set(m.name, m.group);
+        if (m.display) memberGroupLookup.set(m.display, m.group);
+      }
+    }
+    return gallery.value.filter((p) => {
+      if (groupFilter.value !== "all") {
+        const g = p.group || (p.member ? memberGroupLookup.get(p.member) : "") || "";
+        if (!g || normalizeGroupKey(g) !== groupFilter.value) return false;
+      }
+      if (q) {
+        const hay = `${p.member ?? ""} ${p.caption ?? ""} ${p.published_at ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -684,9 +743,10 @@ export const useArchiveStore = defineStore("archive", () => {
         const url = member
           ? `/api/archive/letters?member=${encodeURIComponent(member)}`
           : "/api/archive/letters";
-        const data = await apiRequest<{ ok: boolean; letters?: ArchiveLetterItem[]; items?: ArchiveLetterItem[] }>(url);
+        const data = await apiRequest<{ ok: boolean; member?: string; letters?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
         if (ver !== reqVersion) return;
-        letters.value = data.letters ?? data.items ?? [];
+        const rawLetters = data.letters ?? data.items ?? [];
+        letters.value = rawLetters.map((r) => normalizeLetter(r, data.member || member));
         hasMore.value.letters = false;
       }
       selectedMessageIndex.value = 0;
@@ -899,6 +959,7 @@ export const useArchiveStore = defineStore("archive", () => {
     currentLightboxItem,
     filteredMessages,
     filteredBlogs,
+    filteredGallery,
     showToast,
     loadHome,
     runServerSearch,
