@@ -51,7 +51,7 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
           {{ t.label }}
         </button>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
+      <div v-if="store.section !== 'home'" class="flex flex-wrap items-center gap-3">
         <button
           v-for="g in groups"
           :key="g.id"
@@ -68,7 +68,7 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
           type="search"
           placeholder="检索词句或成员..."
           class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-36"
-          @keyup.enter="store.loadSection(store.section)"
+          @keyup.enter="store.section === 'messages' ? store.loadSection('messages') : undefined"
         />
       </div>
     </div>
@@ -145,18 +145,29 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
       <article
         v-for="b in store.filteredBlogs"
         :key="b.id"
-        class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-4 items-baseline cursor-pointer hover:opacity-80 transition"
+        class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center cursor-pointer hover:opacity-85 transition"
         @click="store.openBlogDetail(b)"
       >
-        <div class="sm:col-span-3 text-xs font-mono text-[var(--skin-muted)]">
-          {{ b.published_at || b.date || "" }} · {{ groupLabel(b.group) }}
+        <div class="sm:col-span-3 space-y-1 text-xs font-mono text-[var(--skin-muted)]">
+          <div>{{ b.published_at || b.date || "" }} · {{ groupLabel(b.group) }}</div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span v-if="b.has_translation" class="px-1.5 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">已翻译</span>
+            <span v-if="b.image_count" class="px-1.5 py-0.5 border border-[var(--skin-border)]">{{ b.image_count }} 图</span>
+          </div>
         </div>
-        <div class="sm:col-span-6">
+        <div class="sm:col-span-6 min-w-0">
           <h3 class="text-lg" style="font-family: var(--skin-serif);">{{ b.title }}</h3>
           <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] mt-1 line-clamp-2">{{ b.summary }}</p>
         </div>
-        <div class="sm:col-span-3 sm:text-right text-xs text-[var(--skin-muted)]">
-          {{ b.author || b.member || "" }} →
+        <div class="sm:col-span-3 flex items-center sm:justify-end gap-3">
+          <img
+            v-if="b.cover"
+            :src="b.cover"
+            :alt="b.title"
+            loading="lazy"
+            class="w-14 h-14 object-cover border border-[var(--skin-border)] shrink-0"
+          />
+          <span class="text-xs text-[var(--skin-muted)] shrink-0">{{ b.author || b.member || "" }} →</span>
         </div>
       </article>
       <div v-if="!store.filteredBlogs.length" class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配博客。</div>

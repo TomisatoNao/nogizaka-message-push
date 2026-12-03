@@ -55,6 +55,8 @@ export interface ArchiveBlogItem {
   translated_content?: string;
   translation?: string;
   cover?: string;
+  image_count?: number;
+  has_translation?: boolean;
   images?: string[];
 }
 
@@ -174,9 +176,11 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
       }
       return [];
     };
-    const localPaths = parseArr(raw.image_paths_json).map((p) =>
-      p.startsWith("/api/") || p.startsWith("http") ? p : `/api/archive/blog_media/${p.replace(/^\/+/, "")}`,
-    );
+    const localPaths = parseArr(raw.image_paths_json).map((p) => {
+      if (p.startsWith("/api/") || p.startsWith("http")) return p;
+      const clean = p.replace(/^\/+/, "");
+      return `/api/archive/blog_media/${clean.split("/").map(encodeURIComponent).join("/")}`;
+    });
     images = localPaths.length ? localPaths : parseArr(raw.images_json);
   }
   return {
@@ -192,6 +196,8 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
     content: String(raw.body_text || raw.content || ""),
     translated_content: String(raw.translation || raw.translated_content || ""),
     cover: typeof raw.cover === "string" ? raw.cover : undefined,
+    image_count: typeof raw.image_count === "number" ? raw.image_count : images.length,
+    has_translation: Boolean(raw.has_translation || raw.translation || raw.translated_content),
     images,
   };
 }
@@ -620,13 +626,18 @@ export const useArchiveStore = defineStore("archive", () => {
       }
 
       if (!messages.value.length && members.value.length) {
-        const first = members.value[0].name;
-        const mRes = await apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[] }>(
-          `/api/archive/messages?member=${encodeURIComponent(first)}&page=1&per_page=25`,
-        ).catch(() => null);
-        if (ver === reqVersion && mRes?.messages?.length) {
-          messages.value = mRes.messages.map((r) => normalizeMessage(r, mRes.member || first, mRes.group || ""));
+        const firstWithMsgs = members.value.find((m) => (m.count ?? 0) > 0);
+        if (firstWithMsgs) {
+          const mRes = await apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[] }>(
+            `/api/archive/messages?member=${encodeURIComponent(firstWithMsgs.name)}&page=1&per_page=25`,
+          ).catch(() => null);
+          if (ver === reqVersion && mRes?.messages?.length) {
+            messages.value = mRes.messages.map((r) => normalizeMessage(r, mRes.member || firstWithMsgs.name, mRes.group || ""));
+          }
         }
+      }
+      if (ver === reqVersion && !messages.value.length) {
+        hasMore.value.messages = false;
       }
     } catch (err) {
       if (ver !== reqVersion) return;
@@ -677,7 +688,7 @@ export const useArchiveStore = defineStore("archive", () => {
   function buildGalleryUrl(page: number): string {
     const params = new URLSearchParams({
       page: String(page),
-      per_page: "36",
+      per_page: "24",
       source: gallerySource.value,
       order: galleryOrder.value,
     });
@@ -731,7 +742,8 @@ export const useArchiveStore = defineStore("archive", () => {
         blogs.value = items;
         hasMore.value.blogs = more;
       } else if (target === "gallery") {
-        await loadGalleryMeta();
+        // Non-blocking metadata load so page 1 photos render immediately!
+        void loadGalleryMeta();
         const data = await apiRequest<{ ok: boolean; photos?: Record<string, unknown>[]; items?: Record<string, unknown>[]; has_more?: boolean }>(
           buildGalleryUrl(1),
         );

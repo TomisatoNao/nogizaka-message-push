@@ -125,11 +125,24 @@ async function jumpToMember(name: string) {
           v-for="(p, idx) in store.gallery.slice(0, 6)"
           :key="p.url + idx"
           type="button"
-          class="overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] aspect-[3/4] cursor-zoom-in"
+          class="group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] aspect-[3/4] cursor-zoom-in text-left"
           style="border-radius: var(--skin-radius-sm);"
           @click="store.openLightbox(store.gallery, idx)"
         >
-          <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full h-full object-cover" />
+          <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
+          <span
+            v-if="p.member"
+            class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/65 text-white backdrop-blur-sm"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            {{ p.member }}
+          </span>
+          <span
+            v-if="p.caption"
+            class="absolute inset-x-0 bottom-0 px-2 py-1.5 text-[10px] text-white bg-gradient-to-t from-black/80 via-black/40 to-transparent truncate"
+          >
+            {{ p.caption }}
+          </span>
         </button>
       </div>
     </section>

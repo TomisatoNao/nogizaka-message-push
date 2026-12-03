@@ -22,8 +22,8 @@ function sanitizeBlogHtml(raw: string): string {
   if (typeof DOMParser === "undefined") {
     return raw.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
   }
-  const hasHtml = /<(?:em|span|br|p|div|img|ruby|b|strong|a)\b/i.test(raw);
-  const input = hasHtml ? raw : raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const hasBlockOrBr = /<(?:br|p|div)\b/i.test(raw);
+  const input = hasBlockOrBr ? raw : raw.replace(/\r?\n/g, "<br>");
   const doc = new DOMParser().parseFromString(input, "text/html");
 
   function cleanNode(node: Node): string {
@@ -57,17 +57,38 @@ function sanitizeBlogHtml(raw: string): string {
   return Array.from(doc.body.childNodes).map(cleanNode).join("");
 }
 
-const renderedTranslationHtml = computed(() =>
-  sanitizeBlogHtml(archiveStore.activeBlog?.translated_content || ""),
-);
+function injectInlineBlogImages(raw: string, images: string[]): string {
+  if (!raw || !images.length) return raw;
+  return raw.replace(/【图片(\d+)】/g, (_match, numStr: string) => {
+    const idx = Number(numStr) - 1;
+    const url = images[idx];
+    if (!url) return "";
+    return `<img src="${url}" />`;
+  });
+}
+
+const renderedTranslationHtml = computed(() => {
+  const b = archiveStore.activeBlog;
+  if (!b?.translated_content) return "";
+  return sanitizeBlogHtml(injectInlineBlogImages(b.translated_content, b.images ?? []));
+});
 
 const isBilingualTranslation = computed(() =>
   /<em\b/i.test(archiveStore.activeBlog?.translated_content || ""),
 );
 
-const renderedOriginalHtml = computed(() =>
-  sanitizeBlogHtml(archiveStore.activeBlog?.content || archiveStore.activeBlog?.summary || ""),
-);
+const renderedOriginalHtml = computed(() => {
+  const b = archiveStore.activeBlog;
+  const raw = b?.content || b?.summary || "";
+  if (!raw) return "";
+  return sanitizeBlogHtml(injectInlineBlogImages(raw, b?.images ?? []));
+});
+
+const hasInlineImagesInBody = computed(() => {
+  const b = archiveStore.activeBlog;
+  const combined = `${b?.translated_content || ""} ${b?.content || ""}`;
+  return /<img\b|【图片\d+】/i.test(combined);
+});
 
 watch(
   () => archiveStore.activeBlog,
@@ -313,7 +334,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           ></div>
         </div>
 
-        <div v-if="archiveStore.activeBlog.images?.length && !isBilingualTranslation" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div v-if="archiveStore.activeBlog.images?.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <img
             v-for="(img, idx) in archiveStore.activeBlog.images"
             :key="img"
