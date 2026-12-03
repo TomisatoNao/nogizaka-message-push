@@ -196,14 +196,17 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       :class="store.galleryLayout === 'masonry' ? 'columns-3 sm:columns-5 lg:columns-6 gap-2 space-y-2' : 'grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2'"
     >
       <button
-        v-for="(p, idx) in store.gallery"
+        v-for="(p, idx) in store.filteredGallery"
         :key="p.url + idx"
         type="button"
         class="group relative overflow-hidden rounded border border-[var(--skin-border)] w-full break-inside-avoid"
         :class="store.galleryLayout === 'grid' ? 'aspect-square' : ''"
-        @click="store.openLightbox(store.gallery, idx)"
+        @click="store.openLightbox(store.filteredGallery, idx)"
       >
         <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full h-full object-cover" />
+        <span v-if="p.member" class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] text-white font-mono">
+          {{ p.member }}
+        </span>
       </button>
     </div>
 
@@ -215,12 +218,15 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         </button>
       </div>
       <div class="border border-[var(--skin-border)] rounded divide-y divide-[var(--skin-border)]">
-        <div v-for="l in store.letters" :key="l.id" class="px-3 py-2 flex items-center justify-between gap-2">
-          <span class="font-medium">{{ l.title || l.member || "Letter" }}</span>
-          <div class="flex items-center gap-3 font-mono text-[var(--skin-muted)]">
-            <button type="button" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
-            <span>{{ l.published_at || "" }}</span>
+        <div v-for="l in store.letters" :key="l.id" class="px-3 py-2.5 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium">{{ l.member || store.selectedMember || "Letter" }}</span>
+            <div class="flex items-center gap-3 font-mono text-[var(--skin-muted)]">
+              <button type="button" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+              <span>{{ l.published_at || "" }}</span>
+            </div>
           </div>
+          <p v-if="l.text" class="text-[11px] text-[var(--skin-muted)] whitespace-pre-line">{{ l.text }}</p>
         </div>
       </div>
     </div>

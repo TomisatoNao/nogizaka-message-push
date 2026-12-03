@@ -131,13 +131,16 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
       :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-3 space-y-3' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3'"
     >
       <button
-        v-for="(p, idx) in store.gallery"
+        v-for="(p, idx) in store.filteredGallery"
         :key="p.url + idx"
         type="button"
-        class="rounded-xl overflow-hidden border border-white/10 hover:border-fuchsia-400/60 transition w-full break-inside-avoid"
-        @click="store.openLightbox(store.gallery, idx)"
+        class="relative rounded-xl overflow-hidden border border-white/10 hover:border-fuchsia-400/60 transition w-full break-inside-avoid"
+        @click="store.openLightbox(store.filteredGallery, idx)"
       >
         <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full object-cover" :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''" />
+        <span v-if="p.member" class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10px] text-white">
+          {{ p.member }}
+        </span>
       </button>
     </div>
 
@@ -152,23 +155,34 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
         <div
           v-for="l in store.letters"
           :key="l.id"
-          class="rounded-xl p-4 bg-[#12131a] border border-white/10 flex items-center justify-between"
+          class="rounded-xl p-4 bg-[#12131a] border border-white/10 space-y-2"
         >
-          <div>
-            <div class="text-sm font-semibold text-white">{{ l.title || l.member }}</div>
-            <div class="text-xs font-mono text-zinc-500">{{ l.published_at || "" }}</div>
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm font-semibold text-white">{{ l.member || store.selectedMember || "粉丝信件" }}</div>
+              <div class="text-xs font-mono text-zinc-500">{{ l.published_at || "" }}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" class="text-xs text-amber-400" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+              <button
+                v-if="l.url || l.images?.[0]"
+                type="button"
+                class="px-3 py-1 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
+                @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+              >
+                展映
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" class="text-xs text-amber-400" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
-            <button
-              v-if="l.url || l.images?.[0]"
-              type="button"
-              class="px-3 py-1 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
-            >
-              展映
-            </button>
-          </div>
+          <p v-if="l.text" class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">{{ l.text }}</p>
+          <img
+            v-if="l.thumbnail_url || l.url"
+            :src="l.thumbnail_url || l.url"
+            :alt="l.member || '信笺'"
+            loading="lazy"
+            class="max-h-48 rounded-lg object-contain cursor-zoom-in"
+            @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+          />
         </div>
       </div>
     </div>

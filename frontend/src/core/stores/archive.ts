@@ -92,6 +92,9 @@ export interface ArchiveHomePayload {
     total_blogs?: number;
     total_media?: number;
     member_count?: number;
+    first_date?: string;
+    last_date?: string;
+    last_updated?: string;
     today_stats?: { messages?: number; blogs?: number; total?: number };
     week_stats?: { this_week?: number; messages_week?: number; blogs_week?: number };
   };
@@ -267,8 +270,11 @@ export const useArchiveStore = defineStore("archive", () => {
   const blogAuthor = ref<string>("");
   const blogAuthors = ref<string[]>([]);
   const blogDate = ref<string>("");
+  const blogCalYear = ref<number>(new Date().getFullYear());
+  const blogCalMonth = ref<number>(new Date().getMonth() + 1);
   const blogCalendarDays = ref<Record<string, number>>({});
   const blogGroupCounts = ref<Record<string, number>>({});
+  const blogTotalCount = ref<number>(0);
 
   // Gallery filters
   const gallerySource = ref<GallerySource>("all");
@@ -463,6 +469,16 @@ export const useArchiveStore = defineStore("archive", () => {
     await loadSection("messages");
   }
 
+  async function loadBlogCalendar(year = blogCalYear.value, month = blogCalMonth.value): Promise<void> {
+    blogCalYear.value = year;
+    blogCalMonth.value = month;
+    const calGroup = groupFilter.value === "all" ? "nogizaka" : groupFilter.value;
+    const calRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
+      `/api/archive/blog_calendar?group=${encodeURIComponent(calGroup)}&year=${year}&month=${month}`,
+    ).catch(() => ({ ok: false, days: {} }));
+    blogCalendarDays.value = calRes.days ?? {};
+  }
+
   async function loadBlogAuthors(): Promise<void> {
     const groupsToFetch = groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
     const [authorResults, groupRes] = await Promise.all([
@@ -492,14 +508,7 @@ export const useArchiveStore = defineStore("archive", () => {
       if (k) gCounts[k] = Number(g.count || 0);
     }
     blogGroupCounts.value = gCounts;
-
-    // Fetch current month blog calendar for active group
-    const now = new Date();
-    const calGroup = groupFilter.value === "all" ? "nogizaka" : groupFilter.value;
-    const calRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
-      `/api/archive/blog_calendar?group=${encodeURIComponent(calGroup)}&year=${now.getFullYear()}&month=${now.getMonth() + 1}`,
-    ).catch(() => ({ ok: false, days: {} }));
-    blogCalendarDays.value = calRes.days ?? {};
+    void loadBlogCalendar(blogCalYear.value, blogCalMonth.value);
   }
 
   async function loadGalleryMeta(): Promise<void> {
@@ -513,28 +522,30 @@ export const useArchiveStore = defineStore("archive", () => {
     if (Array.isArray(yRes.years)) galleryYears.value = yRes.years;
   }
 
-  async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean }> {
+  async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean; total: number }> {
     const groupsToFetch: string[] =
       groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
     const authorParam = blogAuthor.value ? `&author=${encodeURIComponent(blogAuthor.value)}` : "";
     const qParam = searchQuery.value.trim() ? `&q=${encodeURIComponent(searchQuery.value.trim())}` : "";
     const results = await Promise.all(
       groupsToFetch.map((g) =>
-        apiRequest<{ ok: boolean; posts?: Record<string, unknown>[]; total_pages?: number }>(
+        apiRequest<{ ok: boolean; posts?: Record<string, unknown>[]; total?: number; total_pages?: number }>(
           `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=15${authorParam}${qParam}`,
-        ).catch(() => ({ ok: false, posts: [], total_pages: 1 })),
+        ).catch(() => ({ ok: false, posts: [], total: 0, total_pages: 1 })),
       ),
     );
     const merged: ArchiveBlogItem[] = [];
     let anyMore = false;
+    let totalSum = 0;
     for (const r of results) {
       if (Array.isArray(r.posts)) {
         for (const p of r.posts) merged.push(normalizeBlog(p));
       }
+      totalSum += Number(r.total ?? 0);
       if ((r.total_pages ?? 1) > page) anyMore = true;
     }
     merged.sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
-    return { items: merged, hasMore: anyMore };
+    return { items: merged, hasMore: anyMore, total: totalSum };
   }
 
   async function loadHome(userScope = "anon"): Promise<void> {
@@ -736,10 +747,11 @@ export const useArchiveStore = defineStore("archive", () => {
           await loadHome();
         }
       } else if (target === "blogs") {
-        await loadBlogAuthors();
-        const { items, hasMore: more } = await fetchBlogsForFilter(1);
+        void loadBlogAuthors();
+        const { items, hasMore: more, total } = await fetchBlogsForFilter(1);
         if (ver !== reqVersion) return;
         blogs.value = items;
+        blogTotalCount.value = total || items.length;
         hasMore.value.blogs = more;
       } else if (target === "gallery") {
         // Non-blocking metadata load so page 1 photos render immediately!
@@ -936,8 +948,12 @@ export const useArchiveStore = defineStore("archive", () => {
     blogAuthor,
     blogAuthors,
     blogDate,
+    blogCalYear,
+    blogCalMonth,
     blogCalendarDays,
     blogGroupCounts,
+    blogTotalCount,
+    loadBlogCalendar,
     gallerySource,
     galleryOrder,
     galleryLayout,

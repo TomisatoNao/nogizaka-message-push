@@ -7,6 +7,7 @@ import MessageMediaBlock from "@/components/shared/MessageMediaBlock.vue";
 import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
 import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
 import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
+import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
 import {
   groupLabel,
   useArchiveStore,
@@ -77,7 +78,8 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
     <BlogFilterBar v-else-if="store.section === 'blogs'" />
     <GalleryFilterBar v-else-if="store.section === 'gallery'" />
 
-    <div v-if="store.loading" class="py-12 text-center text-xs text-[var(--skin-muted)] font-mono tracking-widest">
+    <GallerySkeleton v-if="store.loading && store.section === 'gallery'" :count="8" />
+    <div v-else-if="store.loading" class="py-12 text-center text-xs text-[var(--skin-muted)] font-mono tracking-widest">
       LOADING ARCHIVE EDITION...
     </div>
     <div v-else-if="store.error" class="py-8 text-xs text-red-600 border-y border-red-400/40">

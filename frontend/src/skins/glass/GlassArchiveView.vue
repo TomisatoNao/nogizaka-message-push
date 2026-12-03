@@ -154,13 +154,16 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
       <article
         v-for="b in store.filteredBlogs"
         :key="b.id"
-        class="rounded-[24px] p-5 border border-[var(--skin-border)] shadow-lg cursor-pointer space-y-2"
+        class="rounded-[24px] p-5 border border-[var(--skin-border)] shadow-lg cursor-pointer flex items-center justify-between gap-4"
         style="background: var(--skin-surface); backdrop-filter: blur(22px);"
         @click="store.openBlogDetail(b)"
       >
-        <div class="text-xs text-[var(--skin-muted)]">{{ groupLabel(b.group) }} · {{ b.author || b.member }} · {{ b.published_at || b.date }}</div>
-        <h3 class="text-base font-semibold">{{ b.title }}</h3>
-        <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] line-clamp-2">{{ b.summary }}</p>
+        <div class="min-w-0 space-y-1.5">
+          <div class="text-xs text-[var(--skin-muted)]">{{ groupLabel(b.group) }} · {{ b.author || b.member }} · {{ b.published_at || b.date }}</div>
+          <h3 class="text-base font-semibold truncate">{{ b.title }}</h3>
+          <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] line-clamp-2">{{ b.summary }}</p>
+        </div>
+        <img v-if="b.cover" :src="b.cover" :alt="b.title" loading="lazy" class="w-16 h-16 rounded-2xl object-cover shrink-0 border border-[var(--skin-border)]" />
       </article>
     </div>
 
@@ -170,13 +173,16 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
       :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-4 space-y-4' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4'"
     >
       <div
-        v-for="(p, idx) in store.gallery"
+        v-for="(p, idx) in store.filteredGallery"
         :key="p.url + idx"
-        class="rounded-[22px] overflow-hidden border border-[var(--skin-border)] shadow-md cursor-zoom-in break-inside-avoid"
+        class="group relative rounded-[22px] overflow-hidden border border-[var(--skin-border)] shadow-md cursor-zoom-in break-inside-avoid"
         style="background: var(--skin-surface);"
-        @click="store.openLightbox(store.gallery, idx)"
+        @click="store.openLightbox(store.filteredGallery, idx)"
       >
         <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full object-cover" :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''" />
+        <span v-if="p.member" class="absolute bottom-2 left-2 px-2 py-0.5 rounded-full text-[10px] bg-black/60 text-white backdrop-blur-sm">
+          {{ p.member }}
+        </span>
       </div>
     </div>
 
@@ -191,25 +197,36 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
         <div
           v-for="l in store.letters"
           :key="l.id"
-          class="rounded-[22px] p-4 border border-[var(--skin-border)] shadow flex items-center justify-between gap-2"
+          class="rounded-[22px] p-4 border border-[var(--skin-border)] shadow space-y-2"
           style="background: var(--skin-surface);"
         >
-          <div>
-            <div class="text-sm font-semibold">{{ l.title || l.member }}</div>
-            <div class="text-xs text-[var(--skin-muted)]">{{ l.published_at || "" }}</div>
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-sm font-semibold">{{ l.member || store.selectedMember || "粉丝信件" }}</div>
+              <div class="text-xs text-[var(--skin-muted)]">{{ l.published_at || "" }}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" class="text-xs" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
+              <button
+                v-if="l.url || l.images?.[0]"
+                type="button"
+                class="px-3 py-1 rounded-full text-xs text-white"
+                style="background: var(--skin-accent);"
+                @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+              >
+                打开
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" class="text-xs" @click="store.toggleLetterFavorite(l)">{{ l.is_favorite ? "★" : "☆" }}</button>
-            <button
-              v-if="l.url || l.images?.[0]"
-              type="button"
-              class="px-3 py-1.5 rounded-full text-xs text-white"
-              style="background: var(--skin-accent);"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member })), 0)"
-            >
-              打开
-            </button>
-          </div>
+          <p v-if="l.text" class="text-xs leading-relaxed whitespace-pre-line">{{ l.text }}</p>
+          <img
+            v-if="l.thumbnail_url || l.url"
+            :src="l.thumbnail_url || l.url"
+            :alt="l.member || '信笺'"
+            loading="lazy"
+            class="max-h-48 rounded-xl object-contain cursor-zoom-in"
+            @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+          />
         </div>
       </div>
     </div>

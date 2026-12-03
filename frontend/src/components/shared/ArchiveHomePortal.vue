@@ -16,8 +16,21 @@ const summary = computed(() => {
     todayMsgs: s?.today_stats?.messages ?? 0,
     todayBlogs: s?.today_stats?.blogs ?? 0,
     weekTotal: s?.week_stats?.this_week ?? 0,
+    dateSpan: s?.first_date && s?.last_date ? `${s.first_date} — ${s.last_date}` : "",
+    lastUpdated: s?.last_updated || "",
   };
 });
+
+const GROUP_CHANNELS: Array<{ id: "nogizaka" | "sakurazaka" | "hinatazaka"; name: string; desc: string }> = [
+  { id: "nogizaka", name: "乃木坂46 频道", desc: "官方博客与成员消息归档直达" },
+  { id: "sakurazaka", name: "櫻坂46 频道", desc: "官方博客与成员消息归档直达" },
+  { id: "hinatazaka", name: "日向坂46 频道", desc: "官方博客与成员消息归档直达" },
+];
+
+async function openGroupChannel(groupId: "nogizaka" | "sakurazaka" | "hinatazaka") {
+  store.groupFilter = groupId;
+  await store.loadSection("blogs");
+}
 
 async function jumpToMember(name: string) {
   store.selectedMember = name;
@@ -78,13 +91,44 @@ async function jumpToMember(name: string) {
         style="border-radius: var(--skin-radius);"
       >
         <div class="flex items-center justify-between text-xs text-[var(--skin-muted)]">
-          <span>归档成员</span>
+          <span>{{ summary.dateSpan ? "归档年谱" : "归档成员" }}</span>
           <Users class="w-4 h-4" />
         </div>
-        <div class="text-2xl font-bold font-mono mt-2">{{ summary.members }}</div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-1">点击下方成员直达时间线</div>
+        <div class="text-xl sm:text-2xl font-bold font-mono mt-2 truncate">
+          {{ summary.dateSpan || summary.members }}
+        </div>
+        <div class="text-[11px] text-[var(--skin-muted)] mt-1 truncate">
+          {{ summary.lastUpdated ? `最近更新 ${summary.lastUpdated}` : `${summary.members} 位归档成员` }}
+        </div>
       </div>
     </div>
+
+    <!-- Three-Group Official Channels -->
+    <section class="space-y-2.5">
+      <div class="flex items-center justify-between text-xs">
+        <h3 class="font-semibold">三坂归档板块专区</h3>
+        <span class="text-[11px] text-[var(--skin-muted)]">三坂专属官方频道快捷直达</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          v-for="ch in GROUP_CHANNELS"
+          :key="ch.id"
+          type="button"
+          class="text-left p-3.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-3"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="openGroupChannel(ch.id)"
+        >
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 text-sm font-semibold">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
+              <span class="truncate">{{ ch.name }}</span>
+            </div>
+            <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 truncate">{{ ch.desc }}</div>
+          </div>
+          <span class="text-xs text-[var(--skin-muted)] shrink-0">进入 →</span>
+        </button>
+      </div>
+    </section>
 
     <!-- Member Quick Entry Grid -->
     <section v-if="store.members.length" class="space-y-2.5">
