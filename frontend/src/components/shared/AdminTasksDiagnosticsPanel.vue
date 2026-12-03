@@ -35,6 +35,32 @@ const routeDiagnostics = ref<Record<string, unknown> | null>(null);
 // Member Delivery Intents
 const deliveryIntents = ref<Array<Record<string, unknown>>>([]);
 
+// Archive Integrity Self-Check (Phase R2)
+const integrityData = ref<Record<string, unknown> | null>(null);
+const integrityBusy = ref(false);
+
+async function loadIntegrity() {
+  try {
+    const res = await apiRequest<Record<string, unknown>>("/api/archive/integrity");
+    integrityData.value = res;
+  } catch {
+    integrityData.value = null;
+  }
+}
+
+async function startIntegrityCheck() {
+  integrityBusy.value = true;
+  try {
+    await apiRequest("/api/archive/integrity/check", { method: "POST", body: {} });
+    store.showToast("已启动归档完整性自检任务");
+    await Promise.all([loadIntegrity(), loadTasks()]);
+  } catch (err) {
+    taskMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    integrityBusy.value = false;
+  }
+}
+
 async function loadTasks() {
   try {
     const res = await apiRequest<{ ok: boolean; tasks?: ArchiveTask[] }>("/api/archive/tasks?limit=20");
@@ -172,6 +198,7 @@ onMounted(() => {
   loadTasks();
   loadDiagnostics();
   loadDeliveryIntents();
+  loadIntegrity();
 });
 </script>
 
@@ -345,6 +372,28 @@ onMounted(() => {
             当前无待恢复的成员投递意图（所有路由健康）
           </div>
         </div>
+      </div>
+      <!-- Archive Integrity Self-Check Panel -->
+      <div
+        class="lg:col-span-2 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold">归档完整性只读自检（<code>/api/archive/integrity</code>）</h3>
+          <div class="flex gap-1.5">
+            <button type="button" class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" @click="loadIntegrity">刷新</button>
+            <button
+              type="button"
+              class="px-3 py-1 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="integrityBusy"
+              @click="startIntegrityCheck"
+            >
+              {{ integrityBusy ? "自检中..." : "立即启动完整性自检" }}
+            </button>
+          </div>
+        </div>
+        <pre class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] max-h-48 overflow-y-auto font-mono text-[11px] whitespace-pre-wrap break-all">{{ integrityData ? JSON.stringify(integrityData, null, 2) : "暂无自检记录" }}</pre>
       </div>
     </div>
   </div>

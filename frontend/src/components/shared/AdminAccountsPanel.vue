@@ -265,9 +265,69 @@ async function clearIgCookie() {
   }
 }
 
+// Member Social Binding Editor (Phase R2: monitor[i].social)
+const editingSocialIdx = ref<number | null>(null);
+const socialDraft = ref({ x: "", instagram: "", tiktok: "", live: "" });
+
+function openMemberSocial(idx: number) {
+  const item = monitorList.value[idx];
+  if (!item || typeof item === "string") return;
+  const soc = (item.social as Record<string, unknown>) ?? {};
+  socialDraft.value = {
+    x: String(soc.x || ""),
+    instagram: String(soc.instagram || ""),
+    tiktok: String(soc.tiktok || ""),
+    live: String(soc.live || ""),
+  };
+  editingSocialIdx.value = idx;
+}
+
+function saveMemberSocial() {
+  if (editingSocialIdx.value === null || !Array.isArray(store.config?.monitor)) return;
+  const item = store.config.monitor[editingSocialIdx.value];
+  if (!item || typeof item !== "object") return;
+  const nextSocial: Record<string, string> = {};
+  if (socialDraft.value.x.trim()) nextSocial.x = socialDraft.value.x.trim();
+  if (socialDraft.value.instagram.trim()) nextSocial.instagram = socialDraft.value.instagram.trim();
+  if (socialDraft.value.tiktok.trim()) nextSocial.tiktok = socialDraft.value.tiktok.trim();
+  if (socialDraft.value.live.trim()) nextSocial.live = socialDraft.value.live.trim();
+  (item as Record<string, unknown>).social = nextSocial;
+  editingSocialIdx.value = null;
+  store.showToast("成员社媒绑定已更新到草稿（点击底部保存生效）");
+}
+
+// Social Subscriptions Sync (Phase R2: /api/subscriptions & /sync)
+const subscriptions = ref<Array<Record<string, unknown>>>([]);
+const subSyncBusy = ref(false);
+const subSyncMsg = ref("");
+
+async function loadSubscriptions() {
+  try {
+    const res = await apiRequest<{ ok: boolean; subscriptions?: Array<Record<string, unknown>> }>("/api/subscriptions");
+    subscriptions.value = Array.isArray(res.subscriptions) ? res.subscriptions : [];
+  } catch {
+    subscriptions.value = [];
+  }
+}
+
+async function syncSubscriptions() {
+  subSyncBusy.value = true;
+  subSyncMsg.value = "";
+  try {
+    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/subscriptions/sync", { method: "POST", body: {} });
+    subSyncMsg.value = res.message || "订阅状态同步完成";
+    await loadSubscriptions();
+  } catch (err) {
+    subSyncMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    subSyncBusy.value = false;
+  }
+}
+
 onMounted(() => {
   checkIgSession(false);
   loadMembersCatalog();
+  loadSubscriptions();
 });
 </script>
 
@@ -409,9 +469,34 @@ onMounted(() => {
           style="border-radius: var(--skin-radius-sm);"
         >
           <span>{{ memberEntryName(m) }}</span>
+          <button
+            v-if="typeof m === 'object'"
+            type="button"
+            class="text-[10px] text-[var(--skin-accent)] hover:underline"
+            @click="openMemberSocial(idx)"
+          >
+            社媒
+          </button>
           <button type="button" class="text-rose-500 hover:opacity-80" @click="removeMonitorMember(idx)">×</button>
         </span>
         <span v-if="!monitorList.length" class="text-[var(--skin-muted)]">暂无监控成员</span>
+      </div>
+
+      <!-- Inline Member Social Binding Editor -->
+      <div v-if="editingSocialIdx !== null" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
+        <div class="flex items-center justify-between font-medium">
+          <span>编辑成员社媒账号绑定（{{ memberEntryName(monitorList[editingSocialIdx]) }}）</span>
+          <button type="button" class="text-[var(--skin-muted)]" @click="editingSocialIdx = null">关闭</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <input v-model="socialDraft.x" type="text" placeholder="X / Twitter 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.instagram" type="text" placeholder="Instagram 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.live" type="text" placeholder="SHOWROOM / 直播房间" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+        </div>
+        <button type="button" class="px-3 py-1 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" @click="saveMemberSocial">
+          应用社媒绑定到草稿
+        </button>
       </div>
 
       <div v-if="filteredCatalog.length" class="pt-2 border-t border-[var(--skin-border)] space-y-1.5">
@@ -525,6 +610,39 @@ onMounted(() => {
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Social Subscriptions Sync Panel (Phase R2) -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold">账号订阅状态同步（{{ subscriptions.length }}）</h3>
+        <div class="flex items-center gap-2">
+          <span v-if="subSyncMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ subSyncMsg }}</span>
+          <button
+            type="button"
+            class="px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="subSyncBusy"
+            @click="syncSubscriptions"
+          >
+            {{ subSyncBusy ? "同步中..." : "立即同步订阅" }}
+          </button>
+        </div>
+      </div>
+      <div v-if="subscriptions.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        <div
+          v-for="(s, idx) in subscriptions.slice(0, 18)"
+          :key="idx"
+          class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px] truncate"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          {{ s.member || s.name || s.account || JSON.stringify(s) }}
+        </div>
+      </div>
+      <div v-else class="text-[var(--skin-muted)]">暂无已同步的订阅记录</div>
     </div>
   </div>
 </template>

@@ -13,11 +13,13 @@ import AdminToolsPanel from "@/components/shared/AdminToolsPanel.vue";
 import AdminLogsSystemPanel from "@/components/shared/AdminLogsSystemPanel.vue";
 import AdminTasksDiagnosticsPanel from "@/components/shared/AdminTasksDiagnosticsPanel.vue";
 import AdminUsersPanel from "@/components/shared/AdminUsersPanel.vue";
+import AdminBotAdvancedPanel from "@/components/shared/AdminBotAdvancedPanel.vue";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
 
 type AdminTab =
   | "overview"
+  | "bots"
   | "accounts"
   | "schedule"
   | "tasks"
@@ -28,6 +30,7 @@ type AdminTab =
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: "overview", label: "运行总览与通道" },
+  { id: "bots", label: "Bot 高级设置" },
   { id: "accounts", label: "账号与监控" },
   { id: "schedule", label: "排班与 AI" },
   { id: "tasks", label: "任务与诊断" },
@@ -85,6 +88,7 @@ onMounted(async () => {
       </div>
 
       <ThemeManagerPanel v-if="activeTab === 'themes'" />
+      <AdminBotAdvancedPanel v-else-if="activeTab === 'bots'" />
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
       <AdminScheduleAiPanel v-else-if="activeTab === 'schedule'" />
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />

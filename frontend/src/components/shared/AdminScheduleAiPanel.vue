@@ -153,6 +153,17 @@ function deleteModel(idx: number) {
   list.splice(idx, 1);
 }
 
+// Phase R2: Blog Monitor Details & System Misc Settings
+const blogMonitorObj = computed(() => (store.config?.blog_monitor as Record<string, unknown>) ?? {});
+const dailySummaryObj = computed(() => (store.config?.daily_summary as Record<string, unknown>) ?? {});
+const archiveObj = computed(() => (store.config?.archive as Record<string, unknown>) ?? {});
+
+function setSectionField(section: string, key: string, val: unknown) {
+  if (!store.config) return;
+  const obj = ensureObj(store.config, section);
+  obj[key] = val;
+}
+
 // Proxy connectivity test
 const proxyTesting = ref(false);
 const proxyResult = ref<string>("");
@@ -408,6 +419,79 @@ async function testProxy() {
             <Plus class="w-3.5 h-3.5" />
             <span>添加</span>
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Platform Details (blog_monitor) & System Misc (daily_summary, archive, timeouts) -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <h3 class="text-sm font-semibold">官方博客监控细项（<code>blog_monitor</code>）</h3>
+        <div class="flex flex-wrap gap-4">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="blogMonitorObj.nogizaka !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('blog_monitor', 'nogizaka', ($event.target as HTMLInputElement).checked)" />
+            <span>乃木坂46</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="blogMonitorObj.sakurazaka !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('blog_monitor', 'sakurazaka', ($event.target as HTMLInputElement).checked)" />
+            <span>櫻坂46</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="blogMonitorObj.hinatazaka !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('blog_monitor', 'hinatazaka', ($event.target as HTMLInputElement).checked)" />
+            <span>日向坂46</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">博客日间间隔 (秒)</label>
+            <input type="number" :value="Number(blogMonitorObj.day_interval ?? 300)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setSectionField('blog_monitor', 'day_interval', Number(($event.target as HTMLInputElement).value))" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">博客夜间间隔 (秒)</label>
+            <input type="number" :value="Number(blogMonitorObj.night_interval ?? 900)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setSectionField('blog_monitor', 'night_interval', Number(($event.target as HTMLInputElement).value))" />
+          </div>
+        </div>
+      </div>
+
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <h3 class="text-sm font-semibold">系统杂项（每日汇总 / 归档 / 超时与冷却）</h3>
+        <div class="flex flex-wrap gap-4">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="Boolean(dailySummaryObj.enabled)" class="accent-[var(--skin-accent)]" @change="setSectionField('daily_summary', 'enabled', ($event.target as HTMLInputElement).checked)" />
+            <span>每日汇总 (daily_summary)</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="archiveObj.enabled !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('archive', 'enabled', ($event.target as HTMLInputElement).checked)" />
+            <span>本地归档 (archive.enabled)</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" :checked="archiveObj.media !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('archive', 'media', ($event.target as HTMLInputElement).checked)" />
+            <span>归档媒体 (archive.media)</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">汇总小时</label>
+            <input type="number" min="0" max="23" :value="Number(dailySummaryObj.hour ?? 23)" class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setSectionField('daily_summary', 'hour', Number(($event.target as HTMLInputElement).value))" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">告警冷却 (秒)</label>
+            <input type="number" :value="getNumField('alert_cooldown', 1800)" class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNumField('alert_cooldown', ($event.target as HTMLInputElement).value)" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">QQ 发信间隔</label>
+            <input type="number" step="0.1" :value="getNumField('qq_send_interval', 1.5)" class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNumField('qq_send_interval', ($event.target as HTMLInputElement).value)" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">翻译超时 (秒)</label>
+            <input type="number" :value="getNumField('translate_timeout', 60)" class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNumField('translate_timeout', ($event.target as HTMLInputElement).value)" />
+          </div>
         </div>
       </div>
     </div>
