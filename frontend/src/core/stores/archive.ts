@@ -351,7 +351,9 @@ export const useArchiveStore = defineStore("archive", () => {
   const searchModalOpen = ref(false);
   const serverSearchQuery = ref("");
   const serverSearchMember = ref("");
+  const serverSearchScope = ref<"all" | "messages" | "blogs">("all");
   const serverSearchResults = ref<ArchiveMessageItem[]>([]);
+  const serverSearchBlogResults = ref<ArchiveBlogItem[]>([]);
   const serverSearching = ref(false);
   const error = ref<string | null>(null);
 
@@ -727,35 +729,80 @@ export const useArchiveStore = defineStore("archive", () => {
     }
   }
 
-  async function runServerSearch(q?: string, member?: string): Promise<void> {
+  async function runServerSearch(
+    q?: string,
+    member?: string,
+    scope?: "all" | "messages" | "blogs",
+  ): Promise<void> {
     const query = (q ?? serverSearchQuery.value).trim();
     const targetMember = member !== undefined ? member : serverSearchMember.value;
+    const targetScope = scope ?? serverSearchScope.value;
     serverSearchQuery.value = query;
     serverSearchMember.value = targetMember;
+    serverSearchScope.value = targetScope;
     if (!query) {
       serverSearchResults.value = [];
+      serverSearchBlogResults.value = [];
       return;
     }
     serverSearching.value = true;
     try {
-      const targetList = targetMember
-        ? [targetMember]
-        : members.value.slice(0, 8).map((m) => m.name);
-      const responses = await Promise.all(
-        targetList.map((mName) =>
-          apiRequest<{ ok: boolean; messages?: Record<string, unknown>[]; results?: Record<string, unknown>[] }>(
-            `/api/archive/search?member=${encodeURIComponent(mName)}&q=${encodeURIComponent(query)}&per_page=25`,
-          )
-            .then((res) => {
-              const raw = res.messages ?? res.results ?? [];
-              return raw.map((r) => normalizeMessage(r, mName, ""));
-            })
-            .catch(() => [] as ArchiveMessageItem[]),
-        ),
-      );
-      const merged = responses.flat();
-      merged.sort((a, b) => (b.published_at || "").localeCompare(a.published_at || ""));
-      serverSearchResults.value = merged;
+      const wantMsgs = targetScope === "all" || targetScope === "messages";
+      const wantBlogs = targetScope === "all" || targetScope === "blogs";
+
+      const msgTask = wantMsgs
+        ? (async () => {
+            const targetList = targetMember
+              ? [targetMember]
+              : members.value.map((m) => m.name);
+            const merged: ArchiveMessageItem[] = [];
+            const batchSize = 6;
+            for (let i = 0; i < targetList.length; i += batchSize) {
+              const batch = targetList.slice(i, i + batchSize);
+              const responses = await Promise.all(
+                batch.map((mName) =>
+                  apiRequest<{ ok: boolean; messages?: Record<string, unknown>[]; results?: Record<string, unknown>[] }>(
+                    `/api/archive/search?member=${encodeURIComponent(mName)}&q=${encodeURIComponent(query)}&per_page=25`,
+                  )
+                    .then((res) => {
+                      const raw = res.messages ?? res.results ?? [];
+                      return raw.map((r) => normalizeMessage(r, mName, ""));
+                    })
+                    .catch(() => [] as ArchiveMessageItem[]),
+                ),
+              );
+              merged.push(...responses.flat());
+            }
+            merged.sort((a, b) => (b.published_at || "").localeCompare(a.published_at || ""));
+            return merged;
+          })()
+        : Promise.resolve([] as ArchiveMessageItem[]);
+
+      const blogTask = wantBlogs
+        ? (async () => {
+            const memberDisplay = targetMember
+              ? members.value.find((m) => m.name === targetMember)?.display || targetMember
+              : "";
+            const authorParam = memberDisplay ? `&author=${encodeURIComponent(memberDisplay)}` : "";
+            const groups = ["nogizaka", "sakurazaka", "hinatazaka"];
+            const results = await Promise.all(
+              groups.map((g) =>
+                apiRequest<{ ok: boolean; posts?: Record<string, unknown>[] }>(
+                  `/api/archive/blogs?group=${encodeURIComponent(g)}&page=1&per_page=15&q=${encodeURIComponent(query)}${authorParam}`,
+                )
+                  .then((r) => (Array.isArray(r.posts) ? r.posts.map((p) => normalizeBlog(p)) : []))
+                  .catch(() => [] as ArchiveBlogItem[]),
+              ),
+            );
+            const merged = results.flat();
+            merged.sort((a, b) => (b.published_at || b.date || "").localeCompare(a.published_at || a.date || ""));
+            return merged;
+          })()
+        : Promise.resolve([] as ArchiveBlogItem[]);
+
+      const [msgHits, blogHits] = await Promise.all([msgTask, blogTask]);
+      serverSearchResults.value = msgHits;
+      serverSearchBlogResults.value = blogHits;
     } finally {
       serverSearching.value = false;
     }
@@ -1067,7 +1114,9 @@ export const useArchiveStore = defineStore("archive", () => {
     searchModalOpen,
     serverSearchQuery,
     serverSearchMember,
+    serverSearchScope,
     serverSearchResults,
+    serverSearchBlogResults,
     serverSearching,
     pages,
     hasMore,
