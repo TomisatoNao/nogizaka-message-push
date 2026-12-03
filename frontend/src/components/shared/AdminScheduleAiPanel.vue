@@ -41,18 +41,18 @@ const monitorFlags = computed(() => {
   const cfg = store.config ?? {};
   const msgMon = (cfg.message_monitor as Record<string, unknown>) ?? {};
   const blogMon = (cfg.blog_monitor as Record<string, unknown>) ?? {};
-  const social = (cfg.social as Record<string, unknown>) ?? {};
-  const x = (social.x as Record<string, unknown>) ?? {};
-  const ig = (social.instagram as Record<string, unknown>) ?? {};
-  const tt = (social.tiktok as Record<string, unknown>) ?? {};
-  const live = (social.live as Record<string, unknown>) ?? {};
+  const platforms = (cfg.platforms as Record<string, Record<string, unknown>>) ?? {};
+  const x = platforms.x ?? {};
+  const ig = platforms.instagram ?? {};
+  const tt = platforms.tiktok ?? {};
+  const live = platforms.tiktok_live ?? {};
   return [
     { id: "message", label: "Message 消息抓取", desc: `日间 ${formatInterval(cfg.day_interval, "60")}s`, val: msgMon.enabled !== false },
     { id: "blog", label: "官方博客抓取", desc: `日间 ${formatInterval(blogMon.day_interval, "60-120")}s`, val: blogMon.enabled !== false },
-    { id: "x", label: "X / Twitter 监控", desc: `间隔 ${formatInterval(x.day_interval ?? x.interval, "60")}s`, val: Boolean(x.enabled) },
-    { id: "instagram", label: "Instagram 监控", desc: "动态与限时动态", val: Boolean(ig.enabled) },
-    { id: "tiktok", label: "TikTok 短视频", desc: `间隔 ${formatInterval(tt.interval, "120")}s`, val: Boolean(tt.enabled) },
-    { id: "live", label: "TikTok Live 直播", desc: "直播探测与提醒", val: Boolean(live.enabled) },
+    { id: "x", label: "X / Twitter 监控", desc: `日间 ${formatInterval(x.interval_seconds, "60")}s · ${(Array.isArray(x.accounts) ? x.accounts.length : 0)} 账号`, val: Boolean(x.enabled) },
+    { id: "instagram", label: "Instagram 监控", desc: `日间 ${formatInterval(ig.interval_range_seconds ?? ig.interval_seconds, "1800-3600")}s · ${(Array.isArray(ig.accounts) ? ig.accounts.length : 0)} 账号`, val: Boolean(ig.enabled) },
+    { id: "tiktok", label: "TikTok 短视频", desc: `间隔 ${formatInterval(tt.interval_seconds, "120")}s · ${(Array.isArray(tt.accounts) ? tt.accounts.length : 0)} 账号`, val: Boolean(tt.enabled) },
+    { id: "tiktok_live", label: "TikTok Live 直播", desc: `间隔 ${formatInterval(live.interval_seconds, "8")}s · ${(Array.isArray(live.accounts) ? live.accounts.length : 0)} 账号`, val: Boolean(live.enabled) },
   ];
 });
 
@@ -65,10 +65,51 @@ function toggleMonitorFlag(id: string) {
     const obj = ensureObj(store.config, "blog_monitor");
     obj.enabled = obj.enabled === false;
   } else {
-    const social = ensureObj(store.config, "social");
-    const sub = ensureObj(social, id);
+    const platforms = ensureObj(store.config, "platforms");
+    const sub = ensureObj(platforms, id);
     sub.enabled = !Boolean(sub.enabled);
   }
+}
+
+// Per-platform social monitor fine-grained editor (V1 parity: platforms.x / instagram / tiktok / tiktok_live)
+type SocialPlatformKey = "x" | "instagram" | "tiktok" | "tiktok_live";
+const activeSocialTab = ref<SocialPlatformKey>("x");
+const SOCIAL_TABS: Array<{ id: SocialPlatformKey; label: string }> = [
+  { id: "x", label: "X / Twitter" },
+  { id: "instagram", label: "Instagram" },
+  { id: "tiktok", label: "TikTok" },
+  { id: "tiktok_live", label: "TikTok Live" },
+];
+
+const activePlatformObj = computed<Record<string, unknown>>(() => {
+  const platforms = (store.config?.platforms as Record<string, Record<string, unknown>>) ?? {};
+  return platforms[activeSocialTab.value] ?? {};
+});
+
+function setPlatformField(platform: SocialPlatformKey, key: string, val: unknown) {
+  if (!store.config) return;
+  const platforms = ensureObj(store.config, "platforms");
+  const sub = ensureObj(platforms, platform);
+  sub[key] = val;
+}
+
+function setPlatformIntervalRange(platform: SocialPlatformKey, key: string, raw: string) {
+  const parsed = parseIntervalInput(raw);
+  if (parsed === null) return;
+  const arr = Array.isArray(parsed) ? parsed : [parsed, parsed];
+  setPlatformField(platform, key, arr);
+}
+
+function formatPlatformAccounts(obj: Record<string, unknown>): string {
+  return Array.isArray(obj.accounts) ? (obj.accounts as unknown[]).map(String).join("\n") : "";
+}
+
+function setPlatformAccounts(platform: SocialPlatformKey, raw: string) {
+  const list = raw
+    .split(/\r?\n/)
+    .map((s) => s.trim().replace(/^@/, ""))
+    .filter(Boolean);
+  setPlatformField(platform, "accounts", list);
 }
 
 function setIntervalField(target: "root" | "blog_monitor", key: string, raw: string) {
@@ -602,6 +643,144 @@ async function testProxy() {
             <label class="block text-[11px] text-[var(--skin-muted)] mb-1">翻译超时 (秒)</label>
             <input type="number" :value="getNumField('translate_timeout', 60)" class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNumField('translate_timeout', ($event.target as HTMLInputElement).value)" />
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Per-Platform Social Monitor Fine-Grained Config (V1 Parity: platforms.*) -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold">社媒平台精细配置（X / Instagram / TikTok / Live）</h3>
+        <div class="flex flex-wrap gap-1">
+          <button
+            v-for="tab in SOCIAL_TABS"
+            :key="tab.id"
+            type="button"
+            class="px-2.5 py-1 border text-[11px] transition"
+            style="border-radius: var(--skin-radius-sm);"
+            :class="activeSocialTab === tab.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
+            @click="activeSocialTab = tab.id"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+        <div class="lg:col-span-6 space-y-3">
+          <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
+            <input
+              type="checkbox"
+              class="accent-[var(--skin-accent)]"
+              :checked="Boolean(activePlatformObj.enabled)"
+              @change="setPlatformField(activeSocialTab, 'enabled', ($event.target as HTMLInputElement).checked)"
+            />
+            <span>启用 {{ SOCIAL_TABS.find((t) => t.id === activeSocialTab)?.label }} 监控</span>
+          </label>
+
+          <!-- X / Twitter Settings -->
+          <div v-if="activeSocialTab === 'x'" class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间轮询间隔 (秒)</label>
+              <input
+                type="number"
+                min="10"
+                :value="Number(activePlatformObj.interval_seconds ?? 60)"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setPlatformField('x', 'interval_seconds', Number(($event.target as HTMLInputElement).value) || 60)"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间轮询间隔 (秒)</label>
+              <input
+                type="number"
+                min="30"
+                :value="Number(activePlatformObj.night_interval_seconds ?? 300)"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setPlatformField('x', 'night_interval_seconds', Number(($event.target as HTMLInputElement).value) || 300)"
+              />
+            </div>
+          </div>
+
+          <!-- Instagram Settings -->
+          <div v-else-if="activeSocialTab === 'instagram'" class="space-y-2.5">
+            <div class="flex flex-wrap gap-4">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  class="accent-[var(--skin-accent)]"
+                  :checked="activePlatformObj.include_feed !== false"
+                  @change="setPlatformField('instagram', 'include_feed', ($event.target as HTMLInputElement).checked)"
+                />
+                <span>抓取动态帖子 (Feed)</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  class="accent-[var(--skin-accent)]"
+                  :checked="activePlatformObj.include_stories !== false"
+                  @change="setPlatformField('instagram', 'include_stories', ($event.target as HTMLInputElement).checked)"
+                />
+                <span>抓取限时动态 (Stories)</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间随机区间 (秒，如 1800-3600)</label>
+                <input
+                  type="text"
+                  :value="formatInterval(activePlatformObj.interval_range_seconds ?? activePlatformObj.interval_seconds, '1800-3600')"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setPlatformIntervalRange('instagram', 'interval_range_seconds', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间随机区间 (秒，如 5400-10800)</label>
+                <input
+                  type="text"
+                  :value="formatInterval(activePlatformObj.night_interval_range_seconds ?? activePlatformObj.night_interval_seconds, '5400-10800')"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setPlatformIntervalRange('instagram', 'night_interval_range_seconds', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- TikTok / TikTok Live Settings -->
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">
+                {{ activeSocialTab === "tiktok_live" ? "直播探测间隔 (秒)" : "短视频轮询间隔 (秒)" }}
+              </label>
+              <input
+                type="number"
+                min="3"
+                :value="Number(activePlatformObj.interval_seconds ?? (activeSocialTab === 'tiktok_live' ? 8 : 120))"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setPlatformField(activeSocialTab, 'interval_seconds', Number(($event.target as HTMLInputElement).value) || 60)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 space-y-1.5">
+          <label class="block text-[11px] text-[var(--skin-muted)]">监控账号列表（每行一个用户名，不含 @）</label>
+          <textarea
+            rows="4"
+            :value="formatPlatformAccounts(activePlatformObj)"
+            placeholder="例如：nogizaka46_official"
+            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px]"
+            style="border-radius: var(--skin-radius-sm);"
+            @change="setPlatformAccounts(activeSocialTab, ($event.target as HTMLTextAreaElement).value)"
+          ></textarea>
         </div>
       </div>
     </div>

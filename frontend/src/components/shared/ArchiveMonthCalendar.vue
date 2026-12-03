@@ -1,11 +1,34 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Calendar, Star, Tag, X, ArrowUpDown } from "lucide-vue-next";
 import ArchiveCalendarGrid from "@/components/shared/ArchiveCalendarGrid.vue";
 import { useArchiveStore } from "@/core/stores/archive";
 
 const store = useArchiveStore();
 const calendarOpen = ref(false);
+const calWrapEl = ref<HTMLElement | null>(null);
+
+function onDocClick(e: MouseEvent) {
+  if (calendarOpen.value && calWrapEl.value && !calWrapEl.value.contains(e.target as Node)) {
+    calendarOpen.value = false;
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape" && calendarOpen.value) {
+    calendarOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocClick);
+  document.removeEventListener("keydown", onKeydown);
+});
 
 const TYPE_OPTIONS: Array<{ id: "" | "text" | "picture" | "voice" | "video"; label: string }> = [
   { id: "", label: "全部" },
@@ -58,7 +81,7 @@ async function handleMonthChange(payload: { year: number; month: number }) {
 </script>
 
 <template>
-  <div class="relative flex flex-wrap items-center justify-between gap-2 text-xs">
+  <div ref="calWrapEl" class="relative flex flex-wrap items-center justify-between gap-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
       <!-- Month Picker -->
       <select

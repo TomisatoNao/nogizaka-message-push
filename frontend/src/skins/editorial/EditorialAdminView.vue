@@ -61,6 +61,24 @@ const recentErrorLogs = computed(() =>
 
 const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
 
+const igMonitorStatus = computed(() => {
+  const platforms = (store.config?.platforms as Record<string, Record<string, unknown>>) ?? {};
+  const enabled = Boolean(platforms.instagram?.enabled);
+  if (!enabled) return { text: "未启用", cls: "text-[var(--skin-muted)]" };
+  return store.statusSnapshot?.instagram_monitor?.running
+    ? { text: "运行中", cls: "text-emerald-500" }
+    : { text: "空闲 / 等待中", cls: "text-[var(--skin-muted)]" };
+});
+
+const xMonitorStatus = computed(() => {
+  const platforms = (store.config?.platforms as Record<string, Record<string, unknown>>) ?? {};
+  const enabled = Boolean(platforms.x?.enabled);
+  if (!enabled) return { text: "未启用", cls: "text-[var(--skin-muted)]" };
+  return store.statusSnapshot?.x_monitor?.running
+    ? { text: "运行中", cls: "text-emerald-500" }
+    : { text: "空闲 / 等待中", cls: "text-[var(--skin-muted)]" };
+});
+
 async function loadExtraOverview() {
   const [diagRes, storRes] = await Promise.all([
     apiRequest<{ ok: boolean; diagnostics?: Array<Record<string, unknown>> }>("/api/route-diagnostics").catch(() => null),
@@ -173,11 +191,11 @@ onMounted(() => {
         <div class="grid grid-cols-2 gap-2.5">
           <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
             <div class="text-[11px] text-[var(--skin-muted)]">Instagram 监控</div>
-            <div class="font-medium mt-1">{{ store.statusSnapshot?.instagram_monitor?.running ? "运行中" : "空闲 / 未启用" }}</div>
+            <div class="font-medium mt-1" :class="igMonitorStatus.cls">{{ igMonitorStatus.text }}</div>
           </div>
           <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
             <div class="text-[11px] text-[var(--skin-muted)]">X / Twitter 监控</div>
-            <div class="font-medium mt-1">{{ store.statusSnapshot?.x_monitor?.running ? "运行中" : "空闲 / 未启用" }}</div>
+            <div class="font-medium mt-1" :class="xMonitorStatus.cls">{{ xMonitorStatus.text }}</div>
           </div>
           <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
             <div class="text-[11px] text-[var(--skin-muted)]">暂停补偿路由</div>

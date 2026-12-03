@@ -375,28 +375,96 @@ async function verifyAccount(name: string) {
   }
 }
 
-async function loadMembersCatalog() {
+// V1-Parity Add Monitor Member Modal (/api/members?account=...)
+interface FetchedAccountMember {
+  id: number | string;
+  name: string;
+  group: string;
+  account: string;
+  state?: string;
+  is_subscribed: boolean;
+  is_past_subscribed: boolean;
+}
+const memberPickerOpen = ref(false);
+const pickerAccount = ref("");
+const pickerLoading = ref(false);
+const pickerErr = ref("");
+const pickerSearch = ref("");
+const pickerFilter = ref<"all" | "subscribed" | "past">("all");
+const pickerMembers = ref<FetchedAccountMember[]>([]);
+
+async function fetchAccountMembers(account: string) {
+  if (!account) {
+    pickerMembers.value = [];
+    return;
+  }
+  pickerAccount.value = account;
+  pickerLoading.value = true;
+  pickerErr.value = "";
   try {
     const res = await apiRequest<{
       ok: boolean;
-      members?: Array<{ name?: string; member?: string; group?: string }> | Record<string, string[]>;
-    }>("/api/members");
-    const out: Array<{ name: string; group: string }> = [];
-    if (Array.isArray(res.members)) {
-      for (const m of res.members) {
-        if (m.name || m.member) out.push({ name: String(m.name || m.member), group: String(m.group || "nogizaka") });
+      members?: Array<Record<string, unknown>>;
+      errors?: string[];
+    }>(`/api/members?account=${encodeURIComponent(account)}`);
+    const raw = Array.isArray(res.members) ? res.members : [];
+    const accGroup = accountEntries.value.find((a) => a.name === account)?.group || "";
+    pickerMembers.value = raw.map((m) => {
+      const subObj = m.subscription as Record<string, unknown> | undefined;
+      const subState = String(m.sub_state || subObj?.state || "").toLowerCase();
+      const subEnd = String(m.sub_end || subObj?.end_at || "");
+      let isSub = Boolean(m.is_subscribed) || subState === "active";
+      if (!isSub && (subState === "cancelled" || subState === "canceled") && subEnd) {
+        const d = new Date(subEnd);
+        if (!Number.isNaN(d.getTime()) && Date.now() < d.getTime()) isSub = true;
       }
-    } else if (res.members && typeof res.members === "object") {
-      for (const [grp, arr] of Object.entries(res.members)) {
-        if (Array.isArray(arr)) {
-          arr.forEach((n) => out.push({ name: String(n), group: grp }));
-        }
-      }
-    }
-    availableMembers.value = out;
-  } catch {
-    availableMembers.value = [];
+      const isPast = !isSub && (Boolean(m.is_past_subscribed) || subState === "expired" || Boolean(subState));
+      return {
+        id: (m.id ?? m.member_id ?? "") as number | string,
+        name: String(m.name || m.member || "未知成员"),
+        group: String(m.group || accGroup),
+        account,
+        state: String(m.state || ""),
+        is_subscribed: isSub,
+        is_past_subscribed: isPast,
+      };
+    });
+  } catch (err) {
+    pickerErr.value = err instanceof Error ? err.message : "拉取成员目录失败";
+    pickerMembers.value = [];
+  } finally {
+    pickerLoading.value = false;
   }
+}
+
+function openMemberPicker() {
+  memberPickerOpen.value = true;
+  pickerSearch.value = "";
+  pickerFilter.value = "all";
+  const defaultAcc = pickerAccount.value || accountEntries.value[0]?.name || "";
+  if (defaultAcc) {
+    void fetchAccountMembers(defaultAcc);
+  }
+}
+
+const filteredPickerMembers = computed(() => {
+  const q = pickerSearch.value.trim().toLowerCase();
+  return pickerMembers.value.filter((m) => {
+    if (pickerFilter.value === "subscribed" && !m.is_subscribed) return false;
+    if (pickerFilter.value === "past" && !m.is_past_subscribed) return false;
+    if (q && !m.name.toLowerCase().includes(q) && !String(m.id).includes(q)) return false;
+    return true;
+  });
+});
+
+function isMemberMonitored(name: string, id?: number | string): boolean {
+  const norm = name.replace(/\s+/g, "");
+  return monitorList.value.some((item) => {
+    if (typeof item === "string") return item.replace(/\s+/g, "") === norm;
+    const itemName = String(item.name || item.member || "").replace(/\s+/g, "");
+    const itemId = item.id ?? item.member_id ?? item.m_id;
+    return itemName === norm || (id !== undefined && id !== "" && String(itemId ?? "") === String(id));
+  });
 }
 
 function memberEntryAccount(item: Record<string, unknown> | string): string {
@@ -631,29 +699,33 @@ const subscriptionsMap = ref<Record<string, Record<string, unknown>>>({});
 const subSyncBusy = ref(false);
 const subSyncMsg = ref("");
 
+function applySubscriptionsPayload(
+  raw: Array<Record<string, unknown>> | Record<string, Record<string, unknown>> | undefined,
+) {
+  if (Array.isArray(raw)) {
+    subscriptions.value = raw;
+    const map: Record<string, Record<string, unknown>> = {};
+    for (const s of raw) {
+      if (s.account_id && s.member_id != null) map[`${s.account_id}:${s.member_id}`] = s;
+    }
+    subscriptionsMap.value = map;
+  } else if (raw && typeof raw === "object") {
+    subscriptionsMap.value = raw;
+    subscriptions.value = Object.values(raw);
+  }
+}
+
 async function loadSubscriptions() {
   try {
     const res = await apiRequest<{
       ok: boolean;
       subscriptions?: Array<Record<string, unknown>> | Record<string, Record<string, unknown>>;
     }>("/api/subscriptions");
-    if (Array.isArray(res.subscriptions)) {
-      subscriptions.value = res.subscriptions;
-      const map: Record<string, Record<string, unknown>> = {};
-      for (const s of res.subscriptions) {
-        if (s.account_id && s.member_id != null) map[`${s.account_id}:${s.member_id}`] = s;
-      }
-      subscriptionsMap.value = map;
-    } else if (res.subscriptions && typeof res.subscriptions === "object") {
-      subscriptionsMap.value = res.subscriptions;
-      subscriptions.value = Object.values(res.subscriptions);
-    } else {
-      subscriptionsMap.value = {};
-      subscriptions.value = [];
+    if (res.subscriptions) {
+      applySubscriptionsPayload(res.subscriptions);
     }
   } catch {
-    subscriptionsMap.value = {};
-    subscriptions.value = [];
+    // Keep last known subscription snapshot instead of wiping badges to "未订阅" on transient failure.
   }
 }
 
@@ -661,9 +733,18 @@ async function syncSubscriptions() {
   subSyncBusy.value = true;
   subSyncMsg.value = "";
   try {
-    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/subscriptions/sync", { method: "POST", body: {} });
+    const res = await apiRequest<{
+      ok: boolean;
+      message?: string;
+      subscriptions?: Array<Record<string, unknown>> | Record<string, Record<string, unknown>>;
+    }>("/api/subscriptions/sync", { method: "POST", body: {} });
+    if (res.subscriptions) {
+      applySubscriptionsPayload(res.subscriptions);
+    } else {
+      await loadSubscriptions();
+    }
     subSyncMsg.value = res.message || "订阅状态同步完成";
-    await loadSubscriptions();
+    store.showToast(subSyncMsg.value);
   } catch (err) {
     subSyncMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -673,7 +754,6 @@ async function syncSubscriptions() {
 
 onMounted(() => {
   checkIgSession(false);
-  loadMembersCatalog();
   loadSubscriptions();
 });
 </script>
@@ -816,13 +896,15 @@ onMounted(() => {
           </button>
           <span v-if="subSyncMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ subSyncMsg }}</span>
         </div>
-        <input
-          v-model="memberFilter"
-          type="search"
-          placeholder="搜索三坂成员添加至监控..."
-          class="w-48 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-          style="border-radius: var(--skin-radius-sm);"
-        />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-3 py-1 text-white font-medium"
+          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+          @click="openMemberPicker"
+        >
+          <Plus class="w-3.5 h-3.5" />
+          <span>添加监控成员</span>
+        </button>
       </div>
 
       <div v-if="monitorList.length" class="overflow-x-auto">
@@ -1238,6 +1320,113 @@ onMounted(() => {
               @click="confirmRenameAccount"
             >
               {{ renameBusy ? "重命名中..." : "确认重命名" }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- V1-Parity Add Monitor Member Modal (by Account -> /api/members?account=...) -->
+    <Teleport to="body">
+      <div
+        v-if="memberPickerOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="memberPickerOpen = false"
+      >
+        <div
+          class="w-full max-w-2xl max-h-[82vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
+            <div class="text-sm font-semibold flex items-center gap-1.5">
+              <Users class="w-4 h-4 text-[var(--skin-accent)]" />
+              <span>从账号目录添加监控成员</span>
+            </div>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="memberPickerOpen = false">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-4 border-b border-[var(--skin-border)] space-y-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                :value="pickerAccount"
+                class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="fetchAccountMembers(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="acc in accountEntries" :key="acc.name" :value="acc.name">
+                  {{ acc.name }} ({{ acc.group }})
+                </option>
+              </select>
+              <input
+                v-model="pickerSearch"
+                type="search"
+                placeholder="搜索成员姓名或 ID..."
+                class="flex-1 min-w-[140px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                style="border-radius: var(--skin-radius-sm);"
+              />
+              <div class="flex gap-1">
+                <button
+                  v-for="tab in ([['all','全部'],['subscribed','当前订阅'],['past','曾订阅']] as const)"
+                  :key="tab[0]"
+                  type="button"
+                  class="px-2 py-1 border text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="pickerFilter === tab[0] ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
+                  @click="pickerFilter = tab[0]"
+                >
+                  {{ tab[1] }}
+                </button>
+              </div>
+            </div>
+            <div v-if="pickerErr" class="text-rose-500 font-mono text-[11px]">{{ pickerErr }}</div>
+          </div>
+
+          <div class="p-4 overflow-y-auto flex-1">
+            <div v-if="pickerLoading" class="py-10 text-center text-[var(--skin-muted)]">正在拉取账号成员目录与订阅状态...</div>
+            <div v-else-if="!filteredPickerMembers.length" class="py-10 text-center text-[var(--skin-muted)]">暂无匹配的成员</div>
+            <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                v-for="m in filteredPickerMembers"
+                :key="`${m.account}-${m.id}-${m.name}`"
+                class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <div class="min-w-0">
+                  <div class="font-medium truncate">{{ m.name }}</div>
+                  <div class="text-[10px] font-mono text-[var(--skin-muted)]">
+                    ID: {{ m.id }} ·
+                    <span :class="m.is_subscribed ? 'text-emerald-500' : m.is_past_subscribed ? 'text-amber-500' : ''">
+                      {{ m.is_subscribed ? "✓ 当前订阅" : m.is_past_subscribed ? "曾订阅(可离线归档)" : "未订阅" }}
+                    </span>
+                  </div>
+                </div>
+                <span v-if="isMemberMonitored(m.name, m.id)" class="text-[11px] text-emerald-500 shrink-0 font-medium">
+                  ✓ 已监控
+                </span>
+                <button
+                  v-else
+                  type="button"
+                  class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shrink-0"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @click="addMonitorMember({ id: m.id, name: m.name, group: m.group, account: m.account })"
+                >
+                  + 添加
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
+            <span class="text-[11px] text-[var(--skin-muted)]">添加后需点击底部「保存并热重载」生效</span>
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="memberPickerOpen = false"
+            >
+              完成
             </button>
           </div>
         </div>

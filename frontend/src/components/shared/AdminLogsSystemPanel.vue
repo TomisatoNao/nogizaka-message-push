@@ -132,19 +132,37 @@ async function fetchStorage(refresh = false) {
   }
 }
 
-async function cleanCategory(key: string) {
+const cleanTargetCat = ref<StorageCategory | null>(null);
+const cleaningKey = ref<string | null>(null);
+const storageFeedback = ref<string>("");
+
+function requestCleanCategory(cat: StorageCategory) {
+  cleanTargetCat.value = cat;
+}
+
+async function confirmCleanCategory() {
+  const cat = cleanTargetCat.value;
+  if (!cat) return;
+  cleanTargetCat.value = null;
+  cleaningKey.value = cat.key;
   sysBusy.value = true;
-  sysMsg.value = "";
+  storageFeedback.value = `正在清理「${cat.label}」...`;
   try {
     const res = await apiRequest<{ ok: boolean; msg?: string; message?: string; freed_formatted?: string }>(
       "/api/system/storage/clean",
-      { method: "POST", body: { category: key } },
+      { method: "POST", body: { category: cat.key } },
     );
-    sysMsg.value = `${res.message || res.msg || "清理完成"}${res.freed_formatted ? `（释放 ${res.freed_formatted}）` : ""}`;
+    const msg = `${res.message || res.msg || `已清理「${cat.label}」`}${res.freed_formatted ? `（释放 ${res.freed_formatted}）` : ""}`;
+    storageFeedback.value = msg;
+    sysMsg.value = msg;
+    store.showToast(msg);
     await fetchStorage(true);
   } catch (err) {
-    sysMsg.value = err instanceof Error ? err.message : String(err);
+    const errMsg = err instanceof Error ? err.message : String(err);
+    storageFeedback.value = `清理失败：${errMsg}`;
+    sysMsg.value = errMsg;
   } finally {
+    cleaningKey.value = null;
     sysBusy.value = false;
   }
 }
@@ -425,6 +443,10 @@ onBeforeUnmount(() => {
         <span>{{ storageError }}</span>
         <button type="button" class="underline shrink-0" @click="fetchStorage(false)">重试</button>
       </div>
+      <div v-if="storageFeedback" class="p-2.5 border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] flex items-center justify-between gap-2" style="border-radius: var(--skin-radius-sm);">
+        <span>{{ storageFeedback }}</span>
+        <button type="button" class="underline shrink-0" @click="storageFeedback = ''">关闭</button>
+      </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         <div
@@ -442,13 +464,13 @@ onBeforeUnmount(() => {
           <button
             v-if="cat.cleanable && !isProtectedStorageCategory(cat)"
             type="button"
-            class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] hover:text-rose-500 shrink-0"
+            class="inline-flex items-center gap-1 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-rose-500/50 hover:text-rose-500 transition shrink-0 disabled:opacity-50"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="sysBusy"
-            @click="cleanCategory(cat.key)"
+            @click="requestCleanCategory(cat)"
           >
             <Trash2 class="w-3 h-3" />
-            <span>清理</span>
+            <span>{{ cleaningKey === cat.key ? "清理中..." : "清理" }}</span>
           </button>
           <div v-else-if="isProtectedStorageCategory(cat)" class="flex items-center gap-1.5 shrink-0">
             <button
@@ -585,6 +607,53 @@ onBeforeUnmount(() => {
               @click="confirmGracefulRestart"
             >
               确认重启
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Storage Clean Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="cleanTargetCat"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="cleanTargetCat = null"
+      >
+        <div
+          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm flex items-center justify-between">
+            <span>确认清理缓存 · {{ cleanTargetCat.label }}</span>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="cleanTargetCat = null">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+          <div class="p-5 leading-relaxed space-y-2">
+            <p>
+              确认清理「<strong>{{ cleanTargetCat.label }}</strong>」下的全部缓存文件吗？
+            </p>
+            <p class="font-mono text-[11px] text-[var(--skin-muted)]">
+              当前占用：{{ cleanTargetCat.formatted || "0 B" }}<span v-if="cleanTargetCat.count !== undefined"> · 共 {{ cleanTargetCat.count }} 项</span>
+            </p>
+          </div>
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="cleanTargetCat = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium"
+              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
+              @click="confirmCleanCategory"
+            >
+              确认清理
             </button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Calendar, X } from "lucide-vue-next";
 import ArchiveCalendarGrid from "@/components/shared/ArchiveCalendarGrid.vue";
 import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
@@ -7,6 +7,29 @@ import { groupDotColor, useArchiveStore, type SakaGroupFilter } from "@/core/sto
 
 const store = useArchiveStore();
 const calOpen = ref(false);
+const calWrapEl = ref<HTMLElement | null>(null);
+
+function onDocClick(e: MouseEvent) {
+  if (calOpen.value && calWrapEl.value && !calWrapEl.value.contains(e.target as Node)) {
+    calOpen.value = false;
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape" && calOpen.value) {
+    calOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocClick);
+  document.removeEventListener("keydown", onKeydown);
+});
 
 const GROUP_PILLS: Array<{ id: SakaGroupFilter; label: string }> = [
   { id: "nogizaka", label: "乃木坂46" },
@@ -79,11 +102,11 @@ function selectBlogDay(day: string) {
         :options="blogAuthorOptions"
         all-label="全部作者"
         count-unit=" 篇"
-        @change="store.loadSection('blogs')"
+        @change="store.blogDate = ''; store.loadSection('blogs')"
       />
 
       <!-- Standard 7-col Blog Calendar Popover -->
-      <div class="relative inline-flex items-center gap-1">
+      <div ref="calWrapEl" class="relative inline-flex items-center gap-1">
         <button
           type="button"
           class="inline-flex items-center gap-1 px-2.5 py-1 border transition"

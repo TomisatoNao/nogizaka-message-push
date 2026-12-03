@@ -522,14 +522,38 @@ export const useArchiveStore = defineStore("archive", () => {
     await loadSection("messages");
   }
 
-  async function loadBlogCalendar(year = blogCalYear.value, month = blogCalMonth.value): Promise<void> {
+  async function loadBlogCalendar(year = blogCalYear.value, month = blogCalMonth.value, autoJumpLatest = false): Promise<void> {
     blogCalYear.value = year;
     blogCalMonth.value = month;
-    const calGroup = groupFilter.value === "all" ? "nogizaka" : groupFilter.value;
-    const calRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
-      `/api/archive/blog_calendar?group=${encodeURIComponent(calGroup)}&year=${year}&month=${month}`,
-    ).catch(() => ({ ok: false, days: {} }));
-    blogCalendarDays.value = calRes.days ?? {};
+    const groupsToFetch = groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
+    const authorParam = blogAuthor.value ? `&author=${encodeURIComponent(blogAuthor.value)}` : "";
+    const qParam = searchQuery.value.trim() ? `&q=${encodeURIComponent(searchQuery.value.trim())}` : "";
+    const results = await Promise.all(
+      groupsToFetch.map((g) =>
+        apiRequest<{ ok: boolean; days?: Record<string, number> }>(
+          `/api/archive/blog_calendar?group=${encodeURIComponent(g)}&year=${year}&month=${month}${authorParam}${qParam}`,
+        ).catch(() => ({ ok: false, days: {} as Record<string, number> })),
+      ),
+    );
+    const merged: Record<string, number> = {};
+    for (const r of results) {
+      for (const [dateStr, cnt] of Object.entries(r.days ?? {})) {
+        merged[dateStr] = (merged[dateStr] || 0) + Number(cnt || 0);
+      }
+    }
+    blogCalendarDays.value = merged;
+
+    if (autoJumpLatest) {
+      const ymPrefix = `${year}-${String(month).padStart(2, "0")}-`;
+      const hasInCurrentMonth = Object.keys(merged).some((d) => d.startsWith(ymPrefix));
+      if (!hasInCurrentMonth) {
+        const latestDate = Object.keys(merged).sort().pop();
+        if (latestDate && /^\d{4}-\d{2}-\d{2}$/.test(latestDate)) {
+          blogCalYear.value = Number(latestDate.slice(0, 4));
+          blogCalMonth.value = Number(latestDate.slice(5, 7));
+        }
+      }
+    }
   }
 
   async function loadBlogAuthors(): Promise<void> {
@@ -568,11 +592,12 @@ export const useArchiveStore = defineStore("archive", () => {
 
     const gCounts: Record<string, number> = {};
     for (const g of groupRes.groups ?? []) {
-      const k = String(g.group_key || g.group || "");
-      if (k) gCounts[k] = Number(g.count || 0);
+      const rec = g as Record<string, unknown>;
+      const k = String(rec.key || rec.group_key || rec.group || "");
+      if (k) gCounts[k] = Number(rec.total ?? rec.count ?? 0);
     }
     blogGroupCounts.value = gCounts;
-    void loadBlogCalendar(blogCalYear.value, blogCalMonth.value);
+    void loadBlogCalendar(blogCalYear.value, blogCalMonth.value, Boolean(blogAuthor.value));
   }
 
   async function loadGalleryMeta(): Promise<void> {
