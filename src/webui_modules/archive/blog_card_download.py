@@ -27,6 +27,7 @@ CARD_DIR = Path("data/cache/blog_cards/downloads")
 IMAGE_ROOT = Path("data/blog_images")
 TEMPLATE_VERSION = "download-v2"
 MODES = frozenset({"ja-zh", "ja-only", "zh-only"})
+STYLES = frozenset({"classic", "editorial", "editorial-dark"})
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_IMAGE_BYTES = 64 * 1024 * 1024
 MAX_IMAGE_PIXELS = 30_000_000
@@ -267,9 +268,11 @@ def _image_data(path: Path) -> str:
         raise CardExportError("博客图片文件损坏，无法生成完整卡片") from exc
 
 
-def prepare_card(post: dict, mode: str) -> tuple[dict, list[Path | str], str]:
+def prepare_card(post: dict, mode: str, style: str = "classic") -> tuple[dict, list[Path | str], str]:
     if mode not in MODES:
         raise CardExportError("不支持的卡片语言模式")
+    if style not in STYLES:
+        raise CardExportError("不支持的卡片视觉风格")
     for field in ("content_json", "body_html", "body_text"):
         if len(str(post.get(field) or "")) > MAX_CONTENT_CHARS:
             raise CardExportError("博客正文过长，无法完整生成单张图片")
@@ -313,6 +316,7 @@ def prepare_card(post: dict, mode: str) -> tuple[dict, list[Path | str], str]:
         "version": TEMPLATE_VERSION,
         "id": post.get("id"),
         "mode": actual_mode,
+        "style": style,
         "post": safe_post,
         "images": [
             ("url", source) if isinstance(source, str)
@@ -324,11 +328,13 @@ def prepare_card(post: dict, mode: str) -> tuple[dict, list[Path | str], str]:
     return safe_post, paths, f"{key}:{actual_mode}"
 
 
-async def _render(safe_post: dict, paths: list[Path], mode: str, destination: Path) -> None:
+async def _render(
+    safe_post: dict, paths: list[Path], mode: str, destination: Path, style: str = "classic",
+) -> None:
     from playwright.async_api import async_playwright
 
     image_data = [_image_data(path) for path in paths]
-    html = _generate_html(safe_post, image_data, mode=mode, export=True)
+    html = _generate_html(safe_post, image_data, mode=mode, export=True, style=style)
     destination.parent.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(
@@ -366,17 +372,22 @@ async def _render(safe_post: dict, paths: list[Path], mode: str, destination: Pa
 
 async def _render_with_remote_images(
     safe_post: dict, sources: list[Path | str], mode: str, destination: Path, temp_dir: Path,
+    style: str = "classic",
 ) -> None:
     group_key = str(safe_post.get("group_key") or "").lower()
     remote_urls = [source for source in sources if isinstance(source, str)]
     if not remote_urls:
-        await _render(safe_post, [source for source in sources if isinstance(source, Path)], mode, destination)
+        await _render(
+            safe_post, [source for source in sources if isinstance(source, Path)], mode, destination, style=style,
+        )
         return
 
     remote_paths = await _download_remote_images(remote_urls, temp_dir, group_key)
     path_iter = iter(remote_paths)
     resolved = [next(path_iter) if isinstance(source, str) else source for source in sources]
-    await _render(safe_post, [path for path in resolved if isinstance(path, Path)], mode, destination)
+    await _render(
+        safe_post, [path for path in resolved if isinstance(path, Path)], mode, destination, style=style,
+    )
 
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="blog-card-download")
@@ -421,8 +432,8 @@ def _clean_jobs(now: float) -> None:
                 _key_jobs.pop(job["key"], None)
 
 
-def submit(post: dict, mode: str, client_id: str) -> tuple[dict, int]:
-    safe_post, paths, fingerprint = prepare_card(post, mode)
+def submit(post: dict, mode: str, client_id: str, style: str = "classic") -> tuple[dict, int]:
+    safe_post, paths, fingerprint = prepare_card(post, mode, style=style)
     key, actual_mode = fingerprint.split(":", 1)
     destination = CARD_DIR / f"{key}.jpg"
     if destination.is_file() and destination.stat().st_size > 0:
@@ -448,18 +459,20 @@ def submit(post: dict, mode: str, client_id: str) -> tuple[dict, int]:
         job_id = uuid.uuid4().hex
         _jobs[job_id] = {"status": "queued", "key": key, "updated": now, "error": ""}
         _key_jobs[key] = job_id
-        _executor.submit(_run_job, job_id, safe_post, paths, actual_mode, destination)
+        _executor.submit(_run_job, job_id, safe_post, paths, actual_mode, destination, style)
     return {"ok": True, "status": "queued", "job_id": job_id}, 202
 
 
-def _run_job(job_id: str, post: dict, paths: list[Path | str], mode: str, destination: Path) -> None:
+def _run_job(
+    job_id: str, post: dict, paths: list[Path | str], mode: str, destination: Path, style: str = "classic",
+) -> None:
     with _lock:
         _jobs[job_id]["status"] = "rendering"
     try:
         CARD_DIR.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="blog-card-", dir=CARD_DIR) as temp_dir:
             asyncio.run(asyncio.wait_for(
-                _render_with_remote_images(post, paths, mode, destination, Path(temp_dir)),
+                _render_with_remote_images(post, paths, mode, destination, Path(temp_dir), style=style),
                 timeout=90,
             ))
         status, error = "ready", ""

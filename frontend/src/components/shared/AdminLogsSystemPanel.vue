@@ -164,6 +164,28 @@ async function hotReload() {
   }
 }
 
+const PROTECTED_STORAGE_KEYS = new Set([
+  "archive_media",
+  "message_media",
+  "messages",
+  "msg_media",
+  "blog_images",
+  "blog_media",
+  "blogs",
+  "databases",
+  "sqlite",
+  "db",
+]);
+
+function isProtectedStorageCategory(cat: StorageCategory): boolean {
+  const k = (cat.key || "").toLowerCase();
+  const l = (cat.label || "").toLowerCase();
+  if (PROTECTED_STORAGE_KEYS.has(k)) return true;
+  if (l.includes("message") && l.includes("媒体")) return true;
+  if (l.includes("博客原图") || l.includes("sqlite")) return true;
+  return false;
+}
+
 const restartConfirmOpen = ref(false);
 
 function gracefulRestart() {
@@ -276,7 +298,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <button
-            v-if="cat.cleanable"
+            v-if="cat.cleanable && !isProtectedStorageCategory(cat)"
             type="button"
             class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] hover:text-rose-500 shrink-0"
             style="border-radius: var(--skin-radius-sm);"
@@ -286,6 +308,12 @@ onBeforeUnmount(() => {
             <Trash2 class="w-3 h-3" />
             <span>清理</span>
           </button>
+          <span
+            v-else-if="isProtectedStorageCategory(cat)"
+            class="text-[10px] font-mono text-[var(--skin-muted)] shrink-0"
+          >
+            核心归档受保护
+          </span>
         </div>
         <div v-if="!storageCategories.length" class="text-[var(--skin-muted)] py-3">暂无存储分项数据</div>
       </div>

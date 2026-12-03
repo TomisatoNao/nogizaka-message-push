@@ -4,9 +4,11 @@ import { X, Languages, Download, Sparkles, Trash2 } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
 import { useAuthStore } from "@/core/stores/auth";
+import { useSkinStore } from "@/core/stores/skin";
 
 const archiveStore = useArchiveStore();
 const authStore = useAuthStore();
+const skinStore = useSkinStore();
 const furiganaOn = ref(false);
 const furiganaLoading = ref(false);
 const furiganaHtml = ref<string>("");
@@ -14,6 +16,7 @@ const furiganaTitleHtml = ref<string>("");
 const furiganaBlocks = ref<Array<{ type?: string; jp?: string; zh?: string; src?: string }>>([]);
 const cardStatus = ref<string>("");
 const cardBusy = ref(false);
+const cardStyle = ref<"auto" | "editorial" | "editorial-dark" | "classic">("auto");
 const translateBusy = ref(false);
 type BlogReadMode = "ja-zh" | "zh-ja" | "ja-only" | "zh-only";
 const readMode = ref<BlogReadMode>("ja-zh");
@@ -241,10 +244,22 @@ async function generateBlogCard() {
   if (!b || cardBusy.value) return;
   cardBusy.value = true;
   cardStatus.value = "正在生成博客长图...";
+  const resolvedStyle =
+    cardStyle.value === "auto"
+      ? skinStore.colorScheme === "dark"
+        ? "editorial-dark"
+        : "editorial"
+      : cardStyle.value;
+  const apiMode =
+    !b.translated_content || readMode.value === "ja-only"
+      ? "ja-only"
+      : readMode.value === "zh-only"
+        ? "zh-only"
+        : "ja-zh";
   try {
     const created = await apiRequest<{ ok: boolean; job_id?: string }>(
       "/api/archive/blogs/card",
-      { method: "POST", body: { id: b.id } },
+      { method: "POST", body: { id: b.id, mode: apiMode, style: resolvedStyle } },
     );
     const jobId = created.job_id;
     if (!jobId) {
@@ -437,9 +452,21 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               {{ m.label }}
             </button>
           </div>
-          <span class="text-[11px] text-[var(--skin-muted)]">
-            {{ isBilingualTranslation ? "支持双语对照与单语纯享切换" : "已翻译" }}
-          </span>
+          <div class="flex items-center gap-2 text-[11px] text-[var(--skin-muted)]">
+            <label class="inline-flex items-center gap-1.5">
+              <span>长图风格</span>
+              <select
+                v-model="cardStyle"
+                class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] text-[11px]"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <option value="auto">跟随主题（纸媒）</option>
+                <option value="editorial">纸媒浅色</option>
+                <option value="editorial-dark">纸媒深色</option>
+                <option value="classic">经典暗色渐变</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <!-- Mode: Japanese Original (or when no translation exists / Furigana active) -->

@@ -439,18 +439,7 @@ export const useArchiveStore = defineStore("archive", () => {
 
   const filteredGallery = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
-    const memberGroupLookup = new Map<string, string>();
-    for (const m of members.value) {
-      if (m.group) {
-        memberGroupLookup.set(m.name, m.group);
-        if (m.display) memberGroupLookup.set(m.display, m.group);
-      }
-    }
     return gallery.value.filter((p) => {
-      if (groupFilter.value !== "all") {
-        const g = p.group || (p.member ? memberGroupLookup.get(p.member) : "") || "";
-        if (!g || normalizeGroupKey(g) !== groupFilter.value) return false;
-      }
       if (q) {
         const hay = `${p.member ?? ""} ${p.caption ?? ""} ${p.published_at ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -692,9 +681,18 @@ export const useArchiveStore = defineStore("archive", () => {
         const blogFeed = feed
           .filter((item) => item.type === "blog")
           .map((item) => normalizeBlog(item));
-        if (blogFeed.length) blogs.value = blogFeed;
-      } else if (Array.isArray(homeRes.recent_messages) && homeRes.recent_messages.length) {
-        messages.value = homeRes.recent_messages;
+        if (Array.isArray(homeRes.recent_blogs) && homeRes.recent_blogs.length) {
+          blogs.value = (homeRes.recent_blogs as unknown as Record<string, unknown>[]).map((item) => normalizeBlog(item));
+        } else if (blogFeed.length) {
+          blogs.value = blogFeed;
+        }
+      } else {
+        if (Array.isArray(homeRes.recent_messages) && homeRes.recent_messages.length) {
+          messages.value = homeRes.recent_messages;
+        }
+        if (Array.isArray(homeRes.recent_blogs) && homeRes.recent_blogs.length) {
+          blogs.value = (homeRes.recent_blogs as unknown as Record<string, unknown>[]).map((item) => normalizeBlog(item));
+        }
       }
 
       if (pics.length) {

@@ -44,6 +44,18 @@ async function jumpToMember(name: string) {
   store.selectedMember = name;
   await store.loadSection("messages");
 }
+
+async function jumpToHomeMessage(msg: { member?: string }) {
+  const raw = (msg.member || "").trim();
+  if (raw) {
+    const norm = raw.replace(/\s+/g, "");
+    const hit = store.members.find(
+      (m) => m.name === raw || m.display === raw || m.name.replace(/\s+/g, "") === norm || (m.display || "").replace(/\s+/g, "") === norm,
+    );
+    if (hit) store.selectedMember = hit.name;
+  }
+  await store.loadSection("messages");
+}
 </script>
 
 <template>
@@ -209,13 +221,19 @@ async function jumpToMember(name: string) {
           </button>
         </div>
         <div class="divide-y divide-[var(--skin-border)]">
-          <div v-for="m in store.messages.slice(0, 5)" :key="m.id" class="py-2.5 space-y-1 text-xs">
+          <button
+            v-for="m in store.messages.slice(0, 5)"
+            :key="m.id"
+            type="button"
+            class="w-full text-left py-2.5 space-y-1 text-xs hover:opacity-80 transition cursor-pointer"
+            @click="jumpToHomeMessage(m)"
+          >
             <div class="flex items-center justify-between gap-2">
               <span class="font-semibold">{{ m.member }} <span class="font-normal text-[var(--skin-muted)]">{{ groupLabel(m.group) }}</span></span>
               <span class="font-mono text-[10px] text-[var(--skin-muted)]">{{ m.published_at || "" }}</span>
             </div>
             <p class="text-[var(--skin-muted)] line-clamp-2">{{ m.translated_text || m.translation || m.text || "(媒体消息)" }}</p>
-          </div>
+          </button>
           <div v-if="!store.messages.length" class="py-6 text-center text-xs text-[var(--skin-muted)]">暂无最近消息</div>
         </div>
       </section>

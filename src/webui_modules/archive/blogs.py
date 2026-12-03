@@ -224,12 +224,16 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         if mode not in _card_download.MODES:
             _send_json_resp(handler, {"ok": False, "errors": ["不支持的卡片语言模式"]}, 400)
             return True
+        style = body.get("style", "classic")
+        if style not in _card_download.STYLES:
+            _send_json_resp(handler, {"ok": False, "errors": ["不支持的卡片视觉风格"]}, 400)
+            return True
         try:
             row = _get_db().execute("SELECT * FROM blog_posts WHERE id=?", (blog_id,)).fetchone()
             if row is None:
                 _send_json_resp(handler, {"ok": False, "errors": ["博客不存在"]}, 404)
                 return True
-            result, code = _card_download.submit(dict(row), mode, get_client_ip(handler))
+            result, code = _card_download.submit(dict(row), mode, get_client_ip(handler), style=style)
             _send_json_resp(handler, result, code)
         except _card_download.CardExportError as exc:
             _send_json_resp(handler, {"ok": False, "errors": [str(exc)]}, 422)

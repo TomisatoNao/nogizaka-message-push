@@ -1,16 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import { ArrowDownUp, LayoutGrid, Columns3 } from "lucide-vue-next";
-import { normalizeGroupKey, useArchiveStore, type GallerySource } from "@/core/stores/archive";
+import { useArchiveStore, type GallerySource } from "@/core/stores/archive";
 
 const store = useArchiveStore();
-
-const visibleMembers = computed(() => {
-  if (store.groupFilter === "all") return store.galleryMembers;
-  return store.galleryMembers.filter(
-    (m) => !m.group || normalizeGroupKey(m.group) === store.groupFilter,
-  );
-});
 
 const sources: Array<{ id: GallerySource; label: string }> = [
   { id: "all", label: "全部图片" },
@@ -58,8 +50,8 @@ async function toggleOrder() {
           style="border-radius: var(--skin-radius-sm);"
           @change="store.galleryYear = ''; store.loadSection('gallery')"
         >
-          <option value="">全部成员 ({{ visibleMembers.length }})</option>
-          <option v-for="m in visibleMembers" :key="m.name" :value="m.name">
+          <option value="">全部成员 ({{ store.galleryMembers.length }})</option>
+          <option v-for="m in store.galleryMembers" :key="m.name" :value="m.name">
             {{ m.display || m.name }}
           </option>
         </select>

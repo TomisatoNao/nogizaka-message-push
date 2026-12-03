@@ -221,6 +221,174 @@ def _build_card_body_items(
     return norm_content, body_items
 
 
+def _editorial_style_override(theme: dict, *, dark: bool = False) -> str:
+    """日系纸媒杂志风格（浅色 / 深色）覆盖样式，与 V2 Editorial 主题保持一致。"""
+    accent = theme.get("accent", "#742581")
+    if dark:
+        bg = "#161412"
+        surface = "#1e1b18"
+        border = "#312b26"
+        ink = "#f1ece4"
+        muted = "#a1988e"
+        subtle = "#7d746b"
+        badge_bg = "rgba(255, 255, 255, 0.05)"
+        img_shadow = "0 6px 24px rgba(0, 0, 0, 0.45)"
+    else:
+        bg = "#faf8f4"
+        surface = "#f3efe7"
+        border = "#e6dfd3"
+        ink = "#1a1715"
+        muted = "#6f675e"
+        subtle = "#8c8378"
+        badge_bg = "rgba(26, 23, 21, 0.04)"
+        img_shadow = "0 6px 20px rgba(26, 23, 21, 0.08)"
+
+    return f"""
+  .card-container {{
+    background: {bg};
+    color: {ink};
+    border-top: 5px solid {accent};
+  }}
+  .card-header {{
+    background: {surface};
+    color: {ink};
+    padding: 36px 48px 30px;
+    border-bottom: 1px solid {border};
+  }}
+  .card-header::after {{
+    display: none;
+  }}
+  .header-top {{
+    padding-bottom: 16px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid {border};
+  }}
+  .brand-badge {{
+    background: transparent;
+    backdrop-filter: none;
+    border: 1px solid {border};
+    color: {accent};
+    border-radius: 3px;
+    padding: 5px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    box-shadow: none;
+  }}
+  .time-badge {{
+    color: {muted};
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+  }}
+  .author-avatar {{
+    width: 64px;
+    height: 64px;
+    border: 2px solid {border};
+    box-shadow: none;
+  }}
+  .author-avatar-fallback {{
+    width: 64px;
+    height: 64px;
+    border: 2px solid {border};
+    background: {badge_bg};
+    color: {accent};
+    font-size: 26px;
+  }}
+  .author-name {{
+    font-size: 24px;
+    font-weight: 600;
+    color: {ink};
+    text-shadow: none;
+    font-family: "Noto Serif SC", "Noto Serif JP", "Songti SC", Georgia, serif;
+  }}
+  .author-tag {{
+    color: {muted};
+    font-size: 13.5px;
+    letter-spacing: 0.06em;
+  }}
+  .blog-title {{
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: {ink};
+    text-shadow: none;
+    margin-top: 14px;
+    font-family: "Noto Serif SC", "Noto Serif JP", "Songti SC", Georgia, serif;
+  }}
+  .ai-badge {{
+    background: {badge_bg};
+    border: 1px solid {border};
+    color: {muted};
+    border-radius: 3px;
+    padding: 4px 12px;
+    font-size: 13px;
+  }}
+  .card-body {{
+    padding: 36px 48px 44px;
+    font-size: 23px;
+    line-height: 1.85;
+  }}
+  .jp-text, .card-body em {{
+    color: {muted};
+    font-size: 19.5px;
+    line-height: 1.75;
+    margin-bottom: 6px;
+    opacity: 1;
+    font-family: "Noto Serif JP", "Noto Serif SC", "Hiragino Mincho ProN", Georgia, serif;
+  }}
+  .export-single-language .jp-text {{
+    color: {ink};
+    font-size: 23px;
+    font-weight: 500;
+    line-height: 1.85;
+  }}
+  .zh-text, .card-body span {{
+    color: {ink};
+    font-weight: 500;
+    font-size: 23px;
+    line-height: 1.82;
+    padding-left: 14px;
+    border-left: 2px solid {border};
+  }}
+  .export-single-language .zh-text, .export-single-language .card-body span {{
+    padding-left: 0;
+    border-left: none;
+  }}
+  .signature-block .jp-text, .signature-block .zh-text {{
+    color: {muted};
+    border-left: none;
+    padding-left: 0;
+  }}
+  .blog-img {{
+    border-radius: 4px;
+    border: 1px solid {border};
+    box-shadow: {img_shadow};
+  }}
+  .card-footer {{
+    background: {surface};
+    border-top: 1px solid {border};
+    padding: 22px 48px;
+    color: {subtle};
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13.5px;
+  }}
+  .footer-brand {{
+    color: {muted};
+    font-weight: 500;
+  }}
+  .footer-brand-icon {{
+    box-shadow: none;
+    border: 1px solid {border};
+  }}
+  .footer-right {{
+    color: {subtle};
+    font-size: 13px;
+  }}
+"""
+
+
 def _render_html_document(
     post: dict,
     image_b64_list: list[str],
@@ -231,6 +399,7 @@ def _render_html_document(
     export: bool = False,
     page_index: int = 1,
     total_pages: int = 1,
+    style: str = "classic",
 ) -> str:
     group_key = post.get("group_key", "").lower()
     theme = GROUP_THEMES.get(group_key, DEFAULT_THEME)
@@ -535,6 +704,7 @@ def _render_html_document(
     color: #475569;
     font-weight: 500;
   }}
+  {_editorial_style_override(theme, dark=(style == "editorial-dark")) if style in ("editorial", "editorial-dark") else ""}
 </style>
 </head>
 <body>
@@ -565,6 +735,7 @@ def _generate_html_pages(
     mode: str = "ja-zh",
     export: bool = False,
     paginate: bool = True,
+    style: str = "classic",
 ) -> list[str]:
     """生成一篇博客的一页或多页 HTML（超长博客自动安全分页）。"""
     norm_content, body_items = _build_card_body_items(post, image_b64_list, mode=mode)
@@ -583,14 +754,24 @@ def _generate_html_pages(
             export=export,
             page_index=idx + 1,
             total_pages=total_pages,
+            style=style,
         )
         for idx, page_elems in enumerate(pages)
     ]
 
 
-def _generate_html(post: dict, image_b64_list: list[str], *, mode: str = "ja-zh", export: bool = False) -> str:
+def _generate_html(
+    post: dict,
+    image_b64_list: list[str],
+    *,
+    mode: str = "ja-zh",
+    export: bool = False,
+    style: str = "classic",
+) -> str:
     """根据博客数据与三团配置生成自适应 HTML 模板字符串（兼容单页调用与导出）。"""
-    return _generate_html_pages(post, image_b64_list, mode=mode, export=export, paginate=False)[0]
+    return _generate_html_pages(
+        post, image_b64_list, mode=mode, export=export, paginate=False, style=style,
+    )[0]
 
 
 _DEFAULT_GENERATE_HTML = _generate_html

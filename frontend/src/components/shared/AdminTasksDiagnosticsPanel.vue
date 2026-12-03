@@ -389,16 +389,50 @@ async function loadDeliveryIntents() {
   }
 }
 
+function intentMemberLabel(intent: Record<string, unknown>): string {
+  const mid = intent.member_id;
+  const gtype = String(intent.group_type || "");
+  if (mid != null && Array.isArray(store.config?.monitor)) {
+    const hit = (store.config.monitor as Array<Record<string, unknown> | string>).find((entry) => {
+      if (!entry || typeof entry !== "object") return false;
+      const entryId = entry.m_id ?? entry.member_id ?? entry.id;
+      if (String(entryId ?? "") !== String(mid)) return false;
+      if (entry.group_type && gtype && String(entry.group_type) !== gtype) return false;
+      return true;
+    }) as Record<string, unknown> | undefined;
+    if (hit) return String(hit.m_name || hit.name || hit.member || `成员 ${mid}`);
+  }
+  return String(intent.member_name || intent.member || (mid != null ? `成员 #${mid}` : "未知成员"));
+}
+
+function intentTargetLabel(intent: Record<string, unknown>): string {
+  const route = String(intent.route_id || intent.route || "");
+  if (!route) return "未知目标通道";
+  if (route.startsWith("napcat:")) return `OneBot 群 ${route.slice(7)}`;
+  if (route.startsWith("tg:")) return `Telegram · ${route.slice(3)}`;
+  if (route.startsWith("official:")) return `官方 QQ · ${route.slice(9)}`;
+  return route;
+}
+
+function intentStateLabel(intent: Record<string, unknown>): string {
+  const st = String(intent.state || intent.status || "").toLowerCase();
+  if (st === "held") return "送达未确认（等待核实）";
+  if (st === "in_flight" || st === "sending") return "正在发送中，请等待";
+  if (st === "pending") return "待核实";
+  return st || "待核实";
+}
+
 function openIntentModal(intent: Record<string, unknown>, action: "authorize_resend" | "mark_delivered") {
-  const token = String(intent.token || intent.intent_token || "").trim();
+  const token = String(intent.recovery_token || intent.token || intent.intent_token || "").trim();
   if (!token) {
     taskMsg.value = "该意图记录缺少恢复令牌";
     store.showToast(taskMsg.value);
     return;
   }
+  const msgPart = intent.message_id != null ? ` · 消息 #${intent.message_id}` : "";
   intentModal.value = {
     token,
-    label: String(intent.member || intent.route || "待核实记录"),
+    label: `${intentMemberLabel(intent)}${msgPart} → ${intentTargetLabel(intent)}`,
     action,
     reason: action === "authorize_resend" ? "管理员人工确认授权重发" : "管理员人工确认已送达",
     ackDuplicate: false,
@@ -531,8 +565,8 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-white font-medium disabled:opacity-50"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] font-medium transition disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
             :disabled="busy"
             @click="openMsgBackfillModal"
           >
@@ -541,7 +575,7 @@ onMounted(() => {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] font-medium disabled:opacity-50"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] font-medium transition disabled:opacity-50"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="busy"
             @click="openBlogBackfillModal"
@@ -710,15 +744,37 @@ onMounted(() => {
             class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
             style="border-radius: var(--skin-radius-sm);"
           >
-            <div class="min-w-0">
-              <div class="font-semibold truncate">{{ intent.member || intent.route || `记录 #${idx + 1}` }}</div>
-              <div class="font-mono text-[10px] text-[var(--skin-muted)] truncate">
-                状态：{{ intent.status || "pending" }} · 待发：{{ intent.pending_count ?? intent.count ?? 0 }}
+            <div class="min-w-0 space-y-0.5">
+              <div class="font-semibold truncate">
+                {{ intentMemberLabel(intent) }}
+                <span v-if="intent.message_id != null" class="font-mono text-[11px] font-normal text-[var(--skin-muted)]">· 消息 #{{ intent.message_id }}</span>
+              </div>
+              <div class="text-[11px] text-[var(--skin-muted)] truncate">
+                投递目标：{{ intentTargetLabel(intent) }} · {{ intentStateLabel(intent) }}
+              </div>
+              <div v-if="intent.reason || intent.last_error" class="font-mono text-[10px] text-amber-500 truncate">
+                原因：{{ intent.reason || intent.last_error }}
               </div>
             </div>
-            <div class="flex gap-1.5 shrink-0">
-              <button type="button" class="px-2 py-0.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="openIntentModal(intent, 'authorize_resend')">授权重发</button>
-              <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" :disabled="busy" @click="openIntentModal(intent, 'mark_delivered')">标记已送达</button>
+            <div v-if="String(intent.state || 'held') !== 'in_flight'" class="flex gap-1.5 shrink-0">
+              <button
+                type="button"
+                class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition disabled:opacity-50"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="busy"
+                @click="openIntentModal(intent, 'authorize_resend')"
+              >
+                授权重发
+              </button>
+              <button
+                type="button"
+                class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition disabled:opacity-50"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="busy"
+                @click="openIntentModal(intent, 'mark_delivered')"
+              >
+                标记已送达
+              </button>
             </div>
           </div>
           <div v-if="!deliveryIntents.length" class="text-[var(--skin-muted)] py-6 text-center">

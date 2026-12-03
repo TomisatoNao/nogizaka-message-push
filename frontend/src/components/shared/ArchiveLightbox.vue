@@ -131,7 +131,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           <span>{{ Math.round(scale * 100) }}%</span>
           <span>{{ archiveStore.lightboxIndex + 1 }} / {{ archiveStore.lightboxItems.length }}</span>
           <button
-            v-if="archiveStore.currentLightboxItem.member || archiveStore.currentLightboxItem.id"
+            v-if="(archiveStore.section === 'gallery' || archiveStore.section === 'home') && !archiveStore.activeBlog && (archiveStore.currentLightboxItem.member || archiveStore.currentLightboxItem.id)"
             type="button"
             class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white transition"
             @click="goToSource"

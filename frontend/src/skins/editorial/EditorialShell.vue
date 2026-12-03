@@ -49,7 +49,6 @@ onBeforeUnmount(() => {
     <header class="max-w-6xl w-full mx-auto px-6 sm:px-8 pt-7 pb-5 border-b border-[var(--skin-border)]">
       <div class="flex items-center justify-between text-[11px] tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
         <span>SAKAMICHI ARCHIVE JOURNAL · V2</span>
-        <a href="/archive" class="hover:underline">返回旧版 ↗</a>
       </div>
       <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
         <h1 class="text-2xl sm:text-3xl font-normal tracking-tight" style="font-family: var(--skin-serif);">
@@ -90,8 +89,6 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center gap-4">
         <RouterLink to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
         <RouterLink v-if="authStore.isAdmin" to="/admin" class="hover:text-[var(--skin-text)]">管理编目</RouterLink>
-        <a href="/archive" class="hover:text-[var(--skin-text)]">旧版归档 ↗</a>
-        <a v-if="authStore.isAdmin" href="/" class="hover:text-[var(--skin-text)]">旧版后台 ↗</a>
       </div>
     </footer>
 

@@ -486,6 +486,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         "blog_groups": blog_groups,
         "recent_pics": agg_pics,
         "recent_feed": recent_feed,
+        "recent_blogs": recent_blogs[:6],
     }
     _home_cache = result
     _home_cache_key = cache_key
