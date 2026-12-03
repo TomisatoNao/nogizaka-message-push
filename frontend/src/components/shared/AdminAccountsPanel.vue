@@ -6,16 +6,37 @@ import { useAdminStore } from "@/core/stores/admin";
 
 const store = useAdminStore();
 
+function formatHealthLabel(raw?: string): { text: string; cls: string } {
+  const s = (raw || "").toLowerCase();
+  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "text-emerald-500 border-emerald-500/30" };
+  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "text-amber-500 border-amber-500/30" };
+  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效", cls: "text-rose-500 border-rose-500/30" };
+  if (s === "configured") return { text: "已配置", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
+  return { text: "待检测", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
+}
+
+function formatTokenRemaining(sec?: number | null): string {
+  if (sec === null || sec === undefined || Number.isNaN(sec)) return "";
+  if (sec <= 0) return "已过期";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m ${s}s`;
+}
+
 const accountEntries = computed(() => {
   const raw = store.config?.accounts;
   if (!raw || typeof raw !== "object") return [];
   return Object.entries(raw as Record<string, Record<string, unknown>>).map(([name, info]) => {
     const tokenHealth = store.statusSnapshot?.tokens?.[name];
+    const statusRaw = tokenHealth?.status || (store.credStatus?.[name] ? "configured" : "unknown");
+    const badge = formatHealthLabel(statusRaw);
     return {
       name,
       group: String(info?.group || info?.type || "nogizaka"),
       tokenEnv: String(info?.token_env || `${name.toUpperCase()}_TOKEN`),
-      healthStatus: tokenHealth?.status || (store.credStatus?.[name] ? "configured" : "unknown"),
+      healthText: badge.text,
+      healthCls: badge.cls,
+      remainingText: formatTokenRemaining(tokenHealth?.remaining),
     };
   });
 });
@@ -133,6 +154,38 @@ async function loadMembersCatalog() {
   } catch {
     availableMembers.value = [];
   }
+}
+
+function memberEntryAccount(item: Record<string, unknown> | string): string {
+  return typeof item === "string" ? "默认" : String(item.account || item.account_id || "默认");
+}
+
+function memberSocialSummary(item: Record<string, unknown> | string): string {
+  if (typeof item !== "object" || !item) return "未绑定";
+  const soc = (item.social as Record<string, unknown>) ?? {};
+  const parts: string[] = [];
+  if (soc.x || soc.twitter) parts.push(`X:@${soc.x || soc.twitter}`);
+  if (soc.instagram || soc.ig) parts.push(`IG:@${soc.instagram || soc.ig}`);
+  if (soc.tiktok) parts.push(`TT:@${soc.tiktok}`);
+  if (soc.live || soc.showroom) parts.push(`直播:${soc.live || soc.showroom}`);
+  return parts.length ? parts.join(" · ") : "未绑定";
+}
+
+function memberSubBadge(item: Record<string, unknown> | string): { text: string; cls: string } {
+  const name = memberEntryName(item);
+  const hit = subscriptions.value.find((s) => {
+    const sn = String(s.member || s.name || s.member_name || "");
+    return sn && (sn === name || sn.replace(/\s+/g, "") === name.replace(/\s+/g, ""));
+  });
+  if (!hit) return { text: "未同步/未知", cls: "text-[var(--skin-muted)]" };
+  const st = String(hit.status || "").toLowerCase();
+  if (hit.subscribed === true || st === "active" || st === "subscribed" || st === "valid") {
+    return { text: "✓ 订阅有效", cls: "text-emerald-500" };
+  }
+  if (st === "expired" || hit.subscribed === false) {
+    return { text: "已过期/未订阅", cls: "text-amber-500" };
+  }
+  return { text: st || "已同步", cls: "text-[var(--skin-muted)]" };
 }
 
 function memberEntryName(item: Record<string, unknown> | string): string {
@@ -393,8 +446,8 @@ onMounted(() => {
               <div class="font-semibold truncate">{{ acc.name }}</div>
               <div class="font-mono text-[10px] text-[var(--skin-muted)] truncate">{{ acc.group }} · {{ acc.tokenEnv }}</div>
             </div>
-            <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] text-[var(--skin-muted)] shrink-0">
-              {{ acc.healthStatus }}
+            <span class="text-[10px] px-1.5 py-0.5 border shrink-0" :class="acc.healthCls">
+              {{ acc.healthText }}<span v-if="acc.remainingText" class="font-mono ml-1">({{ acc.remainingText }})</span>
             </span>
           </div>
           <div v-if="verifyMsg[acc.name]" class="text-[11px] font-mono text-[var(--skin-accent)]">
@@ -430,11 +483,12 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              class="inline-flex items-center px-1.5 py-0.5 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
+              class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
               @click="deleteAccount(acc.name)"
             >
               <Trash2 class="w-3 h-3" />
+              <span>删除</span>
             </button>
           </div>
         </div>
@@ -461,26 +515,41 @@ onMounted(() => {
         />
       </div>
 
-      <div class="flex flex-wrap gap-1.5">
-        <span
-          v-for="(m, idx) in monitorList"
-          :key="idx"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-          style="border-radius: var(--skin-radius-sm);"
-        >
-          <span>{{ memberEntryName(m) }}</span>
-          <button
-            v-if="typeof m === 'object'"
-            type="button"
-            class="text-[10px] text-[var(--skin-accent)] hover:underline"
-            @click="openMemberSocial(idx)"
-          >
-            社媒
-          </button>
-          <button type="button" class="text-rose-500 hover:opacity-80" @click="removeMonitorMember(idx)">×</button>
-        </span>
-        <span v-if="!monitorList.length" class="text-[var(--skin-muted)]">暂无监控成员</span>
+      <div v-if="monitorList.length" class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)]">
+              <th class="py-2 pr-3 font-normal">成员姓名</th>
+              <th class="py-2 pr-3 font-normal">MESSAGE 账号</th>
+              <th class="py-2 pr-3 font-normal">订阅状态</th>
+              <th class="py-2 pr-3 font-normal">社媒账号绑定</th>
+              <th class="py-2 font-normal text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--skin-border)]">
+            <tr v-for="(m, idx) in monitorList" :key="idx" class="hover:bg-[var(--skin-surface-2)]/60">
+              <td class="py-2 pr-3 font-medium whitespace-nowrap">{{ memberEntryName(m) }}</td>
+              <td class="py-2 pr-3 font-mono text-[11px] text-[var(--skin-muted)] whitespace-nowrap">{{ memberEntryAccount(m) }}</td>
+              <td class="py-2 pr-3 text-[11px] whitespace-nowrap" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</td>
+              <td class="py-2 pr-3 text-[11px] text-[var(--skin-muted)] max-w-[260px] truncate">{{ memberSocialSummary(m) }}</td>
+              <td class="py-2 text-right whitespace-nowrap space-x-2">
+                <button
+                  v-if="typeof m === 'object'"
+                  type="button"
+                  class="text-[11px] text-[var(--skin-accent)] hover:underline"
+                  @click="openMemberSocial(idx)"
+                >
+                  社媒绑定
+                </button>
+                <button type="button" class="text-[11px] text-rose-500 hover:underline" @click="removeMonitorMember(idx)">
+                  删除
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+      <div v-else class="text-[var(--skin-muted)] py-3">暂无监控成员</div>
 
       <!-- Inline Member Social Binding Editor -->
       <div v-if="editingSocialIdx !== null" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">

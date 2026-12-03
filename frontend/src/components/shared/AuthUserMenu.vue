@@ -1,16 +1,47 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { User, LogOut, KeyRound, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 
 const authStore = useAuthStore();
+const menuRoot = ref<HTMLElement | null>(null);
 const openMenu = ref(false);
 const showPwdModal = ref(false);
 const oldPassword = ref("");
 const newPassword = ref("");
 const pwdMsg = ref<string>("");
 const pwdBusy = ref(false);
+
+const roleLabel = computed(() => {
+  const r = authStore.user?.role;
+  if (r === "admin") return "系统管理员";
+  if (r === "viewer") return "只读访客";
+  return r || "";
+});
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    openMenu.value = false;
+    showPwdModal.value = false;
+  }
+}
+
+function onDocClick(e: MouseEvent) {
+  if (openMenu.value && menuRoot.value && !menuRoot.value.contains(e.target as Node)) {
+    openMenu.value = false;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  document.addEventListener("click", onDocClick);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("click", onDocClick);
+});
 
 async function doLogout() {
   openMenu.value = false;
@@ -43,22 +74,26 @@ async function submitPassword() {
 </script>
 
 <template>
-  <div v-if="authStore.isLoggedIn" class="relative inline-flex items-center text-xs">
+  <div v-if="authStore.isLoggedIn" ref="menuRoot" class="relative inline-flex items-center text-xs">
     <button
       type="button"
-      class="inline-flex items-center gap-1 px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:opacity-85 transition"
+      class="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:opacity-85 transition"
       style="border-radius: var(--skin-radius-sm);"
       @click="openMenu = !openMenu"
     >
       <User class="w-3.5 h-3.5" />
       <span class="hidden sm:inline">{{ authStore.user?.username }}</span>
+      <span v-if="roleLabel" class="hidden md:inline text-[10px] text-[var(--skin-muted)]">· {{ roleLabel }}</span>
     </button>
 
     <div
       v-if="openMenu"
-      class="absolute right-0 top-full mt-2 w-40 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl z-50"
+      class="absolute right-0 top-full mt-2 w-44 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl z-50"
       style="border-radius: var(--skin-radius-sm);"
     >
+      <div v-if="roleLabel" class="px-2.5 py-1.5 border-b border-[var(--skin-border)] text-[10px] text-[var(--skin-muted)]">
+        {{ authStore.user?.username }} · {{ roleLabel }}
+      </div>
       <button
         type="button"
         class="w-full text-left px-2.5 py-1.5 hover:bg-[var(--skin-surface-2)] flex items-center gap-2"

@@ -1,13 +1,32 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import SkinSwitcher from "@/components/shared/SkinSwitcher.vue";
+import { useArchiveStore } from "@/core/stores/archive";
+import { apiRequest } from "@/core/api/client";
 
 const route = useRoute();
+const archiveStore = useArchiveStore();
+const appVersion = ref<string>("");
+
+function onArchiveNavClick() {
+  archiveStore.section = "home";
+  void archiveStore.loadHome();
+}
+
+onMounted(async () => {
+  try {
+    const h = await apiRequest<{ version?: string; git_sha?: string }>("/api/health");
+    appVersion.value = h.version || h.git_sha || "";
+  } catch {
+    // Non-critical footer metadata.
+  }
+});
 </script>
 
 <template>
-  <div class="min-h-screen bg-[var(--skin-bg)] text-[var(--skin-text)]">
-    <header class="max-w-6xl mx-auto px-6 sm:px-8 pt-7 pb-5 border-b border-[var(--skin-border)]">
+  <div class="min-h-screen flex flex-col bg-[var(--skin-bg)] text-[var(--skin-text)]">
+    <header class="max-w-6xl w-full mx-auto px-6 sm:px-8 pt-7 pb-5 border-b border-[var(--skin-border)]">
       <div class="flex items-center justify-between text-[11px] tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
         <span>SAKAMICHI ARCHIVE JOURNAL · V2</span>
         <a href="/archive" class="hover:underline">返回旧版 ↗</a>
@@ -22,6 +41,7 @@ const route = useRoute();
               to="/archive"
               class="pb-1 transition"
               :class="route.path.startsWith('/archive') ? 'border-b border-[var(--skin-text)] font-medium' : 'text-[var(--skin-muted)]'"
+              @click="onArchiveNavClick"
             >
               归档站
             </RouterLink>
@@ -37,8 +57,21 @@ const route = useRoute();
         </div>
       </div>
     </header>
-    <main class="max-w-6xl mx-auto px-6 sm:px-8 py-8">
+    <main class="max-w-6xl w-full mx-auto px-6 sm:px-8 py-8 flex-1">
       <slot />
     </main>
+    <footer class="max-w-6xl w-full mx-auto px-6 sm:px-8 py-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-3 font-mono">
+        <span>Sakamichi Archive V2</span>
+        <span v-if="appVersion">· {{ appVersion }}</span>
+        <span>· 日系纸媒杂志主题</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-4">
+        <RouterLink to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
+        <RouterLink to="/admin" class="hover:text-[var(--skin-text)]">管理编目</RouterLink>
+        <a href="/archive" class="hover:text-[var(--skin-text)]">旧版归档 ↗</a>
+        <a href="/" class="hover:text-[var(--skin-text)]">旧版后台 ↗</a>
+      </div>
+    </footer>
   </div>
 </template>

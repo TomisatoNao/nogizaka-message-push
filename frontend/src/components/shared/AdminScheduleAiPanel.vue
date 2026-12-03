@@ -161,24 +161,44 @@ const MODEL_TIERS: Array<{ key: ModelListKey; label: string }> = [
 const activeModelTier = ref<ModelListKey>("gemini_primary_models");
 const newModelName = ref("");
 
+function extractModelName(entry: unknown): string {
+  if (typeof entry === "string") return entry.trim();
+  if (entry && typeof entry === "object") {
+    const obj = entry as Record<string, unknown>;
+    return String(obj.name || obj.model || obj.id || "").trim();
+  }
+  return "";
+}
+
 const currentModels = computed<string[]>(() => {
   const arr = store.config?.[activeModelTier.value];
-  return Array.isArray(arr) ? arr.map(String) : [];
+  return Array.isArray(arr) ? arr.map(extractModelName).filter(Boolean) : [];
 });
 
-function ensureModelArray(): string[] {
+function ensureModelArray(): unknown[] {
   if (!store.config) return [];
   if (!Array.isArray(store.config[activeModelTier.value])) {
     store.config[activeModelTier.value] = [];
   }
-  return store.config[activeModelTier.value] as string[];
+  return store.config[activeModelTier.value] as unknown[];
 }
 
 function addModel() {
   const name = newModelName.value.trim();
   if (!name) return;
   const list = ensureModelArray();
-  if (!list.includes(name)) list.push(name);
+  const exists = list.some((item) => extractModelName(item) === name);
+  if (!exists) {
+    const usesObjects = list.some((item) => item && typeof item === "object");
+    list.push(
+      usesObjects || activeModelTier.value !== "gemini_tag_models"
+        ? {
+            name,
+            url: `https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`,
+          }
+        : name,
+    );
+  }
   newModelName.value = "";
 }
 

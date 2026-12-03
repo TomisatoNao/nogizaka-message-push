@@ -9,6 +9,7 @@ import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
 import ThemeManagerPanel from "@/components/shared/ThemeManagerPanel.vue";
 import AdminAccountsPanel from "@/components/shared/AdminAccountsPanel.vue";
 import AdminScheduleAiPanel from "@/components/shared/AdminScheduleAiPanel.vue";
+import AdminSystemSettingsPanel from "@/components/shared/AdminSystemSettingsPanel.vue";
 import AdminToolsPanel from "@/components/shared/AdminToolsPanel.vue";
 import AdminLogsSystemPanel from "@/components/shared/AdminLogsSystemPanel.vue";
 import AdminTasksDiagnosticsPanel from "@/components/shared/AdminTasksDiagnosticsPanel.vue";
@@ -22,6 +23,7 @@ type AdminTab =
   | "channels"
   | "accounts"
   | "schedule"
+  | "settings"
   | "tasks"
   | "logs"
   | "tools"
@@ -33,6 +35,7 @@ const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: "channels", label: "推送通道与 Bot" },
   { id: "accounts", label: "账号与监控成员" },
   { id: "schedule", label: "动态监控与 AI" },
+  { id: "settings", label: "系统设置" },
   { id: "tasks", label: "归档任务与诊断" },
   { id: "logs", label: "日志与存储" },
   { id: "tools", label: "运维工具" },
@@ -72,7 +75,7 @@ onMounted(async () => {
 
 <template>
   <SkinSlot name="AdminShell">
-    <div class="space-y-5">
+    <div class="space-y-5 pb-20">
       <div class="flex flex-wrap items-center gap-2 border-b border-[var(--skin-border)] pb-2.5 text-xs">
         <button
           v-for="t in TABS"
@@ -94,6 +97,7 @@ onMounted(async () => {
       </div>
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
       <AdminScheduleAiPanel v-else-if="activeTab === 'schedule'" />
+      <AdminSystemSettingsPanel v-else-if="activeTab === 'settings'" />
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
       <AdminLogsSystemPanel v-else-if="activeTab === 'logs'" />
       <AdminToolsPanel v-else-if="activeTab === 'tools'" />

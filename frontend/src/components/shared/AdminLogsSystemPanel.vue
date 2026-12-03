@@ -27,7 +27,10 @@ interface StorageCategory {
 }
 const storageCategories = ref<StorageCategory[]>([]);
 const storageTotal = ref<string>("—");
+const storageDiskSummary = ref<string>("");
 const storageLoading = ref(false);
+const storageError = ref<string>("");
+const logError = ref<string>("");
 const sysMsg = ref("");
 const sysBusy = ref(false);
 
@@ -48,6 +51,7 @@ const filteredLogs = computed(() => {
 
 async function fetchLogs() {
   logLoading.value = true;
+  logError.value = "";
   try {
     const url =
       logSource.value === "live"
@@ -62,9 +66,12 @@ async function fetchLogs() {
       logLines.value = res.entries.map((e) => `${e.ts ? `[${e.ts}] ` : ""}${e.text ?? ""}`);
     } else if (Array.isArray(res.lines)) {
       logLines.value = res.lines;
+    } else {
+      logLines.value = [];
     }
-  } catch {
-    logLines.value = ["[错误] 无法加载日志流"];
+  } catch (err) {
+    logError.value = err instanceof Error ? err.message : "加载日志失败";
+    logLines.value = [];
   } finally {
     logLoading.value = false;
   }
@@ -81,34 +88,44 @@ function toggleAutoRefresh() {
   }
 }
 
+interface RawStoragePayload {
+  total_formatted?: string;
+  app_total?: { bytes?: number; human?: string };
+  disk?: { total_human?: string; used_human?: string; free_human?: string; used_percent?: number };
+  categories?:
+    | Record<string, { name?: string; label?: string; bytes?: number; human?: string; formatted?: string; count?: number; cleanable?: boolean }>
+    | StorageCategory[];
+}
+
 async function fetchStorage(refresh = false) {
   storageLoading.value = true;
+  storageError.value = "";
   try {
-    const res = await apiRequest<{
-      ok: boolean;
-      total_formatted?: string;
-      categories?: Record<string, { label?: string; bytes?: number; formatted?: string; count?: number; cleanable?: boolean }> | StorageCategory[];
-      storage?: {
-        total_formatted?: string;
-        categories?: Record<string, { label?: string; bytes?: number; formatted?: string; count?: number; cleanable?: boolean }> | StorageCategory[];
-      };
-    }>(`/api/system/storage${refresh ? "?refresh=1" : ""}`);
-    const data = res.storage ?? res;
-    storageTotal.value = data.total_formatted ?? "—";
+    const res = await apiRequest<RawStoragePayload & { ok: boolean; storage?: RawStoragePayload }>(
+      `/api/system/storage${refresh ? "?refresh=1" : ""}`,
+    );
+    const data: RawStoragePayload = res.storage ?? res;
+    storageTotal.value = data.app_total?.human || data.total_formatted || "—";
+    if (data.disk?.total_human) {
+      storageDiskSummary.value = `磁盘已用 ${data.disk.used_human || "—"} / ${data.disk.total_human}（可用 ${data.disk.free_human || "—"} · ${data.disk.used_percent ?? 0}%）`;
+    } else {
+      storageDiskSummary.value = "";
+    }
     const cats = data.categories;
     if (Array.isArray(cats)) {
       storageCategories.value = cats;
     } else if (cats && typeof cats === "object") {
       storageCategories.value = Object.entries(cats).map(([key, val]) => ({
         key,
-        label: val.label || key,
+        label: val.name || val.label || key,
         bytes: val.bytes,
-        formatted: val.formatted,
+        formatted: val.human || val.formatted || "0 B",
         count: val.count,
-        cleanable: val.cleanable !== false,
+        cleanable: val.cleanable !== false && key !== "databases",
       }));
     }
-  } catch {
+  } catch (err) {
+    storageError.value = err instanceof Error ? err.message : "获取存储统计失败";
     storageCategories.value = [];
   } finally {
     storageLoading.value = false;
@@ -174,68 +191,38 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-5 text-xs">
-    <!-- Runtime Status & System Controls -->
+    <!-- Quick Service Controls Bar (without duplicating Overview metrics) -->
     <div
-      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      class="px-4 py-3 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-3"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h3 class="text-sm font-semibold flex items-center gap-1.5">
-          <Activity class="w-4 h-4" />
-          运行状态与服务控制
-        </h3>
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="sysBusy"
-            @click="hotReload"
-          >
-            <RefreshCw class="w-3.5 h-3.5" />
-            <span>热重载配置</span>
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-3 py-1.5 border border-rose-500/40 text-rose-500 bg-rose-500/10 disabled:opacity-50"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="sysBusy"
-            @click="gracefulRestart"
-          >
-            <Power class="w-3.5 h-3.5" />
-            <span>优雅重启服务</span>
-          </button>
-        </div>
+      <div class="flex items-center gap-2">
+        <Activity class="w-4 h-4 text-[var(--skin-accent)]" />
+        <span class="font-semibold">服务控制</span>
+        <span v-if="sysMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">· {{ sysMsg }}</span>
       </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-          <div class="text-[11px] text-[var(--skin-muted)]">待补偿投递积压</div>
-          <div class="text-base font-mono font-semibold mt-1">
-            {{ store.statusSnapshot?.delivery_backlog?.messages ?? 0 }} 条 / {{ store.statusSnapshot?.delivery_backlog?.routes ?? 0 }} 路由
-          </div>
-        </div>
-        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-          <div class="text-[11px] text-[var(--skin-muted)]">已暂停补偿路由</div>
-          <div class="text-base font-mono font-semibold mt-1">
-            {{ store.statusSnapshot?.delivery_backlog?.suspended_routes ?? 0 }}
-          </div>
-        </div>
-        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-          <div class="text-[11px] text-[var(--skin-muted)]">Instagram 监控</div>
-          <div class="text-base font-mono font-semibold mt-1">
-            {{ store.statusSnapshot?.instagram_monitor?.running ? "RUNNING" : "IDLE" }}
-          </div>
-        </div>
-        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-          <div class="text-[11px] text-[var(--skin-muted)]">X / Twitter 监控</div>
-          <div class="text-base font-mono font-semibold mt-1">
-            {{ store.statusSnapshot?.x_monitor?.running ? "RUNNING" : "IDLE" }}
-          </div>
-        </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
+          style="border-radius: var(--skin-radius-sm);"
+          :disabled="sysBusy"
+          @click="hotReload"
+        >
+          <RefreshCw class="w-3.5 h-3.5" />
+          <span>热重载配置</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-3 py-1.5 border border-rose-500/40 text-rose-500 bg-rose-500/10 disabled:opacity-50"
+          style="border-radius: var(--skin-radius-sm);"
+          :disabled="sysBusy"
+          @click="gracefulRestart"
+        >
+          <Power class="w-3.5 h-3.5" />
+          <span>优雅重启服务</span>
+        </button>
       </div>
-
-      <div v-if="sysMsg" class="text-[11px] font-mono text-[var(--skin-accent)]">{{ sysMsg }}</div>
     </div>
 
     <!-- Storage Breakdown -->
@@ -244,10 +231,15 @@ onBeforeUnmount(() => {
       style="border-radius: var(--skin-radius);"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold flex items-center gap-1.5">
-          <HardDrive class="w-4 h-4" />
-          存储空间统计与缓存清理（总计：{{ storageTotal }}）
-        </h3>
+        <div>
+          <h3 class="text-sm font-semibold flex items-center gap-1.5">
+            <HardDrive class="w-4 h-4" />
+            存储空间统计与缓存清理（应用占用：{{ storageTotal }}）
+          </h3>
+          <div v-if="storageDiskSummary" class="text-[11px] text-[var(--skin-muted)] mt-0.5 font-mono">
+            {{ storageDiskSummary }}
+          </div>
+        </div>
         <button
           type="button"
           class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
@@ -257,6 +249,11 @@ onBeforeUnmount(() => {
         >
           {{ storageLoading ? "扫描中..." : "刷新统计" }}
         </button>
+      </div>
+
+      <div v-if="storageError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+        <span>{{ storageError }}</span>
+        <button type="button" class="underline shrink-0" @click="fetchStorage(false)">重试</button>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">

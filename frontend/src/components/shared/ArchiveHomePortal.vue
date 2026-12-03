@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { MessageSquare, BookOpen, Image as ImageIcon, Users } from "lucide-vue-next";
-import { groupDotColor, groupLabel, useArchiveStore } from "@/core/stores/archive";
+import { formatLocalTime, groupDotColor, groupLabel, useArchiveStore } from "@/core/stores/archive";
 
 const store = useArchiveStore();
 
@@ -17,9 +17,17 @@ const summary = computed(() => {
     todayBlogs: s?.today_stats?.blogs ?? 0,
     weekTotal: s?.week_stats?.this_week ?? 0,
     dateSpan: s?.first_date && s?.last_date ? `${s.first_date} — ${s.last_date}` : "",
-    lastUpdated: s?.last_updated || "",
+    lastUpdated: formatLocalTime(s?.last_updated || ""),
   };
 });
+
+function photoCaption(caption?: string, member?: string): string {
+  const c = (caption || "").trim();
+  if (!c) return "";
+  const m = (member || "").trim();
+  if (m && c === m) return "";
+  return c;
+}
 
 const GROUP_CHANNELS: Array<{ id: "nogizaka" | "sakurazaka" | "hinatazaka"; name: string; desc: string }> = [
   { id: "nogizaka", name: "乃木坂46 频道", desc: "官方博客与成员消息归档直达" },
@@ -91,13 +99,13 @@ async function jumpToMember(name: string) {
         style="border-radius: var(--skin-radius);"
       >
         <div class="flex items-center justify-between text-xs text-[var(--skin-muted)]">
-          <span>{{ summary.dateSpan ? "归档年谱" : "归档成员" }}</span>
+          <span>{{ summary.dateSpan ? "全站归档年谱" : "归档成员" }}</span>
           <Users class="w-4 h-4" />
         </div>
-        <div class="text-xl sm:text-2xl font-bold font-mono mt-2 truncate">
+        <div class="text-base sm:text-lg font-bold font-mono mt-2.5 whitespace-nowrap">
           {{ summary.dateSpan || summary.members }}
         </div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-1 truncate">
+        <div class="text-[11px] text-[var(--skin-muted)] mt-1 truncate" :title="summary.lastUpdated ? `含早期官方博客；最近更新 ${summary.lastUpdated}` : ''">
           {{ summary.lastUpdated ? `最近更新 ${summary.lastUpdated}` : `${summary.members} 位归档成员` }}
         </div>
       </div>
@@ -173,7 +181,7 @@ async function jumpToMember(name: string) {
           style="border-radius: var(--skin-radius-sm);"
           @click="store.openLightbox(store.gallery, idx)"
         >
-          <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
+          <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" decoding="async" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
           <span
             v-if="p.member"
             class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/65 text-white backdrop-blur-sm"
@@ -182,10 +190,10 @@ async function jumpToMember(name: string) {
             {{ p.member }}
           </span>
           <span
-            v-if="p.caption"
+            v-if="photoCaption(p.caption, p.member)"
             class="absolute inset-x-0 bottom-0 px-2 py-1.5 text-[10px] text-white bg-gradient-to-t from-black/80 via-black/40 to-transparent truncate"
           >
-            {{ p.caption }}
+            {{ photoCaption(p.caption, p.member) }}
           </span>
         </button>
       </div>

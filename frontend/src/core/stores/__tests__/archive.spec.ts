@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useArchiveStore } from "@/core/stores/archive";
+import {
+  cleanSubscriberPlaceholder,
+  formatLocalTime,
+  useArchiveStore,
+} from "@/core/stores/archive";
 
 describe("useArchiveStore", () => {
   beforeEach(() => {
@@ -32,5 +36,14 @@ describe("useArchiveStore", () => {
     expect(store.currentLightboxItem?.url).toBe("/a.jpg");
     store.closeLightbox();
     expect(store.currentLightboxItem).toBeNull();
+  });
+
+  it("strips %%% subscriber placeholders and converts UTC timestamps to local time", () => {
+    expect(cleanSubscriberPlaceholder("%%%さんはもうおやつ食べた？")).toBe("さんはもうおやつ食べた？");
+    expect(cleanSubscriberPlaceholder("%%%桑已经吃过点心了吗？")).toBe("桑已经吃过点心了吗？");
+    const formatted = formatLocalTime("2026-12-03T09:32:36Z");
+    expect(formatted).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatted.includes("Z")).toBe(false);
+    expect(formatLocalTime("2026-12-03 18:10")).toBe("2026-12-03 18:10");
   });
 });

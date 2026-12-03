@@ -37,6 +37,9 @@ const backfillBlogUrl = ref("");
 const routeDiagnostics = ref<Array<Record<string, unknown>>>([]);
 const diagSearch = ref("");
 const diagOnlyIssues = ref(false);
+const diagError = ref("");
+const tasksError = ref("");
+const integrityError = ref("");
 
 // Member Delivery Intents
 const deliveryIntents = ref<Array<Record<string, unknown>>>([]);
@@ -44,6 +47,39 @@ const deliveryIntents = ref<Array<Record<string, unknown>>>([]);
 // Structured Archive Integrity
 const integrityOverview = ref<Record<string, unknown> | null>(null);
 const integrityBusy = ref(false);
+
+function diagMemberName(row: Record<string, unknown>): string {
+  return String(row.member_name || row.member || row.name || "未知成员");
+}
+
+function diagAccountId(row: Record<string, unknown>): string {
+  const fa = row.fetch_account as Record<string, unknown> | undefined;
+  return String(fa?.account_id || row.account || "默认");
+}
+
+function diagApplicableCount(row: Record<string, unknown>): number {
+  const rs = row.route_summary as Record<string, unknown> | undefined;
+  if (rs && typeof rs.applicable_route_count === "number") return rs.applicable_route_count;
+  if (Array.isArray(row.routes)) return row.routes.length;
+  return Number(row.route_count ?? 0);
+}
+
+function diagReasons(row: Record<string, unknown>): string[] {
+  const rs = row.route_summary as Record<string, unknown> | undefined;
+  if (rs && Array.isArray(rs.reasons)) return rs.reasons.map(String);
+  if (Array.isArray(row.issues)) return row.issues.map(String);
+  return [];
+}
+
+function diagHasIssue(row: Record<string, unknown>): boolean {
+  const rs = row.route_summary as Record<string, unknown> | undefined;
+  if (rs?.status === "no_applicable_route") return true;
+  const sub = row.subscription as Record<string, unknown> | undefined;
+  if (sub && sub.status && sub.status !== "active" && sub.status !== "subscribed") return true;
+  const fa = row.fetch_account as Record<string, unknown> | undefined;
+  if (fa && fa.status && fa.status !== "ok" && fa.status !== "ready" && fa.status !== "normal") return true;
+  return Boolean(row.has_issue || row.warning || row.status === "warning" || row.status === "error" || (Array.isArray(row.issues) && row.issues.length > 0));
+}
 
 const filteredTasks = computed(() =>
   tasks.value.filter((t) => {
@@ -58,10 +94,9 @@ const filteredTasks = computed(() =>
 const filteredDiagnostics = computed(() => {
   const q = diagSearch.value.trim().toLowerCase();
   return routeDiagnostics.value.filter((row) => {
-    const hasIssue = Boolean(row.has_issue || row.warning || row.status === "warning" || row.status === "error" || (Array.isArray(row.issues) && row.issues.length > 0));
-    if (diagOnlyIssues.value && !hasIssue) return false;
+    if (diagOnlyIssues.value && !diagHasIssue(row)) return false;
     if (q) {
-      const hay = `${row.member || row.name || ""} ${row.account || ""} ${JSON.stringify(row.issues || "")}`.toLowerCase();
+      const hay = `${diagMemberName(row)} ${diagAccountId(row)} ${diagReasons(row).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -76,10 +111,12 @@ function taskKindLabel(kind: string): string {
 }
 
 async function loadTasks() {
+  tasksError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; tasks?: ArchiveTask[] }>("/api/archive/tasks?limit=30");
     tasks.value = res.tasks ?? [];
-  } catch {
+  } catch (err) {
+    tasksError.value = err instanceof Error ? err.message : "加载归档任务失败";
     tasks.value = [];
   }
 }
@@ -161,6 +198,7 @@ async function startBlogBackfill(mode: "groups" | "member") {
 }
 
 async function loadDiagnostics() {
+  diagError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; diagnostics?: unknown }>("/api/route-diagnostics");
     const d = res.diagnostics;
@@ -171,15 +209,16 @@ async function loadDiagnostics() {
     } else {
       routeDiagnostics.value = [];
     }
-  } catch {
+  } catch (err) {
+    diagError.value = err instanceof Error ? err.message : "加载推送配置诊断失败";
     routeDiagnostics.value = [];
   }
 }
 
 async function copyDiagnosticsSummary() {
   const lines = routeDiagnostics.value.map((r) => {
-    const name = String(r.member || r.name || "未知");
-    const st = String(r.status || (r.has_issue ? "需处理" : "正常"));
+    const name = diagMemberName(r);
+    const st = diagHasIssue(r) ? `需处理（${diagReasons(r).join(", ") || "配置异常"}）` : `配置正常（${diagApplicableCount(r)} 路由）`;
     return `- ${name}: ${st}`;
   });
   const text = lines.length ? `成员推送配置检查摘要（${lines.length} 位）\n${lines.join("\n")}` : "当前无异常诊断项";
@@ -235,10 +274,12 @@ async function resolveIntent(intent: Record<string, unknown>, action: "authorize
 }
 
 async function loadIntegrity() {
+  integrityError.value = "";
   try {
     const res = await apiRequest<Record<string, unknown>>("/api/archive/integrity");
     integrityOverview.value = res;
-  } catch {
+  } catch (err) {
+    integrityError.value = err instanceof Error ? err.message : "加载完整性检查结果失败";
     integrityOverview.value = null;
   }
 }
@@ -347,6 +388,10 @@ onMounted(() => {
         </div>
       </div>
 
+      <div v-if="tasksError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+        <span>{{ tasksError }}</span>
+        <button type="button" class="underline shrink-0" @click="loadTasks">重试</button>
+      </div>
       <div v-if="taskMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ taskMsg }}</div>
 
       <div class="space-y-1.5 max-h-60 overflow-y-auto">
@@ -418,6 +463,11 @@ onMounted(() => {
           </label>
         </div>
 
+        <div v-if="diagError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+          <span>{{ diagError }}</span>
+          <button type="button" class="underline shrink-0" @click="loadDiagnostics">重试</button>
+        </div>
+
         <div class="space-y-1.5 max-h-56 overflow-y-auto">
           <div
             v-for="(row, idx) in filteredDiagnostics"
@@ -426,18 +476,19 @@ onMounted(() => {
             style="border-radius: var(--skin-radius-sm);"
           >
             <div class="min-w-0">
-              <div class="font-semibold truncate">{{ row.member || row.name || `成员 #${idx + 1}` }}</div>
+              <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
               <div class="text-[11px] text-[var(--skin-muted)] truncate">
-                账号：{{ row.account || "默认" }} · 匹配路由：{{ Array.isArray(row.routes) ? row.routes.length : (row.route_count ?? "—") }}
+                账号：{{ diagAccountId(row) }} · 可用路由：{{ diagApplicableCount(row) }} 条
+                <span v-if="diagReasons(row).length"> · {{ diagReasons(row).join(", ") }}</span>
               </div>
             </div>
             <span
               class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] shrink-0"
-              :class="row.has_issue ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
+              :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
             >
-              <AlertTriangle v-if="row.has_issue" class="w-3 h-3" />
+              <AlertTriangle v-if="diagHasIssue(row)" class="w-3 h-3" />
               <CheckCircle2 v-else class="w-3 h-3" />
-              <span>{{ row.has_issue ? "需处理" : "配置正常" }}</span>
+              <span>{{ diagHasIssue(row) ? "需处理" : "配置正常" }}</span>
             </span>
           </div>
           <div v-if="!filteredDiagnostics.length" class="text-[var(--skin-muted)] py-6 text-center">

@@ -13,6 +13,8 @@ interface UserRecord {
 
 const store = useAdminStore();
 const users = ref<UserRecord[]>([]);
+const loadingUsers = ref(false);
+const loadError = ref("");
 const busy = ref(false);
 const feedback = ref("");
 
@@ -44,11 +46,16 @@ const allowAnonymous = computed({
 });
 
 async function loadUsers() {
+  loadingUsers.value = true;
+  loadError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; users?: UserRecord[] }>("/api/users");
     users.value = res.users ?? [];
-  } catch {
+  } catch (err) {
+    loadError.value = err instanceof Error ? err.message : "加载用户列表失败";
     users.value = [];
+  } finally {
+    loadingUsers.value = false;
   }
 }
 
@@ -186,10 +193,12 @@ onMounted(() => {
     >
       <div>
         <div class="text-sm font-semibold">归档公开访问（游客免登录）</div>
-        <div class="text-[11px] text-[var(--skin-muted)]">开启后访客无需登录即可浏览归档站（修改后需点击底部保存生效）</div>
+        <div class="text-[11px] text-[var(--skin-muted)]">
+          {{ allowAnonymous ? "当前已开启：未登录游客可直接浏览归档站（修改后点击底部保存生效）" : "当前已关闭：访客需登录后方可浏览归档站（勾选后点击底部保存可开放公开浏览）" }}
+        </div>
       </div>
       <label class="inline-flex items-center gap-2 cursor-pointer">
-        <span class="font-mono">{{ allowAnonymous ? "已允许匿名访问" : "需登录后访问" }}</span>
+        <span class="font-medium">{{ allowAnonymous ? "公开浏览（免登录）" : "仅登录访问" }}</span>
         <input v-model="allowAnonymous" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
       </label>
     </div>
@@ -222,10 +231,17 @@ onMounted(() => {
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
     >
-      <h3 class="text-sm font-semibold flex items-center gap-1.5">
-        <Users class="w-4 h-4" />
-        账号与权限管理（{{ users.length }}）
-      </h3>
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Users class="w-4 h-4" />
+          账号与权限管理（{{ loadingUsers ? "加载中..." : users.length }}）
+        </h3>
+        <button type="button" class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" @click="loadUsers">刷新</button>
+      </div>
+      <div v-if="loadError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+        <span>{{ loadError }}</span>
+        <button type="button" class="underline shrink-0" @click="loadUsers">重试</button>
+      </div>
       <div class="space-y-2">
         <div
           v-for="u in users"
@@ -236,7 +252,7 @@ onMounted(() => {
           <div class="min-w-0">
             <div class="font-semibold flex items-center gap-2">
               <span>{{ u.username }}</span>
-              <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)]">{{ u.role }}</span>
+              <span class="text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)]">{{ u.role === "admin" ? "系统管理员" : "只读访客" }}</span>
               <span v-if="u.is_me" class="text-[10px] text-emerald-500">(当前登录)</span>
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">

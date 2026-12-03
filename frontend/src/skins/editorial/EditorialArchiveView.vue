@@ -53,16 +53,18 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
         </button>
       </div>
       <div v-if="store.section !== 'home'" class="flex flex-wrap items-center gap-3">
-        <button
-          v-for="g in groups"
-          :key="g.id"
-          type="button"
-          class="text-[11px] tracking-wider transition"
-          :class="store.groupFilter === g.id ? 'underline font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)]'"
-          @click="store.groupFilter = g.id"
-        >
-          {{ g.label }}
-        </button>
+        <template v-if="store.section !== 'blogs'">
+          <button
+            v-for="g in groups"
+            :key="g.id"
+            type="button"
+            class="text-[11px] tracking-wider transition"
+            :class="store.groupFilter === g.id ? 'underline font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)]'"
+            @click="store.groupFilter = g.id"
+          >
+            {{ g.label }}
+          </button>
+        </template>
         <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
         <input
           v-model="store.searchQuery"
@@ -79,8 +81,19 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
     <GalleryFilterBar v-else-if="store.section === 'gallery'" />
 
     <GallerySkeleton v-if="store.loading && store.section === 'gallery'" :count="8" />
+    <div v-else-if="store.loading && store.section === 'home' && !store.home" class="space-y-6 animate-pulse">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div v-for="n in 4" :key="n" class="h-24 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div v-for="n in 3" :key="n" class="h-16 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"></div>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+        <div v-for="n in 6" :key="n" class="aspect-[3/4] border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"></div>
+      </div>
+    </div>
     <div v-else-if="store.loading" class="py-12 text-center text-xs text-[var(--skin-muted)] font-mono tracking-widest">
-      LOADING ARCHIVE EDITION...
+      正在载入归档内容...
     </div>
     <div v-else-if="store.error" class="py-8 text-xs text-red-600 border-y border-red-400/40">
       加载失败：{{ store.error }}

@@ -13,6 +13,8 @@ const parsedPost = ref<Record<string, unknown> | null>(null);
 const parsedPreview = ref<string>("");
 const selectedChannelIds = ref<string[]>([]);
 const historyList = ref<Array<{ name: string; mtime?: string }>>([]);
+const historyLoading = ref(false);
+const historyError = ref("");
 const previewSnap = ref<{ name: string; content: string; diffText: string } | null>(null);
 
 // Raw JSON Config Editor & Secondary Confirmation Plaintext Reveal
@@ -175,13 +177,18 @@ async function manualPushSocial() {
 }
 
 async function loadHistory() {
+  historyLoading.value = true;
+  historyError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; items?: Array<{ name: string; mtime?: string }>; history?: Array<{ name: string; mtime?: string }> }>(
       "/api/config/history",
     );
     historyList.value = res.items ?? res.history ?? [];
-  } catch {
+  } catch (err) {
+    historyError.value = err instanceof Error ? err.message : "加载配置快照失败";
     historyList.value = [];
+  } finally {
+    historyLoading.value = false;
   }
 }
 
@@ -381,7 +388,12 @@ onMounted(() => {
               </button>
             </div>
           </div>
-          <div v-if="!historyList.length" class="text-[var(--skin-muted)] py-3">暂无历史快照</div>
+          <div v-if="historyError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+            <span>{{ historyError }}</span>
+            <button type="button" class="underline shrink-0" @click="loadHistory">重试</button>
+          </div>
+          <div v-else-if="historyLoading && !historyList.length" class="text-[var(--skin-muted)] py-3">正在加载历史快照...</div>
+          <div v-else-if="!historyList.length" class="text-[var(--skin-muted)] py-3">暂无历史快照</div>
         </div>
 
         <!-- Diff Preview Box -->

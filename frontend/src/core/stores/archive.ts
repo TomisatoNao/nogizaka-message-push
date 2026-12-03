@@ -144,15 +144,35 @@ function normalizeTags(raw: unknown): string[] {
   return [];
 }
 
+export function cleanSubscriberPlaceholder(raw?: string): string {
+  return (raw ?? "").replace(/%%%/g, "");
+}
+
+export function formatLocalTime(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  // Only convert ISO timestamps with timezone indicator (Z or +/-HH:MM) to local time;
+  // leave already-local "YYYY-MM-DD HH:mm" or date-only strings intact.
+  if (/(?:Z|[+-]\d{2}:\d{2})$/i.test(s) && s.includes("T")) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+  }
+  return s.replace("T", " ").replace(/(\d{2}:\d{2}):\d{2}$/, "$1");
+}
+
 function normalizeMessage(raw: Record<string, unknown>, fallbackMember = "", fallbackGroup = ""): ArchiveMessageItem {
+  const rawPub = String(raw.published_at || raw.time || "");
   return {
     id: (raw.id as string | number) ?? "",
     member: String(raw.member_display || raw.member || fallbackMember || "坂道成员"),
     group: String(raw.group || raw.group_key || fallbackGroup || ""),
-    published_at: String(raw.published_at || raw.time || ""),
-    text: String(raw.text || ""),
-    translation: String(raw.translation || raw.translated_text || ""),
-    translated_text: String(raw.translated_text || raw.translation || ""),
+    published_at: formatLocalTime(rawPub),
+    text: cleanSubscriberPlaceholder(String(raw.text || "")),
+    translation: cleanSubscriberPlaceholder(String(raw.translation || raw.translated_text || "")),
+    translated_text: cleanSubscriberPlaceholder(String(raw.translated_text || raw.translation || "")),
     type: String(raw.type || "text"),
     media_url: typeof raw.media_url === "string" ? raw.media_url : typeof raw.pic_url === "string" ? raw.pic_url : typeof raw.url === "string" ? raw.url : undefined,
     download_failed: Boolean(raw.download_failed),
@@ -186,15 +206,16 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
     });
     images = localPaths.length ? localPaths : parseArr(raw.images_json);
   }
+  const rawTitle = String(raw.title || raw.text || "").trim();
   return {
     id: (raw.id as string | number) ?? "",
-    title: String(raw.title || raw.text || "无标题博客"),
+    title: rawTitle || "（无标题博客）",
     author: String(raw.author || raw.member || ""),
     member: String(raw.author || raw.member || ""),
     group: String(raw.group_key || raw.group || ""),
     group_key: String(raw.group_key || raw.group || ""),
-    published_at: String(raw.date || raw.published_at || ""),
-    date: String(raw.date || raw.published_at || ""),
+    published_at: formatLocalTime(String(raw.date || raw.published_at || "")),
+    date: formatLocalTime(String(raw.date || raw.published_at || "")),
     summary: String(raw.excerpt || raw.summary || ""),
     content: String(raw.body_text || raw.content || ""),
     translated_content: String(raw.translation || raw.translated_content || ""),
@@ -590,7 +611,7 @@ export const useArchiveStore = defineStore("archive", () => {
         name: m.name,
         display: m.display || m.name,
         group: m.group,
-        count: m.count ?? m.stats?.total ?? 0,
+        count: m.stats?.total ?? m.count ?? 0,
       }));
 
       const feed = Array.isArray(homeRes.recent_feed) ? homeRes.recent_feed : [];

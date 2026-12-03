@@ -41,6 +41,60 @@ function listToStr(val: unknown): string {
 function strToList(s: string): string[] {
   return s.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
 }
+
+interface AllowOpenidEntry {
+  openid: string;
+  name: string;
+  type: "group" | "user";
+}
+
+const newOpenidValue = ref("");
+const newOpenidName = ref("");
+const newOpenidType = ref<"group" | "user">("group");
+
+const allowOpenidEntries = computed<AllowOpenidEntry[]>(() => {
+  const raw = qqCmd.value.allow_openids;
+  if (!Array.isArray(raw)) return [];
+  const out: AllowOpenidEntry[] = [];
+  for (const x of raw) {
+    if (typeof x === "string") {
+      const openid = x.trim().toUpperCase();
+      if (openid) out.push({ openid, name: "", type: "group" });
+    } else if (x && typeof x === "object") {
+      const obj = x as Record<string, unknown>;
+      const openid = String(obj.openid || obj.id || "").trim().toUpperCase();
+      if (openid) {
+        out.push({
+          openid,
+          name: String(obj.name || obj.remark || "").trim(),
+          type: obj.type === "user" ? "user" : "group",
+        });
+      }
+    }
+  }
+  return out;
+});
+
+function addAllowOpenid() {
+  const openid = newOpenidValue.value.trim().toUpperCase();
+  if (!openid) return;
+  const next: AllowOpenidEntry[] = [
+    ...allowOpenidEntries.value.filter((item) => item.openid !== openid),
+    {
+      openid,
+      name: newOpenidName.value.trim(),
+      type: newOpenidType.value,
+    },
+  ];
+  setNested("qq_commands", "allow_openids", next);
+  newOpenidValue.value = "";
+  newOpenidName.value = "";
+}
+
+function removeAllowOpenid(idx: number) {
+  const next = allowOpenidEntries.value.filter((_, i) => i !== idx);
+  setNested("qq_commands", "allow_openids", next);
+}
 </script>
 
 <template>
@@ -244,14 +298,128 @@ function strToList(s: string): string[] {
           <span>指令解析社媒自动翻译</span>
         </label>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div class="space-y-2.5">
         <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">指令模式 (mode)</label>
-          <input type="text" :value="String(qqCmd.mode || '')" placeholder="如 user / group / all" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('qq_commands', 'mode', ($event.target as HTMLInputElement).value)" />
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">指令模式</label>
+          <select
+            :value="String(qqCmd.mode || 'configured')"
+            class="w-full sm:w-64 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @change="setNested('qq_commands', 'mode', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="configured">仅已配置通道 / 授权白名单 (configured)</option>
+            <option value="all">允许全部群聊与私聊 (all)</option>
+            <option value="group">仅群聊 (group)</option>
+            <option value="user">仅私聊 (user)</option>
+          </select>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-[11px] text-[var(--skin-muted)]">授权 OpenID 白名单（{{ allowOpenidEntries.length }} 项）</label>
+          <div v-if="allowOpenidEntries.length" class="space-y-1.5">
+            <div
+              v-for="(entry, idx) in allowOpenidEntries"
+              :key="`${entry.openid}-${idx}`"
+              class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <div class="min-w-0 flex flex-wrap items-center gap-2">
+                <span class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)]">
+                  {{ entry.type === "user" ? "私聊" : "群聊" }}
+                </span>
+                <span class="font-mono text-[11px] break-all">{{ entry.openid }}</span>
+                <span v-if="entry.name" class="text-[11px] text-[var(--skin-muted)]">({{ entry.name }})</span>
+              </div>
+              <button
+                type="button"
+                class="px-2 py-0.5 text-[11px] text-rose-500 border border-rose-500/30 hover:bg-rose-500/10 shrink-0"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="removeAllowOpenid(idx)"
+              >
+                移除
+              </button>
+            </div>
+          </div>
+          <div v-else class="text-[11px] text-[var(--skin-muted)]">暂未配置额外授权 OpenID</div>
+
+          <div class="flex flex-wrap gap-2">
+            <input
+              v-model="newOpenidValue"
+              type="text"
+              placeholder="输入 OpenID..."
+              class="flex-1 min-w-[180px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+            />
+            <input
+              v-model="newOpenidName"
+              type="text"
+              placeholder="备注名称（可选）"
+              class="w-36 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+              style="border-radius: var(--skin-radius-sm);"
+            />
+            <select
+              v-model="newOpenidType"
+              class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <option value="group">群聊</option>
+              <option value="user">私聊</option>
+            </select>
+            <button
+              type="button"
+              class="px-3 py-1.5 text-white font-medium shrink-0"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              @click="addAllowOpenid"
+            >
+              添加
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Telegram Global Settings -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      style="border-radius: var(--skin-radius);"
+    >
+      <h3 class="text-sm font-semibold flex items-center gap-1.5">
+        <Bot class="w-4 h-4" />
+        Telegram Bot 全局设置
+      </h3>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">Telegram API 地址（可选反代）</label>
+          <input
+            type="text"
+            :value="getTopStr('tg_api_base')"
+            placeholder="默认 https://api.telegram.org"
+            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+            @input="setTopStr('tg_api_base', ($event.target as HTMLInputElement).value)"
+          />
         </div>
         <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">授权 OpenID 列表 (allow_openids，逗号分隔)</label>
-          <input type="text" :value="listToStr(qqCmd.allow_openids)" placeholder="允许执行指令的用户 OpenID" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('qq_commands', 'allow_openids', strToList(($event.target as HTMLInputElement).value))" />
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">默认发送超时（秒）</label>
+          <input
+            type="number"
+            min="5"
+            :value="Number(store.config?.tg_send_timeout ?? 30)"
+            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+            @input="store.config && (store.config.tg_send_timeout = Number(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">独立代理覆盖（留空沿用全局代理）</label>
+          <input
+            type="text"
+            :value="getTopStr('tg_proxy')"
+            placeholder="http://127.0.0.1:7890"
+            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+            @input="setTopStr('tg_proxy', ($event.target as HTMLInputElement).value)"
+          />
         </div>
       </div>
     </div>

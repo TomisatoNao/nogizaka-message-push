@@ -52,6 +52,7 @@ const kind = computed<"audio" | "video" | "image" | "none">(() => {
     :src="mediaUrl"
     :alt="msg.member"
     loading="lazy"
+    decoding="async"
     class="w-full max-h-96 object-cover cursor-zoom-in border border-[var(--skin-border)]"
     style="border-radius: var(--skin-radius-sm);"
     @click="store.openLightbox([{ url: mediaUrl, member: msg.member, published_at: msg.published_at }], 0)"
