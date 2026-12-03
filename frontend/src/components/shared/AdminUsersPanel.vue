@@ -179,8 +179,16 @@ async function submitPermModal() {
   }
 }
 
-async function deleteUser(username: string) {
-  if (!window.confirm(`确认删除用户 ${username}？`)) return;
+const deleteTargetUser = ref<string | null>(null);
+
+function deleteUser(username: string) {
+  deleteTargetUser.value = username;
+}
+
+async function confirmDeleteUser() {
+  const username = deleteTargetUser.value;
+  if (!username) return;
+  deleteTargetUser.value = null;
   busy.value = true;
   try {
     const res = await apiRequest<{ ok: boolean; message?: string }>("/api/users", {
@@ -341,6 +349,45 @@ onMounted(() => {
           <div class="flex justify-end gap-2">
             <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="permModalUser = null">取消</button>
             <button type="button" class="px-4 py-1.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="submitPermModal">保存权限</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Delete User Confirm Modal -->
+    <Teleport to="body">
+      <div
+        v-if="deleteTargetUser"
+        class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+        @click.self="deleteTargetUser = null"
+      >
+        <div
+          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
+            确认删除用户
+          </div>
+          <div class="p-5 leading-relaxed">
+            确认永久删除用户「<span class="font-mono font-semibold">{{ deleteTargetUser }}</span>」吗？该操作不可撤销。
+          </div>
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="deleteTargetUser = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium"
+              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
+              @click="confirmDeleteUser"
+            >
+              确认删除
+            </button>
           </div>
         </div>
       </div>

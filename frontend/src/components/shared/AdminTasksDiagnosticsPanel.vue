@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ListChecks, RotateCw, Activity, ShieldAlert, Play, Copy, CheckCircle2, AlertTriangle } from "lucide-vue-next";
+import { ListChecks, RotateCw, Activity, ShieldAlert, Play, Copy, CheckCircle2, AlertTriangle, MessageSquare, BookOpen, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -27,12 +27,66 @@ const selectedTask = ref<{ task: ArchiveTask; items: Array<Record<string, unknow
 const taskMsg = ref("");
 const busy = ref(false);
 
-// Manual Backfill (with from_date & reset)
-const backfillMember = ref("");
+// V1-Parity Message Backfill Modal
+const msgBackfillOpen = ref(false);
+const selectedBackfillMembers = ref<string[]>([]);
+const backfillMode = ref<"incremental" | "smart_full" | "custom">("incremental");
 const backfillFromDate = ref("");
-const backfillReset = ref(false);
-const backfillBlogGroup = ref("nogizaka");
+const msgBackfillErr = ref("");
+
+const monitorMemberNames = computed<string[]>(() => {
+  const list = Array.isArray(store.config?.monitor)
+    ? (store.config.monitor as Array<Record<string, unknown> | string>)
+    : [];
+  const names = list
+    .map((item) => (typeof item === "string" ? item : String(item?.name || item?.member || "").trim()))
+    .filter(Boolean);
+  return Array.from(new Set(names));
+});
+
+function openMsgBackfillModal() {
+  msgBackfillErr.value = "";
+  msgBackfillOpen.value = true;
+}
+
+function toggleBackfillMember(name: string) {
+  const idx = selectedBackfillMembers.value.indexOf(name);
+  if (idx >= 0) selectedBackfillMembers.value.splice(idx, 1);
+  else selectedBackfillMembers.value.push(name);
+}
+
+// V1-Parity Blog Backfill Modal
+const blogBackfillOpen = ref(false);
+const selectedBlogGroups = ref<string[]>(["nogizaka"]);
 const backfillBlogUrl = ref("");
+const blogBackfillErr = ref("");
+
+const BLOG_GROUP_OPTIONS = [
+  { id: "nogizaka", label: "乃木坂46" },
+  { id: "sakurazaka", label: "櫻坂46" },
+  { id: "hinatazaka", label: "日向坂46" },
+] as const;
+
+function openBlogBackfillModal() {
+  blogBackfillErr.value = "";
+  blogBackfillOpen.value = true;
+}
+
+function toggleBlogGroup(gid: string) {
+  const idx = selectedBlogGroups.value.indexOf(gid);
+  if (idx >= 0) selectedBlogGroups.value.splice(idx, 1);
+  else selectedBlogGroups.value.push(gid);
+}
+
+// Styled Delivery Intent Resolution Modal (replaces window.prompt + window.confirm)
+const intentModal = ref<{
+  token: string;
+  label: string;
+  action: "authorize_resend" | "mark_delivered";
+  reason: string;
+  ackDuplicate: boolean;
+  err: string;
+} | null>(null);
 
 // Structured Route Diagnostics
 const routeDiagnostics = ref<Array<Record<string, unknown>>>([]);
@@ -167,37 +221,64 @@ async function retryTask(id: string) {
 }
 
 async function startMessageBackfill() {
+  msgBackfillErr.value = "";
+  if (backfillMode.value === "custom" && !backfillFromDate.value.trim()) {
+    msgBackfillErr.value = "请先选择起始日期";
+    return;
+  }
   busy.value = true;
   try {
+    const memberStr = selectedBackfillMembers.value.join(",");
     await apiRequest("/api/archive/messages/backfill", {
       method: "POST",
       body: {
-        member: backfillMember.value.trim() || undefined,
-        from_date: backfillFromDate.value.trim() || undefined,
-        reset: backfillReset.value,
+        member: memberStr || undefined,
+        from_date: backfillMode.value === "custom" ? backfillFromDate.value.trim() : "",
+        reset: backfillMode.value === "smart_full",
       },
     });
-    taskMsg.value = "已启动消息历史补档任务";
+    const scopeLabel = selectedBackfillMembers.value.length
+      ? `${selectedBackfillMembers.value.length} 位成员`
+      : "全部监控成员";
+    const modeLabel =
+      backfillMode.value === "smart_full"
+        ? "智能全量扫描"
+        : backfillMode.value === "custom"
+          ? `自 ${backfillFromDate.value} 起`
+          : "断点续传";
+    taskMsg.value = `已启动消息历史补档（${scopeLabel} · ${modeLabel}）`;
     store.showToast(taskMsg.value);
+    msgBackfillOpen.value = false;
     await loadTasks();
   } catch (err) {
-    taskMsg.value = err instanceof Error ? err.message : String(err);
+    msgBackfillErr.value = err instanceof Error ? err.message : String(err);
   } finally {
     busy.value = false;
   }
 }
 
 async function startBlogBackfill(mode: "groups" | "member") {
+  blogBackfillErr.value = "";
+  if (mode === "groups" && !selectedBlogGroups.value.length) {
+    blogBackfillErr.value = "请至少选择一个团体";
+    return;
+  }
+  if (mode === "member" && !backfillBlogUrl.value.trim()) {
+    blogBackfillErr.value = "请填写单成员博客主页 URL";
+    return;
+  }
   busy.value = true;
   try {
     if (mode === "groups") {
       await apiRequest("/api/archive/blogs/archive_groups", {
         method: "POST",
-        body: { groups: [backfillBlogGroup.value] },
+        body: { groups: [...selectedBlogGroups.value] },
       });
-      taskMsg.value = `已启动 ${backfillBlogGroup.value} 团体博客回填任务`;
+      const labels = selectedBlogGroups.value.map(
+        (id) => BLOG_GROUP_OPTIONS.find((g) => g.id === id)?.label || id,
+      );
+      taskMsg.value = `已启动博客回填任务（${labels.join("、")}）`;
     } else {
-      if (!backfillBlogUrl.value.trim()) return;
       await apiRequest("/api/archive/blogs/archive_member", {
         method: "POST",
         body: { url: backfillBlogUrl.value.trim() },
@@ -205,9 +286,10 @@ async function startBlogBackfill(mode: "groups" | "member") {
       taskMsg.value = "已启动单成员博客回填任务";
     }
     store.showToast(taskMsg.value);
+    blogBackfillOpen.value = false;
     await loadTasks();
   } catch (err) {
-    taskMsg.value = err instanceof Error ? err.message : String(err);
+    blogBackfillErr.value = err instanceof Error ? err.message : String(err);
   } finally {
     busy.value = false;
   }
@@ -260,33 +342,52 @@ async function loadDeliveryIntents() {
   }
 }
 
-async function resolveIntent(intent: Record<string, unknown>, action: "authorize_resend" | "mark_delivered") {
+function openIntentModal(intent: Record<string, unknown>, action: "authorize_resend" | "mark_delivered") {
   const token = String(intent.token || intent.intent_token || "").trim();
   if (!token) {
     taskMsg.value = "该意图记录缺少恢复令牌";
+    store.showToast(taskMsg.value);
     return;
   }
-  const reason = window.prompt(`请填写操作原因：`, "管理员人工确认恢复")?.trim();
-  if (!reason) return;
-  if (action === "authorize_resend") {
-    const ack = window.confirm("重复投递风险确认：授权重发可能导致部分群聊收到重复消息，确认继续？");
-    if (!ack) return;
+  intentModal.value = {
+    token,
+    label: String(intent.member || intent.route || "待核实记录"),
+    action,
+    reason: action === "authorize_resend" ? "管理员人工确认授权重发" : "管理员人工确认已送达",
+    ackDuplicate: false,
+    err: "",
+  };
+}
+
+async function submitIntentModal() {
+  const m = intentModal.value;
+  if (!m) return;
+  const reason = m.reason.trim();
+  if (!reason) {
+    m.err = "请填写操作原因";
+    return;
+  }
+  if (m.action === "authorize_resend" && !m.ackDuplicate) {
+    m.err = "请先勾选重复投递风险确认";
+    return;
   }
   busy.value = true;
+  m.err = "";
   try {
     await apiRequest("/api/member-delivery/resolve", {
       method: "POST",
       body: {
-        token,
-        action,
+        token: m.token,
+        action: m.action,
         reason,
-        acknowledge_duplicate_risk: action === "authorize_resend" ? true : undefined,
+        acknowledge_duplicate_risk: m.action === "authorize_resend" ? true : undefined,
       },
     });
     store.showToast("已提交投递恢复处理");
+    intentModal.value = null;
     await loadDeliveryIntents();
   } catch (err) {
-    taskMsg.value = err instanceof Error ? err.message : String(err);
+    m.err = err instanceof Error ? err.message : String(err);
   } finally {
     busy.value = false;
   }
@@ -375,40 +476,31 @@ onMounted(() => {
         </button>
       </div>
 
-      <!-- Backfill Launchers -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-        <div class="space-y-1.5">
-          <div class="flex gap-1.5">
-            <input v-model="backfillMember" type="text" placeholder="成员名（留空=全部）" class="flex-1 min-w-0 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" />
-            <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-white shrink-0" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="startMessageBackfill">
-              <Play class="w-3 h-3" />
-              <span>消息补档</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-2 text-[11px]">
-            <input v-model="backfillFromDate" type="text" placeholder="起始日期 YYYY-MM-DD" class="flex-1 min-w-0 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-            <label class="inline-flex items-center gap-1 shrink-0 cursor-pointer">
-              <input v-model="backfillReset" type="checkbox" class="accent-[var(--skin-accent)]" />
-              <span>重置进度</span>
-            </label>
-          </div>
+      <!-- V1-Parity Backfill Launchers -->
+      <div class="flex flex-wrap items-center justify-between gap-3 p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+        <div class="text-[11px] text-[var(--skin-muted)]">
+          支持按监控成员多选与三种模式（断点续传 / 智能全量扫描 / 指定起始日期）补档消息，或按三坂团体 / 单成员主页 URL 回填历史博客。
         </div>
-
-        <div class="flex gap-1.5 self-start">
-          <select v-model="backfillBlogGroup" class="flex-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]">
-            <option value="nogizaka">乃木坂46 博客</option>
-            <option value="sakurazaka">櫻坂46 博客</option>
-            <option value="hinatazaka">日向坂46 博客</option>
-          </select>
-          <button type="button" class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0" :disabled="busy" @click="startBlogBackfill('groups')">
-            按团回填
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-white font-medium disabled:opacity-50"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            :disabled="busy"
+            @click="openMsgBackfillModal"
+          >
+            <MessageSquare class="w-3.5 h-3.5" />
+            <span>发起消息补档</span>
           </button>
-        </div>
-
-        <div class="flex gap-1.5 self-start">
-          <input v-model="backfillBlogUrl" type="url" placeholder="单成员博客主页 URL..." class="flex-1 min-w-0 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" />
-          <button type="button" class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0" :disabled="busy" @click="startBlogBackfill('member')">
-            按成员回填
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] font-medium disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="busy"
+            @click="openBlogBackfillModal"
+          >
+            <BookOpen class="w-3.5 h-3.5" />
+            <span>发起博客回填</span>
           </button>
         </div>
       </div>
@@ -566,8 +658,8 @@ onMounted(() => {
               </div>
             </div>
             <div class="flex gap-1.5 shrink-0">
-              <button type="button" class="px-2 py-0.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="resolveIntent(intent, 'authorize_resend')">授权重发</button>
-              <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" :disabled="busy" @click="resolveIntent(intent, 'mark_delivered')">标记已送达</button>
+              <button type="button" class="px-2 py-0.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="openIntentModal(intent, 'authorize_resend')">授权重发</button>
+              <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" :disabled="busy" @click="openIntentModal(intent, 'mark_delivered')">标记已送达</button>
             </div>
           </div>
           <div v-if="!deliveryIntents.length" class="text-[var(--skin-muted)] py-6 text-center">
@@ -612,5 +704,336 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- V1-Parity Message Backfill Modal -->
+    <Teleport to="body">
+      <div
+        v-if="msgBackfillOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="!busy && (msgBackfillOpen = false)"
+      >
+        <div
+          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
+            <div class="text-sm font-semibold flex items-center gap-1.5">
+              <MessageSquare class="w-4 h-4 text-[var(--skin-accent)]" />
+              <span>历史消息补档</span>
+            </div>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" :disabled="busy" @click="msgBackfillOpen = false">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+            <!-- Member Multi-Select Chips -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium">
+                  目标监控成员
+                  <span class="text-[var(--skin-muted)] font-normal">
+                    （{{ selectedBackfillMembers.length ? `已选 ${selectedBackfillMembers.length} 位` : "未选 = 全部监控成员" }}）
+                  </span>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @click="selectedBackfillMembers = [...monitorMemberNames]"
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @click="selectedBackfillMembers = []"
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+              <div v-if="monitorMemberNames.length" class="flex flex-wrap gap-1.5 p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] max-h-36 overflow-y-auto" style="border-radius: var(--skin-radius-sm);">
+                <button
+                  v-for="name in monitorMemberNames"
+                  :key="name"
+                  type="button"
+                  class="px-2.5 py-1 border text-[11px] transition-colors"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="
+                    selectedBackfillMembers.includes(name)
+                      ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium'
+                      : 'bg-[var(--skin-surface)] border-[var(--skin-border)] text-[var(--skin-text)] hover:border-[var(--skin-accent)]'
+                  "
+                  @click="toggleBackfillMember(name)"
+                >
+                  {{ name }}
+                </button>
+              </div>
+              <div v-else class="text-[var(--skin-muted)]">当前暂无监控成员配置，将回填所有可访问订阅成员。</div>
+            </div>
+
+            <!-- Backfill Mode Radio Cards -->
+            <div class="space-y-2">
+              <div class="font-medium">归档方式</div>
+              <div class="space-y-2">
+                <label
+                  class="flex items-start gap-2.5 p-3 border cursor-pointer transition-colors"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="backfillMode === 'incremental' ? 'border-[var(--skin-accent)] bg-[var(--skin-surface-2)]' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
+                >
+                  <input v-model="backfillMode" type="radio" value="incremental" class="mt-0.5 accent-[var(--skin-accent)]" />
+                  <div>
+                    <div class="font-medium">断点续传（推荐）</div>
+                    <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                      从上次归档中断处或已有最早消息继续向前补齐，速度快且不重复拉取。
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  class="flex items-start gap-2.5 p-3 border cursor-pointer transition-colors"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="backfillMode === 'smart_full' ? 'border-[var(--skin-accent)] bg-[var(--skin-surface-2)]' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
+                >
+                  <input v-model="backfillMode" type="radio" value="smart_full" class="mt-0.5 accent-[var(--skin-accent)]" />
+                  <div>
+                    <div class="font-medium">智能全量扫描（换号 / 漏期推荐）</div>
+                    <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                      重置游标进度，从最新消息完整扫描全部在期历史并自动去重，适合更换账号或怀疑中间漏归档时使用。
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  class="flex items-start gap-2.5 p-3 border cursor-pointer transition-colors"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="backfillMode === 'custom' ? 'border-[var(--skin-accent)] bg-[var(--skin-surface-2)]' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
+                >
+                  <input v-model="backfillMode" type="radio" value="custom" class="mt-0.5 accent-[var(--skin-accent)]" />
+                  <div class="flex-1 space-y-2">
+                    <div>
+                      <div class="font-medium">指定起始日期回填</div>
+                      <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                        仅回填指定日期（含）之后产生的历史消息。
+                      </div>
+                    </div>
+                    <input
+                      v-if="backfillMode === 'custom'"
+                      v-model="backfillFromDate"
+                      type="date"
+                      class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                      style="border-radius: var(--skin-radius-sm);"
+                    />
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div v-if="msgBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ msgBackfillErr }}</div>
+          </div>
+
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="busy"
+              @click="msgBackfillOpen = false"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-4 py-1.5 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="busy"
+              @click="startMessageBackfill"
+            >
+              <Play class="w-3.5 h-3.5" />
+              <span>{{ busy ? "启动中..." : "开始补档" }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- V1-Parity Blog Backfill Modal -->
+    <Teleport to="body">
+      <div
+        v-if="blogBackfillOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="!busy && (blogBackfillOpen = false)"
+      >
+        <div
+          class="w-full max-w-lg border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
+            <div class="text-sm font-semibold flex items-center gap-1.5">
+              <BookOpen class="w-4 h-4 text-[var(--skin-accent)]" />
+              <span>历史博客回填</span>
+            </div>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" :disabled="busy" @click="blogBackfillOpen = false">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-5 space-y-4">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-medium">按团体回填（支持多选）</span>
+                <button
+                  type="button"
+                  class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @click="selectedBlogGroups = BLOG_GROUP_OPTIONS.map((g) => g.id)"
+                >
+                  全选三坂
+                </button>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <label
+                  v-for="g in BLOG_GROUP_OPTIONS"
+                  :key="g.id"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 border cursor-pointer transition-colors"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="
+                    selectedBlogGroups.includes(g.id)
+                      ? 'border-[var(--skin-accent)] bg-[var(--skin-surface-2)] font-medium'
+                      : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'
+                  "
+                >
+                  <input
+                    type="checkbox"
+                    class="accent-[var(--skin-accent)]"
+                    :checked="selectedBlogGroups.includes(g.id)"
+                    @change="toggleBlogGroup(g.id)"
+                  />
+                  <span>{{ g.label }}</span>
+                </label>
+              </div>
+              <div class="flex justify-end pt-1">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 px-4 py-1.5 text-white font-medium disabled:opacity-50"
+                  style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                  :disabled="busy"
+                  @click="startBlogBackfill('groups')"
+                >
+                  <Play class="w-3.5 h-3.5" />
+                  <span>{{ busy ? "启动中..." : "按已选团体回填" }}</span>
+                </button>
+              </div>
+            </div>
+
+            <details class="border border-[var(--skin-border)] bg-[var(--skin-surface-2)] p-3" style="border-radius: var(--skin-radius-sm);">
+              <summary class="cursor-pointer font-medium select-none">高级：单成员博客主页 URL 回填</summary>
+              <div class="mt-3 space-y-2">
+                <input
+                  v-model="backfillBlogUrl"
+                  type="url"
+                  placeholder="粘贴成员公式博客列表页 URL（如 https://www.nogizaka46.com/s/n46/diary/MEMBER/list?ct=...）"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                />
+                <div class="flex justify-end">
+                  <button
+                    type="button"
+                    class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] disabled:opacity-50"
+                    style="border-radius: var(--skin-radius-sm);"
+                    :disabled="busy"
+                    @click="startBlogBackfill('member')"
+                  >
+                    按单成员 URL 回填
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            <div v-if="blogBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ blogBackfillErr }}</div>
+          </div>
+
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="busy"
+              @click="blogBackfillOpen = false"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Styled Delivery Intent Resolution Modal -->
+    <Teleport to="body">
+      <div
+        v-if="intentModal"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="!busy && (intentModal = null)"
+      >
+        <div
+          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
+            <span class="text-sm font-semibold">
+              {{ intentModal.action === "authorize_resend" ? "授权重发确认" : "标记已送达确认" }} · {{ intentModal.label }}
+            </span>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" :disabled="busy" @click="intentModal = null">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+          <div class="p-5 space-y-3">
+            <div class="space-y-1.5">
+              <label class="block text-[var(--skin-muted)]">请填写操作原因（写入审计记录）：</label>
+              <input
+                v-model="intentModal.reason"
+                type="text"
+                class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                style="border-radius: var(--skin-radius-sm);"
+              />
+            </div>
+            <label
+              v-if="intentModal.action === 'authorize_resend'"
+              class="flex items-start gap-2 p-3 border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <input v-model="intentModal.ackDuplicate" type="checkbox" class="mt-0.5 accent-[var(--skin-accent)]" />
+              <span class="leading-relaxed">
+                重复投递风险确认：我已核实该条投递状态，知晓授权重发可能导致部分群聊收到重复消息。
+              </span>
+            </label>
+            <div v-if="intentModal.err" class="text-rose-500 font-mono text-[11px]">{{ intentModal.err }}</div>
+          </div>
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="busy"
+              @click="intentModal = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="busy"
+              @click="submitIntentModal"
+            >
+              {{ busy ? "提交中..." : "确认提交" }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

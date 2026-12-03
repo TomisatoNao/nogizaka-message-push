@@ -164,8 +164,14 @@ async function hotReload() {
   }
 }
 
-async function gracefulRestart() {
-  if (!window.confirm("确认执行服务优雅重启？重启期间推送将短暂中断数秒。")) return;
+const restartConfirmOpen = ref(false);
+
+function gracefulRestart() {
+  restartConfirmOpen.value = true;
+}
+
+async function confirmGracefulRestart() {
+  restartConfirmOpen.value = false;
   sysBusy.value = true;
   sysMsg.value = "";
   try {
@@ -366,5 +372,44 @@ onBeforeUnmount(() => {
         <div v-if="!filteredLogs.length" class="text-[var(--skin-muted)] py-6 text-center">暂无匹配日志</div>
       </div>
     </div>
+
+    <!-- Graceful Restart Confirm Modal -->
+    <Teleport to="body">
+      <div
+        v-if="restartConfirmOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="restartConfirmOpen = false"
+      >
+        <div
+          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
+            确认执行服务优雅重启
+          </div>
+          <div class="p-5 leading-relaxed">
+            重启期间消息抓取与推送将短暂中断数秒，确认立即执行优雅重启吗？
+          </div>
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="restartConfirmOpen = false"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium"
+              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
+              @click="confirmGracefulRestart"
+            >
+              确认重启
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

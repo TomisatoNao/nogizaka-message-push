@@ -32,28 +32,41 @@ function openRawJsonEditor() {
   }
 }
 
-async function revealPlaintextConfig() {
-  const confirmed = window.confirm(
-    "高危操作二次确认：即将向服务器请求包含明文敏感字段的原始配置，并记录审计日志。请确保当前屏幕无旁人窥视，是否继续？",
-  );
-  if (!confirmed) return;
-  opBusy.value = true;
-  rawJsonError.value = "";
-  try {
-    const res = await apiRequest<{ ok: boolean; config?: Record<string, unknown> }>("/api/config/reveal", {
-      method: "POST",
-      body: {},
-    });
-    if (res.config) {
-      rawJsonText.value = JSON.stringify(res.config, null, 2);
-      rawJsonRevealed.value = true;
-      store.showToast("已加载明文配置（已记录审计日志）");
-    }
-  } catch (err) {
-    rawJsonError.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    opBusy.value = false;
-  }
+const toolsConfirmDialog = ref<{
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => void | Promise<void>;
+} | null>(null);
+
+function revealPlaintextConfig() {
+  toolsConfirmDialog.value = {
+    title: "高危操作二次确认 · 查看明文配置",
+    message: "即将向服务器请求包含明文敏感字段的原始配置，并记录审计日志。请确保当前屏幕无旁人窥视，是否继续？",
+    confirmLabel: "确认查看明文",
+    danger: true,
+    onConfirm: async () => {
+      toolsConfirmDialog.value = null;
+      opBusy.value = true;
+      rawJsonError.value = "";
+      try {
+        const res = await apiRequest<{ ok: boolean; config?: Record<string, unknown> }>("/api/config/reveal", {
+          method: "POST",
+          body: {},
+        });
+        if (res.config) {
+          rawJsonText.value = JSON.stringify(res.config, null, 2);
+          rawJsonRevealed.value = true;
+          store.showToast("已加载明文配置（已记录审计日志）");
+        }
+      } catch (err) {
+        rawJsonError.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        opBusy.value = false;
+      }
+    },
+  };
 }
 
 function applyRawJsonDraft() {
@@ -210,27 +223,35 @@ async function viewSnapshot(name: string) {
   }
 }
 
-async function restoreSnapshot(name: string) {
-  if (!window.confirm(`确认将配置回滚恢复到历史快照 ${name}？`)) return;
-  opBusy.value = true;
-  try {
-    const res = await apiRequest<{ ok: boolean; revision?: string; restored?: string }>("/api/config/restore", {
-      method: "POST",
-      body: {
-        name,
-        expected_revision: store.revision || undefined,
-      },
-    });
-    if (res.revision) store.revision = res.revision;
-    previewSnap.value = null;
-    opMsg.value = `已恢复历史快照 ${res.restored || name} 并重载`;
-    store.showToast(opMsg.value);
-    await store.loadOverview();
-  } catch (err) {
-    opMsg.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    opBusy.value = false;
-  }
+function restoreSnapshot(name: string) {
+  toolsConfirmDialog.value = {
+    title: "确认回滚历史配置快照",
+    message: `确认将系统配置回滚恢复到历史快照「${name}」并立即热重载吗？`,
+    confirmLabel: "确认回滚",
+    danger: true,
+    onConfirm: async () => {
+      toolsConfirmDialog.value = null;
+      opBusy.value = true;
+      try {
+        const res = await apiRequest<{ ok: boolean; revision?: string; restored?: string }>("/api/config/restore", {
+          method: "POST",
+          body: {
+            name,
+            expected_revision: store.revision || undefined,
+          },
+        });
+        if (res.revision) store.revision = res.revision;
+        previewSnap.value = null;
+        opMsg.value = `已恢复历史快照 ${res.restored || name} 并重载`;
+        store.showToast(opMsg.value);
+        await store.loadOverview();
+      } catch (err) {
+        opMsg.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        opBusy.value = false;
+      }
+    },
+  };
 }
 
 onMounted(() => {
@@ -473,5 +494,47 @@ onMounted(() => {
         ></textarea>
       </div>
     </div>
+
+    <!-- Styled Confirm Modal (Plaintext Reveal / Snapshot Restore) -->
+    <Teleport to="body">
+      <div
+        v-if="toolsConfirmDialog"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="toolsConfirmDialog = null"
+      >
+        <div
+          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
+            {{ toolsConfirmDialog.title }}
+          </div>
+          <div class="p-5 leading-relaxed">
+            {{ toolsConfirmDialog.message }}
+          </div>
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="toolsConfirmDialog = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium"
+              :style="{
+                background: toolsConfirmDialog.danger ? '#dc2626' : 'var(--skin-accent)',
+                borderRadius: 'var(--skin-radius-sm)',
+              }"
+              @click="toolsConfirmDialog.onConfirm()"
+            >
+              {{ toolsConfirmDialog.confirmLabel }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
