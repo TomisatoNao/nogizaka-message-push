@@ -116,7 +116,11 @@ async function handleMonthChange(payload: { year: number; month: number }) {
           <X class="w-3.5 h-3.5" />
         </button>
 
-        <div v-if="calendarOpen" class="absolute left-0 top-full mt-2 z-40">
+        <div
+          v-if="calendarOpen"
+          class="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 md:p-0 md:bg-transparent md:block md:inset-auto md:absolute md:left-0 md:top-full md:mt-2"
+          @click.self="calendarOpen = false"
+        >
           <ArchiveCalendarGrid
             :year="activeYearMonth.year"
             :month="activeYearMonth.month"

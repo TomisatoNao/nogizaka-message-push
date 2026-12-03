@@ -50,11 +50,11 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-between gap-2 text-[9px] md:text-[11px] tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
         <span class="truncate">SAKAMICHI ARCHIVE JOURNAL · V2</span>
       </div>
-      <div class="mt-1.5 md:mt-3 flex flex-wrap items-end justify-between gap-2.5 md:gap-4">
+      <div class="mt-1.5 md:mt-3 flex flex-col md:flex-row md:items-end md:justify-between gap-2.5 md:gap-4">
         <h1 class="text-[24px] leading-tight md:text-3xl font-normal tracking-tight" style="font-family: var(--skin-serif);">
           {{ route.path.startsWith("/admin") ? "运行状态与投递名录" : "坂道通信与博客手账" }}
         </h1>
-        <div class="flex flex-wrap items-center gap-3.5 md:gap-5 text-xs">
+        <div class="w-full md:w-auto flex items-center justify-between gap-3 md:gap-5 text-xs">
           <nav class="flex items-center gap-4 md:gap-5 tracking-wider">
             <RouterLink
               to="/archive"

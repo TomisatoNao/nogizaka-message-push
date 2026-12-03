@@ -87,18 +87,25 @@ onMounted(async () => {
 <template>
   <SkinSlot name="AdminShell">
     <div class="w-full min-w-0 space-y-5 pb-16">
-      <div class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-[var(--skin-border)] pb-2.5 -mx-4 px-4 sm:-mx-8 sm:px-8 md:mx-0 md:px-0 text-xs">
-        <button
-          v-for="t in TABS"
-          :key="t.id"
-          type="button"
-          class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3 py-1.5 border transition"
-          style="border-radius: var(--skin-radius-sm);"
-          :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          @click="switchTab(t.id)"
-        >
-          {{ t.label }}
-        </button>
+      <div class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
+        <div class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs">
+          <button
+            v-for="t in TABS"
+            :key="t.id"
+            type="button"
+            class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3 py-1.5 border transition"
+            style="border-radius: var(--skin-radius-sm);"
+            :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="switchTab(t.id)"
+          >
+            {{ t.label }}
+          </button>
+        </div>
+        <div
+          class="md:hidden pointer-events-none absolute right-0 top-0 bottom-0.5 w-10"
+          style="background: linear-gradient(to right, transparent, var(--skin-bg) 82%);"
+          aria-hidden="true"
+        />
       </div>
 
       <ThemeManagerPanel v-if="activeTab === 'themes'" />

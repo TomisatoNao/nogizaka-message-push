@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Search, SlidersHorizontal } from "lucide-vue-next";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
@@ -50,6 +50,24 @@ function calcMasonryCols(): number {
 const masonryColCount = ref<number>(calcMasonryCols());
 const compactSticky = ref(false);
 const mobileFiltersOpen = ref(false);
+
+// Auto-collapse mobile message filter drawer after user picks a filter option
+watch(
+  () => [
+    store.selectedMember,
+    store.selectedMonth,
+    store.selectedDate,
+    store.messageType,
+    store.messageOrder,
+    store.starredOnly,
+    store.showAutoTags,
+  ],
+  () => {
+    if (mobileFiltersOpen.value) {
+      mobileFiltersOpen.value = false;
+    }
+  },
+);
 
 const activeMessageFilterCount = computed(() => {
   let count = 0;
@@ -109,16 +127,6 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
             {{ t.label }}
           </button>
         </div>
-        <!-- Compact search icon on mobile sticky bar -->
-        <button
-          type="button"
-          class="md:hidden shrink-0 inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] transition"
-          aria-label="全文搜索"
-          title="全文搜索"
-          @click="store.searchModalOpen = true"
-        >
-          <Search class="w-4 h-4" />
-        </button>
         <!-- Desktop inline member picker & unified search input -->
         <div v-if="store.section !== 'home'" class="hidden md:flex items-center gap-3 shrink-0">
           <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
@@ -386,7 +394,7 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
               alt=""
               loading="lazy"
               decoding="async"
-              class="mt-2 max-h-72 object-contain border border-[var(--skin-border)] cursor-zoom-in"
+              class="mt-2 w-full sm:w-auto sm:max-w-full max-h-[75vh] sm:max-h-72 object-contain border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-zoom-in"
               @click="store.openLightbox((l.images?.length ? l.images : [l.url || l.thumbnail_url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             />
           </div>

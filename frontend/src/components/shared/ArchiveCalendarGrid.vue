@@ -57,28 +57,28 @@ function stepMonth(delta: number) {
 
 <template>
   <div
-    class="w-64 p-3 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl space-y-2 text-xs"
+    class="w-full max-w-[calc(100vw-32px)] sm:w-72 p-3 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl space-y-2 text-xs"
     style="border-radius: var(--skin-radius-sm);"
   >
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between gap-2">
       <button
         type="button"
-        class="p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
+        class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
         style="border-radius: var(--skin-radius-sm);"
         aria-label="上个月"
         @click="stepMonth(-1)"
       >
-        <ChevronLeft class="w-3.5 h-3.5" />
+        <ChevronLeft class="w-4 h-4 md:w-3.5 md:h-3.5" />
       </button>
-      <span class="font-semibold font-mono">{{ year }} 年 {{ month }} 月</span>
+      <span class="font-semibold font-mono tabular-nums">{{ year }} 年 {{ month }} 月</span>
       <button
         type="button"
-        class="p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
+        class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
         style="border-radius: var(--skin-radius-sm);"
         aria-label="下个月"
         @click="stepMonth(1)"
       >
-        <ChevronRight class="w-3.5 h-3.5" />
+        <ChevronRight class="w-4 h-4 md:w-3.5 md:h-3.5" />
       </button>
     </div>
 
