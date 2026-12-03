@@ -173,17 +173,24 @@ function memberSocialSummary(item: Record<string, unknown> | string): string {
 
 function memberSubBadge(item: Record<string, unknown> | string): { text: string; cls: string } {
   const name = memberEntryName(item);
+  const normName = name.replace(/\s+/g, "");
+  const acc = typeof item === "object" && item ? String(item.account || item.account_id || "") : "";
+  const mid = typeof item === "object" && item && item.id != null ? String(item.id) : "";
   const hit = subscriptions.value.find((s) => {
-    const sn = String(s.member || s.name || s.member_name || "");
-    return sn && (sn === name || sn.replace(/\s+/g, "") === name.replace(/\s+/g, ""));
+    if (acc && mid && String(s.account_id || "") === acc && String(s.member_id || "") === mid) return true;
+    const sn = String(s.member_name || s.member || s.name || "");
+    return Boolean(sn && (sn === name || sn.replace(/\s+/g, "") === normName));
   });
   if (!hit) return { text: "未同步/未知", cls: "text-[var(--skin-muted)]" };
-  const st = String(hit.status || "").toLowerCase();
-  if (hit.subscribed === true || st === "active" || st === "subscribed" || st === "valid") {
-    return { text: "✓ 订阅有效", cls: "text-emerald-500" };
+  const isActive = hit.is_active === true || hit.subscribed === true;
+  const st = String(hit.state || hit.status || "").toLowerCase();
+  const endAt = String(hit.end_at || "").slice(0, 10);
+  if (isActive || st === "active" || st === "subscribed" || st === "valid") {
+    const suffix = hit.auto_renewing ? " · 自动续期" : endAt ? ` · 至 ${endAt}` : "";
+    return { text: `✓ 订阅有效${suffix}`, cls: "text-emerald-500" };
   }
-  if (st === "expired" || hit.subscribed === false) {
-    return { text: "已过期/未订阅", cls: "text-amber-500" };
+  if (hit.is_active === false || hit.subscribed === false || st === "expired" || st === "inactive") {
+    return { text: endAt ? `已过期 (${endAt})` : "已过期/未订阅", cls: "text-amber-500" };
   }
   return { text: st || "已同步", cls: "text-[var(--skin-muted)]" };
 }
@@ -356,8 +363,17 @@ const subSyncMsg = ref("");
 
 async function loadSubscriptions() {
   try {
-    const res = await apiRequest<{ ok: boolean; subscriptions?: Array<Record<string, unknown>> }>("/api/subscriptions");
-    subscriptions.value = Array.isArray(res.subscriptions) ? res.subscriptions : [];
+    const res = await apiRequest<{
+      ok: boolean;
+      subscriptions?: Array<Record<string, unknown>> | Record<string, Record<string, unknown>>;
+    }>("/api/subscriptions");
+    if (Array.isArray(res.subscriptions)) {
+      subscriptions.value = res.subscriptions;
+    } else if (res.subscriptions && typeof res.subscriptions === "object") {
+      subscriptions.value = Object.values(res.subscriptions);
+    } else {
+      subscriptions.value = [];
+    }
   } catch {
     subscriptions.value = [];
   }

@@ -60,6 +60,7 @@ function onScroll() {
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("scroll", onScroll, { passive: true });
+  archiveStore.section = "home";
   await skinStore.setSurface("archive");
   await archiveStore.loadHome(authStore.user?.username || "anon");
 });

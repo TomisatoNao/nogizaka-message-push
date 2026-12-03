@@ -17,7 +17,7 @@ const summary = computed(() => {
     todayBlogs: s?.today_stats?.blogs ?? 0,
     weekTotal: s?.week_stats?.this_week ?? 0,
     dateSpan: s?.first_date && s?.last_date ? `${s.first_date} — ${s.last_date}` : "",
-    lastUpdated: formatLocalTime(s?.last_updated || ""),
+    lastUpdated: formatLocalTime(s?.last_updated || "", true),
   };
 });
 
@@ -181,7 +181,7 @@ async function jumpToMember(name: string) {
           style="border-radius: var(--skin-radius-sm);"
           @click="store.openLightbox(store.gallery, idx)"
         >
-          <img :src="p.thumb || p.url" :alt="p.member || 'photo'" loading="lazy" decoding="async" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
+          <img :src="p.thumb || p.url" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
           <span
             v-if="p.member"
             class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/65 text-white backdrop-blur-sm"

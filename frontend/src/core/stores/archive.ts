@@ -148,16 +148,25 @@ export function cleanSubscriberPlaceholder(raw?: string): string {
   return (raw ?? "").replace(/%%%/g, "");
 }
 
-export function formatLocalTime(raw?: string): string {
+export function formatLocalTime(raw?: string, assumeJstIfBare = false): string {
   const s = (raw ?? "").trim();
   if (!s) return "";
-  // Only convert ISO timestamps with timezone indicator (Z or +/-HH:MM) to local time;
-  // leave already-local "YYYY-MM-DD HH:mm" or date-only strings intact.
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  // 1. ISO timestamps with explicit timezone (Z or +/-HH:MM) -> browser local time
   if (/(?:Z|[+-]\d{2}:\d{2})$/i.test(s) && s.includes("T")) {
     const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      const pad = (n: number) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (!Number.isNaN(d.getTime())) return fmt(d);
+  }
+  // 2. Official JP blog / bare JST datetime ("YYYY-MM-DD HH:mm[:ss]" or "YYYY/MM/DD HH:mm") -> convert JST (+09:00) to browser local time
+  if (assumeJstIfBare) {
+    const m = s.match(/^(\d{4})[-/](\d{2})[-/](\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (m) {
+      const isoJst = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || "00"}+09:00`;
+      const d = new Date(isoJst);
+      if (!Number.isNaN(d.getTime())) return fmt(d);
     }
   }
   return s.replace("T", " ").replace(/(\d{2}:\d{2}):\d{2}$/, "$1");
@@ -214,8 +223,8 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
     member: String(raw.author || raw.member || ""),
     group: String(raw.group_key || raw.group || ""),
     group_key: String(raw.group_key || raw.group || ""),
-    published_at: formatLocalTime(String(raw.date || raw.published_at || "")),
-    date: formatLocalTime(String(raw.date || raw.published_at || "")),
+    published_at: formatLocalTime(String(raw.date || raw.published_at || ""), true),
+    date: formatLocalTime(String(raw.date || raw.published_at || ""), true),
     summary: String(raw.excerpt || raw.summary || ""),
     content: String(raw.body_text || raw.content || ""),
     translated_content: String(raw.translation || raw.translated_content || ""),

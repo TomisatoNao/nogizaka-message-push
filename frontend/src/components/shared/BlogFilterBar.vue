@@ -18,6 +18,16 @@ function formatCompact(n: number): string {
   return String(n);
 }
 
+const NON_PERSONAL_AUTHOR_RE = /(期生|スタッフ|ポカ|運営|公式|リレー|新参者|ブログ|事務局|staff)/i;
+
+const personalBlogAuthors = computed(() =>
+  store.blogAuthors.filter((a) => !NON_PERSONAL_AUTHOR_RE.test(a)),
+);
+
+const groupOrStaffBlogAuthors = computed(() =>
+  store.blogAuthors.filter((a) => NON_PERSONAL_AUTHOR_RE.test(a)),
+);
+
 const displayTotal = computed(() => {
   if (store.blogDate || store.searchQuery.trim()) return store.filteredBlogs.length;
   return store.blogTotalCount || store.filteredBlogs.length;
@@ -57,7 +67,7 @@ function selectBlogDay(day: string) {
         </button>
       </div>
 
-      <!-- Author Select -->
+      <!-- Author Select (personal members separated from group/staff entries) -->
       <select
         v-if="store.blogAuthors.length"
         v-model="store.blogAuthor"
@@ -65,8 +75,13 @@ function selectBlogDay(day: string) {
         style="border-radius: var(--skin-radius-sm);"
         @change="store.loadSection('blogs')"
       >
-        <option value="">全部作者 ({{ store.blogAuthors.length }})</option>
-        <option v-for="a in store.blogAuthors" :key="a" :value="a">{{ a }}</option>
+        <option value="">全部作者 ({{ personalBlogAuthors.length }} 位成员)</option>
+        <optgroup v-if="personalBlogAuthors.length" label="成员个人">
+          <option v-for="a in personalBlogAuthors" :key="a" :value="a">{{ a }}</option>
+        </optgroup>
+        <optgroup v-if="groupOrStaffBlogAuthors.length" label="期别 / 官方与特别栏目">
+          <option v-for="a in groupOrStaffBlogAuthors" :key="a" :value="a">{{ a }}</option>
+        </optgroup>
       </select>
 
       <!-- Standard 7-col Blog Calendar Popover -->

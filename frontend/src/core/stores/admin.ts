@@ -146,6 +146,8 @@ export const useAdminStore = defineStore("admin", () => {
   const canPoll = ref(false);
   const canTestPush = ref(false);
   const recentLogs = ref<string[]>([]);
+  const storageHuman = ref<string>("");
+  const storageLoading = ref(false);
   const loading = ref(false);
   const saving = ref(false);
   const error = ref<string | null>(null);
@@ -368,9 +370,26 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function loadStorageSummary(): Promise<void> {
+    storageLoading.value = true;
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        storage?: { app_total?: { human?: string } };
+        app_total?: { human?: string };
+      }>("/api/system/storage");
+      storageHuman.value = res.storage?.app_total?.human || res.app_total?.human || "";
+    } catch {
+      // Keep previous storage value if unavailable.
+    } finally {
+      storageLoading.value = false;
+    }
+  }
+
   async function loadOverview(): Promise<void> {
     loading.value = true;
     error.value = null;
+    void loadStorageSummary();
     try {
       const [h, st, cfg, logsRes] = await Promise.all([
         apiRequest<HealthSnapshot>("/api/health"),
@@ -422,6 +441,9 @@ export const useAdminStore = defineStore("admin", () => {
     canTestPush,
     channels,
     recentLogs,
+    storageHuman,
+    storageLoading,
+    loadStorageSummary,
     accountCount,
     monitorCount,
     isDirty,

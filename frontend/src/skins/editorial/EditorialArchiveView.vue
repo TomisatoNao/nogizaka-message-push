@@ -201,8 +201,9 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
       >
         <img
           :src="p.thumb || p.url"
-          :alt="p.member || '写真'"
+          alt=""
           loading="lazy"
+          decoding="async"
           class="w-full object-cover border border-[var(--skin-border)]"
           :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''"
         />

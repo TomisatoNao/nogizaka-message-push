@@ -130,7 +130,9 @@ onMounted(() => {
       </div>
       <div class="py-4 px-3.5">
         <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">归档存储占用</div>
-        <div class="text-lg font-semibold mt-1.5 font-mono">{{ storageHuman }}</div>
+        <div class="text-lg font-semibold mt-1.5 font-mono">
+          {{ store.storageHuman || (store.storageLoading ? "扫描中..." : storageHuman) }}
+        </div>
       </div>
     </div>
 

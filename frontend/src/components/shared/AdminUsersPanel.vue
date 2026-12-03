@@ -277,7 +277,8 @@ onMounted(() => {
             </button>
           </div>
         </div>
-        <div v-if="!users.length" class="text-[var(--skin-muted)] py-4 text-center">暂无用户记录</div>
+        <div v-if="loadingUsers && !users.length" class="text-[var(--skin-muted)] py-4 text-center">正在加载用户列表...</div>
+        <div v-else-if="!users.length" class="text-[var(--skin-muted)] py-4 text-center">暂无用户记录</div>
       </div>
     </div>
 

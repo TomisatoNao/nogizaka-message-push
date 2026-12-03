@@ -20,6 +20,7 @@ interface ArchiveTask {
 }
 
 const tasks = ref<ArchiveTask[]>([]);
+const tasksLoading = ref(true);
 const taskTypeFilter = ref<"all" | "message_backfill" | "blog_backfill" | "archive_integrity">("all");
 const taskStatusFilter = ref<"all" | "running" | "failed" | "completed">("all");
 const selectedTask = ref<{ task: ArchiveTask; items: Array<Record<string, unknown>>; retry_supported: boolean } | null>(null);
@@ -35,6 +36,7 @@ const backfillBlogUrl = ref("");
 
 // Structured Route Diagnostics
 const routeDiagnostics = ref<Array<Record<string, unknown>>>([]);
+const diagLoading = ref(true);
 const diagSearch = ref("");
 const diagOnlyIssues = ref(false);
 const diagError = ref("");
@@ -46,7 +48,18 @@ const deliveryIntents = ref<Array<Record<string, unknown>>>([]);
 
 // Structured Archive Integrity
 const integrityOverview = ref<Record<string, unknown> | null>(null);
+const integrityLoading = ref(true);
 const integrityBusy = ref(false);
+
+const INTEGRITY_CHECK_LABELS: Record<string, string> = {
+  dirty_marker: "消息索引状态标记",
+  message_json_scan: "消息 JSON 结构与本地媒体引用",
+  archive_db_quick_check: "消息数据库 quick_check",
+  message_index_comparison: "消息 JSON 与数据库索引对照",
+  blog_db_quick_check: "博客数据库 quick_check",
+  blog_media_references: "博客图片本地文件引用",
+  integrity_worker: "完整性检查进程",
+};
 
 function diagMemberName(row: Record<string, unknown>): string {
   return String(row.member_name || row.member || row.name || "未知成员");
@@ -111,6 +124,7 @@ function taskKindLabel(kind: string): string {
 }
 
 async function loadTasks() {
+  tasksLoading.value = true;
   tasksError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; tasks?: ArchiveTask[] }>("/api/archive/tasks?limit=30");
@@ -118,6 +132,8 @@ async function loadTasks() {
   } catch (err) {
     tasksError.value = err instanceof Error ? err.message : "加载归档任务失败";
     tasks.value = [];
+  } finally {
+    tasksLoading.value = false;
   }
 }
 
@@ -198,6 +214,7 @@ async function startBlogBackfill(mode: "groups" | "member") {
 }
 
 async function loadDiagnostics() {
+  diagLoading.value = true;
   diagError.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; diagnostics?: unknown }>("/api/route-diagnostics");
@@ -212,6 +229,8 @@ async function loadDiagnostics() {
   } catch (err) {
     diagError.value = err instanceof Error ? err.message : "加载推送配置诊断失败";
     routeDiagnostics.value = [];
+  } finally {
+    diagLoading.value = false;
   }
 }
 
@@ -274,6 +293,7 @@ async function resolveIntent(intent: Record<string, unknown>, action: "authorize
 }
 
 async function loadIntegrity() {
+  integrityLoading.value = true;
   integrityError.value = "";
   try {
     const res = await apiRequest<Record<string, unknown>>("/api/archive/integrity");
@@ -281,6 +301,8 @@ async function loadIntegrity() {
   } catch (err) {
     integrityError.value = err instanceof Error ? err.message : "加载完整性检查结果失败";
     integrityOverview.value = null;
+  } finally {
+    integrityLoading.value = false;
   }
 }
 
@@ -300,10 +322,27 @@ async function startIntegrityCheck() {
 const integrityChecks = computed(() => {
   const report = (integrityOverview.value?.latest_report ?? integrityOverview.value?.report) as Record<string, unknown> | undefined;
   const checks = report?.checks;
+  if (Array.isArray(checks)) {
+    return checks
+      .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object"))
+      .map((v, idx) => {
+        const code = String(v.code || v.name || idx);
+        const checked = Number(v.checked ?? v.checked_count ?? v.total ?? 0);
+        const invalid = Number(v.invalid ?? v.invalid_count ?? v.missing ?? v.issue_count ?? 0);
+        return {
+          code,
+          name: INTEGRITY_CHECK_LABELS[code] || String(v.label || v.title || code),
+          status: String(v.status || "healthy"),
+          checked,
+          invalid,
+        };
+      });
+  }
   if (checks && typeof checks === "object") {
     return Object.entries(checks as Record<string, Record<string, unknown>>).map(([k, v]) => ({
-      name: k,
-      status: String(v?.status || "ok"),
+      code: k,
+      name: INTEGRITY_CHECK_LABELS[k] || String(v?.label || k),
+      status: String(v?.status || "healthy"),
       checked: Number(v?.checked ?? 0),
       invalid: Number(v?.invalid ?? 0),
     }));
@@ -418,7 +457,8 @@ onMounted(() => {
             </button>
           </div>
         </div>
-        <div v-if="!filteredTasks.length" class="text-[var(--skin-muted)] py-3 text-center">暂无匹配的归档任务</div>
+        <div v-if="tasksLoading && !filteredTasks.length" class="text-[var(--skin-muted)] py-3 text-center">正在加载归档任务...</div>
+        <div v-else-if="!filteredTasks.length" class="text-[var(--skin-muted)] py-3 text-center">暂无匹配的归档任务</div>
       </div>
 
       <div v-if="selectedTask" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
@@ -491,7 +531,10 @@ onMounted(() => {
               <span>{{ diagHasIssue(row) ? "需处理" : "配置正常" }}</span>
             </span>
           </div>
-          <div v-if="!filteredDiagnostics.length" class="text-[var(--skin-muted)] py-6 text-center">
+          <div v-if="diagLoading && !filteredDiagnostics.length" class="text-[var(--skin-muted)] py-6 text-center">
+            正在加载成员推送配置诊断...
+          </div>
+          <div v-else-if="!filteredDiagnostics.length" class="text-[var(--skin-muted)] py-6 text-center">
             当前没有可诊断或需处理的监控成员
           </div>
         </div>
@@ -560,6 +603,9 @@ onMounted(() => {
               已检 {{ chk.checked }} · 异常 {{ chk.invalid }}
             </div>
           </div>
+        </div>
+        <div v-else-if="integrityLoading" class="text-[var(--skin-muted)] py-4 text-center">
+          正在加载归档完整性检查结果...
         </div>
         <div v-else class="text-[var(--skin-muted)] py-4 text-center">
           尚未执行过归档完整性检查，点击右上角「开始只读检查」即可扫描数据库与媒体索引。

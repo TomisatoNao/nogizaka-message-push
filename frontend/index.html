@@ -5,9 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/static/archive_icon.svg" />
   <title>坂道归档 · 通信与博客手账 (v2)</title>
+  <style>
+    .boot-shell{min-height:100vh;background:#faf8f4;color:#1c1917;font-family:system-ui,-apple-system,sans-serif;padding:28px 24px}
+    @media (prefers-color-scheme:dark){.boot-shell{background:#121110;color:#e7e5e4}.boot-bar{background:#23211e}}
+    .boot-inner{max-width:72rem;margin:0 auto}
+    .boot-kicker{font-size:11px;letter-spacing:.2em;opacity:.55;font-family:ui-monospace,monospace}
+    .boot-title{font-size:26px;font-weight:400;margin:10px 0 24px;padding-bottom:16px;border-bottom:1px solid rgba(128,128,128,.2)}
+    .boot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+    .boot-bar{height:88px;background:#ece8e0;border:1px solid rgba(128,128,128,.16);animation:bootPulse 1.4s ease-in-out infinite}
+    @keyframes bootPulse{0%,100%{opacity:.55}50%{opacity:1}}
+  </style>
 </head>
 <body class="antialiased">
-  <div id="app"></div>
+  <div id="app">
+    <div class="boot-shell">
+      <div class="boot-inner">
+        <div class="boot-kicker">SAKAMICHI ARCHIVE JOURNAL · V2</div>
+        <div class="boot-title">坂道通信与博客手账</div>
+        <div class="boot-grid">
+          <div class="boot-bar"></div>
+          <div class="boot-bar"></div>
+          <div class="boot-bar"></div>
+          <div class="boot-bar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
