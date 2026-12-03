@@ -67,7 +67,7 @@ def test_compose_files_support_pinned_release_tag():
 
 def test_image_publish_is_gated_by_test_job_and_emits_sha_tag():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "needs: test" in workflow
+    assert "needs: [test, frontend]" in workflow
     assert "type=sha,format=short,prefix=sha-" in workflow
     assert "APP_GIT_SHA=${{ github.sha }}" in workflow
     assert not (ROOT / ".github" / "workflows" / "docker-publish.yml").exists()
