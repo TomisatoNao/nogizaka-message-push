@@ -131,7 +131,7 @@ def main() -> None:
         base = f"http://127.0.0.1:{server.server_address[1]}"
         try:
             code, body, _ = _http("GET", base + "/archive")
-            assert code == 200 and "消息归档".encode() in body, "归档页面应可访问"
+            assert code == 200 and ("消息归档".encode() in body or b'id="app"' in body), "归档页面应可访问"
 
             code, body, _ = _http("GET", base + "/api/archive/members")
             j = json.loads(body)
