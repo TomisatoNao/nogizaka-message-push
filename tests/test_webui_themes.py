@@ -126,20 +126,20 @@ def test_default_frontend_mode_switch_and_persistence(tmp_path: Path, monkeypatc
     monkeypatch.delenv("WEBUI_FRONTEND", raising=False)
     h = _FakeHandler()
 
-    assert theme_handlers.get_default_frontend() == "legacy"
+    assert theme_handlers.get_default_frontend() == "v2"
 
-    # Switch to v2
-    theme_handlers.handle_frontend_mode_set(h, {"mode": "v2"})
+    # Switch to legacy
+    theme_handlers.handle_frontend_mode_set(h, {"mode": "legacy"})
     status, data = h.responses[-1]
     assert status == 200
-    assert data["default_frontend"] == "v2"
-    assert theme_handlers.get_default_frontend() == "v2"
+    assert data["default_frontend"] == "legacy"
+    assert theme_handlers.get_default_frontend() == "legacy"
 
     # Reject invalid mode
     theme_handlers.handle_frontend_mode_set(h, {"mode": "v3"})
     assert h.responses[-1][0] == 400
 
-    # Switch back to legacy
-    theme_handlers.handle_frontend_mode_set(h, {"mode": "legacy"})
+    # Switch back to v2
+    theme_handlers.handle_frontend_mode_set(h, {"mode": "v2"})
     assert h.responses[-1][0] == 200
-    assert theme_handlers.get_default_frontend() == "legacy"
+    assert theme_handlers.get_default_frontend() == "v2"

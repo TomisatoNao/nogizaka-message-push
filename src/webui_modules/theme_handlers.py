@@ -95,12 +95,12 @@ def get_active_theme_id() -> str:
 
 
 def get_default_frontend() -> str:
-    """返回全站默认前端版本（'legacy' 或 'v2'），优先读取后台持久化配置，未设置时回退环境变量 WEBUI_FRONTEND。"""
+    """返回全站默认前端版本（'v2' 或 'legacy'），优先读取后台持久化配置，未设置时默认启用 V2（可用 WEBUI_FRONTEND=legacy 回退）。"""
     saved = str(_read_active_state().get("default_frontend") or "").strip().lower()
     if saved in {"legacy", "v2"}:
         return saved
-    env_val = os.environ.get("WEBUI_FRONTEND", "legacy").strip().lower()
-    return "v2" if env_val == "v2" else "legacy"
+    env_val = os.environ.get("WEBUI_FRONTEND", "v2").strip().lower()
+    return "legacy" if env_val in {"legacy", "v1"} else "v2"
 
 
 def _save_active_theme_id(theme_id: str) -> None:

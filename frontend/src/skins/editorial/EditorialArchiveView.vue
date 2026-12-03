@@ -84,11 +84,12 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       <div v-if="store.section !== 'home'" class="flex flex-wrap items-center gap-3">
         <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
         <input
+          v-if="store.section === 'messages' || store.section === 'blogs'"
           v-model="store.searchQuery"
           type="search"
-          placeholder="检索词句或成员..."
-          class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-40"
-          @keyup.enter="store.section === 'messages' ? store.loadSection('messages') : undefined"
+          :placeholder="store.section === 'blogs' ? '检索博客标题或正文...' : '检索当前成员消息...'"
+          class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-44"
+          @keyup.enter="store.loadSection(store.section)"
         />
       </div>
     </div>

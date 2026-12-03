@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { Calendar, X } from "lucide-vue-next";
 import ArchiveCalendarGrid from "@/components/shared/ArchiveCalendarGrid.vue";
+import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
 import { groupDotColor, useArchiveStore, type SakaGroupFilter } from "@/core/stores/archive";
 
 const store = useArchiveStore();
@@ -20,12 +21,16 @@ function formatCompact(n: number): string {
 
 const NON_PERSONAL_AUTHOR_RE = /(期生|スタッフ|ポカ|運営|公式|リレー|新参者|ブログ|事務局|staff)/i;
 
-const personalBlogAuthors = computed(() =>
-  store.blogAuthors.filter((a) => !NON_PERSONAL_AUTHOR_RE.test(a)),
-);
-
-const groupOrStaffBlogAuthors = computed(() =>
-  store.blogAuthors.filter((a) => NON_PERSONAL_AUTHOR_RE.test(a)),
+const blogAuthorOptions = computed<GroupedMemberOption[]>(() =>
+  store.blogAuthorItems.map((it) => ({
+    value: it.name,
+    label: it.name,
+    group: it.group,
+    count: it.total,
+    countUnit: " 篇",
+    avatar: it.avatar,
+    isSpecial: NON_PERSONAL_AUTHOR_RE.test(it.name),
+  })),
 );
 
 const displayTotal = computed(() => {
@@ -67,22 +72,15 @@ function selectBlogDay(day: string) {
         </button>
       </div>
 
-      <!-- Author Select (personal members separated from group/staff entries) -->
-      <select
-        v-if="store.blogAuthors.length"
+      <!-- Grouped Collapsible Author Select (V1 parity: 组合 → 期别 → 五十音) -->
+      <GroupedMemberSelect
+        v-if="blogAuthorOptions.length"
         v-model="store.blogAuthor"
-        class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs"
-        style="border-radius: var(--skin-radius-sm);"
+        :options="blogAuthorOptions"
+        all-label="全部作者"
+        count-unit=" 篇"
         @change="store.loadSection('blogs')"
-      >
-        <option value="">全部作者 ({{ personalBlogAuthors.length }} 位成员)</option>
-        <optgroup v-if="personalBlogAuthors.length" label="成员个人">
-          <option v-for="a in personalBlogAuthors" :key="a" :value="a">{{ a }}</option>
-        </optgroup>
-        <optgroup v-if="groupOrStaffBlogAuthors.length" label="期别 / 官方与特别栏目">
-          <option v-for="a in groupOrStaffBlogAuthors" :key="a" :value="a">{{ a }}</option>
-        </optgroup>
-      </select>
+      />
 
       <!-- Standard 7-col Blog Calendar Popover -->
       <div class="relative inline-flex items-center gap-1">

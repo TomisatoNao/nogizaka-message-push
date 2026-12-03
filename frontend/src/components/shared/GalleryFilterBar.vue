@@ -1,8 +1,21 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { ArrowDownUp, LayoutGrid, Columns3 } from "lucide-vue-next";
+import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
 import { useArchiveStore, type GallerySource } from "@/core/stores/archive";
 
 const store = useArchiveStore();
+
+const galleryMemberOptions = computed<GroupedMemberOption[]>(() =>
+  store.galleryMembers.map((m) => ({
+    value: m.name,
+    label: m.display || m.name,
+    group: m.group,
+    count: m.count,
+    countUnit: " 张",
+    avatar: m.avatar,
+  })),
+);
 
 const sources: Array<{ id: GallerySource; label: string }> = [
   { id: "all", label: "全部图片" },
@@ -43,18 +56,14 @@ async function toggleOrder() {
           {{ s.label }}
         </button>
 
-        <select
-          v-if="store.galleryMembers.length"
+        <GroupedMemberSelect
+          v-if="galleryMemberOptions.length"
           v-model="store.galleryMember"
-          class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs"
-          style="border-radius: var(--skin-radius-sm);"
+          :options="galleryMemberOptions"
+          all-label="全部成员"
+          count-unit=" 张"
           @change="store.galleryYear = ''; store.loadSection('gallery')"
-        >
-          <option value="">全部成员 ({{ store.galleryMembers.length }})</option>
-          <option v-for="m in store.galleryMembers" :key="m.name" :value="m.name">
-            {{ m.display || m.name }}
-          </option>
-        </select>
+        />
       </div>
 
       <div class="flex items-center gap-1.5">

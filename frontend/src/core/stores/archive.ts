@@ -10,6 +10,7 @@ export interface ArchiveMember {
   name: string;
   display?: string;
   group?: string;
+  avatar?: string;
   count?: number;
   letters_total?: number;
   latest?: string;
@@ -305,6 +306,7 @@ export const useArchiveStore = defineStore("archive", () => {
   // Blog filters
   const blogAuthor = ref<string>("");
   const blogAuthors = ref<string[]>([]);
+  const blogAuthorItems = ref<Array<{ name: string; group: string; total?: number; avatar?: string }>>([]);
   const blogDate = ref<string>("");
   const blogCalYear = ref<number>(new Date().getFullYear());
   const blogCalMonth = ref<number>(new Date().getMonth() + 1);
@@ -544,14 +546,25 @@ export const useArchiveStore = defineStore("archive", () => {
         "/api/archive/blog_groups",
       ).catch(() => ({ ok: false, groups: [] })),
     ]);
-    const set = new Set<string>();
-    for (const r of authorResults) {
+    const seen = new Set<string>();
+    const items: Array<{ name: string; group: string; total?: number; avatar?: string }> = [];
+    for (let idx = 0; idx < authorResults.length; idx += 1) {
+      const grp = groupsToFetch[idx] || "";
+      const r = authorResults[idx];
       for (const a of r.authors ?? []) {
         const name = typeof a === "string" ? a : a.author || a.name || "";
-        if (name) set.add(name);
+        if (!name || seen.has(`${grp}:${name}`)) continue;
+        seen.add(`${grp}:${name}`);
+        items.push({
+          name,
+          group: grp,
+          total: typeof a === "object" && a && "total" in a ? Number((a as Record<string, unknown>).total || 0) : undefined,
+          avatar: typeof a === "object" && a && "avatar" in a ? String((a as Record<string, unknown>).avatar || "") : undefined,
+        });
       }
     }
-    blogAuthors.value = Array.from(set);
+    blogAuthorItems.value = items;
+    blogAuthors.value = Array.from(new Set(items.map((i) => i.name)));
 
     const gCounts: Record<string, number> = {};
     for (const g of groupRes.groups ?? []) {
@@ -752,9 +765,20 @@ export const useArchiveStore = defineStore("archive", () => {
 
       const msgTask = wantMsgs
         ? (async () => {
-            const targetList = targetMember
-              ? [targetMember]
-              : members.value.map((m) => m.name);
+            let targetList: string[];
+            if (targetMember) {
+              const norm = targetMember.replace(/\s+/g, "");
+              const hit = members.value.find(
+                (m) =>
+                  m.name === targetMember ||
+                  m.display === targetMember ||
+                  m.name.replace(/\s+/g, "") === norm ||
+                  (m.display || "").replace(/\s+/g, "") === norm,
+              );
+              targetList = hit ? [hit.name] : [];
+            } else {
+              targetList = members.value.map((m) => m.name);
+            }
             const merged: ArchiveMessageItem[] = [];
             const batchSize = 6;
             for (let i = 0; i < targetList.length; i += batchSize) {
@@ -781,7 +805,9 @@ export const useArchiveStore = defineStore("archive", () => {
       const blogTask = wantBlogs
         ? (async () => {
             const memberDisplay = targetMember
-              ? members.value.find((m) => m.name === targetMember)?.display || targetMember
+              ? galleryMembers.value.find((m) => m.name === targetMember || m.display === targetMember)?.display ||
+                members.value.find((m) => m.name === targetMember || m.display === targetMember)?.display ||
+                targetMember
               : "";
             const authorParam = memberDisplay ? `&author=${encodeURIComponent(memberDisplay)}` : "";
             const groups = ["nogizaka", "sakurazaka", "hinatazaka"];
@@ -1085,6 +1111,7 @@ export const useArchiveStore = defineStore("archive", () => {
     calendarDays,
     blogAuthor,
     blogAuthors,
+    blogAuthorItems,
     blogDate,
     blogCalYear,
     blogCalMonth,
@@ -1130,6 +1157,7 @@ export const useArchiveStore = defineStore("archive", () => {
     filteredGallery,
     showToast,
     loadHome,
+    loadGalleryMeta,
     runServerSearch,
     loadSection,
     loadMore,

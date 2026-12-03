@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Search, X } from "lucide-vue-next";
+import GroupedMemberSelect, { type GroupedMemberOption } from "@/components/shared/GroupedMemberSelect.vue";
 import { groupLabel, useArchiveStore, type ArchiveBlogItem, type ArchiveMessageItem } from "@/core/stores/archive";
 
 const store = useArchiveStore();
@@ -21,8 +22,27 @@ watch(
       localQuery.value = store.serverSearchQuery;
       localMember.value = store.serverSearchMember || "";
       localScope.value = store.serverSearchScope || "all";
+      if (!store.galleryMembers.length) {
+        void store.loadGalleryMeta();
+      }
     }
   },
+);
+
+const selectableMembers = computed(() => {
+  if (localScope.value === "messages") {
+    return store.members;
+  }
+  return store.galleryMembers.length ? store.galleryMembers : store.members;
+});
+
+const selectableMemberOptions = computed<GroupedMemberOption[]>(() =>
+  selectableMembers.value.map((m) => ({
+    value: m.name,
+    label: m.display || m.name,
+    group: m.group,
+    avatar: m.avatar,
+  })),
 );
 
 const totalHitCount = computed(
@@ -107,17 +127,12 @@ function openBlogHit(blog: ArchiveBlogItem) {
             </span>
           </div>
 
-          <div class="flex flex-wrap gap-2">
-            <select
+          <div class="flex flex-wrap items-center gap-2">
+            <GroupedMemberSelect
               v-model="localMember"
-              class="px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-              style="border-radius: var(--skin-radius-sm);"
-            >
-              <option value="">全部成员</option>
-              <option v-for="m in store.members" :key="m.name" :value="m.name">
-                {{ m.display || m.name }}
-              </option>
-            </select>
+              :options="selectableMemberOptions"
+              all-label="全部成员"
+            />
             <input
               v-model="localQuery"
               type="search"
