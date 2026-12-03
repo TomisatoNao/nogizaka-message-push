@@ -9,11 +9,11 @@ import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
 import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
 import {
+  groupDotColor,
   groupLabel,
   useArchiveStore,
   type ArchiveGalleryItem,
   type ArchiveSection,
-  type SakaGroupFilter,
 } from "@/core/stores/archive";
 
 const store = useArchiveStore();
@@ -26,15 +26,10 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
   { id: "letters", label: "来信" },
 ];
 
-const groups: Array<{ id: SakaGroupFilter; label: string }> = [
-  { id: "all", label: "全部三坂" },
-  { id: "nogizaka", label: "乃木坂46" },
-  { id: "sakurazaka", label: "櫻坂46" },
-  { id: "hinatazaka", label: "日向坂46" },
-];
-
-const leadMessage = computed(() => store.filteredMessages[0] ?? null);
-const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
+const currentMemberDisplay = computed(() => {
+  const hit = store.members.find((m) => m.name === store.selectedMember);
+  return (hit?.display || store.selectedMember || "").replace(/_/g, " ");
+});
 
 // Stable JS multi-column masonry: item i stays in column (i % colCount) so "Load More" NEVER reshuffles existing photos
 function calcMasonryCols(): number {
@@ -80,24 +75,12 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </button>
       </div>
       <div v-if="store.section !== 'home'" class="flex flex-wrap items-center gap-3">
-        <template v-if="store.section !== 'blogs'">
-          <button
-            v-for="g in groups"
-            :key="g.id"
-            type="button"
-            class="text-[11px] tracking-wider transition"
-            :class="store.groupFilter === g.id ? 'underline font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)]'"
-            @click="store.groupFilter = g.id"
-          >
-            {{ g.label }}
-          </button>
-        </template>
         <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
         <input
           v-model="store.searchQuery"
           type="search"
           placeholder="检索词句或成员..."
-          class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-36"
+          class="bg-transparent border-b border-[var(--skin-border)] px-1 py-0.5 text-xs focus:outline-none focus:border-[var(--skin-text)] w-40"
           @keyup.enter="store.section === 'messages' ? store.loadSection('messages') : undefined"
         />
       </div>
@@ -129,57 +112,41 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     <!-- HOME -->
     <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
-    <!-- MESSAGES: Magazine 7/5 Cover Story + Right Vertical Index -->
-    <div v-else-if="store.section === 'messages'" class="grid grid-cols-1 lg:grid-cols-12 gap-10">
-      <div class="lg:col-span-7 space-y-5">
-        <div class="flex items-center justify-between text-[11px] tracking-[0.18em] uppercase text-[var(--skin-muted)] border-b border-[var(--skin-border)] pb-2 font-mono">
-          <span>COVER STORY · {{ leadMessage ? groupLabel(leadMessage.group) : "SAKAMICHI" }}</span>
-          <span>{{ leadMessage?.published_at || leadMessage?.time || "TODAY" }}</span>
-        </div>
-
-        <template v-if="leadMessage">
-          <MessageMediaBlock :msg="leadMessage" />
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-5 pt-2">
-            <div class="sm:col-span-4 space-y-1">
-              <div class="text-2xl" style="font-family: var(--skin-serif);">{{ leadMessage.member }}</div>
-              <div class="text-xs text-[var(--skin-muted)]">{{ groupLabel(leadMessage.group) }}</div>
-            </div>
-            <div class="sm:col-span-8 space-y-3 sm:border-l sm:border-[var(--skin-border)] sm:pl-6">
-              <p v-if="leadMessage.text" class="text-base leading-8 whitespace-pre-line" style="font-family: var(--skin-serif);">
-                {{ leadMessage.text }}
-              </p>
-              <p v-if="leadMessage.translated_text || leadMessage.translation" class="text-sm leading-7 text-[var(--skin-muted)] whitespace-pre-line">
-                {{ leadMessage.translated_text || leadMessage.translation }}
-              </p>
-              <MessageActionsBar :msg="leadMessage" />
-            </div>
-          </div>
-        </template>
-        <div v-else class="py-12 text-xs text-[var(--skin-muted)]">当前筛选条件下暂无归档消息。</div>
+    <!-- MESSAGES: Centered Editorial Journal Timeline (visual centerpiece, full list without 20-item cap) -->
+    <div v-else-if="store.section === 'messages'" class="max-w-3xl mx-auto space-y-5">
+      <div class="flex items-center justify-between text-[11px] tracking-[0.18em] uppercase text-[var(--skin-muted)] border-b border-[var(--skin-border)] pb-2 font-mono">
+        <span>MESSAGE JOURNAL · {{ currentMemberDisplay || "SAKAMICHI" }}</span>
+        <span>已加载 {{ store.filteredMessages.length }} 条</span>
       </div>
 
-      <aside class="lg:col-span-5 lg:border-l lg:border-[var(--skin-border)] lg:pl-8 space-y-6">
-        <div class="text-[11px] tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
-          TODAY'S INDEX · 目录（{{ store.filteredMessages.length }}）
-        </div>
+      <div v-if="store.filteredMessages.length" class="divide-y divide-[var(--skin-border)]">
         <article
-          v-for="m in indexMessages"
-          :key="m.id"
-          class="pb-5 border-b border-[var(--skin-border)] space-y-2"
+          v-for="msg in store.filteredMessages"
+          :key="msg.id"
+          class="py-6 space-y-3.5"
         >
-          <div class="flex items-baseline justify-between gap-2">
-            <span class="text-lg" style="font-family: var(--skin-serif);">{{ m.member }}</span>
-            <span class="text-[11px] font-mono text-[var(--skin-muted)]">{{ m.published_at || m.time || "" }}</span>
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0" :style="{ background: groupDotColor(msg.group) }"></span>
+              <span class="text-base font-medium truncate" style="font-family: var(--skin-serif);">{{ msg.member }}</span>
+              <span class="text-[11px] text-[var(--skin-muted)] shrink-0">{{ groupLabel(msg.group) }}</span>
+            </div>
+            <span class="text-[11px] font-mono text-[var(--skin-muted)] shrink-0">{{ msg.published_at || msg.time || "" }}</span>
           </div>
-          <div class="text-[11px] tracking-wider text-[var(--skin-muted)]">{{ groupLabel(m.group) }}</div>
-          <MessageMediaBlock :msg="m" />
-          <p v-if="m.text" class="text-sm leading-7 whitespace-pre-line">{{ m.text }}</p>
-          <p v-if="m.translated_text || m.translation" class="text-xs leading-6 text-[var(--skin-muted)] whitespace-pre-line">
-            {{ m.translated_text || m.translation }}
+
+          <MessageMediaBlock :msg="msg" />
+
+          <p v-if="msg.text" class="text-[15px] leading-8 whitespace-pre-line" style="font-family: var(--skin-serif);">
+            {{ msg.text }}
           </p>
-          <MessageActionsBar :msg="m" />
+          <p v-if="msg.translated_text || msg.translation" class="text-sm leading-7 text-[var(--skin-muted)] whitespace-pre-line pl-3 border-l-2 border-[var(--skin-border)]">
+            {{ msg.translated_text || msg.translation }}
+          </p>
+
+          <MessageActionsBar :msg="msg" />
         </article>
-      </aside>
+      </div>
+      <div v-else class="py-12 text-center text-xs text-[var(--skin-muted)]">当前筛选条件下暂无归档消息。</div>
     </div>
 
     <!-- BLOGS -->
@@ -278,14 +245,15 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     </template>
 
     <!-- LETTERS -->
-    <div v-else class="space-y-4">
+    <div v-else class="max-w-3xl mx-auto space-y-4">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs text-[var(--skin-muted)] font-mono">
-          当前成员：{{ store.selectedMember || store.members[0]?.name || "未选择" }}（{{ store.letters.length }} 封来信）
+          当前成员：{{ currentMemberDisplay || "未选择" }}（{{ store.letters.length }} 封来信）
         </span>
         <button
           type="button"
           class="px-3 py-1.5 text-xs border border-[var(--skin-border)] hover:opacity-80 disabled:opacity-50"
+          title="从已配置的订阅账号拉取该成员最新粉丝信件"
           :disabled="store.lettersSyncing"
           @click="store.syncLetters()"
         >
@@ -293,20 +261,21 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </button>
       </div>
       <div class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
-        <div v-for="l in store.letters" :key="l.id" class="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div class="space-y-1.5 min-w-0 flex-1">
+        <div v-for="l in store.letters" :key="l.id" class="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div class="space-y-2 min-w-0 flex-1">
             <div class="flex items-center gap-2 text-xs text-[var(--skin-muted)] font-mono">
-              <span class="font-semibold text-[var(--skin-text)]">{{ l.member || store.selectedMember || "粉丝信件" }}</span>
+              <span class="font-semibold text-[var(--skin-text)]">{{ (l.member || currentMemberDisplay || "粉丝信件").replace(/_/g, " ") }}</span>
               <span v-if="l.published_at">{{ l.published_at }}</span>
             </div>
             <p v-if="l.text" class="text-sm leading-relaxed whitespace-pre-line">{{ l.text }}</p>
             <img
-              v-if="l.thumbnail_url || l.url"
-              :src="l.thumbnail_url || l.url"
-              :alt="l.member || '信笺图片'"
+              v-if="l.url || l.thumbnail_url"
+              :src="l.url || l.thumbnail_url"
+              alt=""
               loading="lazy"
-              class="mt-2 max-h-56 object-contain border border-[var(--skin-border)] cursor-zoom-in"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+              decoding="async"
+              class="mt-2 max-h-72 object-contain border border-[var(--skin-border)] cursor-zoom-in"
+              @click="store.openLightbox((l.images?.length ? l.images : [l.url || l.thumbnail_url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             />
           </div>
           <div class="flex items-center gap-3 text-xs shrink-0">

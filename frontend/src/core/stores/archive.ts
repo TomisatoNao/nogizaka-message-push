@@ -11,6 +11,7 @@ export interface ArchiveMember {
   display?: string;
   group?: string;
   count?: number;
+  letters_total?: number;
   latest?: string;
   stats?: { total?: number };
 }
@@ -269,11 +270,11 @@ function normalizeLetter(raw: Record<string, unknown>, fallbackMember = ""): Arc
   return {
     id: (raw.id as string | number) ?? "",
     member: String(raw.member_name || raw.member || fallbackMember || ""),
-    published_at: String(raw.created_at || raw.published_at || raw.updated_at || raw.date || ""),
+    published_at: formatLocalTime(String(raw.created_at || raw.published_at || raw.updated_at || raw.date || "")),
     title: String(raw.title || (text ? text.slice(0, 60) : "") || ""),
     text,
     url: mediaUrl || thumb,
-    thumbnail_url: thumb || mediaUrl,
+    thumbnail_url: mediaUrl || thumb,
     images,
     is_favorite: Boolean(raw.is_favorite),
   };
@@ -639,12 +640,19 @@ export const useArchiveStore = defineStore("archive", () => {
         // Ignore quota errors.
       }
 
+      const lettersCountByMember = new Map<string, number>();
+      for (const m of membersRes.members ?? []) {
+        if (m.name && typeof m.letters_total === "number") {
+          lettersCountByMember.set(m.name, m.letters_total);
+        }
+      }
       const rawMembers = (Array.isArray(homeRes.members) && homeRes.members.length ? homeRes.members : membersRes.members) ?? [];
       members.value = rawMembers.map((m) => ({
         name: m.name,
-        display: m.display || m.name,
+        display: (m.display || m.name).replace(/_/g, " "),
         group: m.group,
         count: m.stats?.total ?? m.count ?? 0,
+        letters_total: m.letters_total ?? lettersCountByMember.get(m.name) ?? 0,
       }));
 
       const feed = Array.isArray(homeRes.recent_feed) ? homeRes.recent_feed : [];
@@ -779,59 +787,43 @@ export const useArchiveStore = defineStore("archive", () => {
           if (ver !== reqVersion) return;
           messages.value = (sRes.messages ?? sRes.items ?? []).map((r) => normalizeMessage(r));
           hasMore.value.messages = false;
-        } else if (selectedMember.value) {
-          await loadMemberMonthsAndCalendar();
-          let url: string;
-          const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
-          const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
-          if (searchQuery.value.trim()) {
-            url = `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1${typeParam}${orderParam}`;
-          } else {
-            const ymParams = selectedMonth.value
-              ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
-              : "";
-            const perPage = selectedDate.value ? 100 : 30;
-            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=${perPage}${ymParams}${typeParam}${orderParam}`;
-          }
-          const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
-          if (ver !== reqVersion) return;
-          const rawList = data.messages ?? data.items ?? [];
-          messages.value = rawList.map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
-          hasMore.value.messages = (data.total_pages ?? 1) > 1;
         } else {
-          // 全部成员：清空单成员月历，并行拉取前 12 位活跃成员的真实归档消息（支持类型/排序筛选）
-          months.value = [];
-          calendarDays.value = {};
-          selectedMonth.value = "";
           if (!members.value.length) {
             await loadHome();
             if (ver !== reqVersion) return;
           }
-          const activeMembers = members.value.filter((m) => (m.count ?? 0) > 0).slice(0, 12);
-          const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
-          const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
-          const batch = await Promise.all(
-            activeMembers.map((m) =>
-              apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
-                `/api/archive/messages?member=${encodeURIComponent(m.name)}&page=1&per_page=10${typeParam}${orderParam}`,
-              )
-                .then((res) =>
-                  (res.messages ?? res.items ?? []).map((r) =>
-                    normalizeMessage(r, res.member || m.name, res.group || m.group || ""),
-                  ),
-                )
-                .catch(() => [] as ArchiveMessageItem[]),
-            ),
-          );
-          if (ver !== reqVersion) return;
-          const merged = batch.flat();
-          merged.sort((a, b) =>
-            messageOrder.value === "asc"
-              ? (a.published_at || "").localeCompare(b.published_at || "")
-              : (b.published_at || "").localeCompare(a.published_at || ""),
-          );
-          messages.value = merged;
-          hasMore.value.messages = false;
+          // 消息抄为按成员归档的时间线：未指定成员时自动选中消息最多的活跃成员，避免空态
+          if (!selectedMember.value && members.value.length) {
+            const best = [...members.value].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
+            if (best?.name) {
+              selectedMember.value = best.name;
+              selectedMonth.value = "";
+              selectedDate.value = "";
+            }
+          }
+          if (selectedMember.value) {
+            await loadMemberMonthsAndCalendar();
+            let url: string;
+            const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
+            const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
+            if (searchQuery.value.trim()) {
+              url = `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1${typeParam}${orderParam}`;
+            } else {
+              const ymParams = selectedMonth.value
+                ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
+                : "";
+              const perPage = selectedDate.value ? 100 : 30;
+              url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=${perPage}${ymParams}${typeParam}${orderParam}`;
+            }
+            const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
+            if (ver !== reqVersion) return;
+            const rawList = data.messages ?? data.items ?? [];
+            messages.value = rawList.map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
+            hasMore.value.messages = (data.total_pages ?? 1) > 1;
+          } else {
+            messages.value = [];
+            hasMore.value.messages = false;
+          }
         }
       } else if (target === "blogs") {
         void loadBlogAuthors();
@@ -850,6 +842,15 @@ export const useArchiveStore = defineStore("archive", () => {
         gallery.value = (data.photos ?? data.items ?? []).map((p) => normalizePhoto(p));
         hasMore.value.gallery = Boolean(data.has_more);
       } else if (target === "letters") {
+        if (!members.value.length) {
+          await loadHome();
+          if (ver !== reqVersion) return;
+        }
+        const curObj = members.value.find((m) => m.name === selectedMember.value);
+        if (!selectedMember.value || (curObj && (curObj.letters_total ?? 0) === 0)) {
+          const withLetters = members.value.find((m) => (m.letters_total ?? 0) > 0);
+          if (withLetters) selectedMember.value = withLetters.name;
+        }
         const member = selectedMember.value || members.value[0]?.name || "";
         const url = member
           ? `/api/archive/letters?member=${encodeURIComponent(member)}`
