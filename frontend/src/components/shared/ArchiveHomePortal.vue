@@ -8,6 +8,29 @@ const failedPhotos = reactive<Record<string, boolean>>({});
 const failedThumbs = reactive<Record<string, boolean>>({});
 const membersExpandedMobile = ref(false);
 const memberGroupTab = ref<"all" | "nogizaka" | "sakurazaka" | "hinatazaka">("all");
+const carouselEl = ref<HTMLElement | null>(null);
+const activeCarouselIdx = ref(0);
+
+const latestPhotos = computed(() => store.gallery.slice(0, 6));
+
+function onCarouselScroll() {
+  const el = carouselEl.value;
+  if (!el || !latestPhotos.value.length) return;
+  const firstCard = el.firstElementChild as HTMLElement | null;
+  const step = firstCard ? firstCard.offsetWidth + 12 : el.clientWidth * 0.72;
+  if (step <= 0) return;
+  const idx = Math.round(el.scrollLeft / step);
+  activeCarouselIdx.value = Math.max(0, Math.min(latestPhotos.value.length - 1, idx));
+}
+
+function scrollCarouselTo(idx: number) {
+  const el = carouselEl.value;
+  if (!el) return;
+  const target = el.children[idx] as HTMLElement | undefined;
+  if (target) {
+    el.scrollTo({ left: target.offsetLeft - el.offsetLeft, behavior: "smooth" });
+  }
+}
 
 const MEMBER_GROUP_TABS: Array<{ id: "all" | "nogizaka" | "sakurazaka" | "hinatazaka"; label: string }> = [
   { id: "all", label: "全部" },
@@ -178,8 +201,8 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
     </div>
 
-    <!-- Three-Group Official Channels (compact 3-col on mobile, full card on desktop) -->
-    <section class="order-2 space-y-2">
+    <!-- Three-Group Official Channels (mobile: order-3; desktop: order-2) -->
+    <section class="order-3 md:order-2 space-y-2">
       <div class="flex items-center justify-between gap-2 text-xs">
         <h3 class="font-semibold">三坂归档板块专区</h3>
         <span class="hidden sm:inline text-[11px] text-[var(--skin-muted)]">三坂专属官方频道快捷直达</span>
@@ -205,8 +228,8 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
     </section>
 
-    <!-- Member Quick Entry Grid (mobile: order-5 & collapsed to 8 items with expand toggle; desktop: order-3 full) -->
-    <section v-if="store.members.length" class="order-5 md:order-3 space-y-2.5">
+    <!-- Member Quick Entry Grid (mobile: order-4 & collapsed to 8 items with expand toggle; desktop: order-3 full) -->
+    <section v-if="store.members.length" class="order-4 md:order-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2 text-xs">
         <h3 class="font-semibold">成员归档直达（{{ filteredHomeMembers.length }}）</h3>
         <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="store.selectedMember = ''; store.loadSection('messages')">
@@ -257,20 +280,25 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </button>
     </section>
 
-    <!-- Latest Photos Strip (mobile: 2x3 grid & order-3; desktop: 6-col & order-4) -->
-    <section v-if="store.gallery.length" class="order-3 md:order-4 space-y-2.5">
+    <!-- Latest Photos Strip (mobile: order-2 single-row horizontal carousel; desktop: order-4 6-col grid) -->
+    <section v-if="latestPhotos.length" class="order-2 md:order-4 space-y-2.5">
       <div class="flex items-center justify-between text-xs">
         <h3 class="font-semibold">最新收录写真</h3>
         <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="store.loadSection('gallery')">
           查看全部画廊 →
         </button>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+      <div
+        ref="carouselEl"
+        class="flex md:grid md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-2.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar"
+        style="-webkit-overflow-scrolling: touch;"
+        @scroll.passive="onCarouselScroll"
+      >
         <button
-          v-for="(p, idx) in store.gallery.slice(0, 6)"
+          v-for="(p, idx) in latestPhotos"
           :key="p.url + idx"
           type="button"
-          class="group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] aspect-[3/4] cursor-zoom-in text-left"
+          class="shrink-0 w-[68%] md:w-auto snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] aspect-[3/4] cursor-zoom-in text-left"
           style="border-radius: var(--skin-radius-sm);"
           @click="store.openLightbox(store.gallery, idx)"
         >
@@ -287,28 +315,40 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             alt=""
             loading="lazy"
             decoding="async"
-            class="w-full h-full object-cover transition duration-300 group-hover:scale-105 bg-[var(--skin-surface-2)]"
+            class="w-full h-full object-cover object-top transition duration-300 group-hover:scale-105 bg-[var(--skin-surface-2)]"
             @error="failedPhotos[p.url + idx] = true"
           />
           <span
             v-if="p.member"
-            class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/65 text-white backdrop-blur-sm"
+            class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/60 text-white backdrop-blur-sm"
             style="border-radius: var(--skin-radius-sm);"
           >
             {{ p.member }}
           </span>
           <span
             v-if="photoCaption(p.caption, p.member)"
-            class="absolute inset-x-0 bottom-0 px-2 py-1.5 text-[10px] text-white bg-gradient-to-t from-black/80 via-black/40 to-transparent truncate"
+            class="absolute inset-x-0 bottom-0 px-2.5 py-2 text-[11px] md:text-[10px] text-white bg-gradient-to-t from-black/75 via-black/35 to-transparent truncate"
           >
             {{ photoCaption(p.caption, p.member) }}
           </span>
         </button>
       </div>
+      <!-- Minimal scroll-synced indicator dots (mobile only) -->
+      <div v-if="latestPhotos.length > 1" class="flex md:hidden items-center justify-center gap-1.5 pt-0.5">
+        <button
+          v-for="(_, dotIdx) in latestPhotos"
+          :key="dotIdx"
+          type="button"
+          class="h-1.5 rounded-full transition-all duration-200"
+          :class="activeCarouselIdx === dotIdx ? 'w-4 bg-[var(--skin-accent)]' : 'w-1.5 bg-[var(--skin-border)]'"
+          :aria-label="`第 ${dotIdx + 1} 张写真`"
+          @click="scrollCarouselTo(dotIdx)"
+        />
+      </div>
     </section>
 
-    <!-- Latest Activity Feed (Messages + Blogs) -->
-    <div class="order-4 md:order-5 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
+    <!-- Latest Activity Feed (Messages then Blogs; mobile: order-5; desktop: order-5) -->
+    <div class="order-5 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
       <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3" style="border-radius: var(--skin-radius);">
         <div class="flex items-center justify-between text-xs">
           <h3 class="font-semibold">最新消息动态</h3>

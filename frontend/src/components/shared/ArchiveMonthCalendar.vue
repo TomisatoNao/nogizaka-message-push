@@ -4,6 +4,15 @@ import { Calendar, Star, Tag, X, ArrowUpDown } from "lucide-vue-next";
 import ArchiveCalendarGrid from "@/components/shared/ArchiveCalendarGrid.vue";
 import { useArchiveStore } from "@/core/stores/archive";
 
+withDefaults(
+  defineProps<{
+    drawerMode?: boolean;
+  }>(),
+  {
+    drawerMode: false,
+  },
+);
+
 const store = useArchiveStore();
 const calendarOpen = ref(false);
 const calWrapEl = ref<HTMLElement | null>(null);
@@ -81,7 +90,114 @@ async function handleMonthChange(payload: { year: number; month: number }) {
 </script>
 
 <template>
-  <div ref="calWrapEl" class="relative flex flex-wrap items-center justify-between gap-2 text-xs">
+  <!-- Mobile Bottom-Sheet Grouped Layout (unified design system with GalleryFilterBar) -->
+  <div v-if="drawerMode" ref="calWrapEl" class="space-y-4 text-xs">
+    <div class="space-y-2">
+      <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">月份</div>
+      <div class="flex items-center gap-2">
+        <select
+          v-if="monthOptions.length"
+          :value="store.selectedMonth"
+          class="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+          style="border-radius: var(--skin-radius-sm);"
+          @change="store.selectMonth(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="m in monthOptions" :key="m.ym" :value="m.ym">{{ m.label }}</option>
+        </select>
+        <div v-if="store.selectedMember" class="relative inline-flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 border transition"
+            style="border-radius: var(--skin-radius-sm);"
+            :class="calendarOpen || store.selectedDate ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
+            @click="calendarOpen = !calendarOpen"
+          >
+            <Calendar class="w-3.5 h-3.5" />
+            <span>{{ store.selectedDate || "月历定位" }}</span>
+          </button>
+          <button
+            v-if="store.selectedDate"
+            type="button"
+            class="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-[var(--skin-muted)]"
+            aria-label="清除日期筛选"
+            @click="store.selectedDate = ''"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+          <div
+            v-if="calendarOpen"
+            class="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
+            @click.self="calendarOpen = false"
+          >
+            <ArchiveCalendarGrid
+              :year="activeYearMonth.year"
+              :month="activeYearMonth.month"
+              :days="store.calendarDays"
+              :selected-date="store.selectedDate"
+              unit-label="条"
+              @select="handleDaySelect"
+              @change-month="handleMonthChange"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">类型</div>
+      <div class="grid grid-cols-5 gap-1.5">
+        <button
+          v-for="opt in TYPE_OPTIONS"
+          :key="opt.id"
+          type="button"
+          class="min-h-[38px] px-1.5 py-1.5 border text-center transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="store.messageType === opt.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
+          @click="setType(opt.id)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">排序与收藏</div>
+      <div class="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          class="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="toggleOrder"
+        >
+          <ArrowUpDown class="w-3.5 h-3.5 shrink-0" />
+          <span>{{ store.messageOrder === "desc" ? "最新优先" : "最早优先" }}</span>
+        </button>
+        <button
+          type="button"
+          class="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 border transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="store.starredOnly ? 'bg-amber-500/15 border-amber-500/50 text-amber-500 font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
+          @click="toggleStarredOnly"
+        >
+          <Star class="w-3.5 h-3.5 shrink-0" :fill="store.starredOnly ? 'currentColor' : 'none'" />
+          <span>仅看收藏</span>
+        </button>
+        <button
+          type="button"
+          class="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 border transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="store.showAutoTags ? 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]' : 'border-[var(--skin-accent)] text-[var(--skin-accent)] bg-[var(--skin-surface-2)]'"
+          @click="store.showAutoTags = !store.showAutoTags"
+        >
+          <Tag class="w-3.5 h-3.5 shrink-0" />
+          <span>{{ store.showAutoTags ? "显示标签" : "隐藏标签" }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop Inline Layout (> 768px preserved unchanged) -->
+  <div v-else ref="calWrapEl" class="relative flex flex-wrap items-center justify-between gap-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
       <!-- Month Picker -->
       <select

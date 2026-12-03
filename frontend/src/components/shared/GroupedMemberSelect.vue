@@ -20,11 +20,13 @@ const props = withDefaults(
     allLabel?: string;
     countUnit?: string;
     placeholder?: string;
+    fullWidth?: boolean;
   }>(),
   {
     allLabel: "全部成员",
     countUnit: "",
     placeholder: "输入姓名快速查找...",
+    fullWidth: false,
   },
 );
 
@@ -142,10 +144,11 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
 </script>
 
 <template>
-  <div ref="rootEl" class="relative inline-block text-xs">
+  <div ref="rootEl" class="relative text-xs" :class="fullWidth ? 'block w-full' : 'inline-block'">
     <button
       type="button"
-      class="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition min-w-[148px] max-w-[230px]"
+      class="inline-flex items-center justify-between gap-2 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+      :class="fullWidth ? 'w-full min-h-[40px] py-2' : 'min-w-[148px] max-w-[230px]'"
       style="border-radius: var(--skin-radius-sm);"
       @click="open = !open"
     >

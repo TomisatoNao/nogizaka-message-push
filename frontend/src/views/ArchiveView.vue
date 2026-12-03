@@ -93,12 +93,12 @@ onBeforeUnmount(() => {
     <ArchiveLoadMoreBar />
   </SkinSlot>
 
-  <!-- Floating FTS5 Global Search Trigger (Desktop only; mobile consolidated to top sub-nav bar) -->
+  <!-- Floating FTS5 Global Search Trigger (Desktop only; z-30 so sheets/modals cover it; 12px below Back-to-Top) -->
   <button
     type="button"
-    class="hidden md:inline-flex fixed right-5 z-40 items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition-all duration-200"
+    class="hidden md:inline-flex fixed right-5 z-30 items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition-all duration-200"
     :class="isScrolling ? 'opacity-40 scale-90' : 'opacity-100 scale-100'"
-    style="border-radius: var(--skin-radius-sm); bottom: calc(1rem + env(safe-area-inset-bottom, 0px));"
+    style="border-radius: var(--skin-radius-sm); bottom: calc(16px + env(safe-area-inset-bottom, 0px));"
     title="全站消息与博客全文搜索 (Ctrl+K)"
     aria-label="全站全文搜索"
     @click="archiveStore.searchModalOpen = true"

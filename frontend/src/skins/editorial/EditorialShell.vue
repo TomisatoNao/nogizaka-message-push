@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
     </main>
     <footer
       class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
-      style="padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));"
+      style="padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));"
     >
       <div class="flex flex-wrap items-center gap-3 font-mono">
         <span>Sakamichi Archive V2</span>
@@ -109,23 +109,37 @@ onBeforeUnmount(() => {
       </div>
     </footer>
 
-    <!-- V1-Parity Editorial Back-to-Top Button (appears when scrolled > 400px) -->
-    <button
-      v-if="showBackTop"
-      type="button"
-      class="fixed right-4 md:right-5 z-40 inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
-      :style="{
-        borderRadius: 'var(--skin-radius-sm)',
-        bottom: isAdminRoute
-          ? 'calc(4.75rem + env(safe-area-inset-bottom, 0px))'
-          : 'calc(4.25rem + env(safe-area-inset-bottom, 0px))',
-      }"
-      title="回到顶部"
-      aria-label="回到顶部"
-      @click="scrollToTop"
-    >
-      <ArrowUp class="w-3.5 h-3.5" />
-      <span class="hidden sm:inline font-mono tracking-wider">TOP</span>
-    </button>
+    <!-- V1-Parity Editorial Back-to-Top Button (fades in only when scrolled > 400px; stacked 12px above desktop search FAB; z-30 so sheets/modals cover it) -->
+    <Transition name="fab-fade">
+      <button
+        v-if="showBackTop"
+        type="button"
+        class="fixed right-4 md:right-5 z-30 inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 py-2 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] shadow-md transition"
+        :style="{
+          borderRadius: 'var(--skin-radius-sm)',
+          bottom: isAdminRoute
+            ? 'calc(4.75rem + env(safe-area-inset-bottom, 0px))'
+            : 'calc(68px + env(safe-area-inset-bottom, 0px))',
+        }"
+        title="回到顶部"
+        aria-label="回到顶部"
+        @click="scrollToTop"
+      >
+        <ArrowUp class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline font-mono tracking-wider">TOP</span>
+      </button>
+    </Transition>
   </div>
 </template>
+
+<style scoped>
+.fab-fade-enter-active,
+.fab-fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.fab-fade-enter-from,
+.fab-fade-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+</style>

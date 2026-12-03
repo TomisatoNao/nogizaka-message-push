@@ -9,6 +9,7 @@ import MessageActionsBar from "@/components/shared/MessageActionsBar.vue";
 import BlogFilterBar from "@/components/shared/BlogFilterBar.vue";
 import GalleryFilterBar from "@/components/shared/GalleryFilterBar.vue";
 import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
+import MobileFilterBottomSheet from "@/components/shared/MobileFilterBottomSheet.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -69,15 +70,33 @@ watch(
   },
 );
 
-const activeMessageFilterCount = computed(() => {
-  let count = 0;
-  if (store.selectedDate) count += 1;
-  if (store.messageType) count += 1;
-  if (store.starredOnly) count += 1;
-  if (store.messageOrder !== "desc") count += 1;
-  if (!store.showAutoTags) count += 1;
-  return count;
+// Dot indicator: ONLY true when non-default data filter is active
+// (type !== '', month !== latest month, specific date, starredOnly, or autoTags toggled);
+// member and sort order do NOT count.
+const hasActiveMessageFilter = computed(() => {
+  if (store.messageType !== "") return true;
+  if (store.selectedDate) return true;
+  if (store.starredOnly) return true;
+  if (!store.showAutoTags) return true;
+  if (store.selectedMonth && store.months.length) {
+    const latestYm = `${store.months[0].year}-${String(store.months[0].month).padStart(2, "0")}`;
+    if (store.selectedMonth !== latestYm) return true;
+  }
+  return false;
 });
+
+async function resetMessageFilters() {
+  store.selectedDate = "";
+  store.messageType = "";
+  store.starredOnly = false;
+  store.messageOrder = "desc";
+  store.showAutoTags = true;
+  if (store.months.length) {
+    const latestYm = `${store.months[0].year}-${String(store.months[0].month).padStart(2, "0")}`;
+    store.selectedMonth = latestYm;
+  }
+  await store.loadSection("messages");
+}
 
 function onResize() {
   masonryColCount.value = calcMasonryCols();
@@ -171,16 +190,19 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </div>
         <button
           type="button"
-          class="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 border text-xs transition"
+          class="shrink-0 relative inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 border text-xs transition"
           style="border-radius: var(--skin-radius-sm);"
-          :class="mobileFiltersOpen || activeMessageFilterCount > 0 ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
-          @click="mobileFiltersOpen = !mobileFiltersOpen"
+          :class="hasActiveMessageFilter ? 'border-[var(--skin-accent)] text-[var(--skin-accent)] bg-[var(--skin-surface-2)] font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]'"
+          @click="mobileFiltersOpen = true"
         >
-          <SlidersHorizontal class="w-3.5 h-3.5" />
+          <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" />
           <span>筛选</span>
-          <span v-if="activeMessageFilterCount > 0" class="px-1 text-[10px] font-mono bg-white/20 rounded">
-            {{ activeMessageFilterCount }}
-          </span>
+          <span
+            v-if="hasActiveMessageFilter"
+            class="w-1.5 h-1.5 rounded-full shrink-0"
+            style="background: var(--skin-accent);"
+            aria-hidden="true"
+          />
         </button>
       </div>
 
@@ -189,33 +211,19 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         <ArchiveMonthCalendar />
       </div>
 
-      <!-- Mobile Bottom-Sheet Filter Drawer (never pushes message list off-screen) -->
-      <div
-        v-if="mobileFiltersOpen"
-        class="md:hidden fixed inset-0 z-50 bg-black/50 flex items-end justify-center"
-        @click.self="mobileFiltersOpen = false"
+      <!-- Unified Mobile Bottom-Sheet Filter Drawer (same component & design system as Gallery) -->
+      <MobileFilterBottomSheet
+        :open="mobileFiltersOpen"
+        title="消息筛选"
+        @close="mobileFiltersOpen = false"
+        @reset="resetMessageFilters"
       >
-        <div
-          class="w-full max-h-[82dvh] overflow-y-auto bg-[var(--skin-surface)] border-t border-[var(--skin-border)] p-4 space-y-3 text-xs shadow-2xl"
-          style="padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));"
-        >
-          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2">
-            <span class="text-sm font-semibold">消息筛选</span>
-            <button
-              type="button"
-              class="min-h-[36px] px-2.5 py-1 text-xs text-[var(--skin-accent)] font-medium"
-              @click="mobileFiltersOpen = false"
-            >
-              完成
-            </button>
-          </div>
-          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)]">
-            <span class="text-[11px] text-[var(--skin-muted)]">成员切换</span>
-            <MemberPickerBar />
-          </div>
-          <ArchiveMonthCalendar />
+        <div class="space-y-2">
+          <div class="text-[11px] font-medium text-[var(--skin-muted)] tracking-wider">成员切换</div>
+          <MemberPickerBar />
         </div>
-      </div>
+        <ArchiveMonthCalendar drawer-mode />
+      </MobileFilterBottomSheet>
     </div>
 
     <div v-else-if="store.section === 'blogs'" class="space-y-2.5">
