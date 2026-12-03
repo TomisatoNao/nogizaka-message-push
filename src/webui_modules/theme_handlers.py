@@ -1,9 +1,9 @@
 """src/webui_modules/theme_handlers.py — Komari 风格后台主题管理与安全主题包上传。
 
 支持：
-- 内置 4 套官方主题（editorial / glass / cinema / workbench），只读不可删除；
+- 内置唯一官方主题（editorial · 日系纸媒杂志），只读不可删除；
 - 管理员上传符合 ``sakamichi-theme.json`` 规范的 ``.zip`` 主题包（防 Zip Slip、防 Zip Bomb、白名单扩展名）；
-- 管理员切换全站生效主题（持久化至 ``data/themes/active.json``）；
+- 管理员切换全站生效主题（持久化至 ``data/themes/active.json``，历史失效主题自动静默回退至 ``editorial``）；
 - 删除自定义主题（若正处于启用态则自动回退至 ``editorial``）；
 - 托管自定义主题静态资产（``/v2/themes/<id>/*``）。
 """
@@ -59,36 +59,6 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
         "builtin": True,
         "preview_gradient": "linear-gradient(135deg, #f9f7f2 0%, #e7e2d8 55%, #6d4c7d 100%)",
     },
-    {
-        "id": "glass",
-        "name": "空间毛玻璃 Bento",
-        "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "悬浮药丸导航、24px 磨砂便当盒与三坂柔和光晕。",
-        "type": "builtin",
-        "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #a78bfa 0%, #38bdf8 52%, #f472b6 100%)",
-    },
-    {
-        "id": "cinema",
-        "name": "暗黑影院展厅",
-        "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "左侧窄图标栏、全幅海报 Hero 与暗房胶片画廊。",
-        "type": "builtin",
-        "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #09090d 0%, #3b0764 55%, #e879f9 100%)",
-    },
-    {
-        "id": "workbench",
-        "name": "Linear 极客工作台",
-        "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "左侧目录树、超高密度列表、右侧检视器与快捷键。",
-        "type": "builtin",
-        "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #0c0d10 0%, #1e1b4b 55%, #6366f1 100%)",
-    },
 ]
 _BUILTIN_IDS = {t["id"] for t in BUILTIN_THEMES}
 
@@ -136,6 +106,8 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             continue
         preview = str(meta.get("preview") or "").lstrip("/")
         tokens_css = str(meta.get("tokens_css") or "tokens.css").lstrip("/")
+        raw_base = str(meta.get("base_skin") or "editorial").strip()
+        base_skin = raw_base if raw_base in _BUILTIN_IDS else "editorial"
         items.append({
             "id": tid,
             "name": str(meta.get("name") or tid),
@@ -143,7 +115,7 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             "version": str(meta.get("version") or "v1.0.0"),
             "description": str(meta.get("description") or ""),
             "type": str(meta.get("type") or "tokens"),
-            "base_skin": str(meta.get("base_skin") or "editorial"),
+            "base_skin": base_skin,
             "builtin": False,
             "preview_url": f"/v2/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
             "tokens_url": f"/v2/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",

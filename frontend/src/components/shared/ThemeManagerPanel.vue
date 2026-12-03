@@ -157,7 +157,7 @@ async function onFileSelected(e: Event) {
             </button>
           </div>
           <p class="text-[var(--skin-muted)] leading-relaxed">
-            将以下文件打包为 <code>.zip</code>（≤ 10MB）上传即可热安装。主题可基于任意一套内置骨架（<code>editorial</code> / <code>glass</code> / <code>cinema</code> / <code>workbench</code>）定制配色、圆角、排版和封面图：
+            将以下文件打包为 <code>.zip</code>（≤ 10MB）上传即可热安装并一键切换（Komari 风格）。自定义主题默认基于内置的日系纸媒杂志骨架（<code>editorial</code>），通过 CSS 变量与静态资源自由定制配色、圆角、排版和封面图：
           </p>
           <pre class="p-3 bg-[var(--skin-surface-2)] border border-[var(--skin-border)] overflow-x-auto font-mono text-[11px] leading-relaxed">{
   "id": "hinata-sky",
@@ -165,7 +165,7 @@ async function onFileSelected(e: Event) {
   "author": "YourName",
   "version": "v1.0.0",
   "description": "柔和晴空蓝色调主题",
-  "base_skin": "glass",
+  "base_skin": "editorial",
   "preview": "preview.png",
   "tokens_css": "tokens.css"
 }</pre>

@@ -31,21 +31,26 @@ def _make_zip_b64(files: dict[str, str | bytes]) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def test_builtin_themes_list_and_activate(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+def test_builtin_themes_list_and_legacy_fallback(tmp_path: Path, monkeypatch):
+    themes_dir = tmp_path / "themes"
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", themes_dir)
     h = _FakeHandler()
     theme_handlers.handle_themes_get(h)
     status, data = h.responses[-1]
     assert status == 200
     assert data["active_theme"] == "editorial"
-    assert {t["id"] for t in data["themes"]} == {"editorial", "glass", "cinema", "workbench"}
+    assert {t["id"] for t in data["themes"]} == {"editorial"}
 
-    # Activate cinema
-    theme_handlers.handle_theme_activate(h, {"theme_id": "cinema"})
+    # Legacy active.json pointing to a removed builtin skin silently falls back to editorial
+    themes_dir.mkdir(parents=True, exist_ok=True)
+    (themes_dir / "active.json").write_text(json.dumps({"active_theme": "cinema"}), encoding="utf-8")
+    assert theme_handlers.get_active_theme_id() == "editorial"
+
+    # Activating editorial explicitly succeeds
+    theme_handlers.handle_theme_activate(h, {"theme_id": "editorial"})
     status, data = h.responses[-1]
     assert status == 200
-    assert data["active_theme"] == "cinema"
-    assert theme_handlers.get_active_theme_id() == "cinema"
+    assert data["active_theme"] == "editorial"
 
 
 def test_upload_activate_and_delete_custom_theme(tmp_path: Path, monkeypatch):
@@ -58,7 +63,7 @@ def test_upload_activate_and_delete_custom_theme(tmp_path: Path, monkeypatch):
             "name": "日向天蓝限定",
             "author": "Ohisama",
             "version": "v1.0.0",
-            "base_skin": "glass",
+            "base_skin": "editorial",
             "tokens_css": "tokens.css",
         }),
         "tokens.css": 'html[data-custom-theme="hinata-sky"] { --skin-accent: #0ea5e9; }',
