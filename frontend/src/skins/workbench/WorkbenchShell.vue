@@ -7,8 +7,8 @@ const route = useRoute();
 
 <template>
   <div class="min-h-screen bg-[var(--skin-bg)] text-[var(--skin-text)] flex flex-col text-xs">
-    <header class="h-11 px-3 border-b border-[var(--skin-border)] bg-[var(--skin-surface)] flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 font-mono">
+    <header class="min-h-11 px-3 py-1.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 font-mono min-w-0 truncate">
         <span class="font-semibold" style="color: var(--skin-accent);">sakamichi</span>
         <span class="text-[var(--skin-muted)]">/</span>
         <span>{{ route.path.startsWith("/admin") ? "console" : "archive" }}</span>

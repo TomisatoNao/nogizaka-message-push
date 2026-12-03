@@ -2,7 +2,7 @@ import type { Component } from "vue";
 
 export type SkinId = "editorial" | "glass" | "cinema" | "workbench";
 export type SurfaceKind = "archive" | "admin";
-export type SkinSlotName = "ArchiveShell" | "AdminShell";
+export type SkinSlotName = "ArchiveShell" | "AdminShell" | "ArchiveBody";
 
 export type AsyncComponentLoader = () => Promise<{ default: Component }>;
 
@@ -29,6 +29,7 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
     slots: {
       ArchiveShell: () => import("./editorial/EditorialShell.vue"),
       AdminShell: () => import("./editorial/EditorialShell.vue"),
+      ArchiveBody: () => import("./editorial/EditorialArchiveView.vue"),
     },
   },
   glass: {
@@ -42,6 +43,7 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
     slots: {
       ArchiveShell: () => import("./glass/GlassShell.vue"),
       AdminShell: () => import("./glass/GlassShell.vue"),
+      ArchiveBody: () => import("@/components/defaults/ArchiveDefaultView.vue"),
     },
   },
   cinema: {
@@ -55,6 +57,7 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
     slots: {
       ArchiveShell: () => import("./cinema/CinemaShell.vue"),
       AdminShell: () => import("./cinema/CinemaShell.vue"),
+      ArchiveBody: () => import("@/components/defaults/ArchiveDefaultView.vue"),
     },
   },
   workbench: {
@@ -68,6 +71,7 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
     slots: {
       ArchiveShell: () => import("./workbench/WorkbenchShell.vue"),
       AdminShell: () => import("./workbench/WorkbenchShell.vue"),
+      ArchiveBody: () => import("./workbench/WorkbenchArchiveView.vue"),
     },
   },
 };
