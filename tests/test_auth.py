@@ -276,9 +276,14 @@ def main() -> None:
             code, body, _ = _http("GET", base + "/static/../webui.py")
             assert code in (404, 400), f"静态路由不应接受任意路径: {code}"
 
-            # 登录页与身份接口始终可访问
-            code, body, _ = _http("GET", base + "/login")
-            assert code == 200 and b"login" in body.lower()
+            # 登录页与身份接口始终可访问（V2 默认 /login → 302 /v2/login；?v1=1 或无 dist 直接 200）
+            code, body, h = _http("GET", base + "/login")
+            assert (code == 200 and b"login" in body.lower()) or (
+                code == 302 and "/v2/login" in h.get("Location", "")
+            ), f"登录页应可访问或跳转 V2 登录: {code}"
+            if code == 302:
+                v2_code, v2_body, _ = _http("GET", base + "/v2/login")
+                assert v2_code == 200 and b'id="app"' in v2_body
             code, body, _ = _http("GET", base + "/api/auth/me")
             assert code == 200 and body["auth_enabled"] and body["user"] is None
 
@@ -306,8 +311,8 @@ def main() -> None:
             ck = {"Cookie": admin_cookie}
             code, body, _ = _http("GET", base + "/api/config", headers=ck)
             assert code == 200 and body["ok"], "admin 应可访问管理 API"
-            code, _, _ = _http("GET", base + "/", headers=ck)
-            assert code == 200, "admin 应可访问管理页"
+            code, _, h = _http("GET", base + "/", headers=ck)
+            assert code == 200 or (code == 302 and "/v2/admin" in h.get("Location", "")), "admin 应可访问管理页"
             code, body, _ = _http("GET", base + "/api/archive/members", headers=ck)
             assert code == 200, "admin 应可访问归档"
             code, body, _ = _http("GET", base + "/api/auth/me", headers=ck)
@@ -337,8 +342,8 @@ def main() -> None:
             vck = {"Cookie": h.get("Set-Cookie", "").split(";")[0]}
             code, body, _ = _http("GET", base + "/api/archive/members", headers=vck)
             assert code == 200, "viewer 应可访问归档 API"
-            code, _, _ = _http("GET", base + "/archive", headers=vck)
-            assert code == 200, "viewer 应可访问归档页"
+            code, _, h = _http("GET", base + "/archive", headers=vck)
+            assert code == 200 or (code == 302 and "/v2/archive" in h.get("Location", "")), "viewer 应可访问归档页"
             code, body, _ = _http("GET", base + "/api/config", headers=vck)
             assert code == 403, f"viewer 不应访问管理 API: {code}"
             code, _, _ = _http("GET", base + "/", headers=vck)
@@ -458,12 +463,14 @@ def main() -> None:
             code, _, _ = _http("GET", base + "/api/archive/members", headers=ck)
             assert code == 401, "登出后归档 API 也应 401"
 
-            # archive_public：归档免登录，管理端仍受保护；未登录访客访问根路径直接跳转至 /archive
+            # archive_public：归档免登录，管理端仍受保护；未登录访客访问根路径直接跳转至 /v2/archive 或 /archive
             cfg.AUTH_ARCHIVE_PUBLIC = True
-            code, _, _ = _http("GET", base + "/archive")
-            assert code == 200, "公开模式下归档页应免登录"
+            code, _, hdrs = _http("GET", base + "/archive")
+            assert code == 200 or (code == 302 and hdrs.get("Location") == "/v2/archive"), "公开模式下归档页应免登录"
             code, _, hdrs = _http("GET", base + "/")
-            assert code == 302 and hdrs.get("Location") == "/archive", f"公开模式下访客访问首页应 302 至 /archive: {code}, {hdrs}"
+            assert code == 302 and hdrs.get("Location") in ("/archive", "/v2/archive"), (
+                f"公开模式下访客访问首页应 302 至归档页: {code}, {hdrs}"
+            )
             code, _, _ = _http("GET", base + "/api/archive/members")
             assert code == 200, "公开模式下归档 API 应免登录"
             code, _, _ = _http("GET", base + "/api/config")
