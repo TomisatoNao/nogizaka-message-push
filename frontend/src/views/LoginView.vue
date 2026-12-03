@@ -28,10 +28,19 @@ async function handleLogin() {
       skipAuthRefresh: true,
     });
     await authStore.fetchMe();
-    const next = typeof route.query.next === "string" && route.query.next.startsWith("/")
-      ? route.query.next
-      : "/archive";
-    router.replace(next);
+    const rawNext = typeof route.query.next === "string" ? route.query.next.trim() : "";
+    let nextPath = "/archive";
+    if (rawNext.startsWith("/")) {
+      const stripped = rawNext.replace(/^\/v2(?=\/|$)/, "") || "/";
+      if (stripped === "/" || stripped === "/index.html") {
+        nextPath = authStore.isAdmin ? "/admin" : "/archive";
+      } else if (stripped === "/login" || stripped === "/login.html") {
+        nextPath = "/archive";
+      } else {
+        nextPath = stripped;
+      }
+    }
+    router.replace(nextPath);
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {

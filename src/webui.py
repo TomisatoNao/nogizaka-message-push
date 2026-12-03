@@ -539,7 +539,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         if path == "/v2" or path.startswith("/v2/"):
             sub = path[len("/v2"):].lstrip("/")
-            if not sub.startswith("assets/"):
+            if not sub.startswith("assets/") and sub not in ("login", "404"):
                 if not self._guard(need_admin=False, is_page=True):
                     return
             send_v2_asset(self, sub)
@@ -550,6 +550,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if path in ("/login", "/login.html"):
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            if _prefer_v2_frontend() and "v1=1" not in qs:
+                self._redirect("/v2/login" + (f"?{qs}" if qs else ""))
+                return
             self._send_html(LOGIN_HTML_PATH)
             return
 
@@ -706,6 +710,14 @@ class _Handler(BaseHTTPRequestHandler):
         if path.startswith("/blog_media/"):
             sub = "blog_media/" + path[len("/blog_media/"):]
             _mod_handle_archive(self, sub, self._guard, self._read_body_json)
+            return
+
+        if (
+            _prefer_v2_frontend()
+            and not path.startswith(("/api/", "/static/", "/media/", "/blog_media/", "/v2/"))
+            and "." not in path.rsplit("/", 1)[-1]
+        ):
+            self._redirect("/v2/404")
             return
 
         self._send_404()

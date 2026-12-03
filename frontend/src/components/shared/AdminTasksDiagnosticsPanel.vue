@@ -115,37 +115,83 @@ const INTEGRITY_CHECK_LABELS: Record<string, string> = {
   integrity_worker: "完整性检查进程",
 };
 
+const DIAG_REASON_LABELS: Record<string, string> = {
+  applicable_route: "符合当前路由配置条件",
+  channel_disabled: "推送通道已关闭",
+  route_disabled: "该路由已停用",
+  no_target: "该路由未配置目标",
+  member_filter_miss: "成员筛选条件未匹配",
+  no_applicable_route: "无任何命中路由",
+  missing_fetch_account: "抓取账号未配置",
+  unknown_member_id: "成员编号不可用",
+  subscription_active: "订阅有效",
+  subscription_inactive: "订阅已失效",
+  subscription_not_synced_or_unavailable: "订阅未同步",
+  subscription_read_failed: "订阅读取失败",
+  subscription_state_unknown: "订阅状态未知",
+};
+
 function diagMemberName(row: Record<string, unknown>): string {
   return String(row.member_name || row.member || row.name || "未知成员");
 }
 
 function diagAccountId(row: Record<string, unknown>): string {
   const fa = row.fetch_account as Record<string, unknown> | undefined;
-  return String(fa?.account_id || row.account || "默认");
+  return String(fa?.account_id || row.account || "未配置");
+}
+
+function diagApplicableRoutes(row: Record<string, unknown>): Array<Record<string, unknown>> {
+  if (Array.isArray(row.routes)) {
+    return (row.routes as Array<Record<string, unknown>>).filter((r) => r && r.status === "applicable");
+  }
+  return [];
 }
 
 function diagApplicableCount(row: Record<string, unknown>): number {
   const rs = row.route_summary as Record<string, unknown> | undefined;
   if (rs && typeof rs.applicable_route_count === "number") return rs.applicable_route_count;
-  if (Array.isArray(row.routes)) return row.routes.length;
+  if (Array.isArray(row.routes)) return diagApplicableRoutes(row).length;
   return Number(row.route_count ?? 0);
 }
 
-function diagReasons(row: Record<string, unknown>): string[] {
-  const rs = row.route_summary as Record<string, unknown> | undefined;
-  if (rs && Array.isArray(rs.reasons)) return rs.reasons.map(String);
-  if (Array.isArray(row.issues)) return row.issues.map(String);
-  return [];
+function diagFormatRouteLabel(r: Record<string, unknown>): string {
+  const remark = String(r.remark || "").trim();
+  const rawLabel = String(r.label || "").trim();
+  const targetType = String(r.target_type || "").toLowerCase();
+  const typeLabel = targetType === "private" ? "私聊" : targetType === "group" ? "群聊" : "";
+  if (remark) return typeLabel ? `${remark} · ${typeLabel}` : remark;
+  return rawLabel || "已配置路由";
+}
+
+function diagIssueReasons(row: Record<string, unknown>): string[] {
+  const reasons: string[] = [];
+  const fa = row.fetch_account as Record<string, unknown> | undefined;
+  const hasAccount = fa ? (fa.status === "configured" || fa.status === "ok" || fa.status === "ready") && Boolean(fa.account_id) : true;
+  if (!hasAccount) reasons.push("抓取账号未配置");
+
+  if (diagApplicableCount(row) === 0) {
+    reasons.push("无任何命中路由");
+  }
+
+  const sub = row.subscription as Record<string, unknown> | undefined;
+  const subState = String(sub?.state || sub?.status || "").toLowerCase();
+  if (subState === "inactive" || subState === "expired") {
+    reasons.push("订阅已失效");
+  }
+  return reasons;
+}
+
+function diagSubLabel(row: Record<string, unknown>): string {
+  const sub = row.subscription as Record<string, unknown> | undefined;
+  const st = String(sub?.state || sub?.status || "unknown").toLowerCase();
+  if (st === "active" || st === "subscribed") return "订阅有效";
+  if (st === "inactive" || st === "expired") return "订阅已失效";
+  const reason = String(sub?.reason || "");
+  return DIAG_REASON_LABELS[reason] || "订阅状态未同步";
 }
 
 function diagHasIssue(row: Record<string, unknown>): boolean {
-  const rs = row.route_summary as Record<string, unknown> | undefined;
-  if (rs?.status === "no_applicable_route") return true;
-  const sub = row.subscription as Record<string, unknown> | undefined;
-  if (sub && sub.status && sub.status !== "active" && sub.status !== "subscribed") return true;
-  const fa = row.fetch_account as Record<string, unknown> | undefined;
-  if (fa && fa.status && fa.status !== "ok" && fa.status !== "ready" && fa.status !== "normal") return true;
-  return Boolean(row.has_issue || row.warning || row.status === "warning" || row.status === "error" || (Array.isArray(row.issues) && row.issues.length > 0));
+  return diagIssueReasons(row).length > 0;
 }
 
 const filteredTasks = computed(() =>
@@ -163,7 +209,7 @@ const filteredDiagnostics = computed(() => {
   return routeDiagnostics.value.filter((row) => {
     if (diagOnlyIssues.value && !diagHasIssue(row)) return false;
     if (q) {
-      const hay = `${diagMemberName(row)} ${diagAccountId(row)} ${diagReasons(row).join(" ")}`.toLowerCase();
+      const hay = `${diagMemberName(row)} ${diagAccountId(row)} ${diagIssueReasons(row).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -319,7 +365,8 @@ async function loadDiagnostics() {
 async function copyDiagnosticsSummary() {
   const lines = routeDiagnostics.value.map((r) => {
     const name = diagMemberName(r);
-    const st = diagHasIssue(r) ? `需处理（${diagReasons(r).join(", ") || "配置异常"}）` : `配置正常（${diagApplicableCount(r)} 路由）`;
+    const issues = diagIssueReasons(r);
+    const st = issues.length ? `需处理（${issues.join("、")}）` : `配置正常（${diagApplicableCount(r)} 条命中路由）`;
     return `- ${name}: ${st}`;
   });
   const text = lines.length ? `成员推送配置检查摘要（${lines.length} 位）\n${lines.join("\n")}` : "当前无异常诊断项";
@@ -604,24 +651,36 @@ onMounted(() => {
           <div
             v-for="(row, idx) in filteredDiagnostics"
             :key="idx"
-            class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
+            class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-1.5"
             style="border-radius: var(--skin-radius-sm);"
           >
-            <div class="min-w-0">
-              <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
-              <div class="text-[11px] text-[var(--skin-muted)] truncate">
-                账号：{{ diagAccountId(row) }} · 可用路由：{{ diagApplicableCount(row) }} 条
-                <span v-if="diagReasons(row).length"> · {{ diagReasons(row).join(", ") }}</span>
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
+                <div class="text-[11px] text-[var(--skin-muted)] truncate">
+                  账号：{{ diagAccountId(row) }} · 命中路由：{{ diagApplicableCount(row) }} 条 · {{ diagSubLabel(row) }}
+                  <span v-if="diagIssueReasons(row).length" class="text-amber-500"> · {{ diagIssueReasons(row).join("、") }}</span>
+                </div>
               </div>
+              <span
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] shrink-0"
+                :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
+              >
+                <AlertTriangle v-if="diagHasIssue(row)" class="w-3 h-3" />
+                <CheckCircle2 v-else class="w-3 h-3" />
+                <span>{{ diagHasIssue(row) ? "需处理" : "配置正常" }}</span>
+              </span>
             </div>
-            <span
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] shrink-0"
-              :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
-            >
-              <AlertTriangle v-if="diagHasIssue(row)" class="w-3 h-3" />
-              <CheckCircle2 v-else class="w-3 h-3" />
-              <span>{{ diagHasIssue(row) ? "需处理" : "配置正常" }}</span>
-            </span>
+            <div v-if="diagApplicableRoutes(row).length" class="flex flex-wrap gap-1 pt-0.5">
+              <span
+                v-for="(rt, rIdx) in diagApplicableRoutes(row)"
+                :key="rIdx"
+                class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                {{ diagFormatRouteLabel(rt) }}
+              </span>
+            </div>
           </div>
           <div v-if="diagLoading && !filteredDiagnostics.length" class="text-[var(--skin-muted)] py-6 text-center">
             正在加载成员推送配置诊断...
