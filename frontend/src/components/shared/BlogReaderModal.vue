@@ -11,7 +11,15 @@ const furiganaHtml = ref<string>("");
 const cardStatus = ref<string>("");
 const cardBusy = ref(false);
 const translateBusy = ref(false);
-const showRawOriginal = ref(false);
+type BlogReadMode = "ja-zh" | "zh-ja" | "ja-only" | "zh-only";
+const readMode = ref<BlogReadMode>("ja-zh");
+
+const READ_MODES: Array<{ id: BlogReadMode; label: string }> = [
+  { id: "ja-zh", label: "日中对照" },
+  { id: "zh-ja", label: "中日对照" },
+  { id: "ja-only", label: "日文原文" },
+  { id: "zh-only", label: "纯中文" },
+];
 
 const ALLOWED_TAGS = new Set([
   "EM", "SPAN", "BR", "P", "DIV", "B", "STRONG", "I", "U", "RUBY", "RT", "RP", "IMG", "A", "HR",
@@ -67,10 +75,52 @@ function injectInlineBlogImages(raw: string, images: string[]): string {
   });
 }
 
+function transformBilingualHtml(sanitized: string, mode: BlogReadMode): string {
+  if (!sanitized || mode === "ja-zh" || typeof DOMParser === "undefined") return sanitized;
+  const doc = new DOMParser().parseFromString(sanitized, "text/html");
+  if (mode === "zh-only") {
+    doc.body.querySelectorAll("em").forEach((el) => el.remove());
+    return doc.body.innerHTML.replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br><br>").replace(/^(?:\s*<br\s*\/?>)+/i, "");
+  }
+  if (mode === "zh-ja") {
+    const nodes = Array.from(doc.body.childNodes);
+    for (let i = 0; i < nodes.length; i += 1) {
+      const cur = nodes[i];
+      if (cur.nodeType === Node.ELEMENT_NODE && (cur as Element).tagName.toUpperCase() === "EM") {
+        // Look ahead past <br> and whitespace text nodes for the paired <span>
+        let j = i + 1;
+        while (j < nodes.length) {
+          const n = nodes[j];
+          if (n.nodeType === Node.TEXT_NODE && !(n.textContent || "").trim()) {
+            j += 1;
+            continue;
+          }
+          if (n.nodeType === Node.ELEMENT_NODE && (n as Element).tagName.toUpperCase() === "BR") {
+            j += 1;
+            continue;
+          }
+          break;
+        }
+        const pair = nodes[j];
+        if (pair && pair.nodeType === Node.ELEMENT_NODE && (pair as Element).tagName.toUpperCase() === "SPAN") {
+          const emClone = cur.cloneNode(true);
+          const spanClone = pair.cloneNode(true);
+          doc.body.replaceChild(spanClone, cur);
+          doc.body.replaceChild(emClone, pair);
+          i = j;
+        }
+      }
+    }
+    return doc.body.innerHTML;
+  }
+  return sanitized;
+}
+
 const renderedTranslationHtml = computed(() => {
   const b = archiveStore.activeBlog;
   if (!b?.translated_content) return "";
-  return sanitizeBlogHtml(injectInlineBlogImages(b.translated_content, b.images ?? []));
+  const base = sanitizeBlogHtml(injectInlineBlogImages(b.translated_content, b.images ?? []));
+  return transformBilingualHtml(base, readMode.value);
 });
 
 const isBilingualTranslation = computed(() =>
@@ -92,12 +142,12 @@ const hasInlineImagesInBody = computed(() => {
 
 watch(
   () => archiveStore.activeBlog,
-  () => {
+  (blog) => {
     furiganaOn.value = false;
     furiganaHtml.value = "";
     cardStatus.value = "";
     cardBusy.value = false;
-    showRawOriginal.value = false;
+    readMode.value = blog?.translated_content ? "ja-zh" : "ja-only";
   },
 );
 
@@ -110,7 +160,7 @@ async function toggleFurigana() {
   }
   if (furiganaHtml.value) {
     furiganaOn.value = true;
-    showRawOriginal.value = true;
+    readMode.value = "ja-only";
     return;
   }
   furiganaLoading.value = true;
@@ -122,7 +172,7 @@ async function toggleFurigana() {
     const raw = res.furigana_html || res.html || "";
     furiganaHtml.value = raw ? sanitizeBlogHtml(raw) : "";
     furiganaOn.value = Boolean(furiganaHtml.value);
-    if (furiganaOn.value) showRawOriginal.value = true;
+    if (furiganaOn.value) readMode.value = "ja-only";
   } catch {
     furiganaOn.value = false;
   } finally {
@@ -180,6 +230,7 @@ async function triggerBlogTranslate() {
     );
     if (res.translation && archiveStore.activeBlog?.id === b.id) {
       archiveStore.activeBlog.translated_content = res.translation;
+      readMode.value = "ja-zh";
     }
     cardStatus.value = "翻译已完成";
   } catch (err) {
@@ -298,40 +349,51 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
         <div v-if="archiveStore.blogDetailLoading" class="text-xs font-mono text-[var(--skin-muted)]">正在加载博客完整正文...</div>
 
-        <!-- Bilingual / Translated HTML Content -->
-        <div v-if="renderedTranslationHtml" class="space-y-2">
-          <div class="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
-            <span>{{ isBilingualTranslation ? "双语精翻对照" : "中文译文" }}</span>
+        <!-- V1-Parity Reading Mode Bar (日中对照 / 中日对照 / 日文原文 / 纯中文) -->
+        <div
+          v-if="archiveStore.activeBlog.translated_content"
+          class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)] text-xs"
+        >
+          <div class="inline-flex border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
             <button
-              v-if="isBilingualTranslation && (archiveStore.activeBlog.content || archiveStore.activeBlog.summary)"
+              v-for="m in READ_MODES"
+              :key="m.id"
               type="button"
-              class="underline normal-case"
-              @click="showRawOriginal = !showRawOriginal"
+              class="px-3 py-1 transition"
+              :class="readMode === m.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+              @click="readMode = m.id; if (m.id !== 'ja-only') furiganaOn = false"
             >
-              {{ showRawOriginal ? "隐藏纯日文原文" : "展开纯日文原文" }}
+              {{ m.label }}
             </button>
           </div>
-          <div class="blog-rich-body text-sm leading-7" v-html="renderedTranslationHtml"></div>
+          <span class="text-[11px] text-[var(--skin-muted)]">
+            {{ isBilingualTranslation ? "支持双语对照与单语纯享切换" : "已翻译" }}
+          </span>
         </div>
 
-        <!-- Original Text (shown when no bilingual translation, or when toggled / furigana enabled) -->
+        <!-- Mode: Japanese Original (or when no translation exists / Furigana active) -->
         <div
-          v-if="(archiveStore.activeBlog.content || archiveStore.activeBlog.summary) && (!isBilingualTranslation || showRawOriginal || furiganaOn)"
-          class="space-y-2 pt-2 border-t border-[var(--skin-border)]"
+          v-if="readMode === 'ja-only' || !renderedTranslationHtml"
+          class="space-y-2"
         >
           <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
             {{ furiganaOn ? "日文原文（振假名注音）" : "日文原文" }}
           </div>
           <div
             v-if="furiganaOn && furiganaHtml"
-            class="blog-rich-body text-sm leading-8 text-[var(--skin-muted)]"
+            class="blog-rich-body text-sm leading-8"
             v-html="furiganaHtml"
           ></div>
           <div
             v-else
-            class="blog-rich-body text-sm leading-7 text-[var(--skin-muted)]"
+            class="blog-rich-body text-sm leading-7"
             v-html="renderedOriginalHtml"
           ></div>
+        </div>
+
+        <!-- Mode: Bilingual (ja-zh / zh-ja) or Chinese Only (zh-only) -->
+        <div v-else class="space-y-2">
+          <div class="blog-rich-body text-sm leading-7" v-html="renderedTranslationHtml"></div>
         </div>
 
         <div v-if="archiveStore.activeBlog.images?.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">

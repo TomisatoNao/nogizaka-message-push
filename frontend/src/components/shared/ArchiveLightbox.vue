@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, ExternalLink } from "lucide-vue-next";
-import { useArchiveStore } from "@/core/stores/archive";
+import { formatLocalTime, useArchiveStore } from "@/core/stores/archive";
 
 const archiveStore = useArchiveStore();
 const scale = ref(1);
@@ -15,14 +15,23 @@ async function goToSource() {
       id: item.id,
       title: item.caption || item.member || "官方博客",
       author: item.member,
-      published_at: item.published_at,
+      published_at: formatLocalTime(item.published_at, true),
     });
     return;
   }
   if (item.member) {
+    const localDt = formatLocalTime(item.published_at);
     archiveStore.selectedMember = item.member;
-    if (item.published_at) {
-      archiveStore.selectedDate = item.published_at.slice(0, 10);
+    archiveStore.groupFilter = "all";
+    archiveStore.searchQuery = "";
+    archiveStore.starredOnly = false;
+    archiveStore.messageType = "";
+    if (localDt && /^\d{4}-\d{2}-\d{2}/.test(localDt)) {
+      archiveStore.selectedMonth = localDt.slice(0, 7);
+      archiveStore.selectedDate = localDt.slice(0, 10);
+    } else {
+      archiveStore.selectedMonth = "";
+      archiveStore.selectedDate = "";
     }
     await archiveStore.loadSection("messages");
   }
@@ -102,7 +111,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         />
         <div class="text-xs text-zinc-300 font-mono flex flex-wrap items-center justify-center gap-3">
           <span>{{ archiveStore.currentLightboxItem.member || "坂道归档" }}</span>
-          <span v-if="archiveStore.currentLightboxItem.published_at">{{ archiveStore.currentLightboxItem.published_at }}</span>
+          <span v-if="archiveStore.currentLightboxItem.published_at">{{ formatLocalTime(archiveStore.currentLightboxItem.published_at, archiveStore.currentLightboxItem.source === 'blog') }}</span>
           <span>{{ Math.round(scale * 100) }}%</span>
           <span>{{ archiveStore.lightboxIndex + 1 }} / {{ archiveStore.lightboxItems.length }}</span>
           <button

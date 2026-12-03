@@ -174,25 +174,63 @@ function memberSocialSummary(item: Record<string, unknown> | string): string {
 function memberSubBadge(item: Record<string, unknown> | string): { text: string; cls: string } {
   const name = memberEntryName(item);
   const normName = name.replace(/\s+/g, "");
-  const acc = typeof item === "object" && item ? String(item.account || item.account_id || "") : "";
-  const mid = typeof item === "object" && item && item.id != null ? String(item.id) : "";
-  const hit = subscriptions.value.find((s) => {
-    if (acc && mid && String(s.account_id || "") === acc && String(s.member_id || "") === mid) return true;
-    const sn = String(s.member_name || s.member || s.name || "");
-    return Boolean(sn && (sn === name || sn.replace(/\s+/g, "") === normName));
-  });
-  if (!hit) return { text: "未同步/未知", cls: "text-[var(--skin-muted)]" };
-  const isActive = hit.is_active === true || hit.subscribed === true;
+  const acc = typeof item === "object" && item ? String(item.account || item.account_id || "").trim() : "";
+  const mid = typeof item === "object" && item ? String(item.member_id ?? item.id ?? "").trim() : "";
+
+  // 1. Exact V1 key lookup: account_id + member_id
+  let hit: Record<string, unknown> | undefined;
+  if (acc && mid) {
+    hit = subscriptionsMap.value[`${acc}:${mid}`];
+  }
+  // 2. Fallback: match by account_id + normalized member_name first (avoids picking another account's expired record)
+  if (!hit && acc) {
+    hit = subscriptions.value.find((s) => {
+      if (String(s.account_id || "").trim() !== acc) return false;
+      if (mid && String(s.member_id ?? "").trim() === mid) return true;
+      const sn = String(s.member_name || s.member || s.name || "");
+      return Boolean(sn && (sn === name || sn.replace(/\s+/g, "") === normName));
+    });
+  }
+  // 3. Final fallback: match by member_name, preferring active subscription over expired
+  if (!hit) {
+    const matches = subscriptions.value.filter((s) => {
+      const sn = String(s.member_name || s.member || s.name || "");
+      return Boolean(sn && (sn === name || sn.replace(/\s+/g, "") === normName));
+    });
+    hit = matches.find((s) => s.is_active === true || s.state === "active") ?? matches[0];
+  }
+
+  if (!hit) return { text: "未同步/未订阅", cls: "text-[var(--skin-muted)]" };
+
   const st = String(hit.state || hit.status || "").toLowerCase();
-  const endAt = String(hit.end_at || "").slice(0, 10);
-  if (isActive || st === "active" || st === "subscribed" || st === "valid") {
-    const suffix = hit.auto_renewing ? " · 自动续期" : endAt ? ` · 至 ${endAt}` : "";
-    return { text: `✓ 订阅有效${suffix}`, cls: "text-emerald-500" };
+  const isCancelled = st === "cancelled" || st === "canceled";
+  const isExpired = st === "expired";
+  let endDt: Date | null = null;
+  if (hit.end_at) {
+    const d = new Date(String(hit.end_at));
+    if (!Number.isNaN(d.getTime())) endDt = d;
   }
-  if (hit.is_active === false || hit.subscribed === false || st === "expired" || st === "inactive") {
-    return { text: endAt ? `已过期 (${endAt})` : "已过期/未订阅", cls: "text-amber-500" };
+  const now = new Date();
+  const isStillValid = Boolean(isCancelled && endDt && now < endDt);
+  const isActive =
+    hit.is_active !== undefined
+      ? Boolean(hit.is_active)
+      : st === "active" || st === "subscribed" || st === "valid" || isStillValid;
+
+  if (isActive) {
+    const endLabel = endDt ? ` · 至 ${endDt.getMonth() + 1}/${endDt.getDate()}` : "";
+    if (isCancelled || hit.auto_renewing === false) {
+      return { text: `✓ 已订阅(不续订)${endLabel}`, cls: "text-amber-500" };
+    }
+    return { text: `✓ 已订阅${endLabel}`, cls: "text-emerald-500" };
   }
-  return { text: st || "已同步", cls: "text-[var(--skin-muted)]" };
+  if (isExpired || (isCancelled && endDt && now >= endDt)) {
+    return { text: "曾订阅 (离线)", cls: "text-amber-500" };
+  }
+  if (st === "closed") {
+    return { text: "已毕业/关闭", cls: "text-[var(--skin-muted)]" };
+  }
+  return { text: st || "未订阅", cls: "text-[var(--skin-muted)]" };
 }
 
 function memberEntryName(item: Record<string, unknown> | string): string {
@@ -358,6 +396,7 @@ function saveMemberSocial() {
 
 // Social Subscriptions Sync (Phase R2: /api/subscriptions & /sync)
 const subscriptions = ref<Array<Record<string, unknown>>>([]);
+const subscriptionsMap = ref<Record<string, Record<string, unknown>>>({});
 const subSyncBusy = ref(false);
 const subSyncMsg = ref("");
 
@@ -369,12 +408,20 @@ async function loadSubscriptions() {
     }>("/api/subscriptions");
     if (Array.isArray(res.subscriptions)) {
       subscriptions.value = res.subscriptions;
+      const map: Record<string, Record<string, unknown>> = {};
+      for (const s of res.subscriptions) {
+        if (s.account_id && s.member_id != null) map[`${s.account_id}:${s.member_id}`] = s;
+      }
+      subscriptionsMap.value = map;
     } else if (res.subscriptions && typeof res.subscriptions === "object") {
+      subscriptionsMap.value = res.subscriptions;
       subscriptions.value = Object.values(res.subscriptions);
     } else {
+      subscriptionsMap.value = {};
       subscriptions.value = [];
     }
   } catch {
+    subscriptionsMap.value = {};
     subscriptions.value = [];
   }
 }

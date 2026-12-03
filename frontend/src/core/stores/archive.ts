@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { apiRequest } from "@/core/api/client";
 
 export type ArchiveSection = "home" | "messages" | "blogs" | "gallery" | "letters";
@@ -309,7 +309,20 @@ export const useArchiveStore = defineStore("archive", () => {
   // Gallery filters
   const gallerySource = ref<GallerySource>("all");
   const galleryOrder = ref<"desc" | "asc">("desc");
-  const galleryLayout = ref<"grid" | "masonry">("grid");
+  const savedGalleryLayout =
+    typeof window !== "undefined" && window.localStorage.getItem("sakamichi_v2_gallery_layout") === "masonry"
+      ? "masonry"
+      : "grid";
+  const galleryLayout = ref<"grid" | "masonry">(savedGalleryLayout);
+  watch(galleryLayout, (val) => {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("sakamichi_v2_gallery_layout", val);
+      }
+    } catch {
+      // Ignore storage quota errors.
+    }
+  });
   const galleryYear = ref<string>("");
   const galleryMember = ref<string>("");
   const galleryMembers = ref<ArchiveMember[]>([]);
@@ -378,6 +391,17 @@ export const useArchiveStore = defineStore("archive", () => {
       }
       if (selectedDate.value && !(m.published_at ?? "").startsWith(selectedDate.value)) {
         return false;
+      }
+      if (messageType.value) {
+        const mt = (m.type || "").toLowerCase();
+        const url = (m.media_url || m.file || "").toLowerCase();
+        const isAudio = mt === "voice" || mt === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/.test(url);
+        const isVideo = mt === "video" || /\.(mp4|mov|webm)(\?|$)/.test(url);
+        const isPic = mt === "picture" || mt === "image" || (Boolean(url) && !isAudio && !isVideo);
+        if (messageType.value === "picture" && !isPic) return false;
+        if (messageType.value === "voice" && !isAudio) return false;
+        if (messageType.value === "video" && !isVideo) return false;
+        if (messageType.value === "text" && (isPic || isAudio || isVideo)) return false;
       }
       if (q) {
         const hay = `${m.member} ${m.text ?? ""} ${m.translated_text ?? m.translation ?? ""} ${m.custom_tags ?? ""}`.toLowerCase();
@@ -766,7 +790,8 @@ export const useArchiveStore = defineStore("archive", () => {
             const ymParams = selectedMonth.value
               ? `&year=${selectedMonth.value.split("-")[0]}&month=${Number(selectedMonth.value.split("-")[1])}`
               : "";
-            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=30${ymParams}${typeParam}${orderParam}`;
+            const perPage = selectedDate.value ? 100 : 30;
+            url = `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=1&per_page=${perPage}${ymParams}${typeParam}${orderParam}`;
           }
           const data = await apiRequest<{ ok: boolean; member?: string; group?: string; total_pages?: number; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(url);
           if (ver !== reqVersion) return;
@@ -774,7 +799,39 @@ export const useArchiveStore = defineStore("archive", () => {
           messages.value = rawList.map((r) => normalizeMessage(r, data.member || selectedMember.value, data.group || ""));
           hasMore.value.messages = (data.total_pages ?? 1) > 1;
         } else {
-          await loadHome();
+          // 全部成员：清空单成员月历，并行拉取前 12 位活跃成员的真实归档消息（支持类型/排序筛选）
+          months.value = [];
+          calendarDays.value = {};
+          selectedMonth.value = "";
+          if (!members.value.length) {
+            await loadHome();
+            if (ver !== reqVersion) return;
+          }
+          const activeMembers = members.value.filter((m) => (m.count ?? 0) > 0).slice(0, 12);
+          const typeParam = messageType.value ? `&type=${encodeURIComponent(messageType.value)}` : "";
+          const orderParam = `&order=${encodeURIComponent(messageOrder.value)}`;
+          const batch = await Promise.all(
+            activeMembers.map((m) =>
+              apiRequest<{ ok: boolean; member?: string; group?: string; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
+                `/api/archive/messages?member=${encodeURIComponent(m.name)}&page=1&per_page=10${typeParam}${orderParam}`,
+              )
+                .then((res) =>
+                  (res.messages ?? res.items ?? []).map((r) =>
+                    normalizeMessage(r, res.member || m.name, res.group || m.group || ""),
+                  ),
+                )
+                .catch(() => [] as ArchiveMessageItem[]),
+            ),
+          );
+          if (ver !== reqVersion) return;
+          const merged = batch.flat();
+          merged.sort((a, b) =>
+            messageOrder.value === "asc"
+              ? (a.published_at || "").localeCompare(b.published_at || "")
+              : (b.published_at || "").localeCompare(a.published_at || ""),
+          );
+          messages.value = merged;
+          hasMore.value.messages = false;
         }
       } else if (target === "blogs") {
         void loadBlogAuthors();

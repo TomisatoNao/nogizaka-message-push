@@ -195,6 +195,13 @@ onMounted(() => {
           </button>
         </div>
 
+        <div class="pt-2 border-t border-[var(--skin-border)] flex items-center justify-between text-[11px]">
+          <span class="text-[var(--skin-muted)]">推送通道配置（已启用 {{ enabledChannelCount }} / {{ store.channels.length }}）</span>
+          <button type="button" class="underline text-[var(--skin-accent)] hover:opacity-80" @click="router.replace({ query: { tab: 'channels' } })">
+            前往推送通道与 Bot →
+          </button>
+        </div>
+
         <div class="pt-2 border-t border-[var(--skin-border)] space-y-1.5">
           <div class="flex items-center justify-between text-[11px] text-[var(--skin-muted)]">
             <span>近期错误日志（{{ recentErrorLogs.length }}）</span>
@@ -206,46 +213,6 @@ onMounted(() => {
           <div v-else class="text-[11px] text-emerald-500">✓ 近期运行日志无异常报错</div>
         </div>
       </section>
-    </div>
-
-    <!-- Channels Directory -->
-    <div>
-      <div class="flex items-center justify-between mb-3">
-        <div class="text-[11px] tracking-[0.2em] text-[var(--skin-muted)] uppercase font-mono">
-          CHANNELS · 推送通道名录（{{ store.channels.length }}）
-        </div>
-        <button type="button" class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline" @click="router.replace({ query: { tab: 'channels' } })">
-          完整通道管理 →
-        </button>
-      </div>
-      <div class="divide-y divide-[var(--skin-border)] border-y border-[var(--skin-border)]">
-        <div v-for="c in store.channels" :key="c.id" class="py-3.5 flex items-center justify-between gap-4">
-          <div class="min-w-0">
-            <div class="text-sm font-medium truncate" style="font-family: var(--skin-serif);">{{ c.name }}</div>
-            <div class="text-[11px] text-[var(--skin-muted)] font-mono mt-0.5">
-              {{ c.protocol }} · {{ c.subscriptions.join(" / ") || "未订阅任何内容" }}
-            </div>
-          </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              class="text-xs px-2.5 py-1 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
-              @click="store.openSubFilter(c.id)"
-            >
-              推送规则
-            </button>
-            <button
-              type="button"
-              class="text-xs px-3 py-1 border shrink-0 transition"
-              :class="c.enabled ? 'border-[var(--skin-text)] bg-[var(--skin-text)] text-[var(--skin-bg)]' : 'border-[var(--skin-border)] text-[var(--skin-muted)]'"
-              @click="store.toggleChannelPreview(c.id)"
-            >
-              {{ c.enabled ? "已启用" : "已暂停" }}
-            </button>
-          </div>
-        </div>
-        <div v-if="!store.channels.length" class="py-6 text-xs text-[var(--skin-muted)]">当前配置未声明推送通道或需管理员登录查看。</div>
-      </div>
     </div>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
@@ -11,6 +11,7 @@ import GallerySkeleton from "@/components/shared/GallerySkeleton.vue";
 import {
   groupLabel,
   useArchiveStore,
+  type ArchiveGalleryItem,
   type ArchiveSection,
   type SakaGroupFilter,
 } from "@/core/stores/archive";
@@ -34,6 +35,32 @@ const groups: Array<{ id: SakaGroupFilter; label: string }> = [
 
 const leadMessage = computed(() => store.filteredMessages[0] ?? null);
 const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
+
+// Stable JS multi-column masonry: item i stays in column (i % colCount) so "Load More" NEVER reshuffles existing photos
+function calcMasonryCols(): number {
+  if (typeof window === "undefined") return 4;
+  if (window.innerWidth >= 1024) return 4;
+  if (window.innerWidth >= 640) return 3;
+  return 2;
+}
+
+const masonryColCount = ref<number>(calcMasonryCols());
+
+function onResize() {
+  masonryColCount.value = calcMasonryCols();
+}
+
+onMounted(() => window.addEventListener("resize", onResize, { passive: true }));
+onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+
+const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: number }>>>(() => {
+  const n = Math.max(1, masonryColCount.value);
+  const cols: Array<Array<{ item: ArchiveGalleryItem; index: number }>> = Array.from({ length: n }, () => []);
+  store.filteredGallery.forEach((item, index) => {
+    cols[index % n].push({ item, index });
+  });
+  return cols;
+});
 </script>
 
 <template>
@@ -174,46 +201,81 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 20));
           <h3 class="text-lg" style="font-family: var(--skin-serif);">{{ b.title }}</h3>
           <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] mt-1 line-clamp-2">{{ b.summary }}</p>
         </div>
-        <div class="sm:col-span-3 flex items-center sm:justify-end gap-3">
-          <img
-            v-if="b.cover"
-            :src="b.cover"
-            :alt="b.title"
-            loading="lazy"
-            class="w-14 h-14 object-cover border border-[var(--skin-border)] shrink-0"
-          />
-          <span class="text-xs text-[var(--skin-muted)] shrink-0">{{ b.author || b.member || "" }} →</span>
+        <div class="sm:col-span-3 flex items-center justify-end gap-3">
+          <span class="text-xs text-[var(--skin-muted)] truncate text-right">{{ b.author || b.member || "" }} →</span>
+          <div class="w-14 h-14 shrink-0 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] overflow-hidden flex items-center justify-center">
+            <img
+              v-if="b.cover"
+              :src="b.cover"
+              :alt="b.title"
+              loading="lazy"
+              decoding="async"
+              class="w-full h-full object-cover"
+            />
+            <span v-else class="text-[10px] font-mono text-[var(--skin-muted)]">文</span>
+          </div>
         </div>
       </article>
       <div v-if="!store.filteredBlogs.length" class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配博客。</div>
     </div>
 
     <!-- GALLERY -->
-    <div
-      v-else-if="store.section === 'gallery'"
-      :class="store.galleryLayout === 'masonry' ? 'columns-2 sm:columns-3 lg:columns-4 gap-5 space-y-5' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6'"
-    >
-      <figure
-        v-for="(p, idx) in store.filteredGallery"
-        :key="p.url + idx"
-        class="space-y-2 cursor-zoom-in break-inside-avoid"
-        @click="store.openLightbox(store.filteredGallery, idx)"
+    <template v-else-if="store.section === 'gallery'">
+      <!-- Stable Multi-Column Masonry (appending more photos never shifts existing cards) -->
+      <div
+        v-if="store.galleryLayout === 'masonry' && store.filteredGallery.length"
+        class="grid gap-5 items-start"
+        :style="{ gridTemplateColumns: `repeat(${masonryColCount}, minmax(0, 1fr))` }"
       >
-        <img
-          :src="p.thumb || p.url"
-          alt=""
-          loading="lazy"
-          decoding="async"
-          class="w-full object-cover border border-[var(--skin-border)]"
-          :class="store.galleryLayout === 'grid' ? 'aspect-[3/4]' : ''"
-        />
-        <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
-          <span class="truncate">{{ p.member || "坂道" }}</span>
-          <span>{{ String(idx + 1).padStart(2, "0") }}</span>
-        </figcaption>
-      </figure>
-      <div v-if="!store.filteredGallery.length" class="col-span-full py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
-    </div>
+        <div v-for="(col, colIdx) in masonryColumns" :key="colIdx" class="space-y-5 min-w-0">
+          <figure
+            v-for="entry in col"
+            :key="entry.item.url + entry.index"
+            class="space-y-2 cursor-zoom-in"
+            @click="store.openLightbox(store.filteredGallery, entry.index)"
+          >
+            <img
+              :src="entry.item.thumb || entry.item.url"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              class="w-full object-cover border border-[var(--skin-border)]"
+            />
+            <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
+              <span class="truncate">{{ entry.item.member || "坂道" }}</span>
+              <span>{{ String(entry.index + 1).padStart(2, "0") }}</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <!-- Uniform 3:4 Grid -->
+      <div
+        v-else-if="store.filteredGallery.length"
+        class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6"
+      >
+        <figure
+          v-for="(p, idx) in store.filteredGallery"
+          :key="p.url + idx"
+          class="space-y-2 cursor-zoom-in"
+          @click="store.openLightbox(store.filteredGallery, idx)"
+        >
+          <img
+            :src="p.thumb || p.url"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            class="w-full aspect-[3/4] object-cover border border-[var(--skin-border)]"
+          />
+          <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
+            <span class="truncate">{{ p.member || "坂道" }}</span>
+            <span>{{ String(idx + 1).padStart(2, "0") }}</span>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div v-else class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
+    </template>
 
     <!-- LETTERS -->
     <div v-else class="space-y-4">
