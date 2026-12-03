@@ -125,6 +125,8 @@ from src.webui_modules.health_handlers import handle_health_probe as _handle_hea
 from src.webui_modules.router import RouteTable
 from src.webui_modules.secrets_handlers import handle_secrets_write as _handle_secrets_write
 from src.webui_modules.theme_handlers import (
+    get_default_frontend as _get_default_frontend,
+    handle_frontend_mode_set as _handle_frontend_mode_set,
     handle_theme_activate as _handle_theme_activate,
     handle_theme_delete as _handle_theme_delete,
     handle_theme_upload as _handle_theme_upload,
@@ -370,8 +372,8 @@ _DELETE_ROUTER.add("DELETE", ("/api/users", "/api/auth/users"), _route_delete_us
 
 
 def _prefer_v2_frontend() -> bool:
-    """检查是否通过 WEBUI_FRONTEND=v2 启用 Vue 3 默认入口（且产物存在，否则安全回退旧版）。"""
-    if os.environ.get("WEBUI_FRONTEND", "legacy").strip().lower() != "v2":
+    """检查是否启用 Vue 3 默认入口（优先读取后台路由切换，回退 WEBUI_FRONTEND 环境变量；产物缺失时安全回退旧版）。"""
+    if _get_default_frontend() != "v2":
         return False
     return (V2_DIST_DIR / "index.html").is_file()
 
@@ -944,6 +946,15 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             _handle_theme_activate(self, body)
+            return
+
+        if path == "/api/themes/frontend":
+            if not self._guard(need_admin=True):
+                return
+            body = self._read_body_json()
+            if body is None:
+                return
+            _handle_frontend_mode_set(self, body)
             return
 
         if path == "/api/themes/upload":

@@ -15,16 +15,23 @@ import {
   type ArchiveGalleryItem,
   type ArchiveSection,
 } from "@/core/stores/archive";
+import { useAuthStore } from "@/core/stores/auth";
 
 const store = useArchiveStore();
+const authStore = useAuthStore();
 
-const tabs: Array<{ id: ArchiveSection; label: string }> = [
-  { id: "home", label: "首页总览" },
-  { id: "messages", label: "消息抄" },
-  { id: "blogs", label: "公式博客" },
-  { id: "gallery", label: "写真帖" },
-  { id: "letters", label: "来信" },
-];
+const tabs = computed<Array<{ id: ArchiveSection; label: string }>>(() => {
+  const base: Array<{ id: ArchiveSection; label: string }> = [
+    { id: "home", label: "首页总览" },
+    { id: "messages", label: "消息抄" },
+    { id: "blogs", label: "公式博客" },
+    { id: "gallery", label: "写真帖" },
+  ];
+  if (authStore.isAdmin) {
+    base.push({ id: "letters", label: "来信" });
+  }
+  return base;
+});
 
 const currentMemberDisplay = computed(() => {
   const hit = store.members.find((m) => m.name === store.selectedMember);

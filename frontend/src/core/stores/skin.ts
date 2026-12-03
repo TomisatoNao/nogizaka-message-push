@@ -22,6 +22,7 @@ export interface ThemeItem {
 interface ThemesApiResponse {
   ok: boolean;
   active_theme: string;
+  default_frontend?: "legacy" | "v2" | string;
   active?: ThemeItem;
   themes: ThemeItem[];
   installed?: { id: string; name: string };
@@ -78,6 +79,7 @@ export const useSkinStore = defineStore("skin", () => {
     })),
   );
   const activeThemeId = ref<string>("editorial");
+  const defaultFrontend = ref<"legacy" | "v2">("legacy");
   const colorScheme = ref<"light" | "dark">(
     safeGet(STORAGE_KEY_THEME) === "dark" ? "dark" : "light",
   );
@@ -121,6 +123,9 @@ export const useSkinStore = defineStore("skin", () => {
       }
       if (data.active_theme) {
         activeThemeId.value = data.active_theme;
+      }
+      if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
+        defaultFrontend.value = data.default_frontend;
       }
     } catch {
       // Fallback to builtin editorial theme if API is unreachable.
@@ -203,6 +208,32 @@ export const useSkinStore = defineStore("skin", () => {
     }
   }
 
+  async function setDefaultFrontend(mode: "legacy" | "v2"): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/frontend", {
+        method: "POST",
+        body: { mode },
+      });
+      if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
+        defaultFrontend.value = data.default_frontend;
+      } else {
+        defaultFrontend.value = mode;
+      }
+      message.value = {
+        type: "ok",
+        text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版（日系纸媒杂志）" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
+      };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function toggleColorScheme(): Promise<void> {
     if (!activePlugin.value.supportsLightMode) return;
     colorScheme.value = colorScheme.value === "dark" ? "light" : "dark";
@@ -214,6 +245,7 @@ export const useSkinStore = defineStore("skin", () => {
     currentSurface,
     themes,
     activeThemeId,
+    defaultFrontend,
     activeThemeItem,
     colorScheme,
     activeSkinId,
@@ -224,6 +256,7 @@ export const useSkinStore = defineStore("skin", () => {
     loadServerThemes,
     setSurface,
     activateTheme,
+    setDefaultFrontend,
     uploadThemeZip,
     deleteTheme,
     toggleColorScheme,

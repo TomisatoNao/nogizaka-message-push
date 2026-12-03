@@ -119,3 +119,27 @@ def test_upload_rejects_zip_slip_builtin_override_and_bad_extensions(tmp_path: P
     theme_handlers.handle_theme_delete(h, "editorial")
     assert h.responses[-1][0] == 400
     assert "不能删除内置" in h.responses[-1][1]["errors"][0]
+
+
+def test_default_frontend_mode_switch_and_persistence(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+    monkeypatch.delenv("WEBUI_FRONTEND", raising=False)
+    h = _FakeHandler()
+
+    assert theme_handlers.get_default_frontend() == "legacy"
+
+    # Switch to v2
+    theme_handlers.handle_frontend_mode_set(h, {"mode": "v2"})
+    status, data = h.responses[-1]
+    assert status == 200
+    assert data["default_frontend"] == "v2"
+    assert theme_handlers.get_default_frontend() == "v2"
+
+    # Reject invalid mode
+    theme_handlers.handle_frontend_mode_set(h, {"mode": "v3"})
+    assert h.responses[-1][0] == 400
+
+    # Switch back to legacy
+    theme_handlers.handle_frontend_mode_set(h, {"mode": "legacy"})
+    assert h.responses[-1][0] == 200
+    assert theme_handlers.get_default_frontend() == "legacy"

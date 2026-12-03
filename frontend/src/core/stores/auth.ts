@@ -4,48 +4,70 @@ import { apiRequest } from "@/core/api/client";
 
 export interface AuthUser {
   username: string;
-  role: "admin" | "user" | string;
+  role: "admin" | "viewer" | "user" | string;
+  capabilities?: string[];
 }
 
 interface AuthMeResponse {
   ok: boolean;
   auth_enabled?: boolean;
   user?: AuthUser | null;
+  capabilities?: string[];
 }
 
 export const useAuthStore = defineStore("auth", () => {
   const authEnabled = ref<boolean>(false);
   const user = ref<AuthUser | null>(null);
+  const capabilities = ref<string[]>([]);
   const loaded = ref<boolean>(false);
   const loading = ref<boolean>(false);
   let requestVersion = 0;
+  let inflight: Promise<void> | null = null;
 
   const isLoggedIn = computed(() => Boolean(user.value?.username));
   const isAdmin = computed(
     () => !authEnabled.value || user.value?.role === "admin",
   );
+  const canTranslateBlog = computed(
+    () =>
+      isAdmin.value ||
+      capabilities.value.includes("archive.blog.translate") ||
+      Boolean(user.value?.capabilities?.includes("archive.blog.translate")),
+  );
 
   async function fetchMe(): Promise<void> {
+    if (inflight) return inflight;
     const ver = ++requestVersion;
     loading.value = true;
-    try {
-      const data = await apiRequest<AuthMeResponse>("/api/auth/me");
-      if (ver !== requestVersion) return;
-      authEnabled.value = Boolean(data.auth_enabled);
-      user.value = data.user ?? null;
-      loaded.value = true;
-    } catch {
-      if (ver !== requestVersion) return;
-      user.value = null;
-      loaded.value = true;
-    } finally {
-      if (ver === requestVersion) loading.value = false;
-    }
+    inflight = (async () => {
+      try {
+        const data = await apiRequest<AuthMeResponse>("/api/auth/me");
+        if (ver !== requestVersion) return;
+        authEnabled.value = Boolean(data.auth_enabled);
+        user.value = data.user ?? null;
+        capabilities.value = Array.isArray(data.capabilities)
+          ? data.capabilities
+          : Array.isArray(data.user?.capabilities)
+            ? data.user.capabilities
+            : [];
+        loaded.value = true;
+      } catch {
+        if (ver !== requestVersion) return;
+        user.value = null;
+        capabilities.value = [];
+        loaded.value = true;
+      } finally {
+        if (ver === requestVersion) loading.value = false;
+        inflight = null;
+      }
+    })();
+    return inflight;
   }
 
   async function logout(): Promise<boolean> {
     requestVersion += 1;
     user.value = null;
+    capabilities.value = [];
     try {
       await apiRequest("/api/auth/logout", { method: "POST" });
       return true;
@@ -57,10 +79,12 @@ export const useAuthStore = defineStore("auth", () => {
   return {
     authEnabled,
     user,
+    capabilities,
     loaded,
     loading,
     isLoggedIn,
     isAdmin,
+    canTranslateBlog,
     fetchMe,
     logout,
   };

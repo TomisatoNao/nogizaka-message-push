@@ -8,7 +8,24 @@ interface UserRecord {
   username: string;
   role: string;
   is_me?: boolean;
+  capabilities?: string[];
   permission_grants?: Record<string, { enabled?: boolean; daily_limit?: number; expires_at?: number | null }>;
+}
+
+const BLOG_TRANSLATE_PERM = "archive.blog.translate";
+
+function getBlogTranslateGrant(u: UserRecord) {
+  return u.permission_grants?.[BLOG_TRANSLATE_PERM] ?? u.permission_grants?.blog_translate;
+}
+
+function formatBlogTranslateStatus(u: UserRecord): string {
+  if (u.role === "admin") return "管理员全权限";
+  const grant = getBlogTranslateGrant(u);
+  const enabled = Boolean(grant?.enabled || u.capabilities?.includes(BLOG_TRANSLATE_PERM));
+  if (!enabled) return "未授权";
+  const limit = grant?.daily_limit ?? 10;
+  const exp = grant?.expires_at ? ` · 至 ${new Date(grant.expires_at * 1000).toISOString().slice(0, 10)}` : "";
+  return `✓ 已授权（每日 ${limit} 次${exp}）`;
 }
 
 const store = useAdminStore();
@@ -127,9 +144,9 @@ async function toggleRole(u: UserRecord) {
 }
 
 function openPermModal(u: UserRecord) {
-  const cur = u.permission_grants?.blog_translate;
+  const cur = getBlogTranslateGrant(u);
   permModalUser.value = u;
-  permEnabled.value = Boolean(cur?.enabled);
+  permEnabled.value = Boolean(cur?.enabled || u.capabilities?.includes(BLOG_TRANSLATE_PERM));
   permDailyLimit.value = Number(cur?.daily_limit ?? 10);
   permExpiresDate.value = cur?.expires_at ? new Date(cur.expires_at * 1000).toISOString().slice(0, 10) : "";
 }
@@ -146,7 +163,7 @@ async function submitPermModal() {
       body: {
         action: "set_permissions",
         username: permModalUser.value.username,
-        permission: "blog_translate",
+        permission: BLOG_TRANSLATE_PERM,
         enabled: permEnabled.value,
         daily_limit: permDailyLimit.value,
         expires_at: expiresEpoch,
@@ -257,7 +274,9 @@ onMounted(() => {
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
               博客翻译权限：
-              {{ u.role === "admin" ? "管理员全权限" : u.permission_grants?.blog_translate?.enabled ? `已授权（每日 ${u.permission_grants.blog_translate.daily_limit ?? 10} 次）` : "未授权" }}
+              <span :class="formatBlogTranslateStatus(u).startsWith('✓') ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''">
+                {{ formatBlogTranslateStatus(u) }}
+              </span>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">

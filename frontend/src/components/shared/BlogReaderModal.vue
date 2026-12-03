@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { X, Languages, Download, Sparkles, Trash2 } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
+import { useAuthStore } from "@/core/stores/auth";
 
 const archiveStore = useArchiveStore();
+const authStore = useAuthStore();
 const furiganaOn = ref(false);
 const furiganaLoading = ref(false);
 const furiganaHtml = ref<string>("");
@@ -304,6 +306,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               <span>{{ furiganaLoading ? "注音中" : "振假名" }}</span>
             </button>
             <button
+              v-if="authStore.canTranslateBlog"
               type="button"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] transition"
               style="border-radius: var(--skin-radius-sm);"
@@ -316,7 +319,18 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               <span>{{ translateBusy ? "翻译中" : archiveStore.activeBlog.translated_content ? "✓ 已翻译" : "翻译" }}</span>
             </button>
             <button
-              v-if="archiveStore.activeBlog.translated_content"
+              v-else-if="!archiveStore.activeBlog.translated_content"
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] opacity-60 cursor-not-allowed"
+              style="border-radius: var(--skin-radius-sm);"
+              disabled
+              title="暂无译文，发起翻译需要管理员授予博客翻译权限"
+            >
+              <Sparkles class="w-3.5 h-3.5" />
+              <span>需翻译权限</span>
+            </button>
+            <button
+              v-if="authStore.isAdmin && archiveStore.activeBlog.translated_content"
               type="button"
               class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-red-500"
               style="border-radius: var(--skin-radius-sm);"

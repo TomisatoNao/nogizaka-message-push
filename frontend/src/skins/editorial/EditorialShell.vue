@@ -4,10 +4,12 @@ import { RouterLink, useRoute } from "vue-router";
 import { ArrowUp } from "lucide-vue-next";
 import SkinSwitcher from "@/components/shared/SkinSwitcher.vue";
 import { useArchiveStore } from "@/core/stores/archive";
+import { useAuthStore } from "@/core/stores/auth";
 import { apiRequest } from "@/core/api/client";
 
 const route = useRoute();
 const archiveStore = useArchiveStore();
+const authStore = useAuthStore();
 const appVersion = ref<string>("");
 const showBackTop = ref(false);
 
@@ -64,6 +66,7 @@ onBeforeUnmount(() => {
               归档站
             </RouterLink>
             <RouterLink
+              v-if="authStore.isAdmin"
               to="/admin"
               class="pb-1 transition"
               :class="route.path.startsWith('/admin') ? 'border-b border-[var(--skin-text)] font-medium' : 'text-[var(--skin-muted)]'"
@@ -86,9 +89,9 @@ onBeforeUnmount(() => {
       </div>
       <div class="flex flex-wrap items-center gap-4">
         <RouterLink to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
-        <RouterLink to="/admin" class="hover:text-[var(--skin-text)]">管理编目</RouterLink>
+        <RouterLink v-if="authStore.isAdmin" to="/admin" class="hover:text-[var(--skin-text)]">管理编目</RouterLink>
         <a href="/archive" class="hover:text-[var(--skin-text)]">旧版归档 ↗</a>
-        <a href="/" class="hover:text-[var(--skin-text)]">旧版后台 ↗</a>
+        <a v-if="authStore.isAdmin" href="/" class="hover:text-[var(--skin-text)]">旧版后台 ↗</a>
       </div>
     </footer>
 

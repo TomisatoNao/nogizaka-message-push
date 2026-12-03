@@ -63,6 +63,39 @@ async function onFileSelected(e: Event) {
       {{ skinStore.message.text }}
     </div>
 
+    <!-- Default System Route Switcher (V1 Legacy <-> V2 Vue 3) -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-4 text-xs"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="space-y-1">
+        <div class="text-sm font-semibold">全站默认入口路由（V1 旧版 / V2 新版）</div>
+        <p class="text-[11px] text-[var(--skin-muted)]">
+          控制访问根路径 <code>/</code> 与 <code>/archive</code> 时默认进入的前端版本，切换后即刻生效无需重启容器（另一版本仍可通过显式路径访问）。
+        </p>
+      </div>
+      <div class="inline-flex border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
+        <button
+          type="button"
+          class="px-3.5 py-1.5 transition disabled:opacity-60"
+          :class="skinStore.defaultFrontend === 'legacy' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          :disabled="skinStore.busy || skinStore.defaultFrontend === 'legacy'"
+          @click="skinStore.setDefaultFrontend('legacy')"
+        >
+          V1 旧版（默认）
+        </button>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 transition disabled:opacity-60"
+          :class="skinStore.defaultFrontend === 'v2' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          :disabled="skinStore.busy || skinStore.defaultFrontend === 'v2'"
+          @click="skinStore.setDefaultFrontend('v2')"
+        >
+          V2 新版（日系纸媒）
+        </button>
+      </div>
+    </div>
+
     <!-- Komari-style Theme Card Gallery -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
       <article

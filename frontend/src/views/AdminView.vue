@@ -20,27 +20,23 @@ import { useSkinStore } from "@/core/stores/skin";
 
 type AdminTab =
   | "overview"
-  | "channels"
   | "accounts"
-  | "schedule"
+  | "channels"
   | "settings"
   | "tasks"
-  | "logs"
-  | "tools"
+  | "ops"
   | "users"
   | "themes";
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: "overview", label: "运行状态" },
-  { id: "channels", label: "推送通道与 Bot" },
-  { id: "accounts", label: "账号与监控成员" },
-  { id: "schedule", label: "动态监控与 AI" },
-  { id: "settings", label: "系统设置" },
-  { id: "tasks", label: "归档任务与诊断" },
-  { id: "logs", label: "日志与存储" },
-  { id: "tools", label: "运维工具" },
+  { id: "accounts", label: "账号与成员" },
+  { id: "channels", label: "推送通道" },
+  { id: "settings", label: "监控与设置" },
+  { id: "tasks", label: "归档与诊断" },
+  { id: "ops", label: "日志与运维" },
   { id: "users", label: "用户权限" },
-  { id: "themes", label: "主题管理" },
+  { id: "themes", label: "主题与路由" },
 ];
 
 const route = useRoute();
@@ -48,8 +44,23 @@ const router = useRouter();
 const adminStore = useAdminStore();
 const skinStore = useSkinStore();
 
+const settingsSubTab = ref<"schedule" | "system">("schedule");
+const opsSubTab = ref<"logs" | "tools">("logs");
+
 function parseTab(q: unknown): AdminTab {
   const s = String(q || "");
+  if (s === "schedule") {
+    settingsSubTab.value = "schedule";
+    return "settings";
+  }
+  if (s === "logs") {
+    opsSubTab.value = "logs";
+    return "ops";
+  }
+  if (s === "tools") {
+    opsSubTab.value = "tools";
+    return "ops";
+  }
   return TABS.some((t) => t.id === s) ? (s as AdminTab) : "overview";
 }
 
@@ -75,7 +86,7 @@ onMounted(async () => {
 
 <template>
   <SkinSlot name="AdminShell">
-    <div class="space-y-5 pb-20">
+    <div class="space-y-5 pb-16">
       <div class="flex flex-wrap items-center gap-2 border-b border-[var(--skin-border)] pb-2.5 text-xs">
         <button
           v-for="t in TABS"
@@ -96,11 +107,51 @@ onMounted(async () => {
         <AdminBotAdvancedPanel />
       </div>
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
-      <AdminScheduleAiPanel v-else-if="activeTab === 'schedule'" />
-      <AdminSystemSettingsPanel v-else-if="activeTab === 'settings'" />
+      <div v-else-if="activeTab === 'settings'" class="space-y-4">
+        <div class="inline-flex border border-[var(--skin-border)] text-xs overflow-hidden" style="border-radius: var(--skin-radius-sm);">
+          <button
+            type="button"
+            class="px-3.5 py-1.5 transition"
+            :class="settingsSubTab === 'schedule' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="settingsSubTab = 'schedule'"
+          >
+            动态监控与 AI 梯队
+          </button>
+          <button
+            type="button"
+            class="px-3.5 py-1.5 transition"
+            :class="settingsSubTab === 'system' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="settingsSubTab = 'system'"
+          >
+            系统设置与提示词
+          </button>
+        </div>
+        <AdminScheduleAiPanel v-if="settingsSubTab === 'schedule'" />
+        <AdminSystemSettingsPanel v-else />
+      </div>
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
-      <AdminLogsSystemPanel v-else-if="activeTab === 'logs'" />
-      <AdminToolsPanel v-else-if="activeTab === 'tools'" />
+      <div v-else-if="activeTab === 'ops'" class="space-y-4">
+        <div class="inline-flex border border-[var(--skin-border)] text-xs overflow-hidden" style="border-radius: var(--skin-radius-sm);">
+          <button
+            type="button"
+            class="px-3.5 py-1.5 transition"
+            :class="opsSubTab === 'logs' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="opsSubTab = 'logs'"
+          >
+            实时日志与存储空间
+          </button>
+          <button
+            type="button"
+            class="px-3.5 py-1.5 transition"
+            :class="opsSubTab === 'tools' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="opsSubTab = 'tools'"
+          >
+            手动巡查、快照与原始 JSON
+          </button>
+        </div>
+        <AdminLogsSystemPanel v-if="opsSubTab === 'logs'" />
+        <AdminToolsPanel v-else />
+      </div>
       <AdminUsersPanel v-else-if="activeTab === 'users'" />
       <SkinSlot v-else name="AdminBody" />
     </div>

@@ -67,24 +67,48 @@ def _active_file() -> Path:
     return THEMES_DIR / "active.json"
 
 
-def get_active_theme_id() -> str:
+def _read_active_state() -> dict[str, Any]:
     p = _active_file()
     if p.is_file():
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            tid = str(data.get("active_theme") or "").strip()
-            if tid and _theme_exists(tid):
-                return tid
+            if isinstance(data, dict):
+                return data
         except Exception:
             pass
+    return {}
+
+
+def _write_active_state(patch: dict[str, Any]) -> None:
+    THEMES_DIR.mkdir(parents=True, exist_ok=True)
+    merged = {**_read_active_state(), **patch}
+    tmp = THEMES_DIR / f"active.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, _active_file())
+
+
+def get_active_theme_id() -> str:
+    tid = str(_read_active_state().get("active_theme") or "").strip()
+    if tid and _theme_exists(tid):
+        return tid
     return "editorial"
 
 
+def get_default_frontend() -> str:
+    """返回全站默认前端版本（'legacy' 或 'v2'），优先读取后台持久化配置，未设置时回退环境变量 WEBUI_FRONTEND。"""
+    saved = str(_read_active_state().get("default_frontend") or "").strip().lower()
+    if saved in {"legacy", "v2"}:
+        return saved
+    env_val = os.environ.get("WEBUI_FRONTEND", "legacy").strip().lower()
+    return "v2" if env_val == "v2" else "legacy"
+
+
 def _save_active_theme_id(theme_id: str) -> None:
-    THEMES_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = THEMES_DIR / f"active.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps({"active_theme": theme_id}, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, _active_file())
+    _write_active_state({"active_theme": theme_id})
+
+
+def _save_default_frontend(mode: str) -> None:
+    _write_active_state({"default_frontend": mode})
 
 
 def _load_custom_themes() -> list[dict[str, Any]]:
@@ -136,13 +160,14 @@ def list_all_themes() -> dict[str, Any]:
     return {
         "ok": True,
         "active_theme": active_id,
+        "default_frontend": get_default_frontend(),
         "active": active_obj,
         "themes": all_items,
     }
 
 
 def handle_themes_get(handler: Any) -> None:
-    """GET /api/themes — 返回全站当前主题与所有已安装主题列表。"""
+    """GET /api/themes — 返回全站当前主题、默认前端版本与所有已安装主题列表。"""
     handler._send_json(list_all_themes(), 200)
 
 
@@ -155,6 +180,18 @@ def handle_theme_activate(handler: Any, body: dict[str, Any]) -> None:
     _save_active_theme_id(theme_id)
     if hasattr(handler, "_audit"):
         handler._audit("themes.activate", target=theme_id, details={"theme_id": theme_id})
+    handler._send_json(list_all_themes(), 200)
+
+
+def handle_frontend_mode_set(handler: Any, body: dict[str, Any]) -> None:
+    """POST /api/themes/frontend — 管理员切换全站默认入口路由（legacy=V1 / v2=V2）。"""
+    mode = str(body.get("mode") or "").strip().lower()
+    if mode not in {"legacy", "v2"}:
+        handler._send_json({"ok": False, "errors": ["mode 必须为 'legacy' 或 'v2'"]}, 400)
+        return
+    _save_default_frontend(mode)
+    if hasattr(handler, "_audit"):
+        handler._audit("themes.frontend", target=mode, details={"default_frontend": mode})
     handler._send_json(list_all_themes(), 200)
 
 

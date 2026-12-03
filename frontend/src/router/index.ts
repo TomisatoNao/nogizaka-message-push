@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { useAuthStore } from "@/core/stores/auth";
 
 const router = createRouter({
   history: createWebHistory("/v2/"),
@@ -12,6 +13,7 @@ const router = createRouter({
     {
       path: "/admin",
       name: "admin",
+      meta: { requiresAdmin: true },
       component: () => import("@/views/AdminView.vue"),
     },
     {
@@ -25,6 +27,19 @@ const router = createRouter({
       component: () => import("@/views/NotFoundView.vue"),
     },
   ],
+});
+
+router.beforeEach(async (to) => {
+  if (to.meta?.requiresAdmin) {
+    const authStore = useAuthStore();
+    if (!authStore.loaded) {
+      await authStore.fetchMe();
+    }
+    if (!authStore.isAdmin) {
+      return { path: "/archive", replace: true };
+    }
+  }
+  return true;
 });
 
 export default router;
