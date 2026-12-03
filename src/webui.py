@@ -124,6 +124,13 @@ from src.webui_modules.social_tool_handlers import (
 from src.webui_modules.health_handlers import handle_health_probe as _handle_health_probe
 from src.webui_modules.router import RouteTable
 from src.webui_modules.secrets_handlers import handle_secrets_write as _handle_secrets_write
+from src.webui_modules.theme_handlers import (
+    handle_theme_activate as _handle_theme_activate,
+    handle_theme_delete as _handle_theme_delete,
+    handle_theme_upload as _handle_theme_upload,
+    handle_themes_get as _handle_themes_get,
+    serve_custom_theme_asset as _serve_custom_theme_asset,
+)
 
 __all__ = [
     "CONFIG_PATH",
@@ -353,10 +360,12 @@ def _route_delete_users(handler: Any, body: dict) -> None:
 _GET_ROUTER = RouteTable()
 _GET_ROUTER.add("GET", "/api/member-delivery/intents", _route_member_delivery_intents, need_admin=True)
 _GET_ROUTER.add("GET", ("/api/health", "/api/health/status", "/api/health/live"), _route_health_probe)
+_GET_ROUTER.add("GET", "/api/themes", _handle_themes_get)
 
 _DELETE_ROUTER = RouteTable()
 _DELETE_ROUTER.add("DELETE", "/api/route-diagnostics", _route_delete_route_diagnostics, need_admin=True)
 _DELETE_ROUTER.add_prefix("DELETE", "/api/archive/", _route_delete_archive)
+_DELETE_ROUTER.add_prefix("DELETE", "/api/themes/", _handle_theme_delete, need_admin=True)
 _DELETE_ROUTER.add("DELETE", ("/api/users", "/api/auth/users"), _route_delete_users, parse_json=True)
 
 
@@ -453,7 +462,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _serve_file_range(self, path: Path) -> None:
         serve_file_range(self, path)
 
-    def _read_body_json(self):
+    def _read_body_json(self, max_bytes: int = 5 * 1024 * 1024):
         raw_length = self.headers.get("Content-Length", "0")
         try:
             length = int(raw_length)
@@ -465,8 +474,8 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         if length == 0:
             return {}
-        if length > 5 * 1024 * 1024:
-            self._send_json({"ok": False, "errors": ["请求体过大（上限 5MB）"]}, 413)
+        if length > max_bytes:
+            self._send_json({"ok": False, "errors": [f"请求体过大（上限 {max_bytes // (1024 * 1024)}MB）"]}, 413)
             return None
         try:
             body = self.rfile.read(length)
@@ -520,6 +529,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._redirect("/v2/archive")
                 return
             self._send_html(ARCHIVE_HTML_PATH)
+            return
+
+        if path.startswith("/v2/themes/"):
+            _serve_custom_theme_asset(self, path[len("/v2/themes/"):])
             return
 
         if path == "/v2" or path.startswith("/v2/"):
@@ -922,6 +935,24 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             _sys_handle_proxy_test(self, body)
+            return
+
+        if path == "/api/themes/activate":
+            if not self._guard(need_admin=True):
+                return
+            body = self._read_body_json()
+            if body is None:
+                return
+            _handle_theme_activate(self, body)
+            return
+
+        if path == "/api/themes/upload":
+            if not self._guard(need_admin=True):
+                return
+            body = self._read_body_json(max_bytes=15 * 1024 * 1024)
+            if body is None:
+                return
+            _handle_theme_upload(self, body)
             return
 
         if path in ("/api/storage/clean", "/api/system/storage/clean"):

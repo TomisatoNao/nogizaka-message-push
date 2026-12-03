@@ -8,8 +8,7 @@ const authStore = useAuthStore();
 const skinStore = useSkinStore();
 
 onMounted(async () => {
-  await skinStore.applyDomSkin();
-  await authStore.fetchMe();
+  await Promise.all([skinStore.loadServerThemes(), authStore.fetchMe()]);
 });
 </script>
 

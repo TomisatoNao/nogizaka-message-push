@@ -1,10 +1,31 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
+import { apiRequest } from "@/core/api/client";
 import { getSkinPlugin, SKIN_LIST, type SkinId, type SurfaceKind } from "@/skins/registry";
 
-const STORAGE_KEY_ARCHIVE = "sakamichi_v2_skin_archive";
-const STORAGE_KEY_ADMIN = "sakamichi_v2_skin_admin";
 const STORAGE_KEY_THEME = "sakamichi_v2_color_scheme";
+
+export interface ThemeItem {
+  id: string;
+  name: string;
+  author: string;
+  version: string;
+  description?: string;
+  type: "builtin" | "tokens" | "spa" | string;
+  base_skin?: SkinId;
+  builtin: boolean;
+  preview_gradient?: string;
+  preview_url?: string;
+  tokens_url?: string;
+}
+
+interface ThemesApiResponse {
+  ok: boolean;
+  active_theme: string;
+  active?: ThemeItem;
+  themes: ThemeItem[];
+  installed?: { id: string; name: string };
+}
 
 function safeGet(key: string): string | null {
   try {
@@ -18,35 +39,61 @@ function safeSet(key: string, val: string): void {
   try {
     window.localStorage.setItem(key, val);
   } catch {
-    // Ignore storage-denied private browsing contexts.
+    // Ignore private browsing storage denials.
   }
 }
 
-function isValidSkin(val: string | null): val is SkinId {
+function isBuiltinSkin(val: string | undefined): val is SkinId {
   return Boolean(val && SKIN_LIST.some((s) => s.id === val));
+}
+
+function syncCustomThemeStylesheet(tokensUrl?: string): void {
+  const existing = document.getElementById("sakamichi-custom-theme-css") as HTMLLinkElement | null;
+  if (!tokensUrl) {
+    existing?.remove();
+    return;
+  }
+  if (existing) {
+    if (existing.getAttribute("href") !== tokensUrl) existing.setAttribute("href", tokensUrl);
+    return;
+  }
+  const link = document.createElement("link");
+  link.id = "sakamichi-custom-theme-css";
+  link.rel = "stylesheet";
+  link.href = tokensUrl;
+  document.head.appendChild(link);
 }
 
 export const useSkinStore = defineStore("skin", () => {
   const currentSurface = ref<SurfaceKind>("archive");
-  const archiveSkin = ref<SkinId>(
-    (() => {
-      const saved = safeGet(STORAGE_KEY_ARCHIVE);
-      return isValidSkin(saved) ? saved : "editorial";
-    })(),
+  const themes = ref<ThemeItem[]>(
+    SKIN_LIST.map((s) => ({
+      id: s.id,
+      name: s.name,
+      author: "Sakamichi Official",
+      version: "v2.0.0",
+      description: s.subtitle,
+      type: "builtin",
+      builtin: true,
+    })),
   );
-  const adminSkin = ref<SkinId>(
-    (() => {
-      const saved = safeGet(STORAGE_KEY_ADMIN);
-      return isValidSkin(saved) ? saved : "workbench";
-    })(),
-  );
+  const activeThemeId = ref<string>("editorial");
   const colorScheme = ref<"light" | "dark">(
     safeGet(STORAGE_KEY_THEME) === "dark" ? "dark" : "light",
   );
+  const busy = ref(false);
+  const message = ref<{ type: "ok" | "err"; text: string } | null>(null);
 
-  const activeSkinId = computed<SkinId>(() =>
-    currentSurface.value === "admin" ? adminSkin.value : archiveSkin.value,
+  const activeThemeItem = computed<ThemeItem | null>(
+    () => themes.value.find((t) => t.id === activeThemeId.value) ?? themes.value[0] ?? null,
   );
+
+  const activeSkinId = computed<SkinId>(() => {
+    const item = activeThemeItem.value;
+    if (item && isBuiltinSkin(item.id)) return item.id;
+    if (item && isBuiltinSkin(item.base_skin)) return item.base_skin;
+    return "editorial";
+  });
 
   const activePlugin = computed(() => getSkinPlugin(activeSkinId.value));
 
@@ -56,6 +103,29 @@ export const useSkinStore = defineStore("skin", () => {
     const effectiveTheme = plugin.supportsLightMode ? colorScheme.value : "dark";
     document.documentElement.setAttribute("data-skin", plugin.id);
     document.documentElement.setAttribute("data-theme", effectiveTheme);
+    const custom = activeThemeItem.value;
+    if (custom && !custom.builtin) {
+      document.documentElement.setAttribute("data-custom-theme", custom.id);
+      syncCustomThemeStylesheet(custom.tokens_url);
+    } else {
+      document.documentElement.removeAttribute("data-custom-theme");
+      syncCustomThemeStylesheet(undefined);
+    }
+  }
+
+  async function loadServerThemes(): Promise<void> {
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes");
+      if (Array.isArray(data.themes) && data.themes.length) {
+        themes.value = data.themes;
+      }
+      if (data.active_theme) {
+        activeThemeId.value = data.active_theme;
+      }
+    } catch {
+      // Fallback to builtin editorial theme if API is unreachable.
+    }
+    await applyDomSkin();
   }
 
   async function setSurface(surface: SurfaceKind): Promise<void> {
@@ -63,22 +133,74 @@ export const useSkinStore = defineStore("skin", () => {
     await applyDomSkin();
   }
 
-  async function setSkin(
-    id: SkinId,
-    targetSurface: SurfaceKind = currentSurface.value,
-  ): Promise<void> {
-    if (targetSurface === "admin") {
-      adminSkin.value = id;
-      safeSet(STORAGE_KEY_ADMIN, id);
-    } else {
-      archiveSkin.value = id;
-      safeSet(STORAGE_KEY_ARCHIVE, id);
+  async function activateTheme(themeId: string): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/activate", {
+        method: "POST",
+        body: { theme_id: themeId },
+      });
+      if (Array.isArray(data.themes)) themes.value = data.themes;
+      activeThemeId.value = data.active_theme || themeId;
+      await applyDomSkin();
+      message.value = { type: "ok", text: `已切换全站主题为「${activeThemeItem.value?.name ?? themeId}」` };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
     }
-    const plugin = getSkinPlugin(id);
-    if (!plugin.supportsLightMode) {
-      colorScheme.value = "dark";
+  }
+
+  async function uploadThemeZip(file: File): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      }
+      const b64 = btoa(binary);
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/upload", {
+        method: "POST",
+        body: { zip_base64: b64 },
+      });
+      if (Array.isArray(data.themes)) themes.value = data.themes;
+      message.value = {
+        type: "ok",
+        text: `主题「${data.installed?.name ?? file.name}」上传成功，点击卡片即可启用`,
+      };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
     }
-    await applyDomSkin();
+  }
+
+  async function deleteTheme(themeId: string): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>(`/api/themes/${encodeURIComponent(themeId)}`, {
+        method: "DELETE",
+      });
+      if (Array.isArray(data.themes)) themes.value = data.themes;
+      activeThemeId.value = data.active_theme || "editorial";
+      await applyDomSkin();
+      message.value = { type: "ok", text: `已卸载主题 ${themeId}` };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
+    }
   }
 
   async function toggleColorScheme(): Promise<void> {
@@ -90,14 +212,20 @@ export const useSkinStore = defineStore("skin", () => {
 
   return {
     currentSurface,
-    archiveSkin,
-    adminSkin,
+    themes,
+    activeThemeId,
+    activeThemeItem,
     colorScheme,
     activeSkinId,
     activePlugin,
+    busy,
+    message,
     applyDomSkin,
+    loadServerThemes,
     setSurface,
-    setSkin,
+    activateTheme,
+    uploadThemeZip,
+    deleteTheme,
     toggleColorScheme,
   };
 });
