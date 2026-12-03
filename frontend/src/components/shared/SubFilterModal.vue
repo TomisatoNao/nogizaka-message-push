@@ -25,6 +25,7 @@ const draft = reactive<Record<SubscriptionKey, boolean>>({
 });
 const membersInput = ref("");
 const selectedBlogGroups = ref<string[]>([]);
+const blogCardMode = ref<string>("");
 
 watch(
   () => store.editingChannel,
@@ -35,6 +36,7 @@ watch(
     }
     membersInput.value = ch.members.join(", ");
     selectedBlogGroups.value = [...ch.blogGroups];
+    blogCardMode.value = String(ch.raw.blog_card_mode || "");
   },
   { immediate: true },
 );
@@ -58,6 +60,7 @@ function save() {
     { ...draft },
     parsedMembers,
     [...selectedBlogGroups.value],
+    blogCardMode.value || undefined,
   );
 }
 </script>
@@ -138,6 +141,20 @@ function save() {
               {{ g.label }}
             </button>
           </div>
+        </div>
+
+        <!-- Blog Card Mode -->
+        <div class="space-y-1.5 text-xs pt-2 border-t border-[var(--skin-border)]">
+          <label class="block font-medium text-[var(--skin-muted)]">博客推送展示模式</label>
+          <select
+            v-model="blogCardMode"
+            class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <option value="">跟随系统默认</option>
+            <option value="card">长图卡片模式</option>
+            <option value="text">纯文本图文模式</option>
+          </select>
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--skin-border)] text-xs">

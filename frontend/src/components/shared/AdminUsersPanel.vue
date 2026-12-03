@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Users, UserPlus, Trash2, KeyRound, Shield } from "lucide-vue-next";
+import { Users, UserPlus, Trash2, KeyRound, Shield, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -8,7 +8,7 @@ interface UserRecord {
   username: string;
   role: string;
   is_me?: boolean;
-  permission_grants?: Record<string, { enabled?: boolean; daily_limit?: number }>;
+  permission_grants?: Record<string, { enabled?: boolean; daily_limit?: number; expires_at?: number | null }>;
 }
 
 const store = useAdminStore();
@@ -19,6 +19,15 @@ const feedback = ref("");
 const newUsername = ref("");
 const newPassword = ref("");
 const newRole = ref<"viewer" | "admin">("viewer");
+
+// Styled Vue Modals (replacing window.prompt)
+const pwdModalUser = ref<string | null>(null);
+const pwdModalInput = ref("");
+
+const permModalUser = ref<UserRecord | null>(null);
+const permEnabled = ref(true);
+const permDailyLimit = ref(10);
+const permExpiresDate = ref("");
 
 const allowAnonymous = computed({
   get: () => {
@@ -71,16 +80,21 @@ async function addUser() {
   }
 }
 
-async function resetPassword(username: string) {
-  const pwd = window.prompt(`为用户 ${username} 设置新密码：`);
-  if (!pwd) return;
+function openPwdModal(username: string) {
+  pwdModalUser.value = username;
+  pwdModalInput.value = "";
+}
+
+async function submitPwdModal() {
+  if (!pwdModalUser.value || !pwdModalInput.value) return;
   busy.value = true;
   try {
     const res = await apiRequest<{ ok: boolean; message?: string }>("/api/users", {
       method: "POST",
-      body: { action: "passwd", username, password: pwd },
+      body: { action: "passwd", username: pwdModalUser.value, password: pwdModalInput.value },
     });
     feedback.value = res.message || "密码已更新";
+    pwdModalUser.value = null;
   } catch (err) {
     feedback.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -105,25 +119,34 @@ async function toggleRole(u: UserRecord) {
   }
 }
 
-async function grantBlogTranslate(u: UserRecord) {
+function openPermModal(u: UserRecord) {
   const cur = u.permission_grants?.blog_translate;
-  const limitStr = window.prompt(`设置 ${u.username} 每日博客翻译配额（输入 0 关闭权限）：`, String(cur?.daily_limit ?? 10));
-  if (limitStr === null) return;
-  const limit = Number(limitStr);
-  if (Number.isNaN(limit) || limit < 0) return;
+  permModalUser.value = u;
+  permEnabled.value = Boolean(cur?.enabled);
+  permDailyLimit.value = Number(cur?.daily_limit ?? 10);
+  permExpiresDate.value = cur?.expires_at ? new Date(cur.expires_at * 1000).toISOString().slice(0, 10) : "";
+}
+
+async function submitPermModal() {
+  if (!permModalUser.value) return;
   busy.value = true;
   try {
+    const expiresEpoch = permExpiresDate.value
+      ? Math.floor(new Date(`${permExpiresDate.value}T23:59:59`).getTime() / 1000)
+      : "";
     const res = await apiRequest<{ ok: boolean; message?: string }>("/api/users", {
       method: "POST",
       body: {
         action: "set_permissions",
-        username: u.username,
+        username: permModalUser.value.username,
         permission: "blog_translate",
-        enabled: limit > 0,
-        daily_limit: limit > 0 ? limit : 10,
+        enabled: permEnabled.value,
+        daily_limit: permDailyLimit.value,
+        expires_at: expiresEpoch,
       },
     });
     feedback.value = res.message || "权限已更新";
+    permModalUser.value = null;
     await loadUsers();
   } catch (err) {
     feedback.value = err instanceof Error ? err.message : String(err);
@@ -162,8 +185,8 @@ onMounted(() => {
       style="border-radius: var(--skin-radius);"
     >
       <div>
-        <div class="text-sm font-semibold">匿名归档站访问开关</div>
-        <div class="text-[11px] text-[var(--skin-muted)]">开启后访客无需登录即可浏览 `/v2/archive`（修改后需点击底部保存生效）</div>
+        <div class="text-sm font-semibold">归档公开访问（游客免登录）</div>
+        <div class="text-[11px] text-[var(--skin-muted)]">开启后访客无需登录即可浏览归档站（修改后需点击底部保存生效）</div>
       </div>
       <label class="inline-flex items-center gap-2 cursor-pointer">
         <span class="font-mono">{{ allowAnonymous ? "已允许匿名访问" : "需登录后访问" }}</span>
@@ -181,35 +204,13 @@ onMounted(() => {
         新增用户
       </h3>
       <div class="flex flex-wrap gap-2">
-        <input
-          v-model="newUsername"
-          type="text"
-          placeholder="用户名"
-          class="w-36 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-          style="border-radius: var(--skin-radius-sm);"
-        />
-        <input
-          v-model="newPassword"
-          type="password"
-          placeholder="初始密码"
-          class="w-44 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-          style="border-radius: var(--skin-radius-sm);"
-        />
-        <select
-          v-model="newRole"
-          class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-          style="border-radius: var(--skin-radius-sm);"
-        >
-          <option value="viewer">viewer（只读归档）</option>
-          <option value="admin">admin（管理员）</option>
+        <input v-model="newUsername" type="text" placeholder="用户名" class="w-36 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
+        <input v-model="newPassword" type="password" placeholder="初始密码" class="w-44 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
+        <select v-model="newRole" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+          <option value="viewer">访客（只读归档）</option>
+          <option value="admin">管理员</option>
         </select>
-        <button
-          type="button"
-          class="px-3.5 py-1.5 text-white font-medium disabled:opacity-50"
-          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-          :disabled="busy"
-          @click="addUser"
-        >
+        <button type="button" class="px-3.5 py-1.5 text-white font-medium disabled:opacity-50" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="addUser">
           创建用户
         </button>
       </div>
@@ -223,7 +224,7 @@ onMounted(() => {
     >
       <h3 class="text-sm font-semibold flex items-center gap-1.5">
         <Users class="w-4 h-4" />
-        用户列表与权限配额（{{ users.length }}）
+        账号与权限管理（{{ users.length }}）
       </h3>
       <div class="space-y-2">
         <div
@@ -244,36 +245,18 @@ onMounted(() => {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button type="button" class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="resetPassword(u.username)">
+            <button type="button" class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="openPwdModal(u.username)">
               <KeyRound class="w-3 h-3" />
               <span>改密</span>
             </button>
-            <button
-              v-if="!u.is_me"
-              type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              :disabled="busy"
-              @click="toggleRole(u)"
-            >
+            <button v-if="!u.is_me" type="button" class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="toggleRole(u)">
               <Shield class="w-3 h-3" />
               <span>切换角色</span>
             </button>
-            <button
-              v-if="u.role !== 'admin'"
-              type="button"
-              class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              :disabled="busy"
-              @click="grantBlogTranslate(u)"
-            >
-              翻译配额
+            <button v-if="u.role !== 'admin'" type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="openPermModal(u)">
+              翻译权限
             </button>
-            <button
-              v-if="!u.is_me"
-              type="button"
-              class="inline-flex items-center px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
-              :disabled="busy"
-              @click="deleteUser(u.username)"
-            >
+            <button v-if="!u.is_me" type="button" class="inline-flex items-center px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]" :disabled="busy" @click="deleteUser(u.username)">
               <Trash2 class="w-3 h-3" />
             </button>
           </div>
@@ -281,5 +264,50 @@ onMounted(() => {
         <div v-if="!users.length" class="text-[var(--skin-muted)] py-4 text-center">暂无用户记录</div>
       </div>
     </div>
+
+    <!-- Password Reset Modal -->
+    <Teleport to="body">
+      <div v-if="pwdModalUser" class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" @click.self="pwdModalUser = null">
+        <div class="w-full max-w-sm p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] space-y-4 text-xs shadow-2xl" style="border-radius: var(--skin-radius);">
+          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2.5">
+            <h4 class="text-sm font-semibold">修改密码 · {{ pwdModalUser }}</h4>
+            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="pwdModalUser = null"><X class="w-4 h-4" /></button>
+          </div>
+          <input v-model="pwdModalInput" type="password" placeholder="输入新密码..." class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
+          <div class="flex justify-end gap-2">
+            <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="pwdModalUser = null">取消</button>
+            <button type="button" class="px-4 py-1.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="submitPwdModal">确认修改</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Translation Permission & Expiry Modal -->
+    <Teleport to="body">
+      <div v-if="permModalUser" class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" @click.self="permModalUser = null">
+        <div class="w-full max-w-sm p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] space-y-4 text-xs shadow-2xl" style="border-radius: var(--skin-radius);">
+          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2.5">
+            <h4 class="text-sm font-semibold">博客翻译权限 · {{ permModalUser.username }}</h4>
+            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="permModalUser = null"><X class="w-4 h-4" /></button>
+          </div>
+          <label class="flex items-center justify-between px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+            <span>允许触发单篇博客翻译</span>
+            <input v-model="permEnabled" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
+          </label>
+          <div>
+            <label class="block text-[var(--skin-muted)] mb-1">每日翻译次数上限</label>
+            <input v-model.number="permDailyLimit" type="number" min="1" max="500" class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" style="border-radius: var(--skin-radius-sm);" />
+          </div>
+          <div>
+            <label class="block text-[var(--skin-muted)] mb-1">权限到期日期（留空表示长期有效）</label>
+            <input v-model="permExpiresDate" type="date" class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" style="border-radius: var(--skin-radius-sm);" />
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="permModalUser = null">取消</button>
+            <button type="button" class="px-4 py-1.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="submitPermModal">保存权限</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

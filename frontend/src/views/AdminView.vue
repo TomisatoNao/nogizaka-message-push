@@ -19,7 +19,7 @@ import { useSkinStore } from "@/core/stores/skin";
 
 type AdminTab =
   | "overview"
-  | "bots"
+  | "channels"
   | "accounts"
   | "schedule"
   | "tasks"
@@ -29,11 +29,11 @@ type AdminTab =
   | "themes";
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
-  { id: "overview", label: "运行总览与通道" },
-  { id: "bots", label: "Bot 高级设置" },
-  { id: "accounts", label: "账号与监控" },
-  { id: "schedule", label: "排班与 AI" },
-  { id: "tasks", label: "任务与诊断" },
+  { id: "overview", label: "运行状态" },
+  { id: "channels", label: "推送通道与 Bot" },
+  { id: "accounts", label: "账号与监控成员" },
+  { id: "schedule", label: "动态监控与 AI" },
+  { id: "tasks", label: "归档任务与诊断" },
   { id: "logs", label: "日志与存储" },
   { id: "tools", label: "运维工具" },
   { id: "users", label: "用户权限" },
@@ -88,17 +88,17 @@ onMounted(async () => {
       </div>
 
       <ThemeManagerPanel v-if="activeTab === 'themes'" />
-      <AdminBotAdvancedPanel v-else-if="activeTab === 'bots'" />
+      <div v-else-if="activeTab === 'channels'" class="space-y-5">
+        <AdminChannelsManager />
+        <AdminBotAdvancedPanel />
+      </div>
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
       <AdminScheduleAiPanel v-else-if="activeTab === 'schedule'" />
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
       <AdminLogsSystemPanel v-else-if="activeTab === 'logs'" />
       <AdminToolsPanel v-else-if="activeTab === 'tools'" />
       <AdminUsersPanel v-else-if="activeTab === 'users'" />
-      <div v-else class="space-y-5">
-        <SkinSlot name="AdminBody" />
-        <AdminChannelsManager />
-      </div>
+      <SkinSlot v-else name="AdminBody" />
     </div>
   </SkinSlot>
   <SubFilterModal />

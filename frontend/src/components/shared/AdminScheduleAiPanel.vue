@@ -13,7 +13,30 @@ function ensureObj(parent: Record<string, unknown>, key: string): Record<string,
   return parent[key] as Record<string, unknown>;
 }
 
-// A2: Real schema nested monitor switches
+// Helper for interval fields that may be either a single number OR [min, max] range array
+function formatInterval(val: unknown, fallback: string): string {
+  if (Array.isArray(val) && val.length >= 2) {
+    return `${val[0]}-${val[1]}`;
+  }
+  if (typeof val === "number" && !Number.isNaN(val)) {
+    return String(val);
+  }
+  return fallback;
+}
+
+function parseIntervalInput(raw: string): number | [number, number] | null {
+  const s = raw.trim();
+  const rangeMatch = s.match(/^(\d+)\s*[-~,，]\s*(\d+)$/);
+  if (rangeMatch) {
+    const a = Number(rangeMatch[1]);
+    const b = Number(rangeMatch[2]);
+    if (a > 0 && b >= a) return [a, b];
+  }
+  const n = Number(s);
+  if (!Number.isNaN(n) && n > 0) return n;
+  return null;
+}
+
 const monitorFlags = computed(() => {
   const cfg = store.config ?? {};
   const msgMon = (cfg.message_monitor as Record<string, unknown>) ?? {};
@@ -24,12 +47,12 @@ const monitorFlags = computed(() => {
   const tt = (social.tiktok as Record<string, unknown>) ?? {};
   const live = (social.live as Record<string, unknown>) ?? {};
   return [
-    { id: "message", label: "消息巡查监控 (message_monitor)", val: msgMon.enabled !== false },
-    { id: "blog", label: "官方博客监控 (blog_monitor)", val: blogMon.enabled !== false },
-    { id: "x", label: "X / Twitter (social.x)", val: Boolean(x.enabled) },
-    { id: "instagram", label: "Instagram (social.instagram)", val: Boolean(ig.enabled) },
-    { id: "tiktok", label: "TikTok (social.tiktok)", val: Boolean(tt.enabled) },
-    { id: "live", label: "直播监控 (social.live)", val: Boolean(live.enabled) },
+    { id: "message", label: "Message 消息抓取", desc: `日间 ${formatInterval(cfg.day_interval, "60")}s`, val: msgMon.enabled !== false },
+    { id: "blog", label: "官方博客抓取", desc: `日间 ${formatInterval(blogMon.day_interval, "60-120")}s`, val: blogMon.enabled !== false },
+    { id: "x", label: "X / Twitter 监控", desc: `间隔 ${formatInterval(x.day_interval ?? x.interval, "60")}s`, val: Boolean(x.enabled) },
+    { id: "instagram", label: "Instagram 监控", desc: "动态与限时动态", val: Boolean(ig.enabled) },
+    { id: "tiktok", label: "TikTok 短视频", desc: `间隔 ${formatInterval(tt.interval, "120")}s`, val: Boolean(tt.enabled) },
+    { id: "live", label: "TikTok Live 直播", desc: "直播探测与提醒", val: Boolean(live.enabled) },
   ];
 });
 
@@ -48,37 +71,48 @@ function toggleMonitorFlag(id: string) {
   }
 }
 
-// A3: Real schedule fields (day_interval, night_interval, sleep_hours[], monitor_schedule)
-function getNumField(key: string, fallback: number): number {
-  const v = store.config?.[key];
-  return typeof v === "number" ? v : Number(v ?? fallback) || fallback;
-}
-
-function setNumField(key: string, val: string) {
+function setIntervalField(target: "root" | "blog_monitor", key: string, raw: string) {
   if (!store.config) return;
-  const n = Number(val);
-  if (!Number.isNaN(n)) store.config[key] = n;
+  const parsed = parseIntervalInput(raw);
+  if (parsed === null) return;
+  if (target === "root") {
+    store.config[key] = parsed;
+  } else {
+    const obj = ensureObj(store.config, "blog_monitor");
+    obj[key] = parsed;
+  }
 }
 
-const sleepHours = computed<number[]>(() => {
-  const cfg = store.config ?? {};
-  const raw = Array.isArray(cfg.sleep_hours)
-    ? cfg.sleep_hours
-    : Array.isArray((cfg.monitor_schedule as Record<string, unknown>)?.sleep_hours)
-      ? ((cfg.monitor_schedule as Record<string, unknown>).sleep_hours as unknown[])
-      : [];
-  return raw.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 23);
+// Correct sleep_hours contract: [startHour, endHour] 2-element integer array!
+const scheduleObj = computed(() => (store.config?.monitor_schedule as Record<string, unknown>) ?? {});
+
+const sleepStart = computed(() => {
+  const raw = Array.isArray(store.config?.sleep_hours)
+    ? store.config.sleep_hours
+    : Array.isArray(scheduleObj.value.sleep_hours)
+      ? scheduleObj.value.sleep_hours
+      : [2, 7];
+  return Number(raw[0] ?? 2);
 });
 
-function toggleSleepHour(h: number) {
-  if (!store.config) return;
-  const cur = new Set(sleepHours.value);
-  if (cur.has(h)) cur.delete(h);
-  else cur.add(h);
-  store.config.sleep_hours = Array.from(cur).sort((a, b) => a - b);
-}
+const sleepEnd = computed(() => {
+  const raw = Array.isArray(store.config?.sleep_hours)
+    ? store.config.sleep_hours
+    : Array.isArray(scheduleObj.value.sleep_hours)
+      ? scheduleObj.value.sleep_hours
+      : [2, 7];
+  return Number(raw[1] ?? 7);
+});
 
-const scheduleObj = computed(() => (store.config?.monitor_schedule as Record<string, unknown>) ?? {});
+function setSleepRange(which: "start" | "end", val: string) {
+  if (!store.config) return;
+  const n = Math.max(0, Math.min(23, Number(val) || 0));
+  const next: [number, number] = which === "start" ? [n, sleepEnd.value] : [sleepStart.value, n];
+  store.config.sleep_hours = next;
+  if (store.config.monitor_schedule && typeof store.config.monitor_schedule === "object") {
+    (store.config.monitor_schedule as Record<string, unknown>).sleep_hours = next;
+  }
+}
 
 function setScheduleField(key: string, val: unknown) {
   if (!store.config) return;
@@ -86,7 +120,15 @@ function setScheduleField(key: string, val: unknown) {
   obj[key] = val;
 }
 
-// A4: Real translation switches & Gemini model arrays
+const dayStartHour = computed(() => Number(scheduleObj.value.day_start_hour ?? 7));
+const nightStartHour = computed(() => Number(scheduleObj.value.night_start_hour ?? 23));
+const pauseInSleep = computed(() => scheduleObj.value.pause_content_monitors !== false);
+
+function fmtH(h: number): string {
+  return `${String(h).padStart(2, "0")}:00`;
+}
+
+// Translation switches & Gemini model arrays
 const translateEnabled = computed({
   get: () => store.config?.translate !== false,
   set: (v: boolean) => {
@@ -153,7 +195,7 @@ function deleteModel(idx: number) {
   list.splice(idx, 1);
 }
 
-// Phase R2: Blog Monitor Details & System Misc Settings
+// Blog Monitor Details & System Misc Settings
 const blogMonitorObj = computed(() => (store.config?.blog_monitor as Record<string, unknown>) ?? {});
 const dailySummaryObj = computed(() => (store.config?.daily_summary as Record<string, unknown>) ?? {});
 const archiveObj = computed(() => (store.config?.archive as Record<string, unknown>) ?? {});
@@ -162,6 +204,17 @@ function setSectionField(section: string, key: string, val: unknown) {
   if (!store.config) return;
   const obj = ensureObj(store.config, section);
   obj[key] = val;
+}
+
+function getNumField(key: string, fallback: number): number {
+  const v = store.config?.[key];
+  return typeof v === "number" ? v : Number(v ?? fallback) || fallback;
+}
+
+function setNumField(key: string, val: string) {
+  if (!store.config) return;
+  const n = Number(val);
+  if (!Number.isNaN(n)) store.config[key] = n;
 }
 
 // Proxy connectivity test
@@ -192,7 +245,7 @@ async function testProxy() {
     });
     if (Array.isArray(res.results) && res.results.length) {
       proxyResult.value = res.results
-        .map((r) => `${r.name || "Target"}: ${r.ok ? `OK (${r.latency_ms ?? "?"}ms)` : r.error || "FAIL"}`)
+        .map((r) => `${r.name || "Target"}: ${r.ok ? `正常 (${r.latency_ms ?? "?"}ms)` : r.error || "失败"}`)
         .join(" | ");
     } else {
       proxyResult.value = res.message || (res.ok ? "代理连通正常" : "代理连通失败");
@@ -208,7 +261,7 @@ async function testProxy() {
 <template>
   <div class="space-y-5 text-xs">
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Monitor Switches + Schedule Intervals -->
+      <!-- Monitor Switches + Global Schedule (JST) -->
       <div
         class="lg:col-span-7 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
         style="border-radius: var(--skin-radius);"
@@ -216,9 +269,9 @@ async function testProxy() {
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold flex items-center gap-1.5">
             <Clock class="w-4 h-4" />
-            监控总开关与巡查排班
+            全局监控调度与平台开关（日本时间 JST）
           </h3>
-          <span class="font-mono text-[11px] text-[var(--skin-muted)]">严格对齐 config.schema.json</span>
+          <span class="text-[11px] text-[var(--skin-muted)]">修改后由底部保存生效</span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -226,87 +279,112 @@ async function testProxy() {
             v-for="f in monitorFlags"
             :key="f.id"
             type="button"
-            class="px-3.5 py-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between transition"
+            class="px-3.5 py-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2 transition text-left"
             style="border-radius: var(--skin-radius-sm);"
             @click="toggleMonitorFlag(f.id)"
           >
-            <span class="font-medium truncate">{{ f.label }}</span>
+            <div class="min-w-0">
+              <div class="font-medium truncate">{{ f.label }}</div>
+              <div class="text-[10px] text-[var(--skin-muted)] mt-0.5">{{ f.desc }}</div>
+            </div>
             <span
               class="px-2 py-0.5 font-mono text-[10px] rounded shrink-0"
-              :class="f.val ? 'bg-emerald-500/15 text-emerald-500' : 'text-[var(--skin-muted)]'"
+              :class="f.val ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--skin-muted)]'"
             >
-              {{ f.val ? "ON" : "OFF" }}
+              {{ f.val ? "已启用" : "已停用" }}
             </span>
           </button>
         </div>
 
-        <!-- Intervals & Schedule -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--skin-border)]">
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间间隔 (秒)</label>
-            <input
-              type="number"
-              min="10"
-              :value="getNumField('day_interval', 60)"
-              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-              style="border-radius: var(--skin-radius-sm);"
-              @input="setNumField('day_interval', ($event.target as HTMLInputElement).value)"
-            />
+        <!-- Schedule & Sleep Window (real [start, end] range) -->
+        <div class="space-y-3 pt-2 border-t border-[var(--skin-border)]">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间开始（小时）</label>
+              <input
+                type="number"
+                min="0"
+                max="23"
+                :value="dayStartHour"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setScheduleField('day_start_hour', Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">深夜开始（小时）</label>
+              <input
+                type="number"
+                min="0"
+                max="23"
+                :value="nightStartHour"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setScheduleField('night_start_hour', Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">休眠开始（小时）</label>
+              <input
+                type="number"
+                min="0"
+                max="23"
+                :value="sleepStart"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setSleepRange('start', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">休眠结束（小时）</label>
+              <input
+                type="number"
+                min="0"
+                max="23"
+                :value="sleepEnd"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setSleepRange('end', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
           </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间间隔 (秒)</label>
-            <input
-              type="number"
-              min="30"
-              :value="getNumField('night_interval', 300)"
-              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-              style="border-radius: var(--skin-radius-sm);"
-              @input="setNumField('night_interval', ($event.target as HTMLInputElement).value)"
-            />
-          </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间开始 (时)</label>
-            <input
-              type="number"
-              min="0"
-              max="23"
-              :value="Number(scheduleObj.day_start_hour ?? 7)"
-              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-              style="border-radius: var(--skin-radius-sm);"
-              @input="setScheduleField('day_start_hour', Number(($event.target as HTMLInputElement).value))"
-            />
-          </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间开始 (时)</label>
-            <input
-              type="number"
-              min="0"
-              max="23"
-              :value="Number(scheduleObj.night_start_hour ?? 23)"
-              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-              style="border-radius: var(--skin-radius-sm);"
-              @input="setScheduleField('night_start_hour', Number(($event.target as HTMLInputElement).value))"
-            />
-          </div>
-        </div>
 
-        <!-- Sleep Hours (real integer array sleep_hours) -->
-        <div class="space-y-1.5 pt-2 border-t border-[var(--skin-border)]">
-          <div class="text-[11px] text-[var(--skin-muted)]">
-            夜间休眠小时（<code>sleep_hours</code>，已选：{{ sleepHours.length ? sleepHours.join(", ") : "无" }}）
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+            <span class="text-[11px] text-[var(--skin-muted)]">
+              当前生效时段：日间 {{ fmtH(dayStartHour) }}–{{ fmtH(nightStartHour) }} · 深夜 {{ fmtH(nightStartHour) }}–{{ fmtH(sleepStart) }} · 休眠 {{ fmtH(sleepStart) }}–{{ fmtH(sleepEnd) }}
+            </span>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                :checked="pauseInSleep"
+                class="accent-[var(--skin-accent)]"
+                @change="setScheduleField('pause_content_monitors', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>休眠时暂停抓取</span>
+            </label>
           </div>
-          <div class="flex flex-wrap gap-1">
-            <button
-              v-for="h in 24"
-              :key="h - 1"
-              type="button"
-              class="w-7 py-1 text-[10px] font-mono border transition"
-              style="border-radius: var(--skin-radius-sm);"
-              :class="sleepHours.includes(h - 1) ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
-              @click="toggleSleepHour(h - 1)"
-            >
-              {{ String(h - 1).padStart(2, "0") }}
-            </button>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">消息日间轮询间隔（支持区间如 120-180）</label>
+              <input
+                type="text"
+                :value="formatInterval(store.config?.day_interval, '60')"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="setIntervalField('root', 'day_interval', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">消息夜间轮询间隔（支持区间如 1500-1800）</label>
+              <input
+                type="text"
+                :value="formatInterval(store.config?.night_interval, '300')"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="setIntervalField('root', 'night_interval', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
           </div>
         </div>
 
@@ -332,7 +410,7 @@ async function testProxy() {
               :disabled="proxyTesting"
               @click="testProxy"
             >
-              {{ proxyTesting ? "测试中..." : "测试代理连通性" }}
+              {{ proxyTesting ? "测试中..." : "测试连通性" }}
             </button>
           </div>
           <div v-if="proxyResult" class="text-[11px] font-mono text-[var(--skin-muted)] break-all">
@@ -341,7 +419,7 @@ async function testProxy() {
         </div>
       </div>
 
-      <!-- AI Model Priority Matrix CRUD (real gemini_*_models arrays) -->
+      <!-- AI Model Priority Matrix -->
       <div
         class="lg:col-span-5 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
         style="border-radius: var(--skin-radius);"
@@ -354,7 +432,7 @@ async function testProxy() {
           <div class="flex items-center gap-3 text-[11px]">
             <label class="inline-flex items-center gap-1 cursor-pointer">
               <input v-model="translateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
-              <span>翻译</span>
+              <span>自动翻译</span>
             </label>
             <label class="inline-flex items-center gap-1 cursor-pointer">
               <input v-model="imageTaggingEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
@@ -398,7 +476,7 @@ async function testProxy() {
             </div>
           </div>
           <div v-if="!currentModels.length" class="text-[var(--skin-muted)] py-3 text-center">
-            该梯队为空（使用系统内置默认顺序）
+            使用系统内置默认模型顺序
           </div>
         </div>
 
@@ -423,13 +501,13 @@ async function testProxy() {
       </div>
     </div>
 
-    <!-- Platform Details (blog_monitor) & System Misc (daily_summary, archive, timeouts) -->
+    <!-- Blog Monitor Details & System Misc -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <div
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
         style="border-radius: var(--skin-radius);"
       >
-        <h3 class="text-sm font-semibold">官方博客监控细项（<code>blog_monitor</code>）</h3>
+        <h3 class="text-sm font-semibold">官方博客监控细项</h3>
         <div class="flex flex-wrap gap-4">
           <label class="inline-flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" :checked="blogMonitorObj.nogizaka !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('blog_monitor', 'nogizaka', ($event.target as HTMLInputElement).checked)" />
@@ -446,12 +524,24 @@ async function testProxy() {
         </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">博客日间间隔 (秒)</label>
-            <input type="number" :value="Number(blogMonitorObj.day_interval ?? 300)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setSectionField('blog_monitor', 'day_interval', Number(($event.target as HTMLInputElement).value))" />
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间间隔（秒，支持区间如 60-120）</label>
+            <input
+              type="text"
+              :value="formatInterval(blogMonitorObj.day_interval, '60-120')"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @change="setIntervalField('blog_monitor', 'day_interval', ($event.target as HTMLInputElement).value)"
+            />
           </div>
           <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">博客夜间间隔 (秒)</label>
-            <input type="number" :value="Number(blogMonitorObj.night_interval ?? 900)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setSectionField('blog_monitor', 'night_interval', Number(($event.target as HTMLInputElement).value))" />
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间间隔（秒，支持区间如 1650-1950）</label>
+            <input
+              type="text"
+              :value="formatInterval(blogMonitorObj.night_interval, '1650-1950')"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @change="setIntervalField('blog_monitor', 'night_interval', ($event.target as HTMLInputElement).value)"
+            />
           </div>
         </div>
       </div>
@@ -460,19 +550,19 @@ async function testProxy() {
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
         style="border-radius: var(--skin-radius);"
       >
-        <h3 class="text-sm font-semibold">系统杂项（每日汇总 / 归档 / 超时与冷却）</h3>
+        <h3 class="text-sm font-semibold">归档、每日摘要与发送参数</h3>
         <div class="flex flex-wrap gap-4">
           <label class="inline-flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" :checked="Boolean(dailySummaryObj.enabled)" class="accent-[var(--skin-accent)]" @change="setSectionField('daily_summary', 'enabled', ($event.target as HTMLInputElement).checked)" />
-            <span>每日汇总 (daily_summary)</span>
+            <span>启用每日汇总</span>
           </label>
           <label class="inline-flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" :checked="archiveObj.enabled !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('archive', 'enabled', ($event.target as HTMLInputElement).checked)" />
-            <span>本地归档 (archive.enabled)</span>
+            <span>本地消息归档</span>
           </label>
           <label class="inline-flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" :checked="archiveObj.media !== false" class="accent-[var(--skin-accent)]" @change="setSectionField('archive', 'media', ($event.target as HTMLInputElement).checked)" />
-            <span>归档媒体 (archive.media)</span>
+            <span>同步下载归档媒体</span>
           </label>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
