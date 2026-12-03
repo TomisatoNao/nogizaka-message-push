@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveCalendarCard from "@/components/shared/ArchiveCalendarCard.vue";
+import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
 import {
   groupLabel,
   useArchiveStore,
@@ -12,6 +13,7 @@ import {
 const store = useArchiveStore();
 
 const tabs: Array<{ id: ArchiveSection; label: string }> = [
+  { id: "home", label: "首页总览" },
   { id: "messages", label: "消息抄" },
   { id: "blogs", label: "公式博客" },
   { id: "gallery", label: "写真帖" },
@@ -74,6 +76,9 @@ const indexMessages = computed(() => store.filteredMessages.slice(1, 15));
     <div v-else-if="store.error" class="py-8 text-xs text-red-600 border-y border-red-400/40">
       加载失败：{{ store.error }}
     </div>
+
+    <!-- HOME: Archive Portal Dashboard -->
+    <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
     <!-- MESSAGES: Magazine 7/5 Cover Story + Right Vertical Index -->
     <div v-else-if="store.section === 'messages'" class="grid grid-cols-1 lg:grid-cols-12 gap-10">

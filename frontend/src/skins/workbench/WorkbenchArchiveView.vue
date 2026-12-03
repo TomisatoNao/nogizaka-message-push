@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted } from "vue";
 import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveCalendarCard from "@/components/shared/ArchiveCalendarCard.vue";
+import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -13,6 +14,7 @@ import {
 const store = useArchiveStore();
 
 const tabs: Array<{ id: ArchiveSection; label: string }> = [
+  { id: "home", label: "Home" },
   { id: "messages", label: "Inbox" },
   { id: "blogs", label: "Blogs" },
   { id: "gallery", label: "Gallery" },
@@ -93,6 +95,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
     <div v-else-if="store.error" class="p-3 rounded border border-red-500/40 text-red-400 font-mono">
       ERR: {{ store.error }}
     </div>
+
+    <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
     <!-- MESSAGES: Master-Detail Dense List + Inspector -->
     <div v-else-if="store.section === 'messages'" class="grid grid-cols-1 lg:grid-cols-12 border border-[var(--skin-border)] rounded overflow-hidden">

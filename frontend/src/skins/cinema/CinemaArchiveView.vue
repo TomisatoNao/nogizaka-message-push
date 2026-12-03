@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
 import {
   groupLabel,
   useArchiveStore,
@@ -8,6 +9,7 @@ import {
 
 const store = useArchiveStore();
 const tabs: Array<{ id: ArchiveSection; label: string }> = [
+  { id: "home", label: "展厅首页" },
   { id: "messages", label: "今夜展映" },
   { id: "blogs", label: "博客长图" },
   { id: "gallery", label: "胶片画廊" },
@@ -59,6 +61,8 @@ const heroBlog = computed(() => store.filteredBlogs[0] ?? null);
     </section>
 
     <div v-if="store.loading" class="text-xs font-mono text-zinc-500 py-8 text-center">LOADING REEL...</div>
+
+    <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
     <!-- MESSAGES: Filmstrip Cards -->
     <div v-else-if="store.section === 'messages'" class="space-y-4">

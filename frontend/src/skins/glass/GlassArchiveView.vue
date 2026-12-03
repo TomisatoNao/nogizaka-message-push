@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
 import {
   groupDotColor,
   groupLabel,
@@ -8,6 +9,7 @@ import {
 
 const store = useArchiveStore();
 const tabs: Array<{ id: ArchiveSection; label: string }> = [
+  { id: "home", label: "首页" },
   { id: "messages", label: "消息气泡" },
   { id: "blogs", label: "博客" },
   { id: "gallery", label: "写真 Bento" },
@@ -44,6 +46,8 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
     </div>
 
     <div v-if="store.loading" class="text-xs text-[var(--skin-muted)] text-center py-10">加载中...</div>
+
+    <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
     <!-- MESSAGES: Bento Grid (Left iOS Chat Bubbles + Right Stacked Glass Widgets) -->
     <div v-else-if="store.section === 'messages'" class="grid grid-cols-1 lg:grid-cols-12 gap-5">

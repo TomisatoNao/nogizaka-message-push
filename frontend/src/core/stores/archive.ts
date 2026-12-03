@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { apiRequest } from "@/core/api/client";
 
-export type ArchiveSection = "messages" | "blogs" | "gallery" | "letters";
+export type ArchiveSection = "home" | "messages" | "blogs" | "gallery" | "letters";
 export type SakaGroupFilter = "all" | "nogizaka" | "sakurazaka" | "hinatazaka";
 
 export interface ArchiveMember {
@@ -195,7 +195,7 @@ function normalizePhoto(raw: Record<string, unknown>): ArchiveGalleryItem {
 }
 
 export const useArchiveStore = defineStore("archive", () => {
-  const section = ref<ArchiveSection>("messages");
+  const section = ref<ArchiveSection>("home");
   const groupFilter = ref<SakaGroupFilter>("all");
   const selectedMember = ref<string>("");
   const selectedDate = ref<string>("");
@@ -214,12 +214,14 @@ export const useArchiveStore = defineStore("archive", () => {
   const blogDetailLoading = ref(false);
   const error = ref<string | null>(null);
   const pages = ref<Record<ArchiveSection, number>>({
+    home: 1,
     messages: 1,
     blogs: 1,
     gallery: 1,
     letters: 1,
   });
   const hasMore = ref<Record<ArchiveSection, boolean>>({
+    home: false,
     messages: true,
     blogs: true,
     gallery: true,
@@ -417,7 +419,9 @@ export const useArchiveStore = defineStore("archive", () => {
     loading.value = true;
     error.value = null;
     try {
-      if (target === "messages") {
+      if (target === "home") {
+        await loadHome();
+      } else if (target === "messages") {
         if (selectedMember.value) {
           const url = searchQuery.value.trim()
             ? `/api/archive/search?member=${encodeURIComponent(selectedMember.value)}&q=${encodeURIComponent(searchQuery.value.trim())}&page=1`
