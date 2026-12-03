@@ -1,9 +1,102 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
-import { X } from "lucide-vue-next";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import { X, Languages, Download } from "lucide-vue-next";
+import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
 
 const archiveStore = useArchiveStore();
+const furiganaOn = ref(false);
+const furiganaLoading = ref(false);
+const furiganaHtml = ref<string>("");
+const cardStatus = ref<string>("");
+const cardBusy = ref(false);
+
+function sanitizeRubyHtml(raw: string): string {
+  // Only allow safe <ruby>, <rt>, <rp>, <br>, <p> tags to prevent XSS.
+  const escaped = raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return escaped.replace(
+    /&lt;(\/?)(ruby|rt|rp|br|p)&gt;/gi,
+    "<$1$2>",
+  );
+}
+
+watch(
+  () => archiveStore.activeBlog,
+  () => {
+    furiganaOn.value = false;
+    furiganaHtml.value = "";
+    cardStatus.value = "";
+    cardBusy.value = false;
+  },
+);
+
+async function toggleFurigana() {
+  const b = archiveStore.activeBlog;
+  if (!b) return;
+  if (furiganaOn.value) {
+    furiganaOn.value = false;
+    return;
+  }
+  if (furiganaHtml.value) {
+    furiganaOn.value = true;
+    return;
+  }
+  furiganaLoading.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; furigana_html?: string; html?: string }>(
+      "/api/archive/blogs/furigana",
+      { method: "POST", body: { id: b.id } },
+    );
+    const raw = res.furigana_html || res.html || "";
+    furiganaHtml.value = raw ? sanitizeRubyHtml(raw) : "";
+    furiganaOn.value = Boolean(furiganaHtml.value);
+  } catch {
+    furiganaOn.value = false;
+  } finally {
+    furiganaLoading.value = false;
+  }
+}
+
+async function generateBlogCard() {
+  const b = archiveStore.activeBlog;
+  if (!b || cardBusy.value) return;
+  cardBusy.value = true;
+  cardStatus.value = "正在生成博客长图...";
+  try {
+    const created = await apiRequest<{ ok: boolean; job_id?: string }>(
+      "/api/archive/blogs/card",
+      { method: "POST", body: { id: b.id } },
+    );
+    const jobId = created.job_id;
+    if (!jobId) {
+      cardStatus.value = "未返回任务 ID";
+      return;
+    }
+    for (let i = 0; i < 30; i += 1) {
+      const st = await apiRequest<{ ok: boolean; status?: string; error?: string }>(
+        `/api/archive/blogs/card_status?job_id=${encodeURIComponent(jobId)}`,
+      );
+      if (st.status === "done" || st.status === "ready") {
+        cardStatus.value = "长图已就绪，开始下载";
+        window.open(`/api/archive/blogs/card_file?job_id=${encodeURIComponent(jobId)}`, "_blank", "noopener");
+        return;
+      }
+      if (st.status === "failed" || st.status === "error") {
+        cardStatus.value = `生成失败：${st.error || "未知错误"}`;
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    cardStatus.value = "生成超时，请稍后重试";
+  } catch (err) {
+    cardStatus.value = `生成失败：${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    cardBusy.value = false;
+  }
+}
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && archiveStore.activeBlog) {
@@ -36,16 +129,41 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             </div>
             <h3 class="text-xl font-semibold mt-1">{{ archiveStore.activeBlog.title }}</h3>
           </div>
-          <button
-            type="button"
-            class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
-            style="border-radius: var(--skin-radius-sm);"
-            aria-label="关闭博客阅读器"
-            @click="archiveStore.activeBlog = null"
-          >
-            <X class="w-4 h-4" />
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0 text-xs">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] hover:opacity-85 transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="furiganaOn ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'bg-[var(--skin-surface-2)]'"
+              :disabled="furiganaLoading"
+              @click="toggleFurigana"
+            >
+              <Languages class="w-3.5 h-3.5" />
+              <span>{{ furiganaLoading ? "注音中" : "振假名" }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="cardBusy"
+              @click="generateBlogCard"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>长图</span>
+            </button>
+            <button
+              type="button"
+              class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              style="border-radius: var(--skin-radius-sm);"
+              aria-label="关闭博客阅读器"
+              @click="archiveStore.activeBlog = null"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
 
         <div v-if="archiveStore.activeBlog.translated_content" class="space-y-2">
           <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">中文译文</div>
@@ -54,7 +172,12 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
         <div v-if="archiveStore.activeBlog.content || archiveStore.activeBlog.summary" class="space-y-2 pt-2 border-t border-[var(--skin-border)]">
           <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">原文</div>
-          <p class="text-sm leading-7 whitespace-pre-line text-[var(--skin-muted)]">
+          <div
+            v-if="furiganaOn && furiganaHtml"
+            class="text-sm leading-8 text-[var(--skin-muted)]"
+            v-html="furiganaHtml"
+          ></div>
+          <p v-else class="text-sm leading-7 whitespace-pre-line text-[var(--skin-muted)]">
             {{ archiveStore.activeBlog.content || archiveStore.activeBlog.summary }}
           </p>
         </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
 import { Moon, Sun, Palette } from "lucide-vue-next";
+import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import { useSkinStore } from "@/core/stores/skin";
 import { useAuthStore } from "@/core/stores/auth";
 
@@ -32,5 +33,7 @@ const authStore = useAuthStore();
       <Sun v-if="skinStore.colorScheme === 'dark'" class="w-3.5 h-3.5" />
       <Moon v-else class="w-3.5 h-3.5" />
     </button>
+
+    <AuthUserMenu />
   </div>
 </template>

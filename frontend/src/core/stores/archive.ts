@@ -25,6 +25,7 @@ export interface ArchiveMessageItem {
   file?: string;
   media_url?: string;
   tags?: string[];
+  favorited?: boolean;
 }
 
 export interface ArchiveBlogItem {
@@ -114,7 +115,20 @@ export const useArchiveStore = defineStore("archive", () => {
   const letters = ref<ArchiveLetterItem[]>([]);
 
   const loading = ref(false);
+  const loadingMore = ref(false);
   const error = ref<string | null>(null);
+  const pages = ref<Record<ArchiveSection, number>>({
+    messages: 1,
+    blogs: 1,
+    gallery: 1,
+    letters: 1,
+  });
+  const hasMore = ref<Record<ArchiveSection, boolean>>({
+    messages: true,
+    blogs: true,
+    gallery: true,
+    letters: false,
+  });
 
   // Shared modal states
   const activeBlog = ref<ArchiveBlogItem | null>(null);
@@ -256,6 +270,74 @@ export const useArchiveStore = defineStore("archive", () => {
     }
   }
 
+  async function loadMore(): Promise<void> {
+    if (loadingMore.value || !hasMore.value[section.value]) return;
+    loadingMore.value = true;
+    const target = section.value;
+    const nextPage = pages.value[target] + 1;
+    try {
+      if (target === "messages" && selectedMember.value) {
+        const data = await apiRequest<{ ok: boolean; messages?: ArchiveMessageItem[]; items?: ArchiveMessageItem[]; has_more?: boolean }>(
+          `/api/archive/messages?member=${encodeURIComponent(selectedMember.value)}&page=${nextPage}&per_page=30`,
+        );
+        const rows = data.messages ?? data.items ?? [];
+        const seen = new Set(messages.value.map((m) => String(m.id)));
+        for (const r of rows) {
+          if (!seen.has(String(r.id))) messages.value.push(r);
+        }
+        pages.value.messages = nextPage;
+        hasMore.value.messages = data.has_more ?? rows.length >= 30;
+      } else if (target === "blogs") {
+        const grp = groupFilter.value === "all" ? "all" : groupFilter.value;
+        const data = await apiRequest<{ ok: boolean; posts?: ArchiveBlogItem[]; blogs?: ArchiveBlogItem[]; has_more?: boolean }>(
+          `/api/archive/blogs?group=${encodeURIComponent(grp)}&page=${nextPage}&per_page=24`,
+        );
+        const rows = data.posts ?? data.blogs ?? [];
+        const seen = new Set(blogs.value.map((b) => String(b.id)));
+        for (const r of rows) {
+          if (!seen.has(String(r.id))) blogs.value.push(r);
+        }
+        pages.value.blogs = nextPage;
+        hasMore.value.blogs = data.has_more ?? rows.length >= 24;
+      } else if (target === "gallery") {
+        const data = await apiRequest<{ ok: boolean; photos?: ArchiveGalleryItem[]; items?: ArchiveGalleryItem[]; has_more?: boolean }>(
+          `/api/archive/gallery?page=${nextPage}&per_page=36&source=all&order=desc`,
+        );
+        const rows = data.photos ?? data.items ?? [];
+        const seen = new Set(gallery.value.map((p) => p.url));
+        for (const r of rows) {
+          if (!seen.has(r.url)) gallery.value.push(r);
+        }
+        pages.value.gallery = nextPage;
+        hasMore.value.gallery = data.has_more ?? rows.length >= 36;
+      } else {
+        hasMore.value[target] = false;
+      }
+    } catch {
+      hasMore.value[target] = false;
+    } finally {
+      loadingMore.value = false;
+    }
+  }
+
+  async function toggleFavorite(msg: ArchiveMessageItem): Promise<void> {
+    const prev = Boolean(msg.favorited);
+    msg.favorited = !prev;
+    try {
+      await apiRequest("/api/archive/message/interaction", {
+        method: "POST",
+        body: {
+          member: msg.member,
+          message_id: msg.id,
+          action: "favorite",
+          value: msg.favorited,
+        },
+      });
+    } catch {
+      msg.favorited = prev;
+    }
+  }
+
   return {
     section,
     groupFilter,
@@ -270,6 +352,9 @@ export const useArchiveStore = defineStore("archive", () => {
     gallery,
     letters,
     loading,
+    loadingMore,
+    pages,
+    hasMore,
     error,
     activeBlog,
     lightboxItems,
@@ -279,6 +364,8 @@ export const useArchiveStore = defineStore("archive", () => {
     filteredBlogs,
     loadHome,
     loadSection,
+    loadMore,
+    toggleFavorite,
     openLightbox,
     closeLightbox,
     stepLightbox,
