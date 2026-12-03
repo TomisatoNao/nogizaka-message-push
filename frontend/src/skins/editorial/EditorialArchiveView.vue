@@ -114,19 +114,29 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       class="sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
       :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
     >
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex flex-nowrap items-center gap-4 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-1 flex-nowrap items-center gap-3.5 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
           <button
             v-for="t in tabs"
             :key="t.id"
             type="button"
-            class="shrink-0 whitespace-nowrap inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition"
+            class="shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
             :class="store.section === t.id ? 'border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="store.loadSection(t.id)"
           >
             {{ t.label }}
           </button>
         </div>
+        <!-- Mobile unified global search entry (replaces bottom-right FAB) -->
+        <button
+          type="button"
+          class="md:hidden shrink-0 inline-flex items-center justify-center min-w-[40px] min-h-[40px] -mr-1 text-[var(--skin-text)] hover:text-[var(--skin-accent)] transition"
+          aria-label="全站全文搜索"
+          title="全站全文搜索"
+          @click="store.searchModalOpen = true"
+        >
+          <Search class="w-4 h-4" />
+        </button>
         <!-- Desktop inline member picker & unified search input -->
         <div v-if="store.section !== 'home'" class="hidden md:flex items-center gap-3 shrink-0">
           <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
@@ -174,17 +184,37 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </button>
       </div>
 
-      <!-- Mobile collapsible filter drawer; always visible on desktop (md:block) -->
-      <div
-        :class="mobileFiltersOpen ? 'block' : 'hidden md:block'"
-        class="space-y-2.5 p-3 md:p-0 border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent"
-        style="border-radius: var(--skin-radius-sm);"
-      >
-        <div class="flex md:hidden items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)]">
-          <span class="text-[11px] text-[var(--skin-muted)]">成员切换</span>
-          <MemberPickerBar />
-        </div>
+      <!-- Desktop inline filters -->
+      <div class="hidden md:block">
         <ArchiveMonthCalendar />
+      </div>
+
+      <!-- Mobile Bottom-Sheet Filter Drawer (never pushes message list off-screen) -->
+      <div
+        v-if="mobileFiltersOpen"
+        class="md:hidden fixed inset-0 z-50 bg-black/50 flex items-end justify-center"
+        @click.self="mobileFiltersOpen = false"
+      >
+        <div
+          class="w-full max-h-[82dvh] overflow-y-auto bg-[var(--skin-surface)] border-t border-[var(--skin-border)] p-4 space-y-3 text-xs shadow-2xl"
+          style="padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));"
+        >
+          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2">
+            <span class="text-sm font-semibold">消息筛选</span>
+            <button
+              type="button"
+              class="min-h-[36px] px-2.5 py-1 text-xs text-[var(--skin-accent)] font-medium"
+              @click="mobileFiltersOpen = false"
+            >
+              完成
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)]">
+            <span class="text-[11px] text-[var(--skin-muted)]">成员切换</span>
+            <MemberPickerBar />
+          </div>
+          <ArchiveMonthCalendar />
+        </div>
       </div>
     </div>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import SubFilterModal from "@/components/shared/SubFilterModal.vue";
@@ -65,20 +65,31 @@ function parseTab(q: unknown): AdminTab {
 }
 
 const activeTab = ref<AdminTab>(parseTab(route.query.tab));
+const adminTabBarEl = ref<HTMLElement | null>(null);
+
+function scrollActiveAdminTabIntoView() {
+  nextTick(() => {
+    const active = adminTabBarEl.value?.querySelector<HTMLElement>("[data-active='true']");
+    active?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  });
+}
 
 watch(
   () => route.query.tab,
   (t) => {
     activeTab.value = parseTab(t);
+    scrollActiveAdminTabIntoView();
   },
 );
 
 function switchTab(tab: AdminTab) {
   activeTab.value = tab;
   router.replace({ query: tab === "overview" ? {} : { tab } });
+  scrollActiveAdminTabIntoView();
 }
 
 onMounted(async () => {
+  scrollActiveAdminTabIntoView();
   await skinStore.setSurface("admin");
   await Promise.all([adminStore.loadOverview(), skinStore.loadServerThemes()]);
 });
@@ -88,12 +99,17 @@ onMounted(async () => {
   <SkinSlot name="AdminShell">
     <div class="w-full min-w-0 space-y-5 pb-16">
       <div class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
-        <div class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs">
+        <div
+          ref="adminTabBarEl"
+          class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs"
+          style="-webkit-overflow-scrolling: touch;"
+        >
           <button
             v-for="t in TABS"
             :key="t.id"
             type="button"
-            class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3 py-1.5 border transition"
+            :data-active="activeTab === t.id"
+            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-3 py-1.5 border transition"
             style="border-radius: var(--skin-radius-sm);"
             :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="switchTab(t.id)"
@@ -101,6 +117,11 @@ onMounted(async () => {
             {{ t.label }}
           </button>
         </div>
+        <div
+          class="md:hidden pointer-events-none absolute left-0 top-0 bottom-0.5 w-4"
+          style="background: linear-gradient(to left, transparent, var(--skin-bg) 88%);"
+          aria-hidden="true"
+        />
         <div
           class="md:hidden pointer-events-none absolute right-0 top-0 bottom-0.5 w-10"
           style="background: linear-gradient(to right, transparent, var(--skin-bg) 82%);"

@@ -211,24 +211,36 @@ onMounted(() => {
 
 <template>
   <div class="space-y-5 text-xs">
-    <!-- Anonymous Archive Switch -->
-    <div
-      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-3"
+    <!-- Anonymous Archive Switch (full-row clickable switch on mobile & desktop) -->
+    <button
+      type="button"
+      role="switch"
+      :aria-checked="allowAnonymous"
+      class="w-full text-left p-4 min-h-[56px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-4 cursor-pointer"
       style="border-radius: var(--skin-radius);"
+      @click="allowAnonymous = !allowAnonymous"
     >
-      <div>
+      <div class="min-w-0 flex-1">
         <div class="text-sm font-semibold">归档公开访问（游客免登录）</div>
-        <div class="text-[11px] text-[var(--skin-muted)]">
-          {{ allowAnonymous ? "当前已开启：未登录游客可直接浏览归档站（修改后点击底部保存生效）" : "当前已关闭：访客需登录后方可浏览归档站（勾选后点击底部保存可开放公开浏览）" }}
+        <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+          {{ allowAnonymous ? "当前已开启：未登录游客可直接浏览归档站（修改后点击底部保存生效）" : "当前已关闭：访客需登录后方可浏览归档站（开启后点击底部保存可开放公开浏览）" }}
         </div>
       </div>
-      <label class="inline-flex items-center gap-2 cursor-pointer">
-        <span class="font-medium">{{ allowAnonymous ? "公开浏览（免登录）" : "仅登录访问" }}</span>
-        <input v-model="allowAnonymous" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
-      </label>
-    </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="hidden sm:inline font-medium text-xs">{{ allowAnonymous ? "公开浏览" : "仅登录访问" }}</span>
+        <span
+          class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
+          :style="{ background: allowAnonymous ? 'var(--skin-accent)' : 'var(--skin-border)' }"
+        >
+          <span
+            class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
+            :class="allowAnonymous ? 'translate-x-6' : 'translate-x-1'"
+          />
+        </span>
+      </div>
+    </button>
 
-    <!-- Add User -->
+    <!-- Add User (single-column full-width stack on < 640px) -->
     <div
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
@@ -237,16 +249,40 @@ onMounted(() => {
         <UserPlus class="w-4 h-4" />
         新增用户
       </h3>
-      <div class="flex flex-wrap gap-2">
-        <input v-model="newUsername" type="text" placeholder="用户名" class="w-36 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
-        <input v-model="newPassword" type="password" placeholder="初始密码" class="w-44 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
-        <select v-model="newRole" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
-          <option value="viewer">访客（只读归档）</option>
-          <option value="admin">管理员</option>
-        </select>
-        <button type="button" class="px-3.5 py-1.5 text-white font-medium disabled:opacity-50" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="addUser">
-          创建用户
-        </button>
+      <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-2">
+        <input
+          v-model="newUsername"
+          type="text"
+          placeholder="用户名"
+          class="w-full sm:w-36 min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+        />
+        <input
+          v-model="newPassword"
+          type="password"
+          placeholder="初始密码"
+          class="w-full sm:w-44 min-h-[42px] sm:min-h-0 px-3 py-2 sm:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+        />
+        <div class="grid grid-cols-2 sm:flex items-center gap-2">
+          <select
+            v-model="newRole"
+            class="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <option value="viewer">访客（只读归档）</option>
+            <option value="admin">管理员</option>
+          </select>
+          <button
+            type="button"
+            class="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-white font-medium disabled:opacity-50"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            :disabled="busy"
+            @click="addUser"
+          >
+            创建用户
+          </button>
+        </div>
       </div>
       <div v-if="feedback" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ feedback }}</div>
     </div>

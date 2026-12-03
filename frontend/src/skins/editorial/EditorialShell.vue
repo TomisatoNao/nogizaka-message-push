@@ -12,6 +12,8 @@ const archiveStore = useArchiveStore();
 const authStore = useAuthStore();
 const appVersion = ref<string>("");
 const showBackTop = ref(false);
+const headerHiddenMobile = ref(false);
+let lastScrollY = 0;
 
 const isAdminRoute = computed(() => route.path.startsWith("/admin"));
 
@@ -21,7 +23,16 @@ function onArchiveNavClick() {
 }
 
 function onWindowScroll() {
-  showBackTop.value = window.scrollY > 400;
+  const y = window.scrollY || 0;
+  showBackTop.value = y > 400;
+  if (y <= 64) {
+    headerHiddenMobile.value = false;
+  } else if (y > lastScrollY + 6) {
+    headerHiddenMobile.value = true;
+  } else if (y < lastScrollY - 6) {
+    headerHiddenMobile.value = false;
+  }
+  lastScrollY = y;
 }
 
 function scrollToTop() {
@@ -46,7 +57,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-[var(--skin-bg)] text-[var(--skin-text)]">
-    <header class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-3.5 md:pt-7 pb-3 md:pb-5 border-b border-[var(--skin-border)]">
+    <header
+      class="max-w-6xl w-full mx-auto px-4 sm:px-8 border-b border-[var(--skin-border)] transition-all duration-200 overflow-hidden md:overflow-visible md:max-h-none md:opacity-100 md:pt-7 md:pb-5"
+      :class="headerHiddenMobile ? 'max-h-0 opacity-0 py-0 border-b-0 md:border-b' : 'max-h-40 opacity-100 pt-2.5 pb-2'"
+    >
       <div class="flex items-center justify-between gap-2 text-[9px] md:text-[11px] tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)] font-mono">
         <span class="truncate">SAKAMICHI ARCHIVE JOURNAL · V2</span>
       </div>
@@ -82,7 +96,7 @@ onBeforeUnmount(() => {
     </main>
     <footer
       class="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
-      style="padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));"
+      style="padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));"
     >
       <div class="flex flex-wrap items-center gap-3 font-mono">
         <span>Sakamichi Archive V2</span>

@@ -327,10 +327,10 @@ async function testProxy() {
         class="lg:col-span-7 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
         style="border-radius: var(--skin-radius);"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
           <h3 class="text-sm font-semibold flex items-center gap-1.5">
-            <Clock class="w-4 h-4" />
-            全局监控调度与平台开关（日本时间 JST）
+            <Clock class="w-4 h-4 shrink-0" />
+            <span>全局监控调度与平台开关（日本时间 JST）</span>
           </h3>
           <span class="text-[11px] text-[var(--skin-muted)]">修改后由底部保存生效</span>
         </div>

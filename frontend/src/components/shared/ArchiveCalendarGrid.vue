@@ -63,7 +63,7 @@ function stepMonth(delta: number) {
     <div class="flex items-center justify-between gap-2">
       <button
         type="button"
-        class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
+        class="inline-flex items-center justify-center min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
         style="border-radius: var(--skin-radius-sm);"
         aria-label="上个月"
         @click="stepMonth(-1)"
@@ -73,7 +73,7 @@ function stepMonth(delta: number) {
       <span class="font-semibold font-mono tabular-nums">{{ year }} 年 {{ month }} 月</span>
       <button
         type="button"
-        class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
+        class="inline-flex items-center justify-center min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 p-1.5 md:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-80"
         style="border-radius: var(--skin-radius-sm);"
         aria-label="下个月"
         @click="stepMonth(1)"
@@ -88,11 +88,11 @@ function stepMonth(delta: number) {
 
     <div class="grid grid-cols-7 gap-1 text-center">
       <template v-for="c in cells" :key="c.key">
-        <div v-if="c.dayNum === null" class="h-8"></div>
+        <div v-if="c.dayNum === null" class="min-h-[40px] md:h-8"></div>
         <button
           v-else
           type="button"
-          class="h-8 flex flex-col items-center justify-center leading-none border transition"
+          class="min-h-[40px] md:min-h-0 md:h-8 flex flex-col items-center justify-center leading-none border transition"
           style="border-radius: var(--skin-radius-sm);"
           :class="
             selectedDate === c.dateStr

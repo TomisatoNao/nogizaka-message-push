@@ -1,11 +1,36 @@
 <script setup lang="ts">
-import { computed, reactive } from "vue";
-import { MessageSquare, BookOpen, Image as ImageIcon, ImageOff, Users } from "lucide-vue-next";
-import { formatLocalTime, groupDotColor, groupLabel, useArchiveStore } from "@/core/stores/archive";
+import { computed, reactive, ref } from "vue";
+import { MessageSquare, BookOpen, Image as ImageIcon, ImageOff, Users, ChevronDown, ChevronUp } from "lucide-vue-next";
+import { formatLocalTime, groupDotColor, groupLabel, normalizeGroupKey, useArchiveStore } from "@/core/stores/archive";
 
 const store = useArchiveStore();
 const failedPhotos = reactive<Record<string, boolean>>({});
 const failedThumbs = reactive<Record<string, boolean>>({});
+const membersExpandedMobile = ref(false);
+const memberGroupTab = ref<"all" | "nogizaka" | "sakurazaka" | "hinatazaka">("all");
+
+const MEMBER_GROUP_TABS: Array<{ id: "all" | "nogizaka" | "sakurazaka" | "hinatazaka"; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "nogizaka", label: "乃木坂" },
+  { id: "sakurazaka", label: "櫻坂" },
+  { id: "hinatazaka", label: "日向坂" },
+];
+
+const filteredHomeMembers = computed(() => {
+  if (memberGroupTab.value === "all") return store.members;
+  return store.members.filter((m) => normalizeGroupKey(m.group) === memberGroupTab.value);
+});
+
+const CURRENT_YEAR = String(new Date().getFullYear());
+
+function formatHomeTimestamp(raw?: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith(`${CURRENT_YEAR}-`)) {
+    return s.slice(5);
+  }
+  return s;
+}
 
 function formatStatNumber(n: number): string {
   return Number(n || 0).toLocaleString("en-US");
@@ -85,9 +110,9 @@ async function jumpToHomeMessage(msg: { member?: string }) {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="flex flex-col gap-5 md:gap-6">
     <!-- 4 Portal Metric Cards -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div class="order-1 grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5">
       <button
         type="button"
         class="text-left p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition"
@@ -153,47 +178,62 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
     </div>
 
-    <!-- Three-Group Official Channels -->
-    <section class="space-y-2.5">
-      <div class="flex items-center justify-between text-xs">
+    <!-- Three-Group Official Channels (compact 3-col on mobile, full card on desktop) -->
+    <section class="order-2 space-y-2">
+      <div class="flex items-center justify-between gap-2 text-xs">
         <h3 class="font-semibold">三坂归档板块专区</h3>
-        <span class="text-[11px] text-[var(--skin-muted)]">三坂专属官方频道快捷直达</span>
+        <span class="hidden sm:inline text-[11px] text-[var(--skin-muted)]">三坂专属官方频道快捷直达</span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="grid grid-cols-3 gap-2 sm:gap-3">
         <button
           v-for="ch in GROUP_CHANNELS"
           :key="ch.id"
           type="button"
-          class="text-left p-3.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-3"
+          class="text-left px-2.5 py-2.5 sm:p-3.5 min-h-[44px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-1.5 sm:gap-3"
           style="border-radius: var(--skin-radius-sm);"
           @click="openGroupChannel(ch.id)"
         >
           <div class="min-w-0">
-            <div class="flex items-center gap-2 text-sm font-semibold">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
-              <span class="truncate">{{ ch.name }}</span>
+            <div class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold">
+              <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
+              <span class="truncate">{{ ch.name.replace(" 频道", "") }}</span>
             </div>
-            <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 truncate">{{ ch.desc }}</div>
+            <div class="hidden sm:block text-[11px] text-[var(--skin-muted)] mt-0.5 truncate">{{ ch.desc }}</div>
           </div>
-          <span class="text-xs text-[var(--skin-muted)] shrink-0">进入 →</span>
+          <span class="text-[11px] sm:text-xs text-[var(--skin-muted)] shrink-0">→</span>
         </button>
       </div>
     </section>
 
-    <!-- Member Quick Entry Grid -->
-    <section v-if="store.members.length" class="space-y-2.5">
-      <div class="flex items-center justify-between text-xs">
-        <h3 class="font-semibold">成员归档直达（{{ store.members.length }}）</h3>
+    <!-- Member Quick Entry Grid (mobile: order-5 & collapsed to 8 items with expand toggle; desktop: order-3 full) -->
+    <section v-if="store.members.length" class="order-5 md:order-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <h3 class="font-semibold">成员归档直达（{{ filteredHomeMembers.length }}）</h3>
         <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="store.selectedMember = ''; store.loadSection('messages')">
           全部消息 →
         </button>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+      <!-- Compact mobile group filter tabs -->
+      <div class="flex md:hidden items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
         <button
-          v-for="m in store.members"
+          v-for="gt in MEMBER_GROUP_TABS"
+          :key="gt.id"
+          type="button"
+          class="shrink-0 min-h-[34px] px-2.5 py-1 border transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :class="memberGroupTab === gt.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+          @click="memberGroupTab = gt.id; membersExpandedMobile = false"
+        >
+          {{ gt.label }}
+        </button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
+        <button
+          v-for="(m, idx) in filteredHomeMembers"
           :key="m.name"
           type="button"
-          class="text-left px-3 py-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-2 text-xs"
+          class="text-left px-3 py-2 min-h-[40px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition items-center justify-between gap-2 text-xs"
+          :class="!membersExpandedMobile && idx >= 8 ? 'hidden md:flex' : 'flex'"
           style="border-radius: var(--skin-radius-sm);"
           @click="jumpToMember(m.name)"
         >
@@ -201,20 +241,31 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             <span class="w-2 h-2 rounded-full shrink-0" :style="{ background: groupDotColor(m.group) }"></span>
             <span class="font-medium truncate">{{ m.display || m.name }}</span>
           </span>
-          <span v-if="m.count" class="font-mono text-[10px] text-[var(--skin-muted)] shrink-0">{{ m.count }}</span>
+          <span v-if="m.count" class="font-mono tabular-nums text-[10px] text-[var(--skin-muted)] shrink-0">{{ m.count }}</span>
         </button>
       </div>
+      <button
+        v-if="filteredHomeMembers.length > 8"
+        type="button"
+        class="md:hidden w-full min-h-[42px] py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs text-[var(--skin-muted)] hover:text-[var(--skin-text)] flex items-center justify-center gap-1.5 transition"
+        style="border-radius: var(--skin-radius-sm);"
+        @click="membersExpandedMobile = !membersExpandedMobile"
+      >
+        <span>{{ membersExpandedMobile ? "收起成员列表" : `展开全部 ${filteredHomeMembers.length} 位成员` }}</span>
+        <ChevronUp v-if="membersExpandedMobile" class="w-3.5 h-3.5" />
+        <ChevronDown v-else class="w-3.5 h-3.5" />
+      </button>
     </section>
 
-    <!-- Latest Photos Strip -->
-    <section v-if="store.gallery.length" class="space-y-2.5">
+    <!-- Latest Photos Strip (mobile: 2x3 grid & order-3; desktop: 6-col & order-4) -->
+    <section v-if="store.gallery.length" class="order-3 md:order-4 space-y-2.5">
       <div class="flex items-center justify-between text-xs">
         <h3 class="font-semibold">最新收录写真</h3>
         <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="store.loadSection('gallery')">
           查看全部画廊 →
         </button>
       </div>
-      <div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
         <button
           v-for="(p, idx) in store.gallery.slice(0, 6)"
           :key="p.url + idx"
@@ -257,7 +308,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
     </section>
 
     <!-- Latest Activity Feed (Messages + Blogs) -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <div class="order-4 md:order-5 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
       <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3" style="border-radius: var(--skin-radius);">
         <div class="flex items-center justify-between text-xs">
           <h3 class="font-semibold">最新消息动态</h3>
@@ -276,7 +327,10 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold truncate">{{ m.member }} <span class="font-normal text-[var(--skin-muted)]">{{ groupLabel(m.group) }}</span></span>
-                <span class="font-mono tabular-nums text-[10px] text-[var(--skin-muted)] shrink-0">{{ m.published_at || "" }}</span>
+                <span class="font-mono tabular-nums text-[10px] text-[var(--skin-muted)] shrink-0">
+                  <span class="sm:hidden">{{ formatHomeTimestamp(m.published_at) }}</span>
+                  <span class="hidden sm:inline">{{ m.published_at || "" }}</span>
+                </span>
               </div>
               <p class="text-[var(--skin-muted)] line-clamp-2 break-anywhere">{{ messagePreviewText(m) }}</p>
             </div>
@@ -318,9 +372,12 @@ async function jumpToHomeMessage(msg: { member?: string }) {
           >
             <div class="min-w-0">
               <div class="font-semibold truncate">{{ b.title }}</div>
-              <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">{{ groupLabel(b.group || b.group_key) }} · {{ b.author || b.member }}</div>
+              <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 truncate">{{ groupLabel(b.group || b.group_key) }} · {{ b.author || b.member }}</div>
             </div>
-            <span class="font-mono text-[10px] text-[var(--skin-muted)] shrink-0">{{ b.published_at || b.date || "" }}</span>
+            <span class="font-mono tabular-nums text-[10px] text-[var(--skin-muted)] shrink-0">
+              <span class="sm:hidden">{{ formatHomeTimestamp(b.published_at || b.date) }}</span>
+              <span class="hidden sm:inline">{{ b.published_at || b.date || "" }}</span>
+            </span>
           </button>
           <div v-if="!store.blogs.length" class="py-6 text-center text-xs text-[var(--skin-muted)]">暂无最近博客</div>
         </div>

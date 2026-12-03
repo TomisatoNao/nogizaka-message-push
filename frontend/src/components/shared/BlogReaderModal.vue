@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { X, Languages, Download, Sparkles, Trash2 } from "lucide-vue-next";
+import { X, Languages, Download, Sparkles, Trash2, MoreHorizontal } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
 import { useAuthStore } from "@/core/stores/auth";
@@ -18,6 +18,9 @@ const cardStatus = ref<string>("");
 const cardBusy = ref(false);
 const cardStyle = ref<"auto" | "editorial" | "editorial-dark" | "classic">("auto");
 const translateBusy = ref(false);
+const mobileMoreOpen = ref(false);
+const mobileCardSheetOpen = ref(false);
+const confirmDeleteTransOpen = ref(false);
 type BlogReadMode = "ja-zh" | "zh-ja" | "ja-only" | "zh-only";
 const readMode = ref<BlogReadMode>("ja-zh");
 
@@ -193,6 +196,9 @@ watch(
     furiganaBlocks.value = [];
     cardStatus.value = "";
     cardBusy.value = false;
+    mobileMoreOpen.value = false;
+    mobileCardSheetOpen.value = false;
+    confirmDeleteTransOpen.value = false;
     readMode.value = blog?.translated_content ? "ja-zh" : "ja-only";
   },
 );
@@ -345,18 +351,95 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   <Teleport to="body">
     <div
       v-if="archiveStore.activeBlog"
-      class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+      class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-0 md:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="博客阅读器"
       @click.self="archiveStore.activeBlog = null"
     >
       <div
-        class="w-full max-w-3xl max-h-[86vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-6 space-y-4 shadow-2xl"
-        style="border-radius: var(--skin-radius);"
+        class="w-[100vw] max-w-[100vw] h-[100dvh] m-0 rounded-none md:w-full md:max-w-3xl md:h-auto md:max-h-[86vh] md:rounded-[var(--skin-radius)] overflow-y-auto overflow-x-hidden border-0 md:border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] md:p-6 md:space-y-4 shadow-2xl"
       >
-        <div class="flex items-start justify-between gap-4 border-b border-[var(--skin-border)] pb-3">
-          <div>
+        <!-- Mobile Sticky Compact Toolbar (<= 768px only) -->
+        <div
+          class="md:hidden sticky top-0 z-20 flex items-center justify-between gap-1.5 px-3 border-b border-[var(--skin-border)] bg-[var(--skin-surface)]/95 backdrop-blur-sm text-xs"
+          style="padding-top: max(6px, env(safe-area-inset-top, 0px)); padding-bottom: 6px;"
+        >
+          <div class="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              class="inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 border border-[var(--skin-border)] transition whitespace-nowrap"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="furiganaOn ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'bg-[var(--skin-surface-2)]'"
+              :disabled="furiganaLoading"
+              @click="toggleFurigana"
+            >
+              <Languages class="w-3.5 h-3.5 shrink-0" />
+              <span>{{ furiganaLoading ? "注音" : "振假名" }}</span>
+            </button>
+            <button
+              v-if="authStore.canTranslateBlog"
+              type="button"
+              class="inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 border border-[var(--skin-border)] transition whitespace-nowrap"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="archiveStore.activeBlog.translated_content ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-[var(--skin-surface-2)]'"
+              :disabled="translateBusy || Boolean(archiveStore.activeBlog.translated_content)"
+              @click="triggerBlogTranslate"
+            >
+              <Sparkles class="w-3.5 h-3.5 shrink-0" />
+              <span>{{ translateBusy ? "翻译中" : archiveStore.activeBlog.translated_content ? "已翻译" : "翻译" }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] transition whitespace-nowrap"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="cardBusy"
+              @click="mobileCardSheetOpen = true"
+            >
+              <Download class="w-3.5 h-3.5 shrink-0" />
+              <span>长图</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1 shrink-0 relative">
+            <button
+              v-if="authStore.isAdmin && archiveStore.activeBlog.translated_content"
+              type="button"
+              class="inline-flex items-center justify-center min-w-[38px] min-h-[38px] border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]"
+              style="border-radius: var(--skin-radius-sm);"
+              aria-label="更多操作"
+              @click="mobileMoreOpen = !mobileMoreOpen"
+            >
+              <MoreHorizontal class="w-4 h-4" />
+            </button>
+            <div
+              v-if="mobileMoreOpen"
+              class="absolute right-10 top-full mt-1.5 z-30 min-w-[140px] border border-[var(--skin-border)] bg-[var(--skin-surface)] shadow-xl p-1"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <button
+                type="button"
+                class="w-full text-left flex items-center gap-2 px-3 py-2.5 text-xs text-rose-500 hover:bg-[var(--skin-surface-2)]"
+                @click="mobileMoreOpen = false; confirmDeleteTransOpen = true"
+              >
+                <Trash2 class="w-3.5 h-3.5" />
+                <span>清除译文</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center min-w-[38px] min-h-[38px] border border-[var(--skin-border)] text-[var(--skin-text)] bg-[var(--skin-surface-2)]"
+              style="border-radius: var(--skin-radius-sm);"
+              aria-label="关闭博客阅读器"
+              @click="archiveStore.activeBlog = null"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Desktop Header (> 768px preserved unchanged) -->
+        <div class="hidden md:flex items-start justify-between gap-4 border-b border-[var(--skin-border)] pb-3">
+          <div class="min-w-0">
             <div class="text-xs text-[var(--skin-muted)] font-mono">
               {{ groupLabel(archiveStore.activeBlog.group) }} · {{ archiveStore.activeBlog.author || archiveStore.activeBlog.member || "" }} · {{ archiveStore.activeBlog.published_at || archiveStore.activeBlog.date || "" }}
             </div>
@@ -432,32 +515,126 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           </div>
         </div>
 
-        <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
-        <div v-if="archiveStore.blogDetailLoading" class="text-xs font-mono text-[var(--skin-muted)]">正在加载博客完整正文...</div>
-
-        <!-- V1-Parity Reading Mode Bar (日中对照 / 中日对照 / 日文原文 / 纯中文) -->
+        <!-- Mobile Scrollable Article Container (full-width meta + title + segmented tabs + rich body) -->
         <div
-          v-if="archiveStore.activeBlog.translated_content"
-          class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--skin-border)] text-xs"
+          class="px-4 sm:px-5 md:px-0 pt-3.5 md:pt-0 space-y-3.5 md:space-y-4"
+          style="padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));"
         >
-          <div class="inline-flex border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
-            <button
-              v-for="m in READ_MODES"
-              :key="m.id"
-              type="button"
-              class="px-3 py-1 transition"
-              :class="readMode === m.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-              @click="readMode = m.id"
+          <!-- Mobile Full-Width Meta & Title Block (scrolls naturally with body) -->
+          <div class="md:hidden w-full min-w-0 border-b border-[var(--skin-border)] pb-3 space-y-1.5">
+            <div class="text-[11px] text-[var(--skin-muted)] font-mono tabular-nums truncate">
+              {{ groupLabel(archiveStore.activeBlog.group) }} · {{ archiveStore.activeBlog.author || archiveStore.activeBlog.member || "" }} · {{ archiveStore.activeBlog.published_at || archiveStore.activeBlog.date || "" }}
+            </div>
+            <h3
+              v-if="furiganaOn && furiganaTitleHtml"
+              class="text-lg font-semibold leading-8 break-words"
+              style="font-family: var(--skin-serif);"
+              v-html="furiganaTitleHtml"
+            ></h3>
+            <h3
+              v-else
+              class="text-lg font-semibold leading-snug break-words"
+              style="font-family: var(--skin-serif);"
             >
-              {{ m.label }}
-            </button>
+              {{ archiveStore.activeBlog.title }}
+            </h3>
           </div>
-          <div class="flex items-center gap-2 text-[11px] text-[var(--skin-muted)]">
-            <label class="inline-flex items-center gap-1.5">
-              <span>长图风格</span>
+
+          <div v-if="cardStatus" class="text-xs font-mono text-[var(--skin-muted)]">{{ cardStatus }}</div>
+          <div v-if="archiveStore.blogDetailLoading" class="text-xs font-mono text-[var(--skin-muted)]">正在加载博客完整正文...</div>
+
+          <!-- Reading Mode Bar: 4-col full-width grid on mobile; inline + card style on desktop -->
+          <div
+            v-if="archiveStore.activeBlog.translated_content"
+            class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 pb-2.5 border-b border-[var(--skin-border)] text-xs"
+          >
+            <div class="grid grid-cols-4 w-full md:w-auto md:inline-flex border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
+              <button
+                v-for="m in READ_MODES"
+                :key="m.id"
+                type="button"
+                class="min-h-[38px] md:min-h-0 px-1.5 md:px-3 py-1.5 md:py-1 text-center whitespace-nowrap transition text-[11px] md:text-xs"
+                :class="readMode === m.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+                @click="readMode = m.id"
+              >
+                {{ m.label }}
+              </button>
+            </div>
+            <div class="hidden md:flex items-center gap-2 text-[11px] text-[var(--skin-muted)]">
+              <label class="inline-flex items-center gap-1.5">
+                <span>长图风格</span>
+                <select
+                  v-model="cardStyle"
+                  class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <option value="auto">跟随主题（纸媒）</option>
+                  <option value="editorial">纸媒浅色</option>
+                  <option value="editorial-dark">纸媒深色</option>
+                  <option value="classic">经典暗色渐变</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <!-- Mode: Japanese Original -->
+          <div
+            v-if="readMode === 'ja-only' || !renderedTranslationHtml"
+            class="space-y-2"
+          >
+            <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
+              {{ furiganaOn ? "日文原文（振假名注音）" : "日文原文" }}
+            </div>
+            <div
+              v-if="furiganaOn && furiganaHtml"
+              class="blog-rich-body text-[15px] md:text-sm leading-[1.85] md:leading-8"
+              v-html="furiganaHtml"
+            ></div>
+            <div
+              v-else
+              class="blog-rich-body text-[15px] md:text-sm leading-[1.8] md:leading-7"
+              v-html="renderedOriginalHtml"
+            ></div>
+          </div>
+
+          <!-- Mode: Bilingual (ja-zh / zh-ja) or Chinese Only (zh-only) -->
+          <div v-else class="space-y-2">
+            <div class="blog-rich-body text-[15px] md:text-sm" :class="furiganaOn ? 'leading-[1.85] md:leading-8' : 'leading-[1.8] md:leading-7'" v-html="renderedTranslationHtml"></div>
+          </div>
+
+          <div v-if="archiveStore.activeBlog.images?.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <img
+              v-for="(img, idx) in archiveStore.activeBlog.images"
+              :key="img"
+              :src="img"
+              :alt="`${archiveStore.activeBlog.title} #${idx + 1}`"
+              loading="lazy"
+              class="w-full h-auto max-w-full object-cover cursor-zoom-in border border-[var(--skin-border)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="archiveStore.openLightbox(archiveStore.activeBlog!.images!.map(u => ({ url: u, member: archiveStore.activeBlog!.author })), idx)"
+            />
+          </div>
+        </div>
+
+        <!-- Mobile Card Style Export Bottom Sheet -->
+        <div
+          v-if="mobileCardSheetOpen"
+          class="md:hidden fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
+          @click.self="mobileCardSheetOpen = false"
+        >
+          <div
+            class="w-full bg-[var(--skin-surface)] border-t border-[var(--skin-border)] p-4 space-y-3 text-xs"
+            style="padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold">导出博客长图</span>
+              <button type="button" class="p-1.5 text-[var(--skin-muted)]" @click="mobileCardSheetOpen = false"><X class="w-4 h-4" /></button>
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-[11px] text-[var(--skin-muted)]">选择长图风格</label>
               <select
                 v-model="cardStyle"
-                class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] text-[11px]"
+                class="w-full min-h-[42px] px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)]"
                 style="border-radius: var(--skin-radius-sm);"
               >
                 <option value="auto">跟随主题（纸媒）</option>
@@ -465,46 +642,33 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
                 <option value="editorial-dark">纸媒深色</option>
                 <option value="classic">经典暗色渐变</option>
               </select>
-            </label>
+            </div>
+            <button
+              type="button"
+              class="w-full min-h-[42px] py-2 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="cardBusy"
+              @click="mobileCardSheetOpen = false; generateBlogCard()"
+            >
+              {{ cardBusy ? "生成中..." : "立即生成并下载长图" }}
+            </button>
           </div>
         </div>
 
-        <!-- Mode: Japanese Original (or when no translation exists / Furigana active) -->
+        <!-- Mobile Delete Translation Confirmation Modal -->
         <div
-          v-if="readMode === 'ja-only' || !renderedTranslationHtml"
-          class="space-y-2"
+          v-if="confirmDeleteTransOpen"
+          class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          @click.self="confirmDeleteTransOpen = false"
         >
-          <div class="text-[11px] font-mono uppercase tracking-wider text-[var(--skin-muted)]">
-            {{ furiganaOn ? "日文原文（振假名注音）" : "日文原文" }}
+          <div class="w-full max-w-xs p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3 text-xs shadow-2xl" style="border-radius: var(--skin-radius);">
+            <div class="text-sm font-semibold">确认清除译文？</div>
+            <p class="text-[var(--skin-muted)]">将删除本篇博客的 AI 译文，之后可重新触发翻译。</p>
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" class="min-h-[38px] px-3 py-1.5 border border-[var(--skin-border)]" @click="confirmDeleteTransOpen = false">取消</button>
+              <button type="button" class="min-h-[38px] px-3 py-1.5 bg-rose-600 text-white" @click="confirmDeleteTransOpen = false; deleteBlogTranslation()">确认清除</button>
+            </div>
           </div>
-          <div
-            v-if="furiganaOn && furiganaHtml"
-            class="blog-rich-body text-sm leading-8"
-            v-html="furiganaHtml"
-          ></div>
-          <div
-            v-else
-            class="blog-rich-body text-sm leading-7"
-            v-html="renderedOriginalHtml"
-          ></div>
-        </div>
-
-        <!-- Mode: Bilingual (ja-zh / zh-ja) or Chinese Only (zh-only) -->
-        <div v-else class="space-y-2">
-          <div class="blog-rich-body text-sm" :class="furiganaOn ? 'leading-8' : 'leading-7'" v-html="renderedTranslationHtml"></div>
-        </div>
-
-        <div v-if="archiveStore.activeBlog.images?.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-          <img
-            v-for="(img, idx) in archiveStore.activeBlog.images"
-            :key="img"
-            :src="img"
-            :alt="`${archiveStore.activeBlog.title} #${idx + 1}`"
-            loading="lazy"
-            class="w-full object-cover cursor-zoom-in border border-[var(--skin-border)]"
-            style="border-radius: var(--skin-radius-sm);"
-            @click="archiveStore.openLightbox(archiveStore.activeBlog!.images!.map(u => ({ url: u, member: archiveStore.activeBlog!.author })), idx)"
-          />
         </div>
       </div>
     </div>
@@ -519,5 +683,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 }
 .blog-rich-body :deep(span) {
   color: var(--skin-text);
+}
+.blog-rich-body :deep(img) {
+  max-width: 100%;
+  height: auto;
 }
 </style>
