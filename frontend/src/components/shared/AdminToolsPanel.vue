@@ -82,13 +82,40 @@ async function triggerPoll() {
   }
 }
 
+// A13: Real /api/test_push payload ({ channel, target, text })
+const testChannel = ref<"napcat" | "qq_official" | "telegram">("napcat");
+const testTarget = ref("");
+const testText = ref("这是来自 Sakamichi WebUI V2 的测试推送。");
+
+function prefillTestTarget() {
+  const first = store.channels.find((c) => {
+    if (testChannel.value === "napcat") return c.sectionKey === "napcat_routes";
+    if (testChannel.value === "qq_official") return c.sectionKey === "qq_official_bots";
+    return c.sectionKey === "tg_bots";
+  });
+  if (!first) return;
+  const r = first.raw;
+  testTarget.value = String(r.group_id || r.group_openid || r.target_openid || r.target_chat || "");
+}
+
 async function sendTestPush() {
+  if (!testTarget.value.trim()) {
+    prefillTestTarget();
+  }
+  if (!testTarget.value.trim()) {
+    opMsg.value = "请先填写测试推送目标（如群号 / OpenID / Chat ID）";
+    return;
+  }
   opBusy.value = true;
   opMsg.value = "";
   try {
     const res = await apiRequest<{ ok: boolean; message?: string }>("/api/test_push", {
       method: "POST",
-      body: { message: "Sakamichi Vue 3 V2 测试推送" },
+      body: {
+        channel: testChannel.value,
+        target: testTarget.value.trim(),
+        text: testText.value.trim() || "这是来自 Sakamichi WebUI V2 的测试推送。",
+      },
     });
     opMsg.value = res.message || "测试推送已发送";
   } catch (err) {
@@ -206,12 +233,12 @@ onMounted(() => {
 
 <template>
   <div class="space-y-5 text-xs">
-    <!-- Quick Actions -->
+    <!-- Quick Actions & Custom Test Push (A13) -->
     <div
-      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-3"
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           class="inline-flex items-center gap-1.5 px-3.5 py-2 text-white font-medium disabled:opacity-50"
@@ -222,9 +249,37 @@ onMounted(() => {
           <RefreshCw class="w-3.5 h-3.5" />
           <span>立即触发巡查</span>
         </button>
+        <span v-if="opMsg" class="font-mono text-[var(--skin-accent)]">{{ opMsg }}</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--skin-border)]">
+        <select
+          v-model="testChannel"
+          class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+          @change="prefillTestTarget"
+        >
+          <option value="napcat">NapCat 群聊</option>
+          <option value="qq_official">QQ 官方 Bot</option>
+          <option value="telegram">Telegram Bot</option>
+        </select>
+        <input
+          v-model="testTarget"
+          type="text"
+          placeholder="目标群号 / OpenID / Chat ID"
+          class="w-44 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+          style="border-radius: var(--skin-radius-sm);"
+        />
+        <input
+          v-model="testText"
+          type="text"
+          placeholder="测试推送文案..."
+          class="flex-1 min-w-[160px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+        />
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
           style="border-radius: var(--skin-radius-sm);"
           :disabled="opBusy"
           @click="sendTestPush"
@@ -233,7 +288,6 @@ onMounted(() => {
           <span>发送测试推送</span>
         </button>
       </div>
-      <span v-if="opMsg" class="font-mono text-[var(--skin-accent)]">{{ opMsg }}</span>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">

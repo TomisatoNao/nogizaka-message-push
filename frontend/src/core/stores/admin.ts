@@ -104,17 +104,21 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
       const subs = SUBSCRIPTION_KEYS.filter((d) => subFlags[d.key]).map((d) =>
         d.key.replace("push_", "").toUpperCase(),
       );
-      const rawMembers = Array.isArray(item.members)
-        ? item.members.map(String)
-        : Array.isArray(item.member_filter)
-          ? item.member_filter.map(String)
+      const rawMembers = Array.isArray(item.member_filter)
+        ? item.member_filter.map(String)
+        : Array.isArray(item.members)
+          ? item.members.map(String)
           : [];
-      const rawBlogGroups = Array.isArray(item.blog_groups) ? item.blog_groups.map(String) : [];
+      const rawBlogGroups = Array.isArray(item.blog_filter)
+        ? item.blog_filter.map(String)
+        : Array.isArray(item.blog_groups)
+          ? item.blog_groups.map(String)
+          : [];
       out.push({
         id: `${m.prefix}-${idx}`,
         sectionKey: m.sectionKey,
         index: idx,
-        name: String(item.remark || item.name || item.group_id || item.chat_id || `${m.fallbackLabel} #${idx + 1}`),
+        name: String(item.remark || item.name || item.group_id || item.target_chat || `${m.fallbackLabel} #${idx + 1}`),
         protocol: m.protocol,
         enabled: item.enabled !== false,
         subscriptions: subs,
@@ -215,6 +219,7 @@ export const useAdminStore = defineStore("admin", () => {
     flags: Record<SubscriptionKey, boolean>,
     members?: string[],
     blogGroups?: string[],
+    blogCardMode?: string,
   ): void {
     const raw = getRawChannel(id);
     if (!raw) return;
@@ -222,10 +227,15 @@ export const useAdminStore = defineStore("admin", () => {
       raw[def.key] = Boolean(flags[def.key]);
     }
     if (members !== undefined) {
-      raw.members = members;
+      raw.member_filter = members;
+      delete raw.members;
     }
     if (blogGroups !== undefined) {
-      raw.blog_groups = blogGroups;
+      raw.blog_filter = blogGroups;
+      delete raw.blog_groups;
+    }
+    if (blogCardMode !== undefined) {
+      raw.blog_card_mode = blogCardMode;
     }
     editingChannelId.value = null;
     saveFeedback.value = null;

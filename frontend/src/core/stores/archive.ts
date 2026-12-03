@@ -735,11 +735,26 @@ export const useArchiveStore = defineStore("archive", () => {
     }
   }
 
+  function extractYearMonth(msg: ArchiveMessageItem): { year: number; month: number } {
+    const ts = String(msg.published_at || msg.time || "");
+    const m = ts.match(/(\d{4})[-/](\d{1,2})/);
+    if (m) return { year: Number(m[1]), month: Number(m[2]) };
+    if (selectedMonth.value && selectedMonth.value.includes("-")) {
+      const [y, mo] = selectedMonth.value.split("-");
+      const yn = Number(y);
+      const mn = Number(mo);
+      if (yn > 2000 && mn >= 1 && mn <= 12) return { year: yn, month: mn };
+    }
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  }
+
   async function saveCustomTags(msg: ArchiveMessageItem, customTags: string): Promise<boolean> {
+    const { year, month } = extractYearMonth(msg);
     try {
       await apiRequest(`/api/archive/tags?member=${encodeURIComponent(msg.member)}`, {
         method: "POST",
-        body: { id: msg.id, custom_tags: customTags },
+        body: { id: msg.id, custom_tags: customTags, year, month },
       });
       msg.custom_tags = customTags;
       showToast("标签已保存");
@@ -751,10 +766,11 @@ export const useArchiveStore = defineStore("archive", () => {
   }
 
   async function retryMediaDownload(msg: ArchiveMessageItem): Promise<boolean> {
+    const { year, month } = extractYearMonth(msg);
     try {
       await apiRequest(`/api/archive/retry_download?member=${encodeURIComponent(msg.member)}`, {
         method: "POST",
-        body: { id: msg.id },
+        body: { id: msg.id, year, month },
       });
       msg.download_failed = false;
       showToast("已触发媒体重试下载");
@@ -767,10 +783,18 @@ export const useArchiveStore = defineStore("archive", () => {
 
   async function syncLetters(): Promise<void> {
     if (lettersSyncing.value) return;
+    const targetMember = selectedMember.value || members.value[0]?.name || "";
+    if (!targetMember) {
+      showToast("请先选择要同步信件的成员");
+      return;
+    }
     lettersSyncing.value = true;
     try {
-      await apiRequest("/api/archive/letters_sync", { method: "POST", body: {} });
-      showToast("信件同步已触发");
+      await apiRequest(`/api/archive/letters_sync?member=${encodeURIComponent(targetMember)}`, {
+        method: "POST",
+        body: { member: targetMember },
+      });
+      showToast(`已触发 ${targetMember} 信件同步`);
       await loadSection("letters");
     } catch {
       showToast("信件同步失败（仅管理员可操作）");
@@ -785,7 +809,11 @@ export const useArchiveStore = defineStore("archive", () => {
     try {
       await apiRequest("/api/archive/letters/favorite", {
         method: "POST",
-        body: { id: letter.id, member: letter.member, value: letter.is_favorite },
+        body: {
+          id: letter.id,
+          member: letter.member || selectedMember.value || "",
+          is_favorite: Boolean(letter.is_favorite),
+        },
       });
     } catch {
       letter.is_favorite = prev;

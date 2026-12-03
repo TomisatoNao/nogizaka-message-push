@@ -22,13 +22,15 @@ const accountEntries = computed(() => {
 
 // Add / Rename / Verify account
 const newAccName = ref("");
-const newAccGroup = ref("nogizaka");
+const newAccGroup = ref<"nogizaka46" | "sakurazaka46" | "hinatazaka46" | "yodel">("nogizaka46");
+const newAccAuth = ref<"web" | "mobile">("web");
 const verifyMsg = ref<Record<string, string>>({});
 const verifyingAcc = ref<string | null>(null);
 
 // Monitor members CRUD
-const availableMembers = ref<Array<{ name: string; group: string }>>([]);
+const availableMembers = ref<Array<{ id?: number | string; name: string; group: string; account?: string }>>([]);
 const memberFilter = ref("");
+const selectedMonitorAccount = ref("");
 const monitorList = computed(() =>
   Array.isArray(store.config?.monitor) ? (store.config.monitor as Array<Record<string, unknown> | string>) : [],
 );
@@ -60,7 +62,7 @@ function addAccount() {
     store.showToast("账号已存在");
     return;
   }
-  accs[id] = { group: newAccGroup.value, token_env: `${id.toUpperCase()}_TOKEN` };
+  accs[id] = { group: newAccGroup.value, auth: newAccAuth.value };
   newAccName.value = "";
   store.showToast(`已新增账号草稿 ${id}（点击底部保存生效）`);
 }
@@ -137,16 +139,20 @@ function memberEntryName(item: Record<string, unknown> | string): string {
   return typeof item === "string" ? item : String(item.name || item.member || "未知成员");
 }
 
-function addMonitorMember(name: string, group: string) {
+function addMonitorMember(m: { id?: number | string; name: string; group: string; account?: string }) {
   if (!store.config) return;
   if (!Array.isArray(store.config.monitor)) store.config.monitor = [];
   const list = store.config.monitor as Array<Record<string, unknown> | string>;
-  if (list.some((m) => memberEntryName(m) === name)) {
-    store.showToast(`${name} 已在监控列表中`);
+  if (list.some((item) => memberEntryName(item) === m.name)) {
+    store.showToast(`${m.name} 已在监控列表中`);
     return;
   }
-  list.push({ name, group, enabled: true });
-  store.showToast(`已添加监控成员 ${name}`);
+  const entry: Record<string, unknown> = { name: m.name };
+  if (m.id !== undefined) entry.id = m.id;
+  const acc = selectedMonitorAccount.value || m.account || accountEntries.value[0]?.name;
+  if (acc) entry.account = acc;
+  list.push(entry);
+  store.showToast(`已添加监控成员 ${m.name}`);
 }
 
 function removeMonitorMember(idx: number) {
@@ -228,7 +234,7 @@ async function saveIgCookie() {
     const res = await apiRequest<{ ok: boolean; revision?: string; message?: string }>("/api/social/ig_session", {
       method: "POST",
       body: {
-        cookie: igCookieInput.value.trim(),
+        cookies: igCookieInput.value.trim(),
         expected_revision: store.revision || undefined,
       },
     });
@@ -290,9 +296,18 @@ onMounted(() => {
             class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
             style="border-radius: var(--skin-radius-sm);"
           >
-            <option value="nogizaka">乃木坂46</option>
-            <option value="sakurazaka">櫻坂46</option>
-            <option value="hinatazaka">日向坂46</option>
+            <option value="nogizaka46">乃木坂46 (nogizaka46)</option>
+            <option value="sakurazaka46">櫻坂46 (sakurazaka46)</option>
+            <option value="hinatazaka46">日向坂46 (hinatazaka46)</option>
+            <option value="yodel">Yodel</option>
+          </select>
+          <select
+            v-model="newAccAuth"
+            class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <option value="web">web</option>
+            <option value="mobile">mobile</option>
           </select>
           <button
             type="button"
@@ -408,7 +423,7 @@ onMounted(() => {
             type="button"
             class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
             style="border-radius: var(--skin-radius-sm);"
-            @click="addMonitorMember(m.name, m.group)"
+            @click="addMonitorMember(m)"
           >
             + {{ m.name }}
           </button>

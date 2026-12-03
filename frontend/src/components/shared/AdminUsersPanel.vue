@@ -21,9 +21,16 @@ const newPassword = ref("");
 const newRole = ref<"viewer" | "admin">("viewer");
 
 const allowAnonymous = computed({
-  get: () => Boolean(store.config?.archive_allow_anonymous),
+  get: () => {
+    const auth = store.config?.auth as Record<string, unknown> | undefined;
+    return Boolean(auth?.archive_public);
+  },
   set: (v: boolean) => {
-    if (store.config) store.config.archive_allow_anonymous = v;
+    if (!store.config) return;
+    if (!store.config.auth || typeof store.config.auth !== "object" || Array.isArray(store.config.auth)) {
+      store.config.auth = {};
+    }
+    (store.config.auth as Record<string, unknown>).archive_public = v;
   },
 });
 

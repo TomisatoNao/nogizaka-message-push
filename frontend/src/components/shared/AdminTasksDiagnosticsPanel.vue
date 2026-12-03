@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { ListChecks, RotateCw, Activity, ShieldAlert, Play, Trash2 } from "lucide-vue-next";
+import { ListChecks, RotateCw, Activity, ShieldAlert, Play } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -118,36 +118,10 @@ async function startBlogBackfill(mode: "groups" | "member") {
 
 async function loadDiagnostics() {
   try {
-    const res = await apiRequest<Record<string, unknown>>("/api/route-diagnostics");
-    routeDiagnostics.value = res;
+    const res = await apiRequest<{ ok: boolean; diagnostics?: unknown }>("/api/route-diagnostics");
+    routeDiagnostics.value = (res.diagnostics ?? res) as Record<string, unknown>;
   } catch {
     routeDiagnostics.value = null;
-  }
-}
-
-async function runDiagnosticsProbe() {
-  busy.value = true;
-  try {
-    await apiRequest("/api/route-diagnostics", { method: "POST", body: {} });
-    await loadDiagnostics();
-    store.showToast("路由诊断探针已更新");
-  } catch (err) {
-    taskMsg.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function clearDiagnostics() {
-  busy.value = true;
-  try {
-    await apiRequest("/api/route-diagnostics", { method: "DELETE" });
-    await loadDiagnostics();
-    store.showToast("已清空路由诊断记录");
-  } catch (err) {
-    taskMsg.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    busy.value = false;
   }
 }
 
@@ -162,12 +136,28 @@ async function loadDeliveryIntents() {
   }
 }
 
-async function resolveIntent(intent: Record<string, unknown>, action: "resume" | "drop") {
+async function resolveIntent(intent: Record<string, unknown>, action: "authorize_resend" | "mark_delivered") {
+  const token = String(intent.token || intent.intent_token || "").trim();
+  if (!token) {
+    taskMsg.value = "该意图记录缺少恢复令牌 token";
+    return;
+  }
+  const reason = window.prompt(`请填写操作原因（${action}）：`, "管理员人工确认恢复")?.trim();
+  if (!reason) return;
+  if (action === "authorize_resend") {
+    const ack = window.confirm("重复投递风险确认：授权重发可能导致部分群聊收到重复消息，确认继续？");
+    if (!ack) return;
+  }
   busy.value = true;
   try {
     await apiRequest("/api/member-delivery/resolve", {
       method: "POST",
-      body: { ...intent, action },
+      body: {
+        token,
+        action,
+        reason,
+        acknowledge_duplicate_risk: action === "authorize_resend" ? true : undefined,
+      },
     });
     store.showToast(`已执行恢复操作 (${action})`);
     await loadDeliveryIntents();
@@ -314,15 +304,9 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold flex items-center gap-1.5">
             <Activity class="w-4 h-4" />
-            路由诊断面板
+            路由诊断面板（只读快照）
           </h3>
-          <div class="flex gap-1.5">
-            <button type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" :disabled="busy" @click="runDiagnosticsProbe">运行诊断</button>
-            <button type="button" class="inline-flex items-center gap-0.5 px-2 py-1 border border-rose-500/30 text-rose-500" :disabled="busy" @click="clearDiagnostics">
-              <Trash2 class="w-3 h-3" />
-              <span>清空</span>
-            </button>
-          </div>
+          <button type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" :disabled="busy" @click="loadDiagnostics">刷新诊断</button>
         </div>
         <pre class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] max-h-52 overflow-y-auto font-mono text-[11px] whitespace-pre-wrap break-all">{{ routeDiagnostics ? JSON.stringify(routeDiagnostics, null, 2) : "暂无诊断数据" }}</pre>
       </div>
@@ -353,8 +337,8 @@ onMounted(() => {
               </div>
             </div>
             <div class="flex gap-1.5 shrink-0">
-              <button type="button" class="px-2 py-0.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="resolveIntent(intent, 'resume')">恢复投递</button>
-              <button type="button" class="px-2 py-0.5 border border-rose-500/30 text-rose-500" :disabled="busy" @click="resolveIntent(intent, 'drop')">丢弃积压</button>
+              <button type="button" class="px-2 py-0.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="resolveIntent(intent, 'authorize_resend')">授权重发</button>
+              <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" :disabled="busy" @click="resolveIntent(intent, 'mark_delivered')">标记已送达</button>
             </div>
           </div>
           <div v-if="!deliveryIntents.length" class="text-[var(--skin-muted)] py-6 text-center">

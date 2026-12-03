@@ -26,7 +26,7 @@ async function submitPassword() {
   pwdBusy.value = true;
   pwdMsg.value = "";
   try {
-    await apiRequest("/api/auth/change-password", {
+    await apiRequest("/api/auth/change_password", {
       method: "POST",
       body: { old_password: oldPassword.value, new_password: newPassword.value },
     });
