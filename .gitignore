@@ -57,4 +57,5 @@ tools/deploy_to_nas.py
 
 # Vue 3 前端依赖与构建产物
 frontend/node_modules/
-src/webui_static/dist/
+# Vue 3 V2 prebuilt dist is committed so `git pull` source users get V2 out of the box without Node.js.
+# src/webui_static/dist/

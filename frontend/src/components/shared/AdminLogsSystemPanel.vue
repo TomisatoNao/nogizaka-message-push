@@ -25,11 +25,46 @@ interface StorageCategory {
   count?: number;
   cleanable?: boolean;
 }
-const storageCategories = ref<StorageCategory[]>([]);
-const storageTotal = ref<string>("—");
-const storageDiskSummary = ref<string>("");
+const STORAGE_CACHE_KEY = "sakamichi_v2_storage_cache";
+const STORAGE_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface StorageCacheSnapshot {
+  total: string;
+  diskSummary: string;
+  categories: StorageCategory[];
+  updatedAt: number;
+}
+
+function readStorageCache(): StorageCacheSnapshot | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(STORAGE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StorageCacheSnapshot;
+    if (parsed && Array.isArray(parsed.categories) && typeof parsed.updatedAt === "number") {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage parse errors.
+  }
+  return null;
+}
+
+const initialStorage = readStorageCache();
+const storageCategories = ref<StorageCategory[]>(initialStorage?.categories ?? []);
+const storageTotal = ref<string>(initialStorage?.total ?? "—");
+const storageDiskSummary = ref<string>(initialStorage?.diskSummary ?? "");
+const storageUpdatedAt = ref<number>(initialStorage?.updatedAt ?? 0);
 const storageLoading = ref(false);
 const storageError = ref<string>("");
+
+const storageUpdatedLabel = computed(() => {
+  if (!storageUpdatedAt.value) return "";
+  const d = new Date(storageUpdatedAt.value);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `上次统计 ${hh}:${mm}`;
+});
 const logError = ref<string>("");
 const sysMsg = ref("");
 const sysBusy = ref(false);
@@ -124,9 +159,24 @@ async function fetchStorage(refresh = false) {
         cleanable: val.cleanable !== false && key !== "databases",
       }));
     }
+    storageUpdatedAt.value = Date.now();
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          STORAGE_CACHE_KEY,
+          JSON.stringify({
+            total: storageTotal.value,
+            diskSummary: storageDiskSummary.value,
+            categories: storageCategories.value,
+            updatedAt: storageUpdatedAt.value,
+          } satisfies StorageCacheSnapshot),
+        );
+      }
+    } catch {
+      // Ignore storage quota errors.
+    }
   } catch (err) {
     storageError.value = err instanceof Error ? err.message : "获取存储统计失败";
-    storageCategories.value = [];
   } finally {
     storageLoading.value = false;
   }
@@ -369,7 +419,10 @@ async function confirmGracefulRestart() {
 
 onMounted(() => {
   fetchLogs();
-  fetchStorage(false);
+  const stale = !storageCategories.value.length || Date.now() - storageUpdatedAt.value > STORAGE_CACHE_TTL_MS;
+  if (stale) {
+    fetchStorage(false);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -424,8 +477,9 @@ onBeforeUnmount(() => {
             <HardDrive class="w-4 h-4" />
             存储空间统计与缓存清理（应用占用：{{ storageTotal }}）
           </h3>
-          <div v-if="storageDiskSummary" class="text-[11px] text-[var(--skin-muted)] mt-0.5 font-mono">
-            {{ storageDiskSummary }}
+          <div v-if="storageDiskSummary || storageUpdatedLabel" class="text-[11px] text-[var(--skin-muted)] mt-0.5 font-mono">
+            <span>{{ storageDiskSummary }}</span>
+            <span v-if="storageUpdatedLabel">{{ storageDiskSummary ? " · " : "" }}{{ storageUpdatedLabel }}</span>
           </div>
         </div>
         <button
