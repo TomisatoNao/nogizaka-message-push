@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { Send, RefreshCw, History, Link2, Eye, RotateCcw } from "lucide-vue-next";
+import { Send, RefreshCw, History, Link2, Eye, RotateCcw, Code2, ShieldAlert } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -14,6 +14,60 @@ const parsedPreview = ref<string>("");
 const selectedChannelIds = ref<string[]>([]);
 const historyList = ref<Array<{ name: string; mtime?: string }>>([]);
 const previewSnap = ref<{ name: string; content: string; diffText: string } | null>(null);
+
+// Raw JSON Config Editor & Secondary Confirmation Plaintext Reveal
+const showRawJson = ref(false);
+const rawJsonText = ref("");
+const rawJsonRevealed = ref(false);
+const rawJsonError = ref("");
+
+function openRawJsonEditor() {
+  showRawJson.value = !showRawJson.value;
+  rawJsonError.value = "";
+  rawJsonRevealed.value = false;
+  if (showRawJson.value) {
+    rawJsonText.value = JSON.stringify(store.config ?? {}, null, 2);
+  }
+}
+
+async function revealPlaintextConfig() {
+  const confirmed = window.confirm(
+    "高危操作二次确认：即将向服务器请求包含明文敏感字段的原始配置，并记录审计日志。请确保当前屏幕无旁人窥视，是否继续？",
+  );
+  if (!confirmed) return;
+  opBusy.value = true;
+  rawJsonError.value = "";
+  try {
+    const res = await apiRequest<{ ok: boolean; config?: Record<string, unknown> }>("/api/config/reveal", {
+      method: "POST",
+      body: {},
+    });
+    if (res.config) {
+      rawJsonText.value = JSON.stringify(res.config, null, 2);
+      rawJsonRevealed.value = true;
+      store.showToast("已加载明文配置（已记录审计日志）");
+    }
+  } catch (err) {
+    rawJsonError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    opBusy.value = false;
+  }
+}
+
+function applyRawJsonDraft() {
+  rawJsonError.value = "";
+  try {
+    const parsed = JSON.parse(rawJsonText.value) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      rawJsonError.value = "顶层配置必须是 JSON 对象";
+      return;
+    }
+    store.config = parsed;
+    store.showToast("原始 JSON 已应用到草稿（请点击底部保存提交）");
+  } catch (err) {
+    rawJsonError.value = `JSON 语法错误：${err instanceof Error ? err.message : String(err)}`;
+  }
+}
 
 async function triggerPoll() {
   opBusy.value = true;
@@ -294,6 +348,63 @@ onMounted(() => {
           </div>
           <pre class="max-h-40 overflow-y-auto text-[10px] font-mono text-[var(--skin-muted)] whitespace-pre-wrap break-all">{{ previewSnap.diffText || previewSnap.content }}</pre>
         </div>
+      </div>
+    </div>
+
+    <!-- Advanced Raw JSON Config Editor + Plaintext Reveal -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Code2 class="w-4 h-4" />
+          高级原始 JSON 配置编辑器
+        </h3>
+        <button
+          type="button"
+          class="px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="openRawJsonEditor"
+        >
+          {{ showRawJson ? "收起 JSON 编辑器" : "展开 JSON 编辑器" }}
+        </button>
+      </div>
+
+      <div v-if="showRawJson" class="space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] text-[var(--skin-muted)]">
+            {{ rawJsonRevealed ? "⚠ 当前展示明文敏感配置，请勿截屏外泄" : "当前为脱敏后的 config.json 草稿" }}
+          </span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1 border border-amber-500/40 text-amber-500 bg-amber-500/10"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="opBusy"
+              @click="revealPlaintextConfig"
+            >
+              <ShieldAlert class="w-3.5 h-3.5" />
+              <span>二次确认查看明文</span>
+            </button>
+            <button
+              type="button"
+              class="px-3 py-1 text-white font-medium"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              @click="applyRawJsonDraft"
+            >
+              校验并应用到草稿
+            </button>
+          </div>
+        </div>
+        <div v-if="rawJsonError" class="text-[11px] font-mono text-rose-500">{{ rawJsonError }}</div>
+        <textarea
+          v-model="rawJsonText"
+          rows="12"
+          spellcheck="false"
+          class="w-full p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px] leading-relaxed"
+          style="border-radius: var(--skin-radius-sm);"
+        ></textarea>
       </div>
     </div>
   </div>

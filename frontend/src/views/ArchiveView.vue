@@ -1,26 +1,103 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, watch } from "vue";
+import { Search, WifiOff } from "lucide-vue-next";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import ArchiveLightbox from "@/components/shared/ArchiveLightbox.vue";
 import BlogReaderModal from "@/components/shared/BlogReaderModal.vue";
 import ArchiveLoadMoreBar from "@/components/shared/ArchiveLoadMoreBar.vue";
+import ArchiveGlobalSearchModal from "@/components/shared/ArchiveGlobalSearchModal.vue";
 import { useArchiveStore } from "@/core/stores/archive";
+import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
 
 const archiveStore = useArchiveStore();
+const authStore = useAuthStore();
 const skinStore = useSkinStore();
 
+function scrollStorageKey(sec: string, member: string) {
+  return `sakamichi_v2_scroll_${sec}_${member || "all"}`;
+}
+
+function saveScroll(sec: string, member: string) {
+  try {
+    sessionStorage.setItem(scrollStorageKey(sec, member), String(window.scrollY || 0));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+async function restoreScroll(sec: string, member: string) {
+  await nextTick();
+  try {
+    const saved = Number(sessionStorage.getItem(scrollStorageKey(sec, member)) || "0");
+    if (saved > 0) {
+      window.scrollTo({ top: saved, behavior: "instant" as ScrollBehavior });
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+watch(
+  () => [archiveStore.section, archiveStore.selectedMember] as const,
+  ([newSec, newMem], [oldSec, oldMem]) => {
+    if (oldSec) saveScroll(oldSec, oldMem);
+    restoreScroll(newSec, newMem);
+  },
+);
+
+function onKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    archiveStore.searchModalOpen = !archiveStore.searchModalOpen;
+  }
+}
+
+function onScroll() {
+  saveScroll(archiveStore.section, archiveStore.selectedMember);
+}
+
 onMounted(async () => {
+  window.addEventListener("keydown", onKeydown);
+  window.addEventListener("scroll", onScroll, { passive: true });
   await skinStore.setSurface("archive");
-  await archiveStore.loadHome();
+  await archiveStore.loadHome(authStore.user?.username || "anon");
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("scroll", onScroll);
 });
 </script>
 
 <template>
   <SkinSlot name="ArchiveShell">
+    <div
+      v-if="archiveStore.offlineNotice"
+      class="mb-3 px-3 py-2 text-xs border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 flex items-center gap-2"
+      style="border-radius: var(--skin-radius-sm);"
+    >
+      <WifiOff class="w-3.5 h-3.5 shrink-0" />
+      <span>{{ archiveStore.offlineNotice }}</span>
+    </div>
     <SkinSlot name="ArchiveBody" />
     <ArchiveLoadMoreBar />
   </SkinSlot>
+
+  <!-- Floating FTS5 Global Search Trigger -->
+  <button
+    type="button"
+    class="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs text-white shadow-lg hover:opacity-90 transition"
+    style="background: var(--skin-accent); border-radius: 9999px;"
+    title="全文搜索 (Ctrl+K)"
+    @click="archiveStore.searchModalOpen = true"
+  >
+    <Search class="w-3.5 h-3.5" />
+    <span class="hidden sm:inline">全文搜索</span>
+    <kbd class="hidden sm:inline text-[10px] opacity-80 font-mono">⌘K</kbd>
+  </button>
+
+  <ArchiveGlobalSearchModal />
   <ArchiveLightbox />
   <BlogReaderModal />
   <div

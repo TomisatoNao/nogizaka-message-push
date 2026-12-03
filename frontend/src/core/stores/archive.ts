@@ -247,6 +247,12 @@ export const useArchiveStore = defineStore("archive", () => {
   const blogDetailLoading = ref(false);
   const lettersSyncing = ref(false);
   const toastMessage = ref<string>("");
+  const offlineNotice = ref<string | null>(null);
+  const searchModalOpen = ref(false);
+  const serverSearchQuery = ref("");
+  const serverSearchMember = ref("");
+  const serverSearchResults = ref<ArchiveMessageItem[]>([]);
+  const serverSearching = ref(false);
   const error = ref<string | null>(null);
 
   const pages = ref<Record<ArchiveSection, number>>({
@@ -441,10 +447,25 @@ export const useArchiveStore = defineStore("archive", () => {
     return { items: merged, hasMore: anyMore };
   }
 
-  async function loadHome(): Promise<void> {
+  async function loadHome(userScope = "anon"): Promise<void> {
     const ver = ++reqVersion;
     loading.value = true;
     error.value = null;
+    offlineNotice.value = null;
+    const cacheKey = `sakamichi_v2_home_cache_${userScope || "anon"}`;
+
+    try {
+      const cachedRaw = typeof window !== "undefined" ? window.localStorage.getItem(cacheKey) : null;
+      if (cachedRaw && !home.value) {
+        const cached = JSON.parse(cachedRaw) as ArchiveHomePayload;
+        if (cached && typeof cached === "object") {
+          home.value = cached;
+        }
+      }
+    } catch {
+      // Ignore storage quota / parse errors.
+    }
+
     try {
       const [homeRes, membersRes] = await Promise.all([
         apiRequest<ArchiveHomePayload>("/api/archive/home"),
@@ -455,6 +476,13 @@ export const useArchiveStore = defineStore("archive", () => {
       ]);
       if (ver !== reqVersion) return;
       home.value = homeRes;
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(cacheKey, JSON.stringify(homeRes));
+        }
+      } catch {
+        // Ignore quota errors.
+      }
 
       const rawMembers = (Array.isArray(homeRes.members) && homeRes.members.length ? homeRes.members : membersRes.members) ?? [];
       members.value = rawMembers.map((m) => ({
@@ -518,9 +546,47 @@ export const useArchiveStore = defineStore("archive", () => {
       }
     } catch (err) {
       if (ver !== reqVersion) return;
-      error.value = err instanceof Error ? err.message : String(err);
+      if (home.value) {
+        offlineNotice.value = "网络暂不可用，当前展示本地缓存快照";
+      } else {
+        error.value = err instanceof Error ? err.message : String(err);
+      }
     } finally {
       if (ver === reqVersion) loading.value = false;
+    }
+  }
+
+  async function runServerSearch(q?: string, member?: string): Promise<void> {
+    const query = (q ?? serverSearchQuery.value).trim();
+    const targetMember = member !== undefined ? member : serverSearchMember.value;
+    serverSearchQuery.value = query;
+    serverSearchMember.value = targetMember;
+    if (!query) {
+      serverSearchResults.value = [];
+      return;
+    }
+    serverSearching.value = true;
+    try {
+      const targetList = targetMember
+        ? [targetMember]
+        : members.value.slice(0, 8).map((m) => m.name);
+      const responses = await Promise.all(
+        targetList.map((mName) =>
+          apiRequest<{ ok: boolean; messages?: Record<string, unknown>[]; results?: Record<string, unknown>[] }>(
+            `/api/archive/search?member=${encodeURIComponent(mName)}&q=${encodeURIComponent(query)}&per_page=25`,
+          )
+            .then((res) => {
+              const raw = res.messages ?? res.results ?? [];
+              return raw.map((r) => normalizeMessage(r, mName, ""));
+            })
+            .catch(() => [] as ArchiveMessageItem[]),
+        ),
+      );
+      const merged = responses.flat();
+      merged.sort((a, b) => (b.published_at || "").localeCompare(a.published_at || ""));
+      serverSearchResults.value = merged;
+    } finally {
+      serverSearching.value = false;
     }
   }
 
@@ -758,6 +824,12 @@ export const useArchiveStore = defineStore("archive", () => {
     blogDetailLoading,
     lettersSyncing,
     toastMessage,
+    offlineNotice,
+    searchModalOpen,
+    serverSearchQuery,
+    serverSearchMember,
+    serverSearchResults,
+    serverSearching,
     pages,
     hasMore,
     error,
@@ -769,6 +841,7 @@ export const useArchiveStore = defineStore("archive", () => {
     filteredBlogs,
     showToast,
     loadHome,
+    runServerSearch,
     loadSection,
     loadMore,
     selectMonth,
