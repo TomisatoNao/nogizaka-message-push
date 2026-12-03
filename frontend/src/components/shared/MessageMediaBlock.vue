@@ -43,7 +43,7 @@ const kind = computed<"audio" | "video" | "image" | "none">(() => {
     controls
     playsinline
     preload="metadata"
-    class="w-full max-h-80 border border-[var(--skin-border)] bg-black"
+    class="block max-w-full w-auto h-auto max-h-[560px] border border-[var(--skin-border)]"
     style="border-radius: var(--skin-radius-sm);"
   />
 
@@ -53,7 +53,7 @@ const kind = computed<"audio" | "video" | "image" | "none">(() => {
     :alt="msg.member"
     loading="lazy"
     decoding="async"
-    class="w-full max-h-96 object-cover cursor-zoom-in border border-[var(--skin-border)]"
+    class="block max-w-full w-auto h-auto max-h-[600px] object-contain cursor-zoom-in border border-[var(--skin-border)]"
     style="border-radius: var(--skin-radius-sm);"
     @click="store.openLightbox([{ url: mediaUrl, member: msg.member, published_at: msg.published_at }], 0)"
   />
