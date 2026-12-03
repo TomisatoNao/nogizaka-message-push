@@ -63,6 +63,8 @@ export interface ArchiveBlogItem {
 
 export interface ArchiveGalleryItem {
   id?: string | number;
+  blog_id?: string;
+  member_dir?: string;
   url: string;
   thumb?: string;
   thumb_url?: string;
@@ -238,13 +240,16 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
 
 function normalizePhoto(raw: Record<string, unknown>): ArchiveGalleryItem {
   const url = String(raw.url || "");
+  const rawBlogId = raw.blog_id != null && String(raw.blog_id).trim() ? String(raw.blog_id).trim() : undefined;
   return {
     id: raw.id as string | number | undefined,
+    blog_id: rawBlogId,
+    member_dir: typeof raw.member === "string" && raw.member.trim() ? raw.member.trim() : undefined,
     url,
     thumb: String(raw.thumb_url || raw.thumb || url),
-    member: String(raw.member_name || raw.member_display || raw.member || raw.author || ""),
+    member: String(raw.member_name || raw.member_display || raw.member || raw.author || "").replace(/_/g, " "),
     group: String(raw.group_key || raw.group || ""),
-    source: typeof raw.source === "string" ? raw.source : undefined,
+    source: typeof raw.source === "string" ? raw.source : rawBlogId ? "blog" : undefined,
     published_at: String(raw.published_at || raw.date || ""),
     caption: typeof raw.text === "string" ? raw.text : typeof raw.caption === "string" ? raw.caption : undefined,
   };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Star, Copy, Tag } from "lucide-vue-next";
 import { useArchiveStore, type ArchiveMessageItem } from "@/core/stores/archive";
 
@@ -11,10 +11,30 @@ const store = useArchiveStore();
 const editingTag = ref(false);
 const tagDraft = ref("");
 
+const hasCopyableText = computed(() =>
+  Boolean(
+    (props.msg.text || "").trim() ||
+      (props.msg.translated_text || props.msg.translation || "").trim(),
+  ),
+);
+
 async function copyMessage() {
-  const parts = [props.msg.text, props.msg.translated_text || props.msg.translation].filter(Boolean);
+  if (!hasCopyableText.value) return;
+  const parts: string[] = [];
+  const memberName = (props.msg.member || "成员").replace(/_/g, " ");
+  const timeStr = (props.msg.published_at || props.msg.time || "").trim();
+  parts.push(timeStr ? `${memberName} ${timeStr}` : memberName);
+
+  const orig = (props.msg.text || "").trim();
+  if (orig) parts.push(orig);
+
+  const trans = (props.msg.translated_text || props.msg.translation || "").trim();
+  if (trans) {
+    parts.push("----------------------------------------");
+    parts.push(trans);
+  }
+
   const text = parts.join("\n\n");
-  if (!text) return;
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -28,7 +48,7 @@ async function copyMessage() {
       document.execCommand("copy");
       ta.remove();
     }
-    store.showToast("已复制消息内容");
+    store.showToast("已复制整条消息与译文");
   } catch {
     store.showToast("复制失败，请手动选中复制");
   }
@@ -78,8 +98,10 @@ async function submitTag() {
         <span>{{ msg.favorited ? "已收藏" : "收藏" }}</span>
       </button>
       <button
+        v-if="hasCopyableText"
         type="button"
         class="inline-flex items-center gap-1 hover:text-[var(--skin-text)] transition"
+        title="复制整条消息与译文"
         @click="copyMessage"
       >
         <Copy class="w-3.5 h-3.5" />

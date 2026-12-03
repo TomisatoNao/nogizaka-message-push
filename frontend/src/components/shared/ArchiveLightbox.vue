@@ -10,18 +10,34 @@ async function goToSource() {
   const item = archiveStore.currentLightboxItem;
   if (!item) return;
   archiveStore.closeLightbox();
-  if (item.source === "blog" && item.id) {
+
+  const resolvedBlogId =
+    item.blog_id ||
+    (item.source === "blog" && item.id != null
+      ? String(item.id).replace(/^blog_(\d+).*$/i, "$1")
+      : "");
+
+  if ((item.source === "blog" || item.blog_id) && resolvedBlogId) {
     await archiveStore.openBlogDetail({
-      id: item.id,
+      id: resolvedBlogId,
       title: item.caption || item.member || "官方博客",
       author: item.member,
+      group: item.group,
       published_at: formatLocalTime(item.published_at, true),
     });
     return;
   }
-  if (item.member) {
+
+  const rawMember = item.member_dir || item.member || "";
+  if (rawMember) {
+    const norm = rawMember.replace(/[\s_]+/g, "");
+    const matched = archiveStore.members.find((m) => {
+      const mNameNorm = m.name.replace(/[\s_]+/g, "");
+      const mDispNorm = (m.display || "").replace(/[\s_]+/g, "");
+      return m.name === rawMember || m.display === rawMember || mNameNorm === norm || mDispNorm === norm;
+    });
     const localDt = formatLocalTime(item.published_at);
-    archiveStore.selectedMember = item.member;
+    archiveStore.selectedMember = matched ? matched.name : rawMember;
     archiveStore.groupFilter = "all";
     archiveStore.searchQuery = "";
     archiveStore.starredOnly = false;

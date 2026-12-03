@@ -305,13 +305,15 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] transition"
               style="border-radius: var(--skin-radius-sm);"
-              :disabled="translateBusy"
+              :class="archiveStore.activeBlog.translated_content ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 cursor-default' : 'bg-[var(--skin-surface-2)] hover:opacity-85'"
+              :disabled="translateBusy || Boolean(archiveStore.activeBlog.translated_content)"
+              :title="archiveStore.activeBlog.translated_content ? '该博客已包含完整译文' : '触发智能模型翻译'"
               @click="triggerBlogTranslate"
             >
               <Sparkles class="w-3.5 h-3.5" />
-              <span>{{ translateBusy ? "翻译中" : "翻译" }}</span>
+              <span>{{ translateBusy ? "翻译中" : archiveStore.activeBlog.translated_content ? "✓ 已翻译" : "翻译" }}</span>
             </button>
             <button
               v-if="archiveStore.activeBlog.translated_content"
