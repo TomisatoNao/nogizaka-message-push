@@ -489,8 +489,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                 paths = paths if isinstance(paths, list) else []
                 first_path = next((str(item).replace("\\", "/").lstrip("/") for item in paths if item), "")
                 first_image = next((str(item) for item in images if item), "")
-                local_cover_ok = bool(first_path and (Path("data/archive/blogs") / first_path).is_file())
-                d["cover"] = _blog_media_url(first_path) if local_cover_ok else (first_image or (_blog_media_url(first_path) if first_path else ""))
+                d["cover"] = _blog_media_url(first_path) if first_path else first_image
                 d["cover_original"] = first_image if first_path and first_image else ""
                 d["image_count"] = max(len(images), len(paths))
                 translation = d.pop("translation", "") or ""
