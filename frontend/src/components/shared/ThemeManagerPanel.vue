@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from "vue";
+import { reactive, ref, watch } from "vue";
 import { Upload, Trash2, BookOpen, Check, X, Eye, EyeOff, SlidersHorizontal, Download, RotateCcw } from "lucide-vue-next";
 import { useSkinStore, type ThemeItem } from "@/core/stores/skin";
 
@@ -8,6 +8,14 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const showSpec = ref(false);
 const editingTheme = ref<ThemeItem | null>(null);
 const formValues = reactive<Record<string, string>>({});
+const cardFooterInput = ref(skinStore.blogCardFooter || "");
+watch(
+  () => skinStore.blogCardFooter,
+  (val) => {
+    cardFooterInput.value = val || "";
+  },
+  { immediate: true },
+);
 
 const TOKEN_DOCS: Array<{ name: string; desc: string }> = [
   { name: "--skin-bg", desc: "页面主背景色" },
@@ -172,46 +180,78 @@ async function resetSettings() {
       </div>
     </div>
 
-    <!-- Auto-Push Blog Card Style Switcher -->
+    <!-- Auto-Push Blog Card Style & Public URL Footer Switcher -->
     <div
-      class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-4 text-xs"
+      class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3.5 text-xs"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="space-y-1">
-        <div class="text-sm font-semibold">自动推送博客长图卡片风格</div>
-        <p class="text-[11px] text-[var(--skin-muted)]">
-          控制新博客自动推送到各聊天通道时生成的长图卡片视觉风格，切换后即刻生效无需重启容器。
-        </p>
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="text-sm font-semibold">自动推送博客长图卡片风格</div>
+          <p class="text-[11px] text-[var(--skin-muted)]">
+            控制新博客自动推送到各聊天通道时生成的长图卡片视觉风格，切换后即刻生效无需重启容器。
+          </p>
+        </div>
+        <div class="inline-flex flex-wrap border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
+          <button
+            type="button"
+            class="px-3 py-1.5 transition disabled:opacity-60"
+            :class="skinStore.blogCardStyle === 'editorial' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial'"
+            @click="skinStore.setBlogCardStyle('editorial')"
+          >
+            日系纸媒（浅色）
+          </button>
+          <button
+            type="button"
+            class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
+            :class="skinStore.blogCardStyle === 'editorial-dark' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial-dark'"
+            @click="skinStore.setBlogCardStyle('editorial-dark')"
+          >
+            日系纸媒（深色）
+          </button>
+          <button
+            type="button"
+            class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
+            :class="skinStore.blogCardStyle === 'classic' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :disabled="skinStore.busy || skinStore.blogCardStyle === 'classic'"
+            @click="skinStore.setBlogCardStyle('classic')"
+          >
+            经典暗色
+          </button>
+        </div>
       </div>
-      <div class="inline-flex flex-wrap border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
-        <button
-          type="button"
-          class="px-3 py-1.5 transition disabled:opacity-60"
-          :class="skinStore.blogCardStyle === 'editorial' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial'"
-          @click="skinStore.setBlogCardStyle('editorial')"
-        >
-          日系纸媒（浅色）
-        </button>
-        <button
-          type="button"
-          class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
-          :class="skinStore.blogCardStyle === 'editorial-dark' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial-dark'"
-          @click="skinStore.setBlogCardStyle('editorial-dark')"
-        >
-          日系纸媒（深色）
-        </button>
-        <button
-          type="button"
-          class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
-          :class="skinStore.blogCardStyle === 'classic' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          :disabled="skinStore.busy || skinStore.blogCardStyle === 'classic'"
-          @click="skinStore.setBlogCardStyle('classic')"
-        >
-          经典暗色
-        </button>
-      </div>
+
+      <form
+        class="pt-3 border-t border-[var(--skin-border)] flex flex-wrap items-center justify-between gap-3"
+        @submit.prevent="skinStore.setBlogCardFooter(cardFooterInput)"
+      >
+        <div class="space-y-0.5 min-w-[200px] flex-1">
+          <div class="font-semibold">站点外网地址 / 博客卡片底部水印</div>
+          <p class="text-[11px] text-[var(--skin-muted)]">
+            展示在博客长图底部与博客推送文案中（如 <code>https://zakapush.220206.xyz</code>），留空则不显示。
+          </p>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-auto sm:min-w-[320px]">
+          <input
+            v-model="cardFooterInput"
+            type="text"
+            maxlength="120"
+            placeholder="https://zakapush.220206.xyz"
+            class="flex-1 min-h-[34px] px-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] font-mono focus:outline-none focus:border-[var(--skin-accent)]"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+          <button
+            type="submit"
+            class="px-3.5 py-1.5 text-white font-medium hover:opacity-90 transition shrink-0 disabled:opacity-60"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            :disabled="skinStore.busy"
+          >
+            保存
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Komari-style Theme Card Gallery -->

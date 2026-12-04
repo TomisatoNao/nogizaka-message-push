@@ -677,6 +677,13 @@ async def send_blog_post(post: dict) -> bool:
     title = post.get("title", "")
     title_zh = str(post.get("title_zh") or "").strip()
     display_title = f"{title_zh}（{title}）" if (title_zh and title_zh != str(title or "").strip()) else title
+    footer_url = ""
+    try:
+        from src.webui_modules.theme_handlers import get_blog_card_footer
+        footer_url = get_blog_card_footer()
+    except Exception:
+        footer_url = ""
+    footer_line = f"归档：{footer_url}\n" if footer_url else ""
     date = post.get("date", "")
 
     imgs_raw = post.get("images") or (json.loads(post.get("images_json")) if isinstance(post.get("images_json"), str) else [])
@@ -690,6 +697,7 @@ async def send_blog_post(post: dict) -> bool:
         f"作者：{author}\n"
         f"标题：{display_title}\n"
         f"时间：{date}\n"
+        f"{footer_line}"
         f"{model_line}"
         f"照片：共 {len(media_urls)} 张\n\n"
         f"👉 博客链接：\n{blog_url}"

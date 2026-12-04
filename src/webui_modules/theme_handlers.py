@@ -237,6 +237,16 @@ def get_blog_card_style() -> str:
     return env_val if env_val in _ALLOWED_BLOG_CARD_STYLES else "editorial"
 
 
+def get_blog_card_footer() -> str:
+    """返回博客长图卡片底部自定义水印/网址文案（留空则仅显示默认品牌）。"""
+    state = _read_active_state()
+    if "blog_card_footer" in state:
+        raw = str(state.get("blog_card_footer") or "")
+    else:
+        raw = os.environ.get("BLOG_CARD_FOOTER", "")
+    return " ".join(raw.split())[:120]
+
+
 def _save_active_theme_id(theme_id: str) -> None:
     _write_active_state({"active_theme": theme_id})
 
@@ -247,6 +257,10 @@ def _save_default_frontend(mode: str) -> None:
 
 def _save_blog_card_style(style: str) -> None:
     _write_active_state({"blog_card_style": style})
+
+
+def _save_blog_card_footer(footer: str) -> None:
+    _write_active_state({"blog_card_footer": footer})
 
 
 def _load_custom_themes() -> list[dict[str, Any]]:
@@ -314,6 +328,7 @@ def list_all_themes() -> dict[str, Any]:
         "active_theme": active_id,
         "default_frontend": get_default_frontend(),
         "blog_card_style": get_blog_card_style(),
+        "blog_card_footer": get_blog_card_footer(),
         "active": active_obj,
         "themes": all_items,
     }
@@ -349,17 +364,36 @@ def handle_frontend_mode_set(handler: Any, body: dict[str, Any]) -> None:
 
 
 def handle_blog_card_style_set(handler: Any, body: dict[str, Any]) -> None:
-    """POST /api/themes/card-style — 管理员切换自动推送博客长图卡片风格。"""
-    style = str(body.get("style") or "").strip().lower()
-    if style not in _ALLOWED_BLOG_CARD_STYLES:
+    """POST /api/themes/card-style — 管理员切换博客长图卡片风格与底部自定义水印/网址。"""
+    updated: dict[str, Any] = {}
+    if "style" in body and body.get("style") is not None:
+        style = str(body.get("style") or "").strip().lower()
+        if style not in _ALLOWED_BLOG_CARD_STYLES:
+            handler._send_json(
+                {"ok": False, "errors": ["style 必须为 'editorial'、'editorial-dark' 或 'classic'"]},
+                400,
+            )
+            return
+        _save_blog_card_style(style)
+        updated["blog_card_style"] = style
+    if "footer" in body:
+        footer = " ".join(str(body.get("footer") or "").split())
+        if len(footer) > 120:
+            handler._send_json(
+                {"ok": False, "errors": ["底部水印文案不能超过 120 个字符"]},
+                400,
+            )
+            return
+        _save_blog_card_footer(footer)
+        updated["blog_card_footer"] = footer
+    if not updated:
         handler._send_json(
-            {"ok": False, "errors": ["style 必须为 'editorial'、'editorial-dark' 或 'classic'"]},
+            {"ok": False, "errors": ["请提供 style 或 footer 参数"]},
             400,
         )
         return
-    _save_blog_card_style(style)
     if hasattr(handler, "_audit"):
-        handler._audit("themes.card_style", target=style, details={"blog_card_style": style})
+        handler._audit("themes.card_style", target=",".join(sorted(updated)), details=updated)
     handler._send_json(list_all_themes(), 200)
 
 

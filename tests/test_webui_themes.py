@@ -227,6 +227,16 @@ def test_blog_card_style_default_switch_and_validation(tmp_path: Path, monkeypat
     assert h.responses[-1][0] == 200
     assert theme_handlers.get_blog_card_style() == "editorial"
 
+    # Set & clear custom blog card footer URL
+    theme_handlers.handle_blog_card_style_set(h, {"footer": "https://zakapush.220206.xyz"})
+    assert h.responses[-1][0] == 200
+    assert h.responses[-1][1]["blog_card_footer"] == "https://zakapush.220206.xyz"
+    assert theme_handlers.get_blog_card_footer() == "https://zakapush.220206.xyz"
+
+    theme_handlers.handle_blog_card_style_set(h, {"footer": ""})
+    assert h.responses[-1][0] == 200
+    assert theme_handlers.get_blog_card_footer() == ""
+
 
 def test_spa_theme_upload_resolve_and_index_injection(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")

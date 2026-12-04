@@ -458,6 +458,17 @@ def _render_html_document(
         if archive_icon_b64
         else ""
     )
+    raw_footer_custom = post.get("footer_text")
+    if raw_footer_custom is None:
+        try:
+            from src.webui_modules.theme_handlers import get_blog_card_footer
+            raw_footer_custom = get_blog_card_footer()
+        except Exception:
+            raw_footer_custom = ""
+    footer_custom = html_lib.escape(str(raw_footer_custom or "").strip())
+    footer_custom_html = (
+        f'<div class="footer-custom-url">{footer_custom}</div>' if footer_custom else ""
+    )
 
     page_suffix = f"第 {page_index}/{total_pages} 页 · " if total_pages > 1 else ""
     if page_index == 1:
@@ -725,6 +736,20 @@ def _render_html_document(
     font-weight: 600;
     color: #94a3b8;
   }}
+  .footer-brand-text {{
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }}
+  .footer-custom-url {{
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0.78;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.02em;
+    word-break: break-all;
+  }}
   .footer-brand-icon {{
     width: 26px;
     height: 26px;
@@ -751,7 +776,7 @@ def _render_html_document(
   </div>
 
   <div class="card-footer">
-    <div class="footer-brand">{footer_brand_icon}坂道联合监控系统 · {'博客卡片下载' if export else '自动推送归档'}</div>
+    <div class="footer-brand">{footer_brand_icon}<div class="footer-brand-text"><div>坂道联合监控系统 · {'博客卡片下载' if export else '自动推送归档'}</div>{footer_custom_html}</div></div>
     <div class="footer-right">{page_suffix}写真共 {valid_images_count} 张{' · 官方原图无损呈现' if not export else ''}</div>
   </div>
 </div>

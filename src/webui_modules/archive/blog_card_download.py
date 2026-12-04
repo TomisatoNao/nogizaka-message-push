@@ -303,6 +303,11 @@ def prepare_card(post: dict, mode: str, style: str = "classic") -> tuple[dict, l
         raise CardExportError("博客段落过多，无法安全生成单张图片")
     if sum(block.get("type") == "img" for block in blocks) > len(paths):
         raise CardExportError("博客正文中的图片尚未完整归档")
+    try:
+        from src.webui_modules.theme_handlers import get_blog_card_footer
+        footer_text = get_blog_card_footer()
+    except Exception:
+        footer_text = ""
     safe_post = {
         "group_key": post.get("group_key") or "",
         "author": post.get("author") or "",
@@ -310,6 +315,7 @@ def prepare_card(post: dict, mode: str, style: str = "classic") -> tuple[dict, l
         "title_zh": post.get("title_zh") or "",
         "date": post.get("date") or "",
         "translation_model": post.get("translation_model") or "",
+        "footer_text": footer_text,
         "author_avatar_b64": "",  # 导出只用服务端受控头像查询
         "content_json": json.dumps(blocks, ensure_ascii=False),
     }

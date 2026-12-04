@@ -48,6 +48,7 @@ interface ThemesApiResponse {
   active_theme: string;
   default_frontend?: "legacy" | "v2" | string;
   blog_card_style?: BlogCardStyle | string;
+  blog_card_footer?: string;
   active?: ThemeItem;
   themes: ThemeItem[];
   installed?: { id: string; name: string };
@@ -162,6 +163,7 @@ export const useSkinStore = defineStore("skin", () => {
   const previewThemeId = ref<string | null>(safeSessionGet(STORAGE_KEY_PREVIEW));
   const defaultFrontend = ref<"legacy" | "v2">("v2");
   const blogCardStyle = ref<BlogCardStyle>("editorial");
+  const blogCardFooter = ref<string>("");
   const colorScheme = ref<"light" | "dark">(
     safeGet(STORAGE_KEY_THEME) === "dark" ? "dark" : "light",
   );
@@ -233,6 +235,9 @@ export const useSkinStore = defineStore("skin", () => {
         data.blog_card_style === "classic"
       ) {
         blogCardStyle.value = data.blog_card_style;
+      }
+      if (typeof data.blog_card_footer === "string") {
+        blogCardFooter.value = data.blog_card_footer;
       }
       if (previewThemeId.value && !themes.value.some((t) => t.id === previewThemeId.value)) {
         previewThemeId.value = null;
@@ -396,12 +401,39 @@ export const useSkinStore = defineStore("skin", () => {
         data.blog_card_style === "classic"
       ) {
         blogCardStyle.value = data.blog_card_style;
+      }
+      if (typeof data.blog_card_footer === "string") {
+        blogCardFooter.value = data.blog_card_footer;
       } else {
         defaultFrontend.value = mode;
       }
       message.value = {
         type: "ok",
         text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版（日系纸媒杂志）" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
+      };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function setBlogCardFooter(footer: string): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/card-style", {
+        method: "POST",
+        body: { footer: footer.trim() },
+      });
+      blogCardFooter.value = typeof data.blog_card_footer === "string" ? data.blog_card_footer : footer.trim();
+      message.value = {
+        type: "ok",
+        text: blogCardFooter.value
+          ? `已保存站点外网地址 / 卡片底部水印：${blogCardFooter.value}（长图下载与自动推送即刻生效）`
+          : "已清空站点外网地址 / 卡片底部水印",
       };
       return true;
     } catch (err) {
@@ -426,6 +458,9 @@ export const useSkinStore = defineStore("skin", () => {
         data.blog_card_style === "classic"
       ) {
         blogCardStyle.value = data.blog_card_style;
+      }
+      if (typeof data.blog_card_footer === "string") {
+        blogCardFooter.value = data.blog_card_footer;
       } else {
         blogCardStyle.value = style;
       }
@@ -463,6 +498,7 @@ export const useSkinStore = defineStore("skin", () => {
     isPreviewing,
     defaultFrontend,
     blogCardStyle,
+    blogCardFooter,
     activeThemeItem,
     colorScheme,
     activeSkinId,
@@ -478,6 +514,7 @@ export const useSkinStore = defineStore("skin", () => {
     saveThemeSettings,
     setDefaultFrontend,
     setBlogCardStyle,
+    setBlogCardFooter,
     uploadThemeZip,
     deleteTheme,
     toggleColorScheme,
