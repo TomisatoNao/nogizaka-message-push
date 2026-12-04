@@ -128,28 +128,52 @@ def handle_gallery(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
 
     # 1. 仅查博客图片
     if source == "blog":
-        data = _get_blog_gallery(member=member, page=page, per_page=per_page, year=year, month=month, order=order)
+        data = _attach_gallery_thumb_urls(
+            _get_blog_gallery(member=member, page=page, per_page=per_page, year=year, month=month, order=order)
+        )
         _send_json_resp(handler, data)
         return True
 
     # 2. 仅查 Message 图片
     if source == "message":
-        res = _archive.get_gallery_photos(
-            member_dir=member,
-            source=source,
-            page=page,
-            per_page=per_page,
-            year=year,
-            month=month,
-            order=order,
+        res = _attach_gallery_thumb_urls(
+            _archive.get_gallery_photos(
+                member_dir=member,
+                source=source,
+                page=page,
+                per_page=per_page,
+                year=year,
+                month=month,
+                order=order,
+            )
         )
         _send_json_resp(handler, res)
         return True
 
     # 3. all 模式：使用统一聚合全局分页，彻底杜绝跨页漏图与乱序
-    data = _get_combined_gallery(member=member, page=page, per_page=per_page, year=year, month=month, order=order)
+    data = _attach_gallery_thumb_urls(
+        _get_combined_gallery(member=member, page=page, per_page=per_page, year=year, month=month, order=order)
+    )
     _send_json_resp(handler, data)
     return True
+
+
+def _attach_gallery_thumb_urls(payload: dict) -> dict:
+    """为相册列表中的本地媒体补充轻量 WebP 缩略图地址（thumb_url），保留原图 url 供灯箱查看。"""
+    photos = payload.get("photos")
+    if isinstance(photos, list):
+        for item in photos:
+            if not isinstance(item, dict) or item.get("thumb_url"):
+                continue
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            if url.startswith("/api/archive/"):
+                sep = "&" if "?" in url else "?"
+                item["thumb_url"] = url if "thumb=" in url else f"{url}{sep}thumb=1"
+            else:
+                item["thumb_url"] = url
+    return payload
 
 
 _gallery_total_cache: dict[tuple, tuple[float, int]] = {}
