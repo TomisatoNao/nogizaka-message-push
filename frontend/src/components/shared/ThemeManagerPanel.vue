@@ -62,6 +62,18 @@ function closeSettingsModal() {
   editingTheme.value = null;
 }
 
+function openThemePreview(theme: ThemeItem) {
+  if (theme.type === "spa") {
+    window.open(`/v2/archive?preview_theme=${encodeURIComponent(theme.id)}`, "_blank", "noopener");
+    return;
+  }
+  if (skinStore.previewThemeId === theme.id) {
+    void skinStore.exitPreview();
+  } else {
+    void skinStore.startPreview(theme.id);
+  }
+}
+
 async function submitSettings() {
   if (!editingTheme.value) return;
   const ok = await skinStore.saveThemeSettings(editingTheme.value.id, { ...formValues }, false);
@@ -236,9 +248,10 @@ async function resetSettings() {
           </span>
           <span
             v-if="!t.builtin"
-            class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono bg-black/55 text-white"
+            class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono text-white"
+            :class="t.type === 'spa' ? 'bg-indigo-600/85' : 'bg-black/55'"
           >
-            自定义主题
+            {{ t.type === "spa" ? "SPA 独立主题" : "CSS 换肤主题" }}
           </span>
         </div>
 
@@ -269,15 +282,15 @@ async function resetSettings() {
               </button>
 
               <button
-                v-if="t.id !== skinStore.activeThemeId || skinStore.previewThemeId === t.id"
+                v-if="t.type === 'spa' || t.id !== skinStore.activeThemeId || skinStore.previewThemeId === t.id"
                 type="button"
                 class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
                 style="border-radius: var(--skin-radius-sm);"
-                @click="skinStore.previewThemeId === t.id ? skinStore.exitPreview() : skinStore.startPreview(t.id)"
+                @click="openThemePreview(t)"
               >
-                <EyeOff v-if="skinStore.previewThemeId === t.id" class="w-3.5 h-3.5" />
+                <EyeOff v-if="t.type !== 'spa' && skinStore.previewThemeId === t.id" class="w-3.5 h-3.5" />
                 <Eye v-else class="w-3.5 h-3.5" />
-                <span>{{ skinStore.previewThemeId === t.id ? "退出预览" : "预览" }}</span>
+                <span>{{ t.type === "spa" ? "新窗预览" : skinStore.previewThemeId === t.id ? "退出预览" : "预览" }}</span>
               </button>
             </div>
 
@@ -453,7 +466,7 @@ async function resetSettings() {
           </div>
 
           <p class="text-[var(--skin-muted)] leading-relaxed">
-            将 <code>sakamichi-theme.json</code>、<code>tokens.css</code> 及可选的封面图、字体（<code>.woff2</code>）、纹理图片（<code>.png/.webp/.svg</code>）打包为 <code>.zip</code>（≤ 10MB）上传即可热安装。静态资产自动托管在 <code>/v2/themes/&lt;id&gt;/...</code>。
+            支持两种模式打包为 <code>.zip</code>（≤ 10MB）热上传：<strong>CSS 换肤（<code>"type": "tokens"</code>）</strong> 零构建改配色/材质/字体；<strong>SPA 独立前端（<code>"type": "spa"</code>）</strong> 自带 <code>index.html</code> 完整接管访客归档站 <code>/v2/archive</code>（管理后台 <code>/v2/admin</code> 始终保留官方版防锁死），服务端自动注入 <code>&lt;base&gt;</code> 与 <code>window.__SAKAMICHI_THEME__</code>。
           </p>
 
           <div class="space-y-1.5">

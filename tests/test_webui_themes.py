@@ -226,3 +226,72 @@ def test_blog_card_style_default_switch_and_validation(tmp_path: Path, monkeypat
     theme_handlers.handle_blog_card_style_set(h, {"style": "editorial"})
     assert h.responses[-1][0] == 200
     assert theme_handlers.get_blog_card_style() == "editorial"
+
+
+def test_spa_theme_upload_resolve_and_index_injection(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+    h = _FakeHandler()
+
+    # Reject SPA zip missing index.html
+    missing_entry = _make_zip_b64({
+        "sakamichi-theme.json": json.dumps({
+            "id": "broken-spa",
+            "name": "Broken SPA",
+            "type": "spa",
+            "entry": "index.html",
+        }),
+    })
+    theme_handlers.handle_theme_upload(h, {"zip_base64": missing_entry})
+    assert h.responses[-1][0] == 400
+    assert "缺少入口文件" in h.responses[-1][1]["errors"][0]
+
+    # Upload valid SPA zip
+    valid_spa = _make_zip_b64({
+        "sakamichi-theme.json": json.dumps({
+            "id": "time-spa",
+            "name": "时光归档 SPA",
+            "type": "spa",
+            "entry": "index.html",
+            "settings": [
+                {"key": "accent", "label": "强调色", "type": "color", "default": "#5f4389"},
+            ],
+        }),
+        "index.html": "<!doctype html><html><head><title>Time</title></head><body><div id='app'></div></body></html>",
+    })
+    theme_handlers.handle_theme_upload(h, {"zip_base64": valid_spa})
+    status, data = h.responses[-1]
+    assert status == 200
+    assert data["installed"]["type"] == "spa"
+
+    # Preview resolves SPA entry even before activation
+    assert theme_handlers.resolve_spa_theme_entry() is None
+    preview_res = theme_handlers.resolve_spa_theme_entry(preview_theme_id="time-spa")
+    assert preview_res is not None
+    tid, entry_path = preview_res
+    assert tid == "time-spa" and entry_path.name == "index.html"
+
+    # Activate SPA theme and verify serve_spa_theme_index injects <base> & window.__SAKAMICHI_THEME__
+    theme_handlers.handle_theme_activate(h, {"theme_id": "time-spa"})
+    active_res = theme_handlers.resolve_spa_theme_entry()
+    assert active_res is not None
+
+    class _StreamHandler:
+        command = "GET"
+        def __init__(self):
+            self.status = 0
+            self.headers = {}
+            self.wfile = io.BytesIO()
+        def send_response(self, code):
+            self.status = code
+        def send_header(self, k, v):
+            self.headers[k] = v
+        def end_headers(self):
+            pass
+
+    sh = _StreamHandler()
+    theme_handlers.serve_spa_theme_index(sh, tid, entry_path, preview=True)
+    assert sh.status == 200
+    html_out = sh.wfile.getvalue().decode("utf-8")
+    assert '<base href="/v2/themes/time-spa/">' in html_out
+    assert "window.__SAKAMICHI_THEME__=" in html_out
+    assert '"accent": "#5f4389"' in html_out

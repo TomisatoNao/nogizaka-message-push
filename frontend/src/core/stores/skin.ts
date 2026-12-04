@@ -35,6 +35,8 @@ export interface ThemeItem {
   preview_gradient?: string;
   preview_url?: string;
   tokens_url?: string;
+  entry_file?: string;
+  entry_url?: string;
   settings_schema?: ThemeSettingField[];
   settings_values?: Record<string, string>;
 }
@@ -197,14 +199,20 @@ export const useSkinStore = defineStore("skin", () => {
     document.documentElement.setAttribute("data-skin", plugin.id);
     document.documentElement.setAttribute("data-theme", effectiveTheme);
     const current = activeThemeItem.value;
-    if (current && !current.builtin) {
+    if (current && !current.builtin && current.type !== "spa") {
       document.documentElement.setAttribute("data-custom-theme", current.id);
       syncCustomThemeStylesheet(current.tokens_url);
-    } else {
+      syncThemeSettingsStyle(current);
+    } else if (current && current.builtin) {
       document.documentElement.removeAttribute("data-custom-theme");
       syncCustomThemeStylesheet(undefined);
+      syncThemeSettingsStyle(current);
+    } else {
+      // SPA 独立主题仅接管访客归档站，管理后台保持官方安全样式
+      document.documentElement.removeAttribute("data-custom-theme");
+      syncCustomThemeStylesheet(undefined);
+      syncThemeSettingsStyle(null);
     }
-    syncThemeSettingsStyle(current);
   }
 
   async function loadServerThemes(): Promise<void> {
@@ -301,7 +309,14 @@ export const useSkinStore = defineStore("skin", () => {
         safeSessionSet(STORAGE_KEY_PREVIEW, null);
       }
       await applyDomSkin();
-      message.value = { type: "ok", text: `已切换全站主题为「${activeThemeItem.value?.name ?? themeId}」` };
+      const activated = activeThemeItem.value;
+      message.value = {
+        type: "ok",
+        text:
+          activated?.type === "spa"
+            ? `已启用 SPA 独立主题「${activated.name}」，点击「归档站」即可访问全新前端（管理后台保留官方界面以确保安全）`
+            : `已切换全站主题为「${activated?.name ?? themeId}」`,
+      };
       return true;
     } catch (err) {
       message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };

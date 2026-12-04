@@ -134,7 +134,9 @@ from src.webui_modules.theme_handlers import (
     handle_theme_starter_zip as _handle_theme_starter_zip,
     handle_theme_upload as _handle_theme_upload,
     handle_themes_get as _handle_themes_get,
+    resolve_spa_theme_entry as _resolve_spa_theme_entry,
     serve_custom_theme_asset as _serve_custom_theme_asset,
+    serve_spa_theme_index as _serve_spa_theme_index,
 )
 
 __all__ = [
@@ -553,6 +555,22 @@ class _Handler(BaseHTTPRequestHandler):
             sub = path[len("/v2"):].lstrip("/")
             if not sub.startswith("assets/") and sub not in ("login", "404"):
                 if not self._guard(need_admin=False, is_page=True):
+                    return
+            # 仅访客归档站路径（"", "archive", "archive/*"）允许由 type="spa" 自定义主题接管；
+            # /v2/admin*、/v2/login*、/v2/404、/v2/assets/* 永远走官方前端，防止第三方主题锁死管理后台。
+            is_archive_page = sub in ("", "archive") or sub.startswith("archive/")
+            if is_archive_page:
+                raw_qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+                qs_map = parse_qs(raw_qs)
+                preview_tid = (qs_map.get("preview_theme") or [""])[0].strip() or None
+                if preview_tid and getattr(cfg, "AUTH_ENABLED", False):
+                    cur_u = self._current_user()
+                    if not cur_u or cur_u.get("role") != "admin":
+                        preview_tid = None
+                spa_match = _resolve_spa_theme_entry(preview_theme_id=preview_tid)
+                if spa_match is not None:
+                    spa_tid, spa_entry = spa_match
+                    _serve_spa_theme_index(self, spa_tid, spa_entry, preview=bool(preview_tid))
                     return
             send_v2_asset(self, sub)
             return

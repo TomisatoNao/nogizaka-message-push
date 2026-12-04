@@ -19,7 +19,12 @@ let lastScrollY = 0;
 
 const isAdminRoute = computed(() => route.path.startsWith("/admin"));
 
-function onArchiveNavClick() {
+function onArchiveNavClick(e?: Event) {
+  if (skinStore.activeThemeItem?.type === "spa") {
+    e?.preventDefault();
+    window.location.assign("/v2/archive");
+    return;
+  }
   archiveStore.section = "home";
   void archiveStore.loadHome();
 }

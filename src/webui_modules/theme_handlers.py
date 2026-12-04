@@ -268,19 +268,26 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             continue
         preview = str(meta.get("preview") or "").lstrip("/")
         tokens_css = str(meta.get("tokens_css") or "tokens.css").lstrip("/")
+        theme_type = str(meta.get("type") or "tokens").strip().lower()
+        if theme_type not in {"tokens", "spa"}:
+            theme_type = "tokens"
+        entry_rel = str(meta.get("entry") or "index.html").lstrip("/")
         raw_base = str(meta.get("base_skin") or "editorial").strip()
         base_skin = raw_base if raw_base in _BUILTIN_IDS else "editorial"
+        has_entry = theme_type == "spa" and bool(entry_rel) and (entry / entry_rel).is_file()
         items.append({
             "id": tid,
             "name": str(meta.get("name") or tid),
             "author": str(meta.get("author") or "Community"),
             "version": str(meta.get("version") or "v1.0.0"),
             "description": str(meta.get("description") or ""),
-            "type": str(meta.get("type") or "tokens"),
+            "type": theme_type,
             "base_skin": base_skin,
             "builtin": False,
             "preview_url": f"/v2/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
             "tokens_url": f"/v2/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",
+            "entry_file": entry_rel if has_entry else "",
+            "entry_url": f"/v2/themes/{tid}/{entry_rel}" if has_entry else "",
             "settings_schema": _sanitize_settings_schema(meta.get("settings")),
         })
     return items
@@ -419,6 +426,15 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
         base_skin = str(manifest.get("base_skin") or "editorial").strip()
         if base_skin not in _BUILTIN_IDS:
             raise ValueError(f"base_skin 必须为 {sorted(_BUILTIN_IDS)} 之一")
+        theme_type = str(manifest.get("type") or "tokens").strip().lower()
+        if theme_type not in {"tokens", "spa"}:
+            raise ValueError("type 必须为 'tokens' 或 'spa'")
+        if theme_type == "spa":
+            entry_rel = str(manifest.get("entry") or "index.html").lstrip("/")
+            if not entry_rel.lower().endswith(".html"):
+                raise ValueError("SPA 主题的 entry 必须是 .html 文件（例如 index.html）")
+            if not any(e[1].as_posix() == entry_rel for e in normalized_entries):
+                raise ValueError(f"SPA 主题缺少入口文件: {entry_rel}")
 
         THEMES_DIR.mkdir(parents=True, exist_ok=True)
         target_dir = (THEMES_DIR / theme_id).resolve()
@@ -446,6 +462,7 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
             "name": theme_name,
             "author": str(manifest.get("author") or "Community"),
             "version": str(manifest.get("version") or "v1.0.0"),
+            "type": theme_type,
             "base_skin": base_skin,
         }
 
@@ -771,6 +788,82 @@ def serve_custom_theme_asset(handler: Any, sub_path: str) -> None:
     handler.send_header("Content-Length", str(len(body)))
     handler.send_header("Cache-Control", "no-cache")
     handler.send_header("ETag", etag)
+    handler.end_headers()
+    if getattr(handler, "command", "") != "HEAD":
+        handler.wfile.write(body)
+
+
+def resolve_spa_theme_entry(preview_theme_id: str | None = None) -> tuple[str, Path] | None:
+    """解析当前归档站应使用的 SPA 主题入口 HTML；非 SPA 主题返回 None。"""
+    target_id = (preview_theme_id or "").strip() or get_active_theme_id()
+    if not target_id or target_id in _BUILTIN_IDS or not _THEME_ID_RE.match(target_id):
+        return None
+    custom_map = {t["id"]: t for t in _load_custom_themes()}
+    item = custom_map.get(target_id)
+    if not item or item.get("type") != "spa":
+        return None
+    entry_file = str(item.get("entry_file") or "").strip().lstrip("/")
+    if not entry_file:
+        return None
+    theme_root = (THEMES_DIR / target_id).resolve()
+    candidate = (theme_root / entry_file).resolve()
+    try:
+        candidate.relative_to(theme_root)
+    except ValueError:
+        return None
+    if not candidate.is_file():
+        return None
+    return target_id, candidate
+
+
+def serve_spa_theme_index(
+    handler: Any,
+    theme_id: str,
+    entry_path: Path,
+    *,
+    preview: bool = False,
+) -> None:
+    """输出 SPA 独立主题入口 HTML，自动注入 <base> 与后台主题配置 window.__SAKAMICHI_THEME__。"""
+    html_text = entry_path.read_text(encoding="utf-8", errors="replace")
+    all_themes = list_all_themes()["themes"]
+    item = next((t for t in all_themes if t["id"] == theme_id), None)
+    merged_settings: dict[str, str] = {}
+    if item:
+        for field in item.get("settings_schema") or []:
+            k = field.get("key")
+            if k and field.get("default") is not None:
+                merged_settings[k] = str(field["default"])
+        for k, v in (item.get("settings_values") or {}).items():
+            if v is not None and str(v).strip():
+                merged_settings[k] = str(v)
+
+    boot_payload = {
+        "id": theme_id,
+        "name": item.get("name", theme_id) if item else theme_id,
+        "version": item.get("version", "v1.0.0") if item else "v1.0.0",
+        "preview": bool(preview),
+        "baseUrl": f"/v2/themes/{theme_id}/",
+        "settings": merged_settings,
+    }
+    safe_json = json.dumps(boot_payload, ensure_ascii=False).replace("</", "<\\/")
+    inject_parts: list[str] = []
+    if not re.search(r"<base\b", html_text, re.IGNORECASE):
+        inject_parts.append(f'<base href="/v2/themes/{theme_id}/">')
+    inject_parts.append(f"<script>window.__SAKAMICHI_THEME__={safe_json};</script>")
+    inject_block = "\n  ".join(inject_parts)
+
+    head_match = re.search(r"<head\b[^>]*>", html_text, re.IGNORECASE)
+    if head_match:
+        pos = head_match.end()
+        html_text = html_text[:pos] + "\n  " + inject_block + html_text[pos:]
+    else:
+        html_text = inject_block + "\n" + html_text
+
+    body = html_text.encode("utf-8")
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-cache")
     handler.end_headers()
     if getattr(handler, "command", "") != "HEAD":
         handler.wfile.write(body)
