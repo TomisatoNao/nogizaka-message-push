@@ -1,4 +1,4 @@
-import{c as e}from"./createLucideIcon-CZoxPEuc.js";/**
+import{c as e}from"./createLucideIcon-B2odb-Q8.js";/**
  * @license lucide-vue-next v0.469.0 - ISC
  *
  * This source code is licensed under the ISC license.

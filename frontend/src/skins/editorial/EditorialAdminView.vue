@@ -190,7 +190,8 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-text)] text-[var(--skin-bg)] tracking-wider"
+        class="sk-btn-primary shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-accent)] text-white font-medium hover:opacity-90 transition tracking-wider"
+        style="border-radius: var(--skin-radius-sm);"
         @click="refreshAll"
       >
         刷新状态
@@ -198,7 +199,10 @@ onMounted(() => {
     </div>
 
     <!-- Top 6 KPI Strip -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-y border-[var(--skin-border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--skin-border)]">
+    <div
+      class="sk-card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-y border-[var(--skin-border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--skin-border)]"
+      style="border-radius: var(--skin-radius);"
+    >
       <div class="py-4 px-3.5">
         <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">容器状态</div>
         <div class="text-lg font-semibold mt-1.5" style="font-family: var(--skin-serif);">
@@ -233,7 +237,10 @@ onMounted(() => {
 
     <!-- Token Remaining Table + Health & Route Diagnostics Summary -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <section class="lg:col-span-7 border border-[var(--skin-border)] bg-[var(--skin-surface)] p-4 space-y-3">
+      <section
+        class="sk-card lg:col-span-7 border border-[var(--skin-border)] bg-[var(--skin-surface)] p-4 space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold">账号凭证与 Token 剩余时间（{{ tokenRows.length }}）</h3>
           <button type="button" class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline" @click="router.replace({ query: { tab: 'accounts' } })">
@@ -266,24 +273,28 @@ onMounted(() => {
         <div v-else class="py-4 text-[var(--skin-muted)]">暂无已配置的抓取账号</div>
       </section>
 
-      <section class="lg:col-span-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] p-4 space-y-3">
+      <section
+        class="sk-card lg:col-span-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] p-4 space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
         <h3 class="text-sm font-semibold">运维健康与诊断摘要</h3>
         <div class="grid grid-cols-2 gap-2.5">
-          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
+          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
             <div class="text-[11px] text-[var(--skin-muted)]">Instagram 监控</div>
             <div class="font-medium mt-1" :class="igMonitorStatus.cls">{{ igMonitorStatus.text }}</div>
           </div>
-          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
+          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
             <div class="text-[11px] text-[var(--skin-muted)]">X / Twitter 监控</div>
             <div class="font-medium mt-1" :class="xMonitorStatus.cls">{{ xMonitorStatus.text }}</div>
           </div>
-          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]">
+          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
             <div class="text-[11px] text-[var(--skin-muted)]">暂停补偿路由</div>
             <div class="font-mono font-medium mt-1">{{ store.statusSnapshot?.delivery_backlog?.suspended_routes ?? 0 }} 条</div>
           </div>
           <button
             type="button"
             class="text-left p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] transition"
+            style="border-radius: var(--skin-radius-sm);"
             @click="router.replace({ query: { tab: 'tasks' } })"
           >
             <div class="text-[11px] text-[var(--skin-muted)]">成员推送配置检查</div>

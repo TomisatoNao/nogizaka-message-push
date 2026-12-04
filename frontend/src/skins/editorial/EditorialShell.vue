@@ -5,11 +5,13 @@ import { ArrowUp } from "lucide-vue-next";
 import SkinSwitcher from "@/components/shared/SkinSwitcher.vue";
 import { useArchiveStore } from "@/core/stores/archive";
 import { useAuthStore } from "@/core/stores/auth";
+import { useSkinStore } from "@/core/stores/skin";
 import { apiRequest } from "@/core/api/client";
 
 const route = useRoute();
 const archiveStore = useArchiveStore();
 const authStore = useAuthStore();
+const skinStore = useSkinStore();
 const appVersion = ref<string>("");
 const showBackTop = ref(false);
 const headerHiddenMobile = ref(false);
@@ -101,7 +103,7 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center gap-3 font-mono">
         <span>Sakamichi Archive V2</span>
         <span v-if="appVersion">· {{ appVersion }}</span>
-        <span>· 日系纸媒杂志主题</span>
+        <span>· {{ skinStore.activeThemeItem?.name || "日系纸媒杂志" }}</span>
       </div>
       <div class="flex flex-wrap items-center gap-4">
         <RouterLink to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
