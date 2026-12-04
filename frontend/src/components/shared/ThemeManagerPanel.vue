@@ -160,6 +160,48 @@ async function resetSettings() {
       </div>
     </div>
 
+    <!-- Auto-Push Blog Card Style Switcher -->
+    <div
+      class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-4 text-xs"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="space-y-1">
+        <div class="text-sm font-semibold">自动推送博客长图卡片风格</div>
+        <p class="text-[11px] text-[var(--skin-muted)]">
+          控制新博客自动推送到各聊天通道时生成的长图卡片视觉风格，切换后即刻生效无需重启容器。
+        </p>
+      </div>
+      <div class="inline-flex flex-wrap border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
+        <button
+          type="button"
+          class="px-3 py-1.5 transition disabled:opacity-60"
+          :class="skinStore.blogCardStyle === 'editorial' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial'"
+          @click="skinStore.setBlogCardStyle('editorial')"
+        >
+          日系纸媒（浅色）
+        </button>
+        <button
+          type="button"
+          class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
+          :class="skinStore.blogCardStyle === 'editorial-dark' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial-dark'"
+          @click="skinStore.setBlogCardStyle('editorial-dark')"
+        >
+          日系纸媒（深色）
+        </button>
+        <button
+          type="button"
+          class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
+          :class="skinStore.blogCardStyle === 'classic' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          :disabled="skinStore.busy || skinStore.blogCardStyle === 'classic'"
+          @click="skinStore.setBlogCardStyle('classic')"
+        >
+          经典暗色
+        </button>
+      </div>
+    </div>
+
     <!-- Komari-style Theme Card Gallery -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
       <article

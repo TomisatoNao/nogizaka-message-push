@@ -909,7 +909,7 @@ def _save_png_as_bounded_jpg(tmp_png: Path, final_jpg: Path) -> bool:
                 img.close()
 
 
-async def render_blog_cards(post: dict) -> list[Path]:
+async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[Path]:
     """将一篇博客渲染为一张或多张安全尺寸的长图 JPG 卡片（超长博客自动分页切图），失败返回空列表。"""
     global _WARNED_PLAYWRIGHT_MISSING
     if not is_playwright_available():
@@ -984,12 +984,22 @@ async def render_blog_cards(post: dict) -> list[Path]:
     safe_title = re.sub(r'[\\/:*?"<>|#%&]', '', post.get("title", "title"))[:30].strip()
     safe_ts = re.sub(r'[\\/:*?"<>|\\s-]', '', post.get("date", ""))[:12]
 
-    base_name = f"{group_key}_{safe_author}_{safe_title}_{safe_ts}"
+    resolved_style = (style or "").strip().lower()
+    if resolved_style not in {"editorial", "editorial-dark", "classic"}:
+        try:
+            from src.webui_modules.theme_handlers import get_blog_card_style
+            resolved_style = get_blog_card_style()
+        except Exception:
+            resolved_style = "editorial"
+
+    base_name = f"{group_key}_{safe_author}_{safe_title}_{safe_ts}_{resolved_style}"
     try:
         if _generate_html is not _DEFAULT_GENERATE_HTML:
             html_pages = [_generate_html(post, image_b64_list)]
         else:
-            html_pages = _generate_html_pages(post, image_b64_list, paginate=True)
+            html_pages = _generate_html_pages(
+                post, image_b64_list, paginate=True, style=resolved_style,
+            )
     except Exception as e:
         log_all(f"⚠️ 博客卡片 HTML 预处理异常，自动降级为标准图文: {e}", is_error=True)
         return []

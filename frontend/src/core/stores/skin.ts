@@ -39,10 +39,13 @@ export interface ThemeItem {
   settings_values?: Record<string, string>;
 }
 
+export type BlogCardStyle = "editorial" | "editorial-dark" | "classic";
+
 interface ThemesApiResponse {
   ok: boolean;
   active_theme: string;
   default_frontend?: "legacy" | "v2" | string;
+  blog_card_style?: BlogCardStyle | string;
   active?: ThemeItem;
   themes: ThemeItem[];
   installed?: { id: string; name: string };
@@ -156,6 +159,7 @@ export const useSkinStore = defineStore("skin", () => {
   const activeThemeId = ref<string>("editorial");
   const previewThemeId = ref<string | null>(safeSessionGet(STORAGE_KEY_PREVIEW));
   const defaultFrontend = ref<"legacy" | "v2">("v2");
+  const blogCardStyle = ref<BlogCardStyle>("editorial");
   const colorScheme = ref<"light" | "dark">(
     safeGet(STORAGE_KEY_THEME) === "dark" ? "dark" : "light",
   );
@@ -214,6 +218,13 @@ export const useSkinStore = defineStore("skin", () => {
       }
       if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
         defaultFrontend.value = data.default_frontend;
+      }
+      if (
+        data.blog_card_style === "editorial" ||
+        data.blog_card_style === "editorial-dark" ||
+        data.blog_card_style === "classic"
+      ) {
+        blogCardStyle.value = data.blog_card_style;
       }
       if (previewThemeId.value && !themes.value.some((t) => t.id === previewThemeId.value)) {
         previewThemeId.value = null;
@@ -363,12 +374,54 @@ export const useSkinStore = defineStore("skin", () => {
       });
       if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
         defaultFrontend.value = data.default_frontend;
+      }
+      if (
+        data.blog_card_style === "editorial" ||
+        data.blog_card_style === "editorial-dark" ||
+        data.blog_card_style === "classic"
+      ) {
+        blogCardStyle.value = data.blog_card_style;
       } else {
         defaultFrontend.value = mode;
       }
       message.value = {
         type: "ok",
         text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版（日系纸媒杂志）" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
+      };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function setBlogCardStyle(style: BlogCardStyle): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/card-style", {
+        method: "POST",
+        body: { style },
+      });
+      if (
+        data.blog_card_style === "editorial" ||
+        data.blog_card_style === "editorial-dark" ||
+        data.blog_card_style === "classic"
+      ) {
+        blogCardStyle.value = data.blog_card_style;
+      } else {
+        blogCardStyle.value = style;
+      }
+      const labelMap: Record<BlogCardStyle, string> = {
+        editorial: "日系纸媒（浅色）",
+        "editorial-dark": "日系纸媒（深色）",
+        classic: "经典暗色卡片",
+      };
+      message.value = {
+        type: "ok",
+        text: `已将自动推送博客长图风格切换为「${labelMap[blogCardStyle.value]}」，下次推送即刻生效`,
       };
       return true;
     } catch (err) {
@@ -394,6 +447,7 @@ export const useSkinStore = defineStore("skin", () => {
     effectiveThemeId,
     isPreviewing,
     defaultFrontend,
+    blogCardStyle,
     activeThemeItem,
     colorScheme,
     activeSkinId,
@@ -408,6 +462,7 @@ export const useSkinStore = defineStore("skin", () => {
     exitPreview,
     saveThemeSettings,
     setDefaultFrontend,
+    setBlogCardStyle,
     uploadThemeZip,
     deleteTheme,
     toggleColorScheme,

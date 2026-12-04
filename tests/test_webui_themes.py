@@ -200,3 +200,29 @@ def test_theme_settings_save_validate_and_reset(tmp_path: Path, monkeypatch):
     assert status == 200
     ed = next(t for t in data["themes"] if t["id"] == "editorial")
     assert ed["settings_values"] == {}
+
+
+def test_blog_card_style_default_switch_and_validation(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+    monkeypatch.delenv("BLOG_CARD_STYLE", raising=False)
+    h = _FakeHandler()
+
+    # Default is light editorial
+    assert theme_handlers.get_blog_card_style() == "editorial"
+    assert theme_handlers.list_all_themes()["blog_card_style"] == "editorial"
+
+    # Switch to editorial-dark
+    theme_handlers.handle_blog_card_style_set(h, {"style": "editorial-dark"})
+    status, data = h.responses[-1]
+    assert status == 200
+    assert data["blog_card_style"] == "editorial-dark"
+    assert theme_handlers.get_blog_card_style() == "editorial-dark"
+
+    # Reject unknown style
+    theme_handlers.handle_blog_card_style_set(h, {"style": "neon"})
+    assert h.responses[-1][0] == 400
+
+    # Switch back to editorial
+    theme_handlers.handle_blog_card_style_set(h, {"style": "editorial"})
+    assert h.responses[-1][0] == 200
+    assert theme_handlers.get_blog_card_style() == "editorial"

@@ -126,6 +126,7 @@ from src.webui_modules.router import RouteTable
 from src.webui_modules.secrets_handlers import handle_secrets_write as _handle_secrets_write
 from src.webui_modules.theme_handlers import (
     get_default_frontend as _get_default_frontend,
+    handle_blog_card_style_set as _handle_blog_card_style_set,
     handle_frontend_mode_set as _handle_frontend_mode_set,
     handle_theme_activate as _handle_theme_activate,
     handle_theme_delete as _handle_theme_delete,
@@ -996,6 +997,15 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             _handle_theme_settings_set(self, body)
+            return
+
+        if path == "/api/themes/card-style":
+            if not self._guard(need_admin=True):
+                return
+            body = self._read_body_json()
+            if body is None:
+                return
+            _handle_blog_card_style_set(self, body)
             return
 
         if path in ("/api/storage/clean", "/api/system/storage/clean"):

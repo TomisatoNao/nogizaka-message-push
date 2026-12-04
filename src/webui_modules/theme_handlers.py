@@ -32,6 +32,7 @@ _COLOR_VALUE_RE = re.compile(
 )
 _UNSAFE_CSS_RE = re.compile(r"[;{}<>]|expression\s*\(|javascript:|@import", re.IGNORECASE)
 _ALLOWED_SETTING_TYPES = {"color", "text", "number", "select"}
+_ALLOWED_BLOG_CARD_STYLES = {"editorial", "editorial-dark", "classic"}
 _MAX_ZIP_BYTES = 10 * 1024 * 1024       # 10 MB 压缩包上限
 _MAX_UNZIP_BYTES = 25 * 1024 * 1024     # 25 MB 解压总大小上限
 _MAX_ZIP_FILES = 500
@@ -227,12 +228,25 @@ def get_default_frontend() -> str:
     return "legacy" if env_val in {"legacy", "v1"} else "v2"
 
 
+def get_blog_card_style() -> str:
+    """返回自动推送博客长图卡片风格（'editorial' / 'editorial-dark' / 'classic'），默认日系纸媒浅色 'editorial'。"""
+    saved = str(_read_active_state().get("blog_card_style") or "").strip().lower()
+    if saved in _ALLOWED_BLOG_CARD_STYLES:
+        return saved
+    env_val = os.environ.get("BLOG_CARD_STYLE", "editorial").strip().lower()
+    return env_val if env_val in _ALLOWED_BLOG_CARD_STYLES else "editorial"
+
+
 def _save_active_theme_id(theme_id: str) -> None:
     _write_active_state({"active_theme": theme_id})
 
 
 def _save_default_frontend(mode: str) -> None:
     _write_active_state({"default_frontend": mode})
+
+
+def _save_blog_card_style(style: str) -> None:
+    _write_active_state({"blog_card_style": style})
 
 
 def _load_custom_themes() -> list[dict[str, Any]]:
@@ -292,6 +306,7 @@ def list_all_themes() -> dict[str, Any]:
         "ok": True,
         "active_theme": active_id,
         "default_frontend": get_default_frontend(),
+        "blog_card_style": get_blog_card_style(),
         "active": active_obj,
         "themes": all_items,
     }
@@ -323,6 +338,21 @@ def handle_frontend_mode_set(handler: Any, body: dict[str, Any]) -> None:
     _save_default_frontend(mode)
     if hasattr(handler, "_audit"):
         handler._audit("themes.frontend", target=mode, details={"default_frontend": mode})
+    handler._send_json(list_all_themes(), 200)
+
+
+def handle_blog_card_style_set(handler: Any, body: dict[str, Any]) -> None:
+    """POST /api/themes/card-style — 管理员切换自动推送博客长图卡片风格。"""
+    style = str(body.get("style") or "").strip().lower()
+    if style not in _ALLOWED_BLOG_CARD_STYLES:
+        handler._send_json(
+            {"ok": False, "errors": ["style 必须为 'editorial'、'editorial-dark' 或 'classic'"]},
+            400,
+        )
+        return
+    _save_blog_card_style(style)
+    if hasattr(handler, "_audit"):
+        handler._audit("themes.card_style", target=style, details={"blog_card_style": style})
     handler._send_json(list_all_themes(), 200)
 
 
