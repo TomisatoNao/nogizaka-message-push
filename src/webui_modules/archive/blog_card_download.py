@@ -349,7 +349,7 @@ async def _render(
                 "imgs => Promise.all(imgs.map(img => img.decode().catch(() => null)))"
             )
             dimensions = await page.locator("#cardContainer").evaluate(
-                "el => ({width: Math.ceil(el.scrollWidth), height: Math.ceil(el.scrollHeight)})"
+                "el => { const r = el.getBoundingClientRect(); return { width: Math.ceil(r.width), height: Math.ceil(Math.max(r.height, el.scrollHeight)) }; }"
             )
             width, height = int(dimensions["width"]), int(dimensions["height"])
             if width < 1 or height < 1 or height > MAX_CARD_HEIGHT or width * height > MAX_CARD_PIXELS:
@@ -358,7 +358,7 @@ async def _render(
                 type="png", animations="disabled", timeout=60_000,
             )
             with Image.open(BytesIO(chunk)) as screenshot:
-                if screenshot.width != width or abs(screenshot.height - height) > 2:
+                if abs(screenshot.width - width) > 2 or abs(screenshot.height - height) > 4:
                     raise CardExportError("卡片高度不完整，已取消下载，请重试")
                 result = screenshot.convert("RGB")
             tmp = destination.with_suffix(".tmp.jpg")

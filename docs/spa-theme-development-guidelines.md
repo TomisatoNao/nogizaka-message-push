@@ -110,6 +110,7 @@
    - **博客长图下载必须处理缓存直出且禁止 `window.open`**：`POST /api/archive/blogs/card` 命中服务端缓存时会直接返回 `status: "ready"` 与 64 位哈希 `job_id`（`card_status` 仅接受 32 位异步任务 ID），因此前端**必须先判断 `created.status === "ready"` 立即下载**；触发下载时必须使用动态 `<a href="/api/archive/blogs/card_file?job_id=..." download>` + `.click()`，**禁止**在 `await` 轮询后调用易被浏览器拦截的 `window.open()`；
    - **视频首帧预览**：消息页 `<video>` 推荐使用 `src="...#t=0.001"` + `preload="metadata"`，既避免下载整段视频又能立刻显示首帧封面与总时长（告别黑框 `0:00`）；
    - **全站筛选与成员记忆**：通过 `localStorage` 记忆用户上次选中的成员、团体、作者、排序、视图布局与博客阅读模式（不锁死临时搜索词和具体日期）；
+   - **禁止原生浏览器弹窗**：严禁使用浏览器原生 `alert()` / `confirm()` / `prompt()`，所有提示与错误反馈必须使用主题内非阻塞 Toast 或自定义弹窗；
    - 全局提供 **全文搜索（`Ctrl+K` + 悬浮入口）** 与 **回到顶部按钮**（滚动 > `360px` 渐显，叠放于搜索按钮正上方，留足底部安全区）。
 
 ---
