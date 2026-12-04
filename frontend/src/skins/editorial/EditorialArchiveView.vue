@@ -160,9 +160,9 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
 
 <template>
   <div class="space-y-5 md:space-y-7 min-w-0">
-    <!-- Editorial Section Bar: Pure & stable tab navigation across all sections (desktop & mobile) -->
+    <!-- Editorial Section Bar: Pure & stable tab navigation aligned to content grid -->
     <div
-      class="sk-subnav sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
+      class="sk-subnav sticky top-0 z-30 w-full border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
       :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
     >
       <div class="flex items-center gap-3.5 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
