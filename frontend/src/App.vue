@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
 import { RouterView } from "vue-router";
+import ToastHost from "@/components/shared/ToastHost.vue";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
 
@@ -13,9 +14,10 @@ onMounted(async () => {
 </script>
 
 <template>
+  <ToastHost />
   <div
     v-if="skinStore.isPreviewing"
-    class="sticky top-0 z-50 w-full border-b border-[var(--skin-border)] bg-[var(--skin-accent)] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2"
+    class="sticky top-0 z-[70] w-full border-b border-[var(--skin-border)] bg-[var(--skin-accent)] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2"
   >
     <div class="min-w-0 truncate">
       正在本地预览主题：<strong>{{ skinStore.activeThemeItem?.name ?? skinStore.previewThemeId }}</strong>（仅当前浏览器可见，不影响其他访客）

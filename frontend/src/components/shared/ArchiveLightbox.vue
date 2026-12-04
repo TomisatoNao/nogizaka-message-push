@@ -5,6 +5,60 @@ import { formatLocalTime, useArchiveStore } from "@/core/stores/archive";
 
 const archiveStore = useArchiveStore();
 const scale = ref(1);
+const displaySrc = ref("");
+const upgradingFull = ref(false);
+let loadSeq = 0;
+let touchStartX = 0;
+
+function loadProgressiveImage() {
+  const item = archiveStore.currentLightboxItem;
+  if (!item) {
+    displaySrc.value = "";
+    upgradingFull.value = false;
+    return;
+  }
+  const seq = ++loadSeq;
+  const thumb = item.thumb || "";
+  const full = item.url || thumb;
+  if (thumb && thumb !== full) {
+    displaySrc.value = thumb;
+    upgradingFull.value = true;
+    const pre = new Image();
+    try {
+      (pre as unknown as { fetchPriority?: string }).fetchPriority = "high";
+    } catch {
+      // ignore unsupported browsers
+    }
+    pre.onload = () => {
+      if (seq === loadSeq) {
+        displaySrc.value = full;
+        upgradingFull.value = false;
+      }
+    };
+    pre.onerror = () => {
+      if (seq === loadSeq) {
+        displaySrc.value = full;
+        upgradingFull.value = false;
+      }
+    };
+    pre.src = full;
+  } else {
+    displaySrc.value = full;
+    upgradingFull.value = false;
+  }
+}
+
+function onTouchStart(e: TouchEvent) {
+  touchStartX = e.changedTouches[0]?.clientX ?? 0;
+}
+
+function onTouchEnd(e: TouchEvent) {
+  const endX = e.changedTouches[0]?.clientX ?? 0;
+  const dx = endX - touchStartX;
+  if (Math.abs(dx) > 45 && scale.value <= 1.05 && archiveStore.lightboxItems.length > 1) {
+    archiveStore.stepLightbox(dx > 0 ? -1 : 1);
+  }
+}
 
 async function goToSource() {
   const item = archiveStore.currentLightboxItem;
@@ -54,10 +108,12 @@ async function goToSource() {
 }
 
 watch(
-  () => archiveStore.lightboxIndex,
+  () => [archiveStore.lightboxIndex, archiveStore.currentLightboxItem?.url],
   () => {
     scale.value = 1;
+    loadProgressiveImage();
   },
+  { immediate: true },
 );
 
 function zoomBy(delta: number) {
@@ -91,6 +147,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       aria-modal="true"
       aria-label="图片预览"
       @click.self="archiveStore.closeLightbox()"
+      @touchstart.passive="onTouchStart"
+      @touchend.passive="onTouchEnd"
     >
       <div class="fixed top-4 right-4 flex items-center gap-2 z-10">
         <button type="button" class="w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20 flex items-center justify-center" aria-label="放大" @click="zoomBy(0.35)">
@@ -119,13 +177,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
       <div class="max-w-5xl max-h-[86vh] flex flex-col items-center gap-3 overflow-hidden">
         <img
-          :src="archiveStore.currentLightboxItem.url"
+          :src="displaySrc || archiveStore.currentLightboxItem.url"
           :alt="archiveStore.currentLightboxItem.caption || archiveStore.currentLightboxItem.member || '图片'"
           class="max-w-full max-h-[78vh] object-contain select-none transition-transform duration-150 cursor-zoom-in"
           :style="{ transform: `scale(${scale})` }"
           @dblclick="toggleDoubleZoom"
         />
         <div class="text-xs text-zinc-300 font-mono flex flex-wrap items-center justify-center gap-3">
+          <span v-if="upgradingFull" class="px-2 py-0.5 rounded bg-white/10 text-[10px] text-zinc-200">加载原图中…</span>
           <span>{{ archiveStore.currentLightboxItem.member || "坂道归档" }}</span>
           <span v-if="archiveStore.currentLightboxItem.published_at">{{ formatLocalTime(archiveStore.currentLightboxItem.published_at, archiveStore.currentLightboxItem.source === 'blog') }}</span>
           <span>{{ Math.round(scale * 100) }}%</span>

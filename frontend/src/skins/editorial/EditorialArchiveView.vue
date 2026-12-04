@@ -14,25 +14,9 @@ import {
   groupLabel,
   useArchiveStore,
   type ArchiveGalleryItem,
-  type ArchiveSection,
 } from "@/core/stores/archive";
-import { useAuthStore } from "@/core/stores/auth";
 
 const store = useArchiveStore();
-const authStore = useAuthStore();
-
-const tabs = computed<Array<{ id: ArchiveSection; label: string }>>(() => {
-  const base: Array<{ id: ArchiveSection; label: string }> = [
-    { id: "home", label: "首页总览" },
-    { id: "messages", label: "消息抄" },
-    { id: "blogs", label: "公式博客" },
-    { id: "gallery", label: "写真帖" },
-  ];
-  if (authStore.isAdmin) {
-    base.push({ id: "letters", label: "信件" });
-  }
-  return base;
-});
 
 const currentMemberDisplay = computed(() => {
   const hit = store.members.find((m) => m.name === store.selectedMember);
@@ -172,25 +156,6 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
 
 <template>
   <div class="space-y-5 md:space-y-7 min-w-0">
-    <!-- Editorial Section Bar: Pure & stable tab navigation aligned to content grid -->
-    <div
-      class="sk-subnav sticky top-0 z-30 w-full border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
-      :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
-    >
-      <div class="flex items-center gap-3.5 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
-        <button
-          v-for="t in tabs"
-          :key="t.id"
-          type="button"
-          class="sk-tab shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
-          :class="store.section === t.id ? 'sk-tab--active border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          @click="store.loadSection(t.id)"
-        >
-          {{ t.label }}
-        </button>
-      </div>
-    </div>
-
     <!-- Messages Unified Filter Bar (shared desktop & mobile DOM; collapsible on mobile with live summary) -->
     <section
       v-if="store.section === 'messages'"

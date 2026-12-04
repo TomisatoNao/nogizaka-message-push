@@ -59,32 +59,34 @@ _EXT_MIME = {
 BUILTIN_THEMES: list[dict[str, Any]] = [
     {
         "id": "editorial",
-        "name": "日系纸媒杂志",
+        "name": "坂道时光归档",
         "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "无圆角墨线、衬线刊头与大留白双栏阅读体验。",
+        "version": "v3.0.0",
+        "description": "统一 Vue 3 一体化设计：三团柔和渐变、固定毛玻璃顶栏、16px 柔和圆角卡片与现代控制台，完整适配浅色与深色模式。",
         "type": "builtin",
         "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #f9f7f2 0%, #e7e2d8 55%, #6d4c7d 100%)",
+        "preview_gradient": "linear-gradient(118deg, #f0e8fa 0%, #f8edf4 50%, #e6f4fc 100%)",
         "settings_schema": [
             {
                 "key": "accent",
                 "label": "主强调色",
                 "type": "color",
                 "css_var": "--skin-accent",
-                "default": "#6d4c7d",
-                "description": "按钮高亮、当前页签与链接色（如乃木紫 #6d4c7d / 樱粉 #d4749c / 日向蓝 #3b9ed8）",
+                "default": "#5b3f82",
+                "description": "按钮高亮、当前页签与链接色（如乃木紫 #5b3f82 / 櫻坂粉 #d45f90 / 日向蓝 #2e94d1）",
             },
             {
                 "key": "radius",
                 "label": "卡片圆角",
                 "type": "select",
                 "css_var": "--skin-radius",
-                "default": "0px",
+                "default": "16px",
                 "options": [
-                    {"label": "纸媒直角 (0px)", "value": "0px"},
                     {"label": "微圆角 (6px)", "value": "6px"},
-                    {"label": "柔和卡片 (12px)", "value": "12px"},
+                    {"label": "精致 (12px)", "value": "12px"},
+                    {"label": "标准 (16px)", "value": "16px"},
+                    {"label": "柔和 (22px)", "value": "22px"},
+                    {"label": "直角 (0px)", "value": "0px"},
                 ],
             },
             {
@@ -92,11 +94,12 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
                 "label": "按钮与输入圆角",
                 "type": "select",
                 "css_var": "--skin-radius-sm",
-                "default": "0px",
+                "default": "10px",
                 "options": [
-                    {"label": "纸媒直角 (0px)", "value": "0px"},
-                    {"label": "微圆角 (4px)", "value": "4px"},
-                    {"label": "胶囊圆角 (8px)", "value": "8px"},
+                    {"label": "精致 (6px)", "value": "6px"},
+                    {"label": "标准 (10px)", "value": "10px"},
+                    {"label": "胶囊 (14px)", "value": "14px"},
+                    {"label": "直角 (0px)", "value": "0px"},
                 ],
             },
         ],
@@ -283,12 +286,12 @@ def _load_custom_themes() -> list[dict[str, Any]]:
         preview = str(meta.get("preview") or "").lstrip("/")
         tokens_css = str(meta.get("tokens_css") or "tokens.css").lstrip("/")
         theme_type = str(meta.get("type") or "tokens").strip().lower()
-        if theme_type not in {"tokens", "spa"}:
-            theme_type = "tokens"
-        entry_rel = str(meta.get("entry") or "index.html").lstrip("/")
+        # 历史遗留的独立 SPA 主题包静默跳过（向下兼容，主站点自动回退至内置 Vue 3 主题）
+        if theme_type == "spa":
+            continue
+        theme_type = "tokens"
         raw_base = str(meta.get("base_skin") or "editorial").strip()
         base_skin = raw_base if raw_base in _BUILTIN_IDS else "editorial"
-        has_entry = theme_type == "spa" and bool(entry_rel) and (entry / entry_rel).is_file()
         items.append({
             "id": tid,
             "name": str(meta.get("name") or tid),
@@ -300,8 +303,6 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             "builtin": False,
             "preview_url": f"/v2/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
             "tokens_url": f"/v2/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",
-            "entry_file": entry_rel if has_entry else "",
-            "entry_url": f"/v2/themes/{tid}/{entry_rel}" if has_entry else "",
             "settings_schema": _sanitize_settings_schema(meta.get("settings")),
         })
     return items
@@ -461,14 +462,8 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
         if base_skin not in _BUILTIN_IDS:
             raise ValueError(f"base_skin 必须为 {sorted(_BUILTIN_IDS)} 之一")
         theme_type = str(manifest.get("type") or "tokens").strip().lower()
-        if theme_type not in {"tokens", "spa"}:
-            raise ValueError("type 必须为 'tokens' 或 'spa'")
-        if theme_type == "spa":
-            entry_rel = str(manifest.get("entry") or "index.html").lstrip("/")
-            if not entry_rel.lower().endswith(".html"):
-                raise ValueError("SPA 主题的 entry 必须是 .html 文件（例如 index.html）")
-            if not any(e[1].as_posix() == entry_rel for e in normalized_entries):
-                raise ValueError(f"SPA 主题缺少入口文件: {entry_rel}")
+        if theme_type != "tokens":
+            raise ValueError("当前版本已统一为 Vue 3 一体化前端，仅支持 CSS 换肤主题包（type 必须为 'tokens'）")
 
         THEMES_DIR.mkdir(parents=True, exist_ok=True)
         target_dir = (THEMES_DIR / theme_id).resolve()

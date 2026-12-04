@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { User, LogOut, KeyRound, X } from "lucide-vue-next";
+import { LogOut, KeyRound, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 
@@ -77,13 +77,16 @@ async function submitPassword() {
   <div v-if="authStore.isLoggedIn" ref="menuRoot" class="relative inline-flex items-center text-xs">
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:opacity-85 transition"
-      style="border-radius: var(--skin-radius-sm);"
+      class="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 h-9 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)]/85 text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
       @click="openMenu = !openMenu"
     >
-      <User class="w-3.5 h-3.5" />
-      <span class="hidden sm:inline">{{ authStore.user?.username }}</span>
-      <span v-if="roleLabel" class="hidden md:inline text-[10px] text-[var(--skin-muted)]">· {{ roleLabel }}</span>
+      <span
+        class="w-6 h-6 rounded-full text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 uppercase"
+        style="background: var(--skin-accent);"
+      >
+        {{ (authStore.user?.username || "U").slice(0, 1) }}
+      </span>
+      <span class="hidden sm:inline font-medium max-w-[96px] truncate">{{ authStore.user?.username }}</span>
     </button>
 
     <div

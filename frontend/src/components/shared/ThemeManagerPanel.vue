@@ -71,10 +71,6 @@ function closeSettingsModal() {
 }
 
 function openThemePreview(theme: ThemeItem) {
-  if (theme.type === "spa") {
-    window.open(`/v2/archive?preview_theme=${encodeURIComponent(theme.id)}`, "_blank", "noopener");
-    return;
-  }
   if (skinStore.previewThemeId === theme.id) {
     void skinStore.exitPreview();
   } else {
@@ -288,10 +284,9 @@ async function resetSettings() {
           </span>
           <span
             v-if="!t.builtin"
-            class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono text-white"
-            :class="t.type === 'spa' ? 'bg-indigo-600/85' : 'bg-black/55'"
+            class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono text-white bg-black/55"
           >
-            {{ t.type === "spa" ? "SPA 独立主题" : "CSS 换肤主题" }}
+            CSS 换肤主题
           </span>
         </div>
 
@@ -322,15 +317,15 @@ async function resetSettings() {
               </button>
 
               <button
-                v-if="t.type === 'spa' || t.id !== skinStore.activeThemeId || skinStore.previewThemeId === t.id"
+                v-if="t.id !== skinStore.activeThemeId || skinStore.previewThemeId === t.id"
                 type="button"
                 class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="openThemePreview(t)"
               >
-                <EyeOff v-if="t.type !== 'spa' && skinStore.previewThemeId === t.id" class="w-3.5 h-3.5" />
+                <EyeOff v-if="skinStore.previewThemeId === t.id" class="w-3.5 h-3.5" />
                 <Eye v-else class="w-3.5 h-3.5" />
-                <span>{{ t.type === "spa" ? "新窗预览" : skinStore.previewThemeId === t.id ? "退出预览" : "预览" }}</span>
+                <span>{{ skinStore.previewThemeId === t.id ? "退出预览" : "预览" }}</span>
               </button>
             </div>
 

@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/core/stores/auth";
-import { useSkinStore } from "@/core/stores/skin";
 
 const router = createRouter({
   history: createWebHistory("/v2/"),
@@ -31,27 +30,12 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.name === "archive") {
-    const skinStore = useSkinStore();
-    if (!skinStore.themes.length) {
-      await skinStore.loadServerThemes();
-    }
-    if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
-      window.location.replace("/v2/archive");
-      return false;
-    }
-  }
   if (to.meta?.requiresAdmin) {
     const authStore = useAuthStore();
     if (!authStore.loaded) {
       await authStore.fetchMe();
     }
     if (!authStore.isAdmin) {
-      const skinStore = useSkinStore();
-      if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
-        window.location.replace("/v2/archive");
-        return false;
-      }
       return { path: "/archive", replace: true };
     }
   }

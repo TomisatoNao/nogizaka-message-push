@@ -607,7 +607,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div
-        class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px] leading-relaxed max-h-80 overflow-y-auto space-y-0.5"
+        class="p-3.5 border border-[var(--skin-border)] bg-[#161522] text-[#e4e2f0] font-mono text-[11px] leading-relaxed max-h-96 overflow-y-auto space-y-0.5"
         style="border-radius: var(--skin-radius-sm);"
       >
         <div

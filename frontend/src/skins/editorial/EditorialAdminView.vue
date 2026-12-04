@@ -158,14 +158,20 @@ onMounted(() => {
 
 <template>
   <div class="w-full min-w-0 space-y-6 md:space-y-7 text-xs">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--skin-border)] pb-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 flex-1 space-y-1">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)]">
-          <span>EDITION CONTROL · 运行状态总览</span>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <svg class="w-5 h-4 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
+            <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
+            <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
+            <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
+          </svg>
+          <h2 class="text-lg sm:text-xl font-bold tracking-tight">运行状态总览</h2>
+          <span class="hidden sm:inline text-[10px] font-mono tracking-[0.18em] uppercase text-[var(--skin-muted)]">SYSTEM OVERVIEW</span>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] normal-case tracking-normal transition"
-            style="border-radius: var(--skin-radius-sm);"
+            class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+            style="border-radius: 6px;"
             :title="fullRevision ? '点击展开或收起完整 REV 哈希' : ''"
             @click="revExpanded = !revExpanded"
           >
@@ -174,7 +180,7 @@ onMounted(() => {
           <button
             v-if="fullRevision"
             type="button"
-            class="text-[10px] underline normal-case tracking-normal text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+            class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] transition"
             @click="copyRevision"
           >
             {{ revCopied ? "已复制" : "复制" }}
@@ -182,7 +188,7 @@ onMounted(() => {
         </div>
         <div
           v-if="revExpanded && fullRevision"
-          class="font-mono text-[10px] text-[var(--skin-muted)] bg-[var(--skin-surface-2)] px-2 py-1 border border-[var(--skin-border)] break-all"
+          class="font-mono text-[10px] text-[var(--skin-muted)] bg-[var(--skin-surface-2)] px-2.5 py-1 border border-[var(--skin-border)] break-all"
           style="border-radius: var(--skin-radius-sm);"
         >
           {{ fullRevision }}
@@ -190,7 +196,7 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="sk-btn-primary shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-accent)] text-white font-medium hover:opacity-90 transition tracking-wider"
+        class="sk-btn-primary shrink-0 min-h-[38px] md:min-h-0 px-4 py-2 text-xs bg-[var(--skin-accent)] text-white font-medium hover:opacity-90 transition shadow-sm"
         style="border-radius: var(--skin-radius-sm);"
         @click="refreshAll"
       >
@@ -200,36 +206,40 @@ onMounted(() => {
 
     <!-- Top 6 KPI Strip -->
     <div
-      class="sk-card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-y border-[var(--skin-border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--skin-border)]"
+      class="sk-card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border border-[var(--skin-border)] bg-[var(--skin-surface)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--skin-border)] overflow-hidden"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">容器状态</div>
-        <div class="text-lg font-semibold mt-1.5" style="font-family: var(--skin-serif);">
-          {{ store.health?.ready === false ? "启动中" : "运行正常" }}
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">容器状态</div>
+        <div class="text-base sm:text-lg font-bold mt-1.5 flex items-center gap-1.5">
+          <span
+            class="w-2.5 h-2.5 rounded-full shrink-0"
+            :class="store.health?.ready === false ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'"
+          />
+          <span>{{ store.health?.ready === false ? "启动中" : "运行正常" }}</span>
         </div>
       </div>
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">运行版本</div>
-        <div class="text-sm mt-2 font-mono truncate">{{ store.health?.version || "local" }}</div>
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">运行版本</div>
+        <div class="text-sm sm:text-base font-bold mt-1.5 font-mono truncate">{{ store.health?.version || "local" }}</div>
       </div>
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">账号 / 成员</div>
-        <div class="text-lg font-semibold mt-1.5 font-mono">{{ store.accountCount }} / {{ store.monitorCount }}</div>
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">账号 / 成员</div>
+        <div class="text-base sm:text-lg font-bold mt-1.5 tabular-nums">{{ store.accountCount }} / {{ store.monitorCount }}</div>
       </div>
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">启用通道</div>
-        <div class="text-lg font-semibold mt-1.5 font-mono">{{ enabledChannelCount }} / {{ store.channels.length }}</div>
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">启用通道</div>
+        <div class="text-base sm:text-lg font-bold mt-1.5 tabular-nums">{{ enabledChannelCount }} / {{ store.channels.length }}</div>
       </div>
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">待补偿积压</div>
-        <div class="text-lg font-semibold mt-1.5 font-mono">
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">待补偿积压</div>
+        <div class="text-base sm:text-lg font-bold mt-1.5 tabular-nums">
           {{ store.statusSnapshot?.delivery_backlog?.messages ?? 0 }} 条
         </div>
       </div>
-      <div class="py-4 px-3.5">
-        <div class="text-[11px] tracking-widest text-[var(--skin-muted)]">归档存储占用</div>
-        <div class="text-lg font-semibold mt-1.5 font-mono">
+      <div class="py-4 px-4">
+        <div class="text-[11px] font-medium text-[var(--skin-muted)]">归档存储占用</div>
+        <div class="text-base sm:text-lg font-bold mt-1.5 tabular-nums">
           {{ store.storageHuman || (store.storageLoading ? "扫描中..." : storageHuman) }}
         </div>
       </div>
