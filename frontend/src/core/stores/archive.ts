@@ -339,6 +339,7 @@ export const useArchiveStore = defineStore("archive", () => {
   const blogCalendarDays = ref<Record<string, number>>({});
   const blogGroupCounts = ref<Record<string, number>>({});
   const blogTotalCount = ref<number>(0);
+  const blogTotalPages = ref<number>(1);
 
   // Gallery filters
   const gallerySource = ref<GallerySource>("all");
@@ -649,7 +650,7 @@ export const useArchiveStore = defineStore("archive", () => {
     if (Array.isArray(yRes.years)) galleryYears.value = yRes.years;
   }
 
-  async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean; total: number }> {
+  async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean; total: number; totalPages: number }> {
     const groupsToFetch: string[] =
       groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
     const authorParam = blogAuthor.value ? `&author=${encodeURIComponent(blogAuthor.value)}` : "";
@@ -664,15 +665,42 @@ export const useArchiveStore = defineStore("archive", () => {
     const merged: ArchiveBlogItem[] = [];
     let anyMore = false;
     let totalSum = 0;
+    let maxPages = 1;
     for (const r of results) {
       if (Array.isArray(r.posts)) {
         for (const p of r.posts) merged.push(normalizeBlog(p));
       }
       totalSum += Number(r.total ?? 0);
-      if ((r.total_pages ?? 1) > page) anyMore = true;
+      const tp = Math.max(1, Number(r.total_pages ?? 1));
+      if (tp > maxPages) maxPages = tp;
+      if (tp > page) anyMore = true;
     }
     merged.sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
-    return { items: merged, hasMore: anyMore, total: totalSum };
+    return { items: merged, hasMore: anyMore, total: totalSum, totalPages: maxPages };
+  }
+
+  async function goToBlogPage(targetPage: number): Promise<void> {
+    const clamped = Math.max(1, Math.min(blogTotalPages.value || 1, Math.floor(targetPage) || 1));
+    const ver = ++reqVersion;
+    loading.value = true;
+    error.value = null;
+    try {
+      const { items, hasMore: more, total, totalPages } = await fetchBlogsForFilter(clamped);
+      if (ver !== reqVersion) return;
+      pages.value.blogs = clamped;
+      blogs.value = items;
+      blogTotalCount.value = total || items.length;
+      blogTotalPages.value = Math.max(clamped, totalPages);
+      hasMore.value.blogs = more;
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (e) {
+      if (ver !== reqVersion) return;
+      error.value = e instanceof Error ? e.message : "加载博客分页失败";
+    } finally {
+      if (ver === reqVersion) loading.value = false;
+    }
   }
 
   async function loadHome(userScope = "anon"): Promise<void> {
@@ -967,10 +995,11 @@ export const useArchiveStore = defineStore("archive", () => {
         }
       } else if (target === "blogs") {
         void loadBlogAuthors();
-        const { items, hasMore: more, total } = await fetchBlogsForFilter(1);
+        const { items, hasMore: more, total, totalPages } = await fetchBlogsForFilter(1);
         if (ver !== reqVersion) return;
         blogs.value = items;
         blogTotalCount.value = total || items.length;
+        blogTotalPages.value = totalPages;
         hasMore.value.blogs = more;
       } else if (target === "gallery") {
         // Non-blocking metadata load so page 1 photos render immediately!
@@ -1182,6 +1211,8 @@ export const useArchiveStore = defineStore("archive", () => {
     blogCalendarDays,
     blogGroupCounts,
     blogTotalCount,
+    blogTotalPages,
+    goToBlogPage,
     loadBlogCalendar,
     gallerySource,
     galleryOrder,

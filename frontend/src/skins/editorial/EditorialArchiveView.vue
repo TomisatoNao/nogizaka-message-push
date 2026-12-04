@@ -148,11 +148,23 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", onScroll);
 });
 
+// Shortest-column-first deterministic masonry: places each photo into the currently shortest column
+// using its aspect ratio so column bottoms stay balanced while appending new pages never reshuffles existing photos.
 const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: number }>>>(() => {
   const n = Math.max(1, masonryColCount.value);
   const cols: Array<Array<{ item: ArchiveGalleryItem; index: number }>> = Array.from({ length: n }, () => []);
+  const colHeights = Array.from({ length: n }, () => 0);
   store.filteredGallery.forEach((item, index) => {
-    cols[index % n].push({ item, index });
+    let minCol = 0;
+    for (let c = 1; c < n; c += 1) {
+      if (colHeights[c] < colHeights[minCol]) minCol = c;
+    }
+    cols[minCol].push({ item, index });
+    const ratio =
+      item.width && item.height
+        ? Math.min(2.4, Math.max(0.45, item.height / item.width))
+        : 1.25;
+    colHeights[minCol] += ratio + 0.22;
   });
   return cols;
 });
@@ -373,7 +385,8 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
               alt=""
               loading="lazy"
               decoding="async"
-              class="w-full object-cover border border-[var(--skin-border)]"
+              class="w-full object-cover border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+              :style="entry.item.width && entry.item.height ? { aspectRatio: `${entry.item.width} / ${entry.item.height}` } : undefined"
             />
             <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
               <span class="truncate">{{ entry.item.member || "坂道" }}</span>
