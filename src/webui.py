@@ -129,6 +129,8 @@ from src.webui_modules.theme_handlers import (
     handle_frontend_mode_set as _handle_frontend_mode_set,
     handle_theme_activate as _handle_theme_activate,
     handle_theme_delete as _handle_theme_delete,
+    handle_theme_settings_set as _handle_theme_settings_set,
+    handle_theme_starter_zip as _handle_theme_starter_zip,
     handle_theme_upload as _handle_theme_upload,
     handle_themes_get as _handle_themes_get,
     serve_custom_theme_asset as _serve_custom_theme_asset,
@@ -363,6 +365,7 @@ _GET_ROUTER = RouteTable()
 _GET_ROUTER.add("GET", "/api/member-delivery/intents", _route_member_delivery_intents, need_admin=True)
 _GET_ROUTER.add("GET", ("/api/health", "/api/health/status", "/api/health/live"), _route_health_probe)
 _GET_ROUTER.add("GET", "/api/themes", _handle_themes_get)
+_GET_ROUTER.add("GET", "/api/themes/starter.zip", _handle_theme_starter_zip)
 
 _DELETE_ROUTER = RouteTable()
 _DELETE_ROUTER.add("DELETE", "/api/route-diagnostics", _route_delete_route_diagnostics, need_admin=True)
@@ -984,6 +987,15 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             _handle_theme_upload(self, body)
+            return
+
+        if path == "/api/themes/settings":
+            if not self._guard(need_admin=True):
+                return
+            body = self._read_body_json()
+            if body is None:
+                return
+            _handle_theme_settings_set(self, body)
             return
 
         if path in ("/api/storage/clean", "/api/system/storage/clean"):

@@ -143,3 +143,60 @@ def test_default_frontend_mode_switch_and_persistence(tmp_path: Path, monkeypatc
     theme_handlers.handle_frontend_mode_set(h, {"mode": "v2"})
     assert h.responses[-1][0] == 200
     assert theme_handlers.get_default_frontend() == "v2"
+
+
+def test_starter_zip_download_and_upload_roundtrip(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+    h = _FakeHandler()
+
+    raw_zip = theme_handlers.build_starter_theme_zip()
+    assert len(raw_zip) > 200
+
+    b64 = base64.b64encode(raw_zip).decode("ascii")
+    theme_handlers.handle_theme_upload(h, {"zip_base64": b64})
+    status, data = h.responses[-1]
+    assert status == 200
+    assert data["installed"]["id"] == "sakura-journal-starter"
+    starter = next(t for t in data["themes"] if t["id"] == "sakura-journal-starter")
+    assert starter["tokens_url"].endswith("/tokens.css")
+    assert starter["preview_url"].endswith("/preview.svg")
+    assert len(starter["settings_schema"]) >= 2
+
+
+def test_theme_settings_save_validate_and_reset(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
+    h = _FakeHandler()
+
+    # Save valid settings for builtin editorial theme
+    theme_handlers.handle_theme_settings_set(
+        h,
+        {
+            "theme_id": "editorial",
+            "values": {"accent": "#d4749c", "radius": "6px"},
+        },
+    )
+    status, data = h.responses[-1]
+    assert status == 200
+    ed = next(t for t in data["themes"] if t["id"] == "editorial")
+    assert ed["settings_values"] == {"accent": "#d4749c", "radius": "6px"}
+
+    # Reject invalid color
+    theme_handlers.handle_theme_settings_set(
+        h,
+        {"theme_id": "editorial", "values": {"accent": "not-a-color"}},
+    )
+    assert h.responses[-1][0] == 400
+
+    # Reject CSS injection attempt
+    theme_handlers.handle_theme_settings_set(
+        h,
+        {"theme_id": "editorial", "values": {"accent": "#fff; body { display: none }"}},
+    )
+    assert h.responses[-1][0] == 400
+
+    # Reset restores empty override
+    theme_handlers.handle_theme_settings_set(h, {"theme_id": "editorial", "reset": True})
+    status, data = h.responses[-1]
+    assert status == 200
+    ed = next(t for t in data["themes"] if t["id"] == "editorial")
+    assert ed["settings_values"] == {}

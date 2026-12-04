@@ -303,7 +303,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
   <div class="flex flex-col gap-6 md:gap-7">
     <!-- 1. Compact Editorial Masthead Stats Strip (Desktop: 1-row hairline strip; Mobile: 2x2 grid) -->
     <div
-      class="order-1 grid grid-cols-2 md:grid-cols-4 border border-[var(--skin-border)] md:border-x-0 md:border-y bg-[var(--skin-surface)] md:bg-transparent divide-y md:divide-y-0 md:divide-x divide-[var(--skin-border)]"
+      class="sk-card sk-stats-strip order-1 grid grid-cols-2 md:grid-cols-4 border border-[var(--skin-border)] md:border-x-0 md:border-y bg-[var(--skin-surface)] md:bg-transparent divide-y md:divide-y-0 md:divide-x divide-[var(--skin-border)]"
       style="border-radius: var(--skin-radius);"
     >
       <button
@@ -371,7 +371,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
 
       <div
-        class="relative group/carousel"
+        class="sk-carousel relative group/carousel"
         @mouseenter="carouselPaused = true"
         @mouseleave="carouselPaused = false"
         @touchstart.passive="carouselPaused = true"
@@ -387,7 +387,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             v-for="(p, idx) in latestPhotos"
             :key="p.url + idx"
             type="button"
-            class="shrink-0 h-[300px] md:h-[250px] snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-zoom-in text-left"
+            class="sk-card sk-carousel-item shrink-0 h-[300px] md:h-[250px] snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-zoom-in text-left"
             :style="{ borderRadius: 'var(--skin-radius-sm)', width: carouselCardWidthStyle(p) }"
             @click="store.openLightbox(store.gallery, idx)"
           >

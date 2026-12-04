@@ -25,6 +25,13 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 THEMES_DIR = _PROJECT_ROOT / "data" / "themes"
 
 _THEME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,40}$")
+_SETTING_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
+_CSS_VAR_RE = re.compile(r"^--[a-z0-9][a-z0-9-]{1,50}$")
+_COLOR_VALUE_RE = re.compile(
+    r"^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s/]+\)|hsla?\([0-9.,%\s/deg]+\))$"
+)
+_UNSAFE_CSS_RE = re.compile(r"[;{}<>]|expression\s*\(|javascript:|@import", re.IGNORECASE)
+_ALLOWED_SETTING_TYPES = {"color", "text", "number", "select"}
 _MAX_ZIP_BYTES = 10 * 1024 * 1024       # 10 MB 压缩包上限
 _MAX_UNZIP_BYTES = 25 * 1024 * 1024     # 25 MB 解压总大小上限
 _MAX_ZIP_FILES = 500
@@ -58,9 +65,126 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
         "type": "builtin",
         "builtin": True,
         "preview_gradient": "linear-gradient(135deg, #f9f7f2 0%, #e7e2d8 55%, #6d4c7d 100%)",
+        "settings_schema": [
+            {
+                "key": "accent",
+                "label": "主强调色",
+                "type": "color",
+                "css_var": "--skin-accent",
+                "default": "#6d4c7d",
+                "description": "按钮高亮、当前页签与链接色（如乃木紫 #6d4c7d / 樱粉 #d4749c / 日向蓝 #3b9ed8）",
+            },
+            {
+                "key": "radius",
+                "label": "卡片圆角",
+                "type": "select",
+                "css_var": "--skin-radius",
+                "default": "0px",
+                "options": [
+                    {"label": "纸媒直角 (0px)", "value": "0px"},
+                    {"label": "微圆角 (6px)", "value": "6px"},
+                    {"label": "柔和卡片 (12px)", "value": "12px"},
+                ],
+            },
+            {
+                "key": "radius_sm",
+                "label": "按钮与输入圆角",
+                "type": "select",
+                "css_var": "--skin-radius-sm",
+                "default": "0px",
+                "options": [
+                    {"label": "纸媒直角 (0px)", "value": "0px"},
+                    {"label": "微圆角 (4px)", "value": "4px"},
+                    {"label": "胶囊圆角 (8px)", "value": "8px"},
+                ],
+            },
+        ],
     },
 ]
 _BUILTIN_IDS = {t["id"] for t in BUILTIN_THEMES}
+
+
+def _settings_file() -> Path:
+    return THEMES_DIR / "settings.json"
+
+
+def _read_all_theme_settings() -> dict[str, dict[str, str]]:
+    p = _settings_file()
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                out: dict[str, dict[str, str]] = {}
+                for tid, vals in data.items():
+                    if isinstance(tid, str) and isinstance(vals, dict):
+                        out[tid] = {
+                            str(k): str(v)
+                            for k, v in vals.items()
+                            if isinstance(k, str) and v is not None
+                        }
+                return out
+        except Exception:
+            pass
+    return {}
+
+
+def _write_all_theme_settings(data: dict[str, dict[str, str]]) -> None:
+    THEMES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = THEMES_DIR / f"settings.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, _settings_file())
+
+
+def _sanitize_settings_schema(raw: Any) -> list[dict[str, Any]]:
+    """清洗 sakamichi-theme.json 中声明的 settings 配置项列表。"""
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw[:24]:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").strip()
+        label = str(item.get("label") or key).strip()[:60]
+        stype = str(item.get("type") or "text").strip().lower()
+        if not _SETTING_KEY_RE.match(key) or key in seen or stype not in _ALLOWED_SETTING_TYPES:
+            continue
+        css_var = str(item.get("css_var") or "").strip()
+        if css_var and not _CSS_VAR_RE.match(css_var):
+            continue
+        entry: dict[str, Any] = {
+            "key": key,
+            "label": label or key,
+            "type": stype,
+            "css_var": css_var,
+            "default": str(item.get("default") if item.get("default") is not None else "").strip()[:200],
+        }
+        if item.get("description"):
+            entry["description"] = str(item["description"]).strip()[:160]
+        if item.get("placeholder"):
+            entry["placeholder"] = str(item["placeholder"]).strip()[:120]
+        if item.get("unit"):
+            unit = str(item["unit"]).strip()[:12]
+            if not _UNSAFE_CSS_RE.search(unit):
+                entry["unit"] = unit
+        if stype == "select":
+            raw_opts = item.get("options")
+            opts: list[dict[str, str]] = []
+            if isinstance(raw_opts, list):
+                for opt in raw_opts[:20]:
+                    if isinstance(opt, dict):
+                        val = str(opt.get("value") if opt.get("value") is not None else "").strip()[:120]
+                        lbl = str(opt.get("label") or val).strip()[:60]
+                        if val and not _UNSAFE_CSS_RE.search(val):
+                            opts.append({"label": lbl, "value": val})
+                    elif isinstance(opt, str) and opt.strip() and not _UNSAFE_CSS_RE.search(opt):
+                        opts.append({"label": opt.strip()[:60], "value": opt.strip()[:120]})
+            if not opts:
+                continue
+            entry["options"] = opts
+        seen.add(key)
+        cleaned.append(entry)
+    return cleaned
 
 
 def _active_file() -> Path:
@@ -143,6 +267,7 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             "builtin": False,
             "preview_url": f"/v2/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
             "tokens_url": f"/v2/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",
+            "settings_schema": _sanitize_settings_schema(meta.get("settings")),
         })
     return items
 
@@ -155,8 +280,14 @@ def _theme_exists(theme_id: str) -> bool:
 
 def list_all_themes() -> dict[str, Any]:
     active_id = get_active_theme_id()
-    all_items = [*BUILTIN_THEMES, *_load_custom_themes()]
-    active_obj = next((t for t in all_items if t["id"] == active_id), BUILTIN_THEMES[0])
+    all_settings = _read_all_theme_settings()
+    all_items: list[dict[str, Any]] = []
+    for raw in [*BUILTIN_THEMES, *_load_custom_themes()]:
+        item = dict(raw)
+        item.setdefault("settings_schema", [])
+        item["settings_values"] = dict(all_settings.get(item["id"], {}))
+        all_items.append(item)
+    active_obj = next((t for t in all_items if t["id"] == active_id), all_items[0])
     return {
         "ok": True,
         "active_theme": active_id,
@@ -335,11 +466,247 @@ def handle_theme_delete(handler: Any, theme_id: str) -> None:
         return
 
     shutil.rmtree(target)
+    all_settings = _read_all_theme_settings()
+    if tid in all_settings:
+        all_settings.pop(tid, None)
+        _write_all_theme_settings(all_settings)
     if get_active_theme_id() == tid:
         _save_active_theme_id("editorial")
     if hasattr(handler, "_audit"):
         handler._audit("themes.delete", target=tid, details={"theme_id": tid})
     handler._send_json(list_all_themes(), 200)
+
+
+def handle_theme_settings_set(handler: Any, body: dict[str, Any]) -> None:
+    """POST /api/themes/settings — 管理员保存或重置指定主题的可视化配置参数。"""
+    theme_id = str(body.get("theme_id") or "").strip()
+    if not _THEME_ID_RE.match(theme_id) or not _theme_exists(theme_id):
+        handler._send_json({"ok": False, "errors": [f"未找到主题: {theme_id!r}"]}, 404)
+        return
+
+    all_items = [*BUILTIN_THEMES, *_load_custom_themes()]
+    theme_obj = next((t for t in all_items if t["id"] == theme_id), None)
+    schema = list(theme_obj.get("settings_schema") or []) if theme_obj else []
+    schema_by_key = {s["key"]: s for s in schema}
+
+    all_settings = _read_all_theme_settings()
+    if body.get("reset"):
+        all_settings.pop(theme_id, None)
+        _write_all_theme_settings(all_settings)
+        if hasattr(handler, "_audit"):
+            handler._audit("themes.settings.reset", target=theme_id, details={"theme_id": theme_id})
+        handler._send_json(list_all_themes(), 200)
+        return
+
+    raw_values = body.get("values")
+    if not isinstance(raw_values, dict):
+        handler._send_json({"ok": False, "errors": ["values 必须是 JSON 对象"]}, 400)
+        return
+
+    validated: dict[str, str] = {}
+    for key, val in raw_values.items():
+        if key not in schema_by_key:
+            continue
+        spec = schema_by_key[key]
+        sval = str(val if val is not None else "").strip()
+        if not sval:
+            continue
+        if len(sval) > 300 or _UNSAFE_CSS_RE.search(sval):
+            handler._send_json(
+                {"ok": False, "errors": [f"配置项 {spec['label']} 包含非法字符或超出长度限制"]},
+                400,
+            )
+            return
+        stype = spec["type"]
+        if stype == "color" and not _COLOR_VALUE_RE.match(sval):
+            handler._send_json(
+                {"ok": False, "errors": [f"配置项 {spec['label']} 必须是合法颜色值（如 #6d4c7d）"]},
+                400,
+            )
+            return
+        if stype == "select":
+            allowed = {opt["value"] for opt in spec.get("options") or []}
+            if sval not in allowed:
+                handler._send_json(
+                    {"ok": False, "errors": [f"配置项 {spec['label']} 的选项值不在允许范围内"]},
+                    400,
+                )
+                return
+        if stype == "number":
+            try:
+                float(sval)
+            except ValueError:
+                handler._send_json(
+                    {"ok": False, "errors": [f"配置项 {spec['label']} 必须是数字"]},
+                    400,
+                )
+                return
+        validated[key] = sval
+
+    if validated:
+        all_settings[theme_id] = validated
+    else:
+        all_settings.pop(theme_id, None)
+    _write_all_theme_settings(all_settings)
+    if hasattr(handler, "_audit"):
+        handler._audit("themes.settings", target=theme_id, details={"keys": sorted(validated.keys())})
+    handler._send_json(list_all_themes(), 200)
+
+
+def build_starter_theme_zip() -> bytes:
+    """动态生成官方 Starter 主题模板包 (.zip)，上传后即可直接使用与二次开发。"""
+    manifest = {
+        "id": "sakura-journal-starter",
+        "name": "樱坂春信（Starter 示例主题）",
+        "author": "Sakamichi Official",
+        "version": "v1.0.0",
+        "description": "官方主题二次开发起步模板：包含浅/深色 Token、语义类名覆写示例、矢量封面与可视化配置项。",
+        "type": "tokens",
+        "base_skin": "editorial",
+        "tokens_css": "tokens.css",
+        "preview": "preview.svg",
+        "settings": [
+            {
+                "key": "accent",
+                "label": "主强调色",
+                "type": "color",
+                "css_var": "--skin-accent",
+                "default": "#c95f86",
+                "description": "按钮、当前页签与高亮链接颜色",
+            },
+            {
+                "key": "radius",
+                "label": "卡片圆角",
+                "type": "select",
+                "css_var": "--skin-radius",
+                "default": "8px",
+                "options": [
+                    {"label": "纸媒直角 (0px)", "value": "0px"},
+                    {"label": "微圆角 (6px)", "value": "6px"},
+                    {"label": "柔和卡片 (8px)", "value": "8px"},
+                    {"label": "圆润手账 (14px)", "value": "14px"},
+                ],
+            },
+            {
+                "key": "radius_sm",
+                "label": "按钮与输入圆角",
+                "type": "select",
+                "css_var": "--skin-radius-sm",
+                "default": "6px",
+                "options": [
+                    {"label": "直角 (0px)", "value": "0px"},
+                    {"label": "微圆角 (4px)", "value": "4px"},
+                    {"label": "柔和 (6px)", "value": "6px"},
+                    {"label": "胶囊 (10px)", "value": "10px"},
+                ],
+            },
+        ],
+    }
+
+    tokens_css = """/* =====================================================================
+ * Sakamichi Archive Journal V2 — Custom Theme Starter (tokens.css)
+ * 修改 sakamichi-theme.json 中的 "id" 后，同步替换下方选择器里的 theme id。
+ * ===================================================================== */
+
+/* 1. 浅色模式核心 Token（覆盖默认日系纸媒变量） */
+html[data-custom-theme="sakura-journal-starter"] {
+  --skin-bg: #fdf8fa;
+  --skin-surface: #ffffff;
+  --skin-surface-2: #f8edf2;
+  --skin-border: rgba(164, 82, 114, 0.16);
+  --skin-text: #2a1d24;
+  --skin-muted: #846a77;
+  --skin-accent: #c95f86;
+  --skin-radius: 8px;
+  --skin-radius-sm: 6px;
+  --skin-serif: Georgia, "Noto Serif SC", "Songti SC", serif;
+}
+
+/* 2. 深色模式核心 Token */
+html[data-custom-theme="sakura-journal-starter"][data-theme="dark"] {
+  --skin-bg: #171215;
+  --skin-surface: #21191e;
+  --skin-surface-2: #2c2128;
+  --skin-border: rgba(244, 189, 211, 0.16);
+  --skin-text: #f7eef2;
+  --skin-muted: #b39aa6;
+  --skin-accent: #e58eb0;
+}
+
+/* 3. 可选：利用稳定语义类名 (.sk-*) 做精细视觉定制 */
+html[data-custom-theme="sakura-journal-starter"] .sk-header {
+  border-bottom-style: dashed;
+}
+
+html[data-custom-theme="sakura-journal-starter"] .sk-card {
+  box-shadow: 0 2px 10px rgba(201, 95, 134, 0.06);
+}
+
+html[data-custom-theme="sakura-journal-starter"][data-theme="dark"] .sk-card {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* 4. 可选：引入主题包内自带字体或图片素材示例
+@font-face {
+  font-family: "MyCustomSerif";
+  src: url("/v2/themes/sakura-journal-starter/fonts/custom.woff2") format("woff2");
+  font-display: swap;
+}
+*/
+"""
+
+    preview_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fdf8fa"/>
+      <stop offset="58%" stop-color="#f6e3ec"/>
+      <stop offset="100%" stop-color="#c95f86"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <rect x="44" y="42" width="552" height="276" rx="12" fill="#ffffff" fill-opacity="0.82" stroke="#c95f86" stroke-opacity="0.28"/>
+  <text x="72" y="102" fill="#846a77" font-family="monospace" font-size="14" letter-spacing="3">SAKAMICHI THEME STARTER</text>
+  <text x="72" y="156" fill="#2a1d24" font-family="Georgia, serif" font-size="34">樱坂春信 · Starter</text>
+  <rect x="72" y="190" width="120" height="32" rx="6" fill="#c95f86"/>
+  <rect x="206" y="190" width="120" height="32" rx="6" fill="#f8edf2" stroke="#c95f86" stroke-opacity="0.35"/>
+  <rect x="72" y="246" width="496" height="44" rx="8" fill="#fdf8fa" stroke="#c95f86" stroke-opacity="0.2"/>
+</svg>
+"""
+
+    readme_md = """# Sakamichi Archive V2 主题开发起步模板
+
+## 文件结构
+- `sakamichi-theme.json`：主题清单与可选的后台可视化配置项（`settings`）
+- `tokens.css`：浅色/深色 CSS 变量及 `.sk-*` 语义类名覆写样式
+- `preview.svg`：管理后台主题卡片封面图（支持 `.svg`/`.png`/`.jpg`/`.webp`）
+
+## 快速二次开发步骤
+1. 修改 `sakamichi-theme.json` 中的 `id`（2-41 位小写字母/数字/`-`/`_`）与 `name`；
+2. 将 `tokens.css` 中选择器里的 `sakura-journal-starter` 替换为你新的 `id`；
+3. 按需修改配色、圆角、字体、背景图或 `.sk-*` 语义类名样式；
+4. 重新打包为 `.zip`，在「管理编目 → 主题与路由」中上传，点击「本地预览」确认效果后再全站启用。
+"""
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("sakamichi-theme.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+        zf.writestr("tokens.css", tokens_css.encode("utf-8"))
+        zf.writestr("preview.svg", preview_svg.encode("utf-8"))
+        zf.writestr("README.md", readme_md.encode("utf-8"))
+    return buf.getvalue()
+
+
+def handle_theme_starter_zip(handler: Any) -> None:
+    """GET /api/themes/starter.zip — 下载官方主题开发 Starter 模板包。"""
+    body = build_starter_theme_zip()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/zip")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Content-Disposition", 'attachment; filename="sakamichi-theme-starter.zip"')
+    handler.send_header("Cache-Control", "no-cache")
+    handler.end_headers()
+    if getattr(handler, "command", "") != "HEAD":
+        handler.wfile.write(body)
 
 
 def serve_custom_theme_asset(handler: Any, sub_path: str) -> None:

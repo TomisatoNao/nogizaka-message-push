@@ -163,7 +163,7 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
   <div class="space-y-5 md:space-y-7 min-w-0">
     <!-- Editorial Section Bar: sticks as compact 1-line (tabs + search icon) on mobile scroll -->
     <div
-      class="sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
+      class="sk-subnav sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
       :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
     >
       <div class="flex items-center justify-between gap-2">
@@ -172,8 +172,8 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
             v-for="t in tabs"
             :key="t.id"
             type="button"
-            class="shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
-            :class="store.section === t.id ? 'border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            class="sk-tab shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
+            :class="store.section === t.id ? 'sk-tab--active border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="store.loadSection(t.id)"
           >
             {{ t.label }}
@@ -200,7 +200,7 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     <!-- Messages Single Desktop-Baseline Filter Section (collapsible on mobile with live summary) -->
     <section
       v-if="store.section === 'messages'"
-      class="text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
+      class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
       style="border-radius: var(--skin-radius-sm);"
     >
       <!-- Mobile Collapsible Header / Summary Row -->

@@ -4,6 +4,24 @@ import { apiRequest } from "@/core/api/client";
 import { getSkinPlugin, SKIN_LIST, type SkinId, type SurfaceKind } from "@/skins/registry";
 
 const STORAGE_KEY_THEME = "sakamichi_v2_color_scheme";
+const STORAGE_KEY_PREVIEW = "sakamichi_v2_preview_theme";
+
+export interface ThemeSettingOption {
+  label: string;
+  value: string;
+}
+
+export interface ThemeSettingField {
+  key: string;
+  label: string;
+  type: "color" | "text" | "number" | "select" | string;
+  css_var?: string;
+  default?: string;
+  description?: string;
+  placeholder?: string;
+  unit?: string;
+  options?: ThemeSettingOption[];
+}
 
 export interface ThemeItem {
   id: string;
@@ -17,6 +35,8 @@ export interface ThemeItem {
   preview_gradient?: string;
   preview_url?: string;
   tokens_url?: string;
+  settings_schema?: ThemeSettingField[];
+  settings_values?: Record<string, string>;
 }
 
 interface ThemesApiResponse {
@@ -44,6 +64,26 @@ function safeSet(key: string, val: string): void {
   }
 }
 
+function safeSessionGet(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionSet(key: string, val: string | null): void {
+  try {
+    if (val === null) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, val);
+    }
+  } catch {
+    // Ignore storage denials.
+  }
+}
+
 function isBuiltinSkin(val: string | undefined): val is SkinId {
   return Boolean(val && SKIN_LIST.some((s) => s.id === val));
 }
@@ -65,6 +105,41 @@ function syncCustomThemeStylesheet(tokensUrl?: string): void {
   document.head.appendChild(link);
 }
 
+const SAFE_CSS_VAR_RE = /^--[a-z0-9][a-z0-9-]{1,50}$/;
+const UNSAFE_CSS_VAL_RE = /[;{}<>]|expression\s*\(|javascript:|@import/i;
+
+function syncThemeSettingsStyle(theme: ThemeItem | null): void {
+  const styleId = "sakamichi-theme-vars";
+  const existing = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!theme || !theme.settings_schema?.length || !theme.settings_values) {
+    existing?.remove();
+    return;
+  }
+  const decls: string[] = [];
+  for (const field of theme.settings_schema) {
+    const cssVar = (field.css_var || "").trim();
+    if (!cssVar || !SAFE_CSS_VAR_RE.test(cssVar)) continue;
+    const rawVal = theme.settings_values[field.key];
+    if (rawVal === undefined || rawVal === null) continue;
+    const trimmed = String(rawVal).trim();
+    if (!trimmed || UNSAFE_CSS_VAL_RE.test(trimmed)) continue;
+    const unit = field.type === "number" && field.unit ? field.unit : "";
+    decls.push(`  ${cssVar}: ${trimmed}${unit};`);
+  }
+  if (!decls.length) {
+    existing?.remove();
+    return;
+  }
+  const selector = theme.builtin
+    ? `html[data-skin="${theme.id}"], html[data-skin="${theme.id}"][data-theme="dark"]`
+    : `html[data-custom-theme="${theme.id}"], html[data-custom-theme="${theme.id}"][data-theme="dark"]`;
+  const cssText = `${selector} {\n${decls.join("\n")}\n}`;
+  const el = existing ?? document.createElement("style");
+  el.id = styleId;
+  el.textContent = cssText;
+  if (!existing) document.head.appendChild(el);
+}
+
 export const useSkinStore = defineStore("skin", () => {
   const currentSurface = ref<SurfaceKind>("archive");
   const themes = ref<ThemeItem[]>(
@@ -79,15 +154,27 @@ export const useSkinStore = defineStore("skin", () => {
     })),
   );
   const activeThemeId = ref<string>("editorial");
-  const defaultFrontend = ref<"legacy" | "v2">("legacy");
+  const previewThemeId = ref<string | null>(safeSessionGet(STORAGE_KEY_PREVIEW));
+  const defaultFrontend = ref<"legacy" | "v2">("v2");
   const colorScheme = ref<"light" | "dark">(
     safeGet(STORAGE_KEY_THEME) === "dark" ? "dark" : "light",
   );
   const busy = ref(false);
   const message = ref<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const effectiveThemeId = computed<string>(() => {
+    if (previewThemeId.value && themes.value.some((t) => t.id === previewThemeId.value)) {
+      return previewThemeId.value;
+    }
+    return activeThemeId.value;
+  });
+
+  const isPreviewing = computed<boolean>(
+    () => Boolean(previewThemeId.value && themes.value.some((t) => t.id === previewThemeId.value)),
+  );
+
   const activeThemeItem = computed<ThemeItem | null>(
-    () => themes.value.find((t) => t.id === activeThemeId.value) ?? themes.value[0] ?? null,
+    () => themes.value.find((t) => t.id === effectiveThemeId.value) ?? themes.value[0] ?? null,
   );
 
   const activeSkinId = computed<SkinId>(() => {
@@ -105,14 +192,15 @@ export const useSkinStore = defineStore("skin", () => {
     const effectiveTheme = plugin.supportsLightMode ? colorScheme.value : "dark";
     document.documentElement.setAttribute("data-skin", plugin.id);
     document.documentElement.setAttribute("data-theme", effectiveTheme);
-    const custom = activeThemeItem.value;
-    if (custom && !custom.builtin) {
-      document.documentElement.setAttribute("data-custom-theme", custom.id);
-      syncCustomThemeStylesheet(custom.tokens_url);
+    const current = activeThemeItem.value;
+    if (current && !current.builtin) {
+      document.documentElement.setAttribute("data-custom-theme", current.id);
+      syncCustomThemeStylesheet(current.tokens_url);
     } else {
       document.documentElement.removeAttribute("data-custom-theme");
       syncCustomThemeStylesheet(undefined);
     }
+    syncThemeSettingsStyle(current);
   }
 
   async function loadServerThemes(): Promise<void> {
@@ -127,10 +215,59 @@ export const useSkinStore = defineStore("skin", () => {
       if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
         defaultFrontend.value = data.default_frontend;
       }
+      if (previewThemeId.value && !themes.value.some((t) => t.id === previewThemeId.value)) {
+        previewThemeId.value = null;
+        safeSessionSet(STORAGE_KEY_PREVIEW, null);
+      }
     } catch {
       // Fallback to builtin editorial theme if API is unreachable.
     }
     await applyDomSkin();
+  }
+
+  async function startPreview(themeId: string): Promise<void> {
+    if (!themes.value.some((t) => t.id === themeId)) return;
+    previewThemeId.value = themeId;
+    safeSessionSet(STORAGE_KEY_PREVIEW, themeId);
+    await applyDomSkin();
+    const target = themes.value.find((t) => t.id === themeId);
+    message.value = {
+      type: "ok",
+      text: `正在本地预览「${target?.name ?? themeId}」（仅当前浏览器生效，可切换至归档站查看效果）`,
+    };
+  }
+
+  async function exitPreview(): Promise<void> {
+    previewThemeId.value = null;
+    safeSessionSet(STORAGE_KEY_PREVIEW, null);
+    await applyDomSkin();
+  }
+
+  async function saveThemeSettings(
+    themeId: string,
+    values: Record<string, string>,
+    reset = false,
+  ): Promise<boolean> {
+    busy.value = true;
+    message.value = null;
+    try {
+      const data = await apiRequest<ThemesApiResponse>("/api/themes/settings", {
+        method: "POST",
+        body: reset ? { theme_id: themeId, reset: true } : { theme_id: themeId, values },
+      });
+      if (Array.isArray(data.themes)) themes.value = data.themes;
+      await applyDomSkin();
+      message.value = {
+        type: "ok",
+        text: reset ? "已恢复该主题默认参数" : "主题参数已保存并实时生效",
+      };
+      return true;
+    } catch (err) {
+      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
+      return false;
+    } finally {
+      busy.value = false;
+    }
   }
 
   async function setSurface(surface: SurfaceKind): Promise<void> {
@@ -148,6 +285,10 @@ export const useSkinStore = defineStore("skin", () => {
       });
       if (Array.isArray(data.themes)) themes.value = data.themes;
       activeThemeId.value = data.active_theme || themeId;
+      if (previewThemeId.value) {
+        previewThemeId.value = null;
+        safeSessionSet(STORAGE_KEY_PREVIEW, null);
+      }
       await applyDomSkin();
       message.value = { type: "ok", text: `已切换全站主题为「${activeThemeItem.value?.name ?? themeId}」` };
       return true;
@@ -197,6 +338,10 @@ export const useSkinStore = defineStore("skin", () => {
       });
       if (Array.isArray(data.themes)) themes.value = data.themes;
       activeThemeId.value = data.active_theme || "editorial";
+      if (previewThemeId.value === themeId) {
+        previewThemeId.value = null;
+        safeSessionSet(STORAGE_KEY_PREVIEW, null);
+      }
       await applyDomSkin();
       message.value = { type: "ok", text: `已卸载主题 ${themeId}` };
       return true;
@@ -245,6 +390,9 @@ export const useSkinStore = defineStore("skin", () => {
     currentSurface,
     themes,
     activeThemeId,
+    previewThemeId,
+    effectiveThemeId,
+    isPreviewing,
     defaultFrontend,
     activeThemeItem,
     colorScheme,
@@ -256,6 +404,9 @@ export const useSkinStore = defineStore("skin", () => {
     loadServerThemes,
     setSurface,
     activateTheme,
+    startPreview,
+    exitPreview,
+    saveThemeSettings,
     setDefaultFrontend,
     uploadThemeZip,
     deleteTheme,

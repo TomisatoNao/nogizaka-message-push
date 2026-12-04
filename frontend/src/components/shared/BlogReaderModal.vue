@@ -360,7 +360,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       @click.self="archiveStore.activeBlog = null"
     >
       <div
-        class="w-[100vw] max-w-[100vw] h-[100dvh] m-0 rounded-none md:w-full md:max-w-3xl md:h-auto md:max-h-[86vh] md:rounded-[var(--skin-radius)] overflow-y-auto overflow-x-hidden border-0 md:border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] md:p-6 md:space-y-4 shadow-2xl"
+        class="sk-modal sk-blog-modal w-[100vw] max-w-[100vw] h-[100dvh] m-0 rounded-none md:w-full md:max-w-3xl md:h-auto md:max-h-[86vh] md:rounded-[var(--skin-radius)] overflow-y-auto overflow-x-hidden border-0 md:border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] md:p-6 md:space-y-4 shadow-2xl"
       >
         <!-- Mobile Sticky Compact Toolbar (<= 768px only) -->
         <div
