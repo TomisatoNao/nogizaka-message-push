@@ -110,8 +110,8 @@ async function resetFilters() {
 
 <template>
   <section
-    class="sk-filter-bar sk-card text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] p-3.5 md:p-4 space-y-2.5"
-    style="border-radius: var(--skin-radius);"
+    class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
+    style="border-radius: var(--skin-radius-sm);"
   >
     <!-- Mobile Collapsible Header / Summary Row -->
     <div class="flex md:hidden items-center justify-between gap-2">

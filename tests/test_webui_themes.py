@@ -238,34 +238,99 @@ def test_blog_card_style_default_switch_and_validation(tmp_path: Path, monkeypat
     assert theme_handlers.get_blog_card_footer() == ""
 
 
-def test_spa_theme_rejected_and_legacy_spa_dir_silently_fallback(tmp_path: Path, monkeypatch):
-    themes_dir = tmp_path / "themes"
-    monkeypatch.setattr(theme_handlers, "THEMES_DIR", themes_dir)
+def test_spa_theme_upload_resolve_and_index_injection(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
     h = _FakeHandler()
 
-    # Uploading a legacy SPA theme zip is rejected with clear message
-    legacy_spa = _make_zip_b64({
+    # Reject SPA zip missing index.html
+    missing_entry = _make_zip_b64({
+        "sakamichi-theme.json": json.dumps({
+            "id": "broken-spa",
+            "name": "Broken SPA",
+            "type": "spa",
+            "entry": "index.html",
+        }),
+    })
+    theme_handlers.handle_theme_upload(h, {"zip_base64": missing_entry})
+    assert h.responses[-1][0] == 400
+    assert "缺少入口文件" in h.responses[-1][1]["errors"][0]
+
+    # Upload valid SPA zip
+    valid_spa = _make_zip_b64({
         "sakamichi-theme.json": json.dumps({
             "id": "time-spa",
             "name": "时光归档 SPA",
             "type": "spa",
             "entry": "index.html",
+            "settings": [
+                {"key": "accent", "label": "强调色", "type": "color", "default": "#5f4389"},
+            ],
         }),
-        "index.html": "<!doctype html><html><body></body></html>",
+        "index.html": "<!doctype html><html><head><title>Time</title></head><body><div id='app'></div></body></html>",
     })
-    theme_handlers.handle_theme_upload(h, {"zip_base64": legacy_spa})
-    assert h.responses[-1][0] == 400
-    assert "CSS 换肤" in h.responses[-1][1]["errors"][0]
+    theme_handlers.handle_theme_upload(h, {"zip_base64": valid_spa})
+    status, data = h.responses[-1]
+    assert status == 200
+    assert data["installed"]["type"] == "spa"
 
-    # Existing legacy SPA directory + active.json silently falls back to builtin editorial
-    spa_dir = themes_dir / "sakamichi-time-spa"
-    spa_dir.mkdir(parents=True, exist_ok=True)
-    (spa_dir / "sakamichi-theme.json").write_text(
-        json.dumps({"id": "sakamichi-time-spa", "name": "Legacy SPA", "type": "spa", "entry": "index.html"}),
-        encoding="utf-8",
-    )
-    (themes_dir / "active.json").write_text(json.dumps({"active_theme": "sakamichi-time-spa"}), encoding="utf-8")
-    assert theme_handlers.get_active_theme_id() == "editorial"
-    listed = theme_handlers.list_all_themes()
-    assert listed["active_theme"] == "editorial"
-    assert not any(t["id"] == "sakamichi-time-spa" for t in listed["themes"])
+    # Preview resolves SPA entry even before activation
+    assert theme_handlers.resolve_spa_theme_entry() is None
+    preview_res = theme_handlers.resolve_spa_theme_entry(preview_theme_id="time-spa")
+    assert preview_res is not None
+    tid, entry_path = preview_res
+    assert tid == "time-spa" and entry_path.name == "index.html"
+
+    # Activate SPA theme and verify serve_spa_theme_index injects <base> & window.__SAKAMICHI_THEME__
+    theme_handlers.handle_theme_activate(h, {"theme_id": "time-spa"})
+    active_res = theme_handlers.resolve_spa_theme_entry()
+    assert active_res is not None
+
+    class _StreamHandler:
+        command = "GET"
+        def __init__(self):
+            self.status = 0
+            self.headers = {}
+            self.wfile = io.BytesIO()
+        def send_response(self, code):
+            self.status = code
+        def send_header(self, k, v):
+            self.headers[k] = v
+        def end_headers(self):
+            pass
+
+    sh = _StreamHandler()
+    theme_handlers.serve_spa_theme_index(sh, tid, entry_path, preview=True)
+    assert sh.status == 200
+    html_out = sh.wfile.getvalue().decode("utf-8")
+    assert '<base href="/v2/themes/time-spa/">' in html_out
+    assert "window.__SAKAMICHI_THEME__=" in html_out
+    assert '"accent": "#5f4389"' in html_out
+
+
+def test_spa_guide_markdown_endpoint():
+    class _StreamHandler:
+        command = "GET"
+
+        def __init__(self):
+            self.status = 0
+            self.headers = {}
+            self.wfile = io.BytesIO()
+
+        def send_response(self, code):
+            self.status = code
+
+        def send_header(self, k, v):
+            self.headers[k] = v
+
+        def end_headers(self):
+            pass
+
+    sh = _StreamHandler()
+    theme_handlers.handle_theme_spa_guide(sh)
+    assert sh.status == 200
+    assert sh.headers.get("Content-Type", "").startswith("text/markdown")
+    assert "sakamichi-spa-theme-guidelines.md" in sh.headers.get("Content-Disposition", "")
+    md = sh.wfile.getvalue().decode("utf-8")
+    assert "window.__SAKAMICHI_THEME__" in md
+    assert "/api/archive/home" in md
+    assert "thumb_url" in md

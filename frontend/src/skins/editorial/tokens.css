@@ -1,31 +1,23 @@
-/* 坂道时光归档 · 统一默认设计系统 (Sakamichi Time Archive) */
+/* Skin A: 日系纸媒杂志风 (Editorial Journal) */
 html[data-skin="editorial"] {
-  --skin-bg: #f6f6fa;
-  --skin-surface: #ffffff;
-  --skin-surface-2: #f2f1f8;
-  --skin-border: rgba(98, 82, 134, 0.13);
-  --skin-text: #1c1926;
-  --skin-muted: #767087;
-  --skin-accent: #5b3f82;
-  --skin-accent-soft: rgba(91, 63, 130, 0.10);
-  --skin-radius: 16px;
-  --skin-radius-sm: 10px;
-  --skin-shadow: 0 6px 24px -10px rgba(56, 38, 92, 0.08), 0 1px 3px rgba(24, 18, 42, 0.04);
-  --skin-shadow-lg: 0 18px 44px -16px rgba(56, 38, 92, 0.18), 0 2px 8px rgba(24, 18, 42, 0.05);
-  --skin-hero-bg: linear-gradient(118deg, #f0e8fa 0%, #f8edf4 50%, #e6f4fc 100%);
-  --skin-serif: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --skin-bg: #f9f7f2;
+  --skin-surface: #f9f7f2;
+  --skin-surface-2: #f1eee7;
+  --skin-border: rgba(27, 25, 23, 0.14);
+  --skin-text: #1b1917;
+  --skin-muted: #78716c;
+  --skin-accent: #6d4c7d;
+  --skin-radius: 0px;
+  --skin-radius-sm: 0px;
+  --skin-serif: Georgia, "Noto Serif SC", "Songti SC", "STSong", serif;
 }
 
 html[data-skin="editorial"][data-theme="dark"] {
-  --skin-bg: #111019;
-  --skin-surface: #191724;
-  --skin-surface-2: #232033;
-  --skin-border: rgba(196, 178, 240, 0.14);
-  --skin-text: #f3f1fa;
-  --skin-muted: #9e97b3;
-  --skin-accent: #9b79d6;
-  --skin-accent-soft: rgba(155, 121, 214, 0.16);
-  --skin-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
-  --skin-shadow-lg: 0 20px 48px -16px rgba(0, 0, 0, 0.72);
-  --skin-hero-bg: linear-gradient(118deg, #251c38 0%, #2c1e30 50%, #172738 100%);
+  --skin-bg: #151412;
+  --skin-surface: #1b1917;
+  --skin-surface-2: #24211d;
+  --skin-border: rgba(245, 240, 230, 0.14);
+  --skin-text: #f3efe8;
+  --skin-muted: #a69f95;
+  --skin-accent: #c4a1d6;
 }

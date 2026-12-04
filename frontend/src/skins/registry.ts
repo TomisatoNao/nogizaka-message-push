@@ -21,8 +21,8 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
   editorial: {
     id: "editorial",
     code: "A",
-    name: "坂道时光归档",
-    subtitle: "三团渐变 · 固定毛玻璃顶栏 · 16px 柔和圆角",
+    name: "日系纸媒杂志",
+    subtitle: "无圆角 · 衬线刊头 · 1px 墨线",
     defaultColorScheme: "light",
     supportsLightMode: true,
     loadTokens: () => import("./editorial/tokens.css"),

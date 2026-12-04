@@ -98,11 +98,10 @@ onMounted(async () => {
 <template>
   <SkinSlot name="AdminShell">
     <div class="w-full min-w-0 space-y-5 pb-16">
-      <!-- Mobile-only horizontally scrollable 8-tab pill bar (Desktop uses unified single-row frosted topbar) -->
-      <div class="md:hidden relative -mx-3.5 sm:-mx-6 border-b border-[var(--skin-border)]">
+      <div class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
         <div
           ref="adminTabBarEl"
-          class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar px-3.5 sm:px-6 pb-2.5 pr-10 text-xs"
+          class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs"
           style="-webkit-overflow-scrolling: touch;"
         >
           <button
@@ -110,21 +109,21 @@ onMounted(async () => {
             :key="t.id"
             type="button"
             :data-active="activeTab === t.id"
-            class="shrink-0 whitespace-nowrap min-h-[36px] px-3 py-1.5 border transition font-medium"
+            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-3 py-1.5 border transition"
             style="border-radius: var(--skin-radius-sm);"
-            :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent shadow-sm' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="switchTab(t.id)"
           >
             {{ t.label }}
           </button>
         </div>
         <div
-          class="pointer-events-none absolute left-0 top-0 bottom-0.5 w-4"
+          class="md:hidden pointer-events-none absolute left-0 top-0 bottom-0.5 w-4"
           style="background: linear-gradient(to left, transparent, var(--skin-bg) 88%);"
           aria-hidden="true"
         />
         <div
-          class="pointer-events-none absolute right-0 top-0 bottom-0.5 w-10"
+          class="md:hidden pointer-events-none absolute right-0 top-0 bottom-0.5 w-10"
           style="background: linear-gradient(to right, transparent, var(--skin-bg) 82%);"
           aria-hidden="true"
         />

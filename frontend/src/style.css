@@ -3,20 +3,15 @@
 @tailwind utilities;
 
 :root {
-  --skin-bg: #f6f6fa;
+  --skin-bg: #faf9f6;
   --skin-surface: #ffffff;
-  --skin-surface-2: #f2f1f8;
-  --skin-border: rgba(98, 82, 134, 0.13);
-  --skin-text: #1c1926;
-  --skin-muted: #767087;
-  --skin-accent: #5b3f82;
-  --skin-accent-soft: rgba(91, 63, 130, 0.10);
-  --skin-radius: 16px;
-  --skin-radius-sm: 10px;
-  --skin-shadow: 0 6px 24px -10px rgba(56, 38, 92, 0.08), 0 1px 3px rgba(24, 18, 42, 0.04);
-  --skin-shadow-lg: 0 18px 44px -16px rgba(56, 38, 92, 0.18), 0 2px 8px rgba(24, 18, 42, 0.05);
-  --skin-hero-bg: linear-gradient(118deg, #f0e8fa 0%, #f8edf4 50%, #e6f4fc 100%);
-  --skin-serif: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --skin-surface-2: #f3f1ec;
+  --skin-border: rgba(28, 25, 23, 0.12);
+  --skin-text: #1c1917;
+  --skin-muted: #78716c;
+  --skin-accent: #6d4c7d;
+  --skin-radius: 8px;
+  --skin-radius-sm: 4px;
 }
 
 html, body {
@@ -24,23 +19,8 @@ html, body {
   padding: 0;
   background: var(--skin-bg);
   color: var(--skin-text);
-  font-family: var(--skin-serif);
-  -webkit-font-smoothing: antialiased;
   min-height: 100%;
   overflow-x: clip;
-}
-
-.sk-card {
-  box-shadow: var(--skin-shadow);
-}
-
-.sk-main input:not([type="checkbox"]):not([type="radio"]):focus,
-.sk-main select:focus,
-.sk-main textarea:focus,
-.sk-login-card input:focus {
-  outline: none;
-  border-color: var(--skin-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--skin-accent) 18%, transparent);
 }
 
 .no-scrollbar {
