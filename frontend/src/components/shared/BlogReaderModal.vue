@@ -20,6 +20,7 @@ const cardStyle = ref<"auto" | "editorial" | "editorial-dark" | "classic">("auto
 const translateBusy = ref(false);
 const mobileMoreOpen = ref(false);
 const mobileCardSheetOpen = ref(false);
+const desktopCardMenuOpen = ref(false);
 const confirmDeleteTransOpen = ref(false);
 type BlogReadMode = "ja-zh" | "zh-ja" | "ja-only" | "zh-only";
 const readMode = ref<BlogReadMode>("ja-zh");
@@ -198,6 +199,7 @@ watch(
     cardBusy.value = false;
     mobileMoreOpen.value = false;
     mobileCardSheetOpen.value = false;
+    desktopCardMenuOpen.value = false;
     confirmDeleteTransOpen.value = false;
     readMode.value = blog?.translated_content ? "ja-zh" : "ja-only";
   },
@@ -493,16 +495,44 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             >
               <Trash2 class="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="cardBusy"
-              @click="generateBlogCard"
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>长图</span>
-            </button>
+            <div class="relative">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="cardBusy"
+                @click="desktopCardMenuOpen = !desktopCardMenuOpen"
+              >
+                <Download class="w-3.5 h-3.5" />
+                <span>长图</span>
+              </button>
+              <div
+                v-if="desktopCardMenuOpen"
+                class="absolute right-0 top-full mt-1.5 z-30 w-52 p-3 border border-[var(--skin-border)] bg-[var(--skin-surface)] shadow-xl space-y-2.5 text-xs"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <div class="text-[11px] text-[var(--skin-muted)]">长图风格</div>
+                <select
+                  v-model="cardStyle"
+                  class="w-full px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] text-xs"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <option value="auto">跟随主题（纸媒）</option>
+                  <option value="editorial">纸媒浅色</option>
+                  <option value="editorial-dark">纸媒深色</option>
+                  <option value="classic">经典暗色渐变</option>
+                </select>
+                <button
+                  type="button"
+                  class="w-full py-1.5 text-white font-medium disabled:opacity-50"
+                  style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                  :disabled="cardBusy"
+                  @click="desktopCardMenuOpen = false; generateBlogCard()"
+                >
+                  {{ cardBusy ? "生成中..." : "立即生成长图" }}
+                </button>
+              </div>
+            </div>
             <button
               type="button"
               class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
@@ -559,21 +589,6 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               >
                 {{ m.label }}
               </button>
-            </div>
-            <div class="hidden md:flex items-center gap-2 text-[11px] text-[var(--skin-muted)]">
-              <label class="inline-flex items-center gap-1.5">
-                <span>长图风格</span>
-                <select
-                  v-model="cardStyle"
-                  class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] text-[11px]"
-                  style="border-radius: var(--skin-radius-sm);"
-                >
-                  <option value="auto">跟随主题（纸媒）</option>
-                  <option value="editorial">纸媒浅色</option>
-                  <option value="editorial-dark">纸媒深色</option>
-                  <option value="classic">经典暗色渐变</option>
-                </select>
-              </label>
             </div>
           </div>
 

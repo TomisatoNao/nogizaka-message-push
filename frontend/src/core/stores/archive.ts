@@ -91,6 +91,24 @@ export interface ArchiveLetterItem {
   is_favorite?: boolean;
 }
 
+export interface ArchiveBlogGroupSummary {
+  key: string;
+  name?: string;
+  icon?: string;
+  color?: string;
+  total?: number;
+  author_count?: number;
+  first_date?: string;
+  last_date?: string;
+  latest_post?: {
+    id?: string | number;
+    author?: string;
+    title?: string;
+    date?: string;
+    cover?: string;
+  } | null;
+}
+
 export interface ArchiveHomePayload {
   ok: boolean;
   summary?: {
@@ -111,6 +129,7 @@ export interface ArchiveHomePayload {
     members?: number;
   };
   members?: ArchiveMember[];
+  blog_groups?: ArchiveBlogGroupSummary[];
   recent_feed?: Array<Record<string, unknown>>;
   recent_pics?: Array<Record<string, unknown>>;
   recent_messages?: ArchiveMessageItem[];
