@@ -16,6 +16,20 @@ import {
   useArchiveStore,
   type ArchiveMember,
 } from "@/core/stores/archive";
+import heroCardsSvg from "@/assets/sakamichi/hero-cards.svg";
+import channelNogiSvg from "@/assets/sakamichi/channel-nogi.svg";
+import channelSakuSvg from "@/assets/sakamichi/channel-saku.svg";
+import channelHinaSvg from "@/assets/sakamichi/channel-hina.svg";
+import triSlashSvg from "@/assets/sakamichi/tri-slash.svg";
+
+const CHANNEL_META: Record<
+  "nogizaka" | "sakurazaka" | "hinatazaka",
+  { en: string; bg: string }
+> = {
+  nogizaka: { en: "NOGIZAKA46", bg: channelNogiSvg },
+  sakurazaka: { en: "SAKURAZAKA46", bg: channelSakuSvg },
+  hinatazaka: { en: "HINATAZAKA46", bg: channelHinaSvg },
+};
 
 const store = useArchiveStore();
 const failedPhotos = reactive<Record<string, boolean>>({});
@@ -314,38 +328,34 @@ async function jumpToHomeMessage(msg: { member?: string }) {
 
 <template>
   <div class="flex flex-col gap-6 md:gap-7">
-    <!-- 0. Sakamichi Time Archive Signature Hero Card -->
+    <!-- 0. Sakamichi Time Archive Signature Hero Card (1:1 SPA) -->
     <section
       class="sk-card relative overflow-hidden border border-[var(--skin-border)] px-5 py-6 sm:px-8 sm:py-8 md:px-10 md:py-9 flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
       style="border-radius: var(--skin-radius); background: var(--skin-hero-bg);"
     >
-      <div class="space-y-3.5 max-w-xl z-10">
-        <div class="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.18em] uppercase text-[var(--skin-muted)]">
-          <svg class="w-4 h-3.5 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
-            <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
-            <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
-            <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
-          </svg>
+      <div class="max-w-[520px] relative z-10">
+        <div class="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.18em] uppercase text-[var(--skin-muted)] mb-3">
+          <img :src="triSlashSvg" alt="" class="w-5 h-[11px] shrink-0" />
           <span>SAKAMICHI ARCHIVE</span>
         </div>
-        <h2 class="text-2xl sm:text-3xl md:text-[34px] font-extrabold tracking-tight leading-tight">
-          坂道<span style="color: var(--skin-accent);">时光</span>归档
+        <h2 class="text-[28px] sm:text-[34px] md:text-[40px] font-extrabold tracking-[-0.02em] leading-[1.18] mb-3">
+          坂道<span class="text-[#7b4fa8] dark:text-[#c4a4f5]">时光</span>归档
         </h2>
-        <p class="text-xs sm:text-sm text-[var(--skin-muted)] leading-relaxed">
+        <p class="text-[13.5px] sm:text-[14px] text-[var(--skin-muted)] leading-[1.65] mb-6">
           收藏乃木坂46、櫻坂46与日向坂46的成员消息、官方博客与写真。
         </p>
-        <div class="flex flex-wrap items-center gap-3 pt-1">
+        <div class="flex flex-wrap items-center gap-3.5">
           <button
             type="button"
-            class="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:opacity-90 active:scale-[0.99]"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm); box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--skin-accent) 75%, transparent);"
+            class="inline-flex items-center gap-2 h-10 px-5 text-[13.5px] font-semibold text-white transition hover:opacity-90 hover:-translate-y-px"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm); box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--skin-accent) 65%, transparent);"
             @click="store.loadSection('gallery')"
           >
             浏览写真 →
           </button>
           <button
             type="button"
-            class="px-3 py-2 text-xs sm:text-sm font-medium text-[var(--skin-text)]/80 hover:text-[var(--skin-accent)] transition"
+            class="px-1.5 py-2 text-[13.5px] font-medium text-[var(--skin-text)] hover:text-[var(--skin-accent)] transition"
             @click="store.loadSection('messages')"
           >
             进入归档频道 ›
@@ -353,52 +363,13 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
       </div>
 
-      <!-- Tri-Group Tilted Cards SVG Illustration (Desktop) -->
-      <svg
-        class="hidden md:block w-[320px] lg:w-[370px] h-auto shrink-0 select-none pointer-events-none drop-shadow-md"
-        viewBox="0 0 460 200"
-        fill="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="v3NogiG" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#8b62b8" />
-            <stop offset="100%" stop-color="#5d388a" />
-          </linearGradient>
-          <linearGradient id="v3SakuG" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#f3a8c4" />
-            <stop offset="100%" stop-color="#d8709b" />
-          </linearGradient>
-          <linearGradient id="v3HinaG" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#76c5ee" />
-            <stop offset="100%" stop-color="#3c9cd0" />
-          </linearGradient>
-        </defs>
-        <g transform="translate(26 26) rotate(-7)">
-          <rect x="0" y="0" width="126" height="156" rx="16" fill="#ffffff" />
-          <rect x="9" y="9" width="108" height="104" rx="10" fill="url(#v3NogiG)" />
-          <text x="58" y="88" fill="#ffffff" font-size="38" font-weight="800" font-family="system-ui, sans-serif">46</text>
-          <text x="16" y="102" fill="#e9daf8" font-size="11" font-weight="600">乃木坂</text>
-          <rect x="14" y="128" width="44" height="8" rx="3" fill="#cfc7dd" />
-        </g>
-        <g transform="translate(166 16) rotate(2)">
-          <rect x="0" y="0" width="126" height="156" rx="16" fill="#ffffff" />
-          <rect x="9" y="9" width="108" height="104" rx="10" fill="url(#v3SakuG)" />
-          <text x="58" y="88" fill="#ffffff" font-size="38" font-weight="800" font-family="system-ui, sans-serif">46</text>
-          <text x="16" y="102" fill="#fff0f6" font-size="11" font-weight="600">櫻坂</text>
-          <rect x="14" y="128" width="44" height="8" rx="3" fill="#e6cdd7" />
-        </g>
-        <g transform="translate(306 24) rotate(7)">
-          <rect x="0" y="0" width="126" height="156" rx="16" fill="#ffffff" />
-          <rect x="9" y="9" width="108" height="104" rx="10" fill="url(#v3HinaG)" />
-          <text x="58" y="88" fill="#ffffff" font-size="38" font-weight="800" font-family="system-ui, sans-serif">46</text>
-          <text x="16" y="102" fill="#e6f6ff" font-size="11" font-weight="600">日向坂</text>
-          <rect x="14" y="128" width="44" height="8" rx="3" fill="#c6dceb" />
-        </g>
-      </svg>
+      <!-- Exact SPA Tri-Group Tilted Cards SVG Artwork -->
+      <div class="hidden md:flex w-[410px] max-w-[44%] shrink-0 items-center justify-end pointer-events-none select-none">
+        <img :src="heroCardsSvg" alt="" class="w-full h-auto block" />
+      </div>
     </section>
 
-    <!-- 1. Unified 4-Column Stats Card with Live Monitor Status Bar -->
+    <!-- 1. Unified 4-Column Stats Card with Live Monitor Status Bar (1:1 SPA) -->
     <div
       class="sk-card sk-stats-strip order-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] overflow-hidden"
       style="border-radius: var(--skin-radius);"
@@ -406,102 +377,110 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       <div class="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--skin-border)]">
         <button
           type="button"
-          class="text-left px-4 py-4 hover:bg-[var(--skin-surface-2)]/65 transition border-r md:border-r-0 border-[var(--skin-border)]"
+          class="text-left px-5 py-5 md:px-6 hover:bg-[var(--skin-surface-2)] transition border-r md:border-r-0 border-[var(--skin-border)]"
           @click="store.loadSection('messages')"
         >
-          <div class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--skin-muted)]">
-            <span class="w-2 h-2 rounded-full bg-[#7c4fb5]" />
+          <div class="flex items-center gap-1.5 text-[12px] text-[var(--skin-muted)] mb-2">
+            <span class="w-2 h-2 rounded-[3px] bg-[#7c4da8] shrink-0" />
             <span>Message 消息</span>
           </div>
-          <div class="flex items-baseline gap-1.5 mt-1.5">
-            <span class="text-xl md:text-2xl font-bold tabular-nums tracking-tight">{{ formatStatNumber(summary.messages) }}</span>
-            <span class="text-[11px] text-[var(--skin-muted)]">条</span>
+          <div class="flex items-baseline leading-[1.2]">
+            <span class="text-[24px] md:text-[28px] font-bold tabular-nums tracking-[-0.02em]">{{ formatStatNumber(summary.messages) }}</span>
+            <span class="text-[12px] text-[var(--skin-muted)] ml-1">条</span>
           </div>
-          <div class="text-[11px] text-[var(--skin-muted)] mt-1 tabular-nums">
+          <div class="text-[11.5px] text-[var(--skin-muted)] mt-1.5 tabular-nums">
             {{ summary.members }} 位归档成员 · 今日 +{{ summary.todayMsgs }}
           </div>
         </button>
 
         <button
           type="button"
-          class="text-left px-4 py-4 hover:bg-[var(--skin-surface-2)]/65 transition"
+          class="text-left px-5 py-5 md:px-6 hover:bg-[var(--skin-surface-2)] transition"
           @click="store.loadSection('blogs')"
         >
-          <div class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--skin-muted)]">
-            <span class="w-2 h-2 rounded-full bg-[#e57ba5]" />
+          <div class="flex items-center gap-1.5 text-[12px] text-[var(--skin-muted)] mb-2">
+            <span class="w-2 h-2 rounded-[3px] bg-[#e27ba6] shrink-0" />
             <span>官方博客</span>
           </div>
-          <div class="flex items-baseline gap-1.5 mt-1.5">
-            <span class="text-xl md:text-2xl font-bold tabular-nums tracking-tight">{{ formatStatNumber(summary.blogs) }}</span>
-            <span class="text-[11px] text-[var(--skin-muted)]">篇</span>
+          <div class="flex items-baseline leading-[1.2]">
+            <span class="text-[24px] md:text-[28px] font-bold tabular-nums tracking-[-0.02em]">{{ formatStatNumber(summary.blogs) }}</span>
+            <span class="text-[12px] text-[var(--skin-muted)] ml-1">篇</span>
           </div>
-          <div class="text-[11px] text-[var(--skin-muted)] mt-1 tabular-nums">
+          <div class="text-[11.5px] text-[var(--skin-muted)] mt-1.5 tabular-nums">
             3 个团体 · 今日 +{{ summary.todayBlogs }}
           </div>
         </button>
 
         <button
           type="button"
-          class="text-left px-4 py-4 hover:bg-[var(--skin-surface-2)]/65 transition border-r md:border-r-0 border-[var(--skin-border)]"
+          class="text-left px-5 py-5 md:px-6 hover:bg-[var(--skin-surface-2)] transition border-r md:border-r-0 border-[var(--skin-border)]"
           @click="store.loadSection('gallery')"
         >
-          <div class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--skin-muted)]">
-            <span class="w-2 h-2 rounded-full bg-[#4aaee0]" />
+          <div class="flex items-center gap-1.5 text-[12px] text-[var(--skin-muted)] mb-2">
+            <span class="w-2 h-2 rounded-[3px] bg-[#5bb4e5] shrink-0" />
             <span>全站媒体写真</span>
           </div>
-          <div class="flex items-baseline gap-1.5 mt-1.5">
-            <span class="text-xl md:text-2xl font-bold tabular-nums tracking-tight">{{ formatStatNumber(summary.media) }}</span>
-            <span class="text-[11px] text-[var(--skin-muted)]">项</span>
+          <div class="flex items-baseline leading-[1.2]">
+            <span class="text-[24px] md:text-[28px] font-bold tabular-nums tracking-[-0.02em]">{{ formatStatNumber(summary.media) }}</span>
+            <span class="text-[12px] text-[var(--skin-muted)] ml-1">项</span>
           </div>
-          <div class="text-[11px] text-[var(--skin-muted)] mt-1">
+          <div class="text-[11.5px] text-[var(--skin-muted)] mt-1.5">
             消息媒体与官方博客高清写真
           </div>
         </button>
 
-        <div class="px-4 py-4 min-w-0">
-          <div class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--skin-muted)]">
-            <span class="w-2 h-2 rounded-full bg-amber-400" />
+        <div class="px-5 py-5 md:px-6 min-w-0">
+          <div class="flex items-center gap-1.5 text-[12px] text-[var(--skin-muted)] mb-2">
+            <span class="w-2 h-2 rounded-[3px] bg-[#eab308] shrink-0" />
             <span>{{ summary.dateSpan ? "归档年谱" : "归档成员" }}</span>
           </div>
-          <div class="text-sm md:text-base font-bold font-mono tabular-nums mt-2 tracking-tight truncate" :title="summary.dateSpan || ''">
+          <div class="text-[18px] md:text-[20px] font-bold tabular-nums pt-1 tracking-[-0.02em] truncate" :title="summary.dateSpan || ''">
             {{ summary.dateSpan || `${summary.members} 位` }}
           </div>
-          <div v-if="summary.lastUpdated" class="text-[11px] text-[var(--skin-muted)] mt-1 tabular-nums truncate">
+          <div v-if="summary.lastUpdated" class="text-[11.5px] text-[var(--skin-muted)] mt-1.5 tabular-nums truncate">
             最近更新 {{ formatHomeTimestamp(summary.lastUpdated) }}
           </div>
         </div>
       </div>
 
-      <div class="px-4 py-2 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)]/40 text-[11px] text-[var(--skin-muted)] flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-        <span class="truncate">实时监控中 · 历史消息与官方博客已同步</span>
+      <div class="px-5 md:px-6 py-2.5 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)]/55 text-[11.5px] text-[var(--skin-muted)] flex items-center gap-2.5">
+        <span
+          class="w-[7px] h-[7px] rounded-full bg-[#22c55e] shrink-0"
+          style="box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);"
+        />
+        <span class="truncate">实时监控中 &nbsp;|&nbsp; 历史消息与官方博客已同步</span>
       </div>
     </div>
 
-    <!-- 2. Latest Photos Strip: Equal-Height Variable-Width Horizontal Gallery with 3-Group Pills -->
-    <section v-if="store.gallery.length" class="order-2 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2">
-          <svg class="w-4 h-3.5 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
-            <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
-            <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
-            <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
-          </svg>
-          <h3 class="text-sm sm:text-base font-bold tracking-tight">综合写真画廊</h3>
-          <span class="hidden sm:inline text-[10px] font-mono tracking-widest uppercase text-[var(--skin-muted)]">PHOTO GALLERY</span>
+    <!-- 2. Latest Photos Strip: Equal-Height Variable-Width Horizontal Gallery (1:1 SPA) -->
+    <section v-if="store.gallery.length" class="order-2 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-baseline gap-2.5">
+          <h3 class="inline-flex items-center gap-2 text-[19px] font-bold tracking-tight">
+            <img :src="triSlashSvg" alt="" class="w-[18px] h-[11px] shrink-0" />
+            <span>综合写真画廊</span>
+          </h3>
+          <span class="hidden sm:inline text-[11px] tracking-[0.14em] uppercase text-[var(--skin-muted)] font-semibold">PHOTO GALLERY</span>
         </div>
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button
-            v-for="tab in MEMBER_GROUP_TABS"
-            :key="'cg-' + tab.id"
-            type="button"
-            class="px-2.5 py-1 text-[11px] font-medium rounded-full transition"
-            :class="carouselGroup === tab.id ? 'bg-[var(--skin-accent)] text-white shadow-sm' : 'bg-[var(--skin-surface)] border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="setCarouselGroup(tab.id)"
-          >
-            {{ tab.label }}
-          </button>
-          <button type="button" class="ml-1 text-[var(--skin-muted)] hover:text-[var(--skin-accent)] font-medium transition" @click="store.loadSection('gallery')">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <div class="inline-flex items-center bg-[var(--skin-surface)] border border-[var(--skin-border)] rounded-full p-[3px] gap-0.5">
+            <button
+              v-for="tab in MEMBER_GROUP_TABS"
+              :key="'cg-' + tab.id"
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1 text-[12px] rounded-full transition"
+              :class="carouselGroup === tab.id ? 'bg-[var(--skin-accent)] text-white font-semibold' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+              @click="setCarouselGroup(tab.id)"
+            >
+              <span
+                v-if="tab.id !== 'all'"
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :style="{ background: carouselGroup === tab.id ? '#ffffff' : groupDotColor(tab.id) }"
+              />
+              <span>{{ tab.label }}</span>
+            </button>
+          </div>
+          <button type="button" class="text-[12.5px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] px-1.5 py-1 transition" @click="store.loadSection('gallery')">
             查看相册 ↗
           </button>
         </div>
@@ -610,21 +589,21 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
     </section>
 
-    <!-- 3. Latest Activity Feed (Desktop: order-3 above fold; Mobile: order-5) -->
-    <div class="order-5 md:order-3 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
-      <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
-        <div class="flex items-center justify-between text-xs pb-1 border-b border-[var(--skin-border)]/70">
-          <h3 class="font-semibold">最新消息动态</h3>
-          <button type="button" class="text-[var(--skin-text)]/70 hover:text-[var(--skin-text)]" @click="store.loadSection('messages')">
+    <!-- 3. Latest Activity Feed (order-4 on desktop, right below Three Sakamichi Channels like SPA) -->
+    <div class="order-4 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-[18px]">
+      <section class="sk-card p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-1.5" style="border-radius: var(--skin-radius);">
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--skin-border)]">
+          <h3 class="text-[14.5px] font-bold">最新消息动态</h3>
+          <button type="button" class="text-[12.5px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] transition" @click="store.loadSection('messages')">
             更多 →
           </button>
         </div>
-        <div class="divide-y divide-[var(--skin-border)]/70">
+        <div class="divide-y divide-[var(--skin-border)]">
           <button
             v-for="m in store.messages.slice(0, 5)"
             :key="m.id"
             type="button"
-            class="w-full text-left py-2.5 flex items-start justify-between gap-3 text-xs hover:opacity-80 transition cursor-pointer"
+            class="w-full text-left py-2.5 px-1 hover:px-2 hover:bg-[var(--skin-surface-2)] rounded-lg flex items-start justify-between gap-3 text-xs transition-all cursor-pointer"
             @click="jumpToHomeMessage(m)"
           >
             <div class="min-w-0 flex-1 space-y-1">
@@ -660,19 +639,19 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
       </section>
 
-      <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
-        <div class="flex items-center justify-between text-xs pb-1 border-b border-[var(--skin-border)]/70">
-          <h3 class="font-semibold">最新公式博客</h3>
-          <button type="button" class="text-[var(--skin-text)]/70 hover:text-[var(--skin-text)]" @click="store.loadSection('blogs')">
+      <section class="sk-card p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-1.5" style="border-radius: var(--skin-radius);">
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--skin-border)]">
+          <h3 class="text-[14.5px] font-bold">最新公式博客</h3>
+          <button type="button" class="text-[12.5px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] transition" @click="store.loadSection('blogs')">
             更多 →
           </button>
         </div>
-        <div class="divide-y divide-[var(--skin-border)]/70">
+        <div class="divide-y divide-[var(--skin-border)]">
           <button
             v-for="b in store.blogs.slice(0, 5)"
             :key="b.id"
             type="button"
-            class="w-full text-left py-2.5 flex items-baseline justify-between gap-3 text-xs hover:opacity-80 transition"
+            class="w-full text-left py-2.5 px-1 hover:px-2 hover:bg-[var(--skin-surface-2)] rounded-lg flex items-baseline justify-between gap-3 text-xs transition-all"
             @click="store.openBlogDetail(b)"
           >
             <div class="min-w-0">
@@ -688,56 +667,41 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </section>
     </div>
 
-    <!-- 4. Three-Group Official Channels (Signature Tri-Group Gradient Cards) -->
-    <section class="order-3 md:order-4 space-y-3">
-      <div class="flex items-center gap-2 text-xs">
-        <svg class="w-4 h-3.5 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
-          <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
-          <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
-          <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
-        </svg>
-        <h3 class="text-sm sm:text-base font-bold tracking-tight">三坂官方频道</h3>
-        <span class="hidden sm:inline text-[10px] font-mono tracking-widest uppercase text-[var(--skin-muted)]">CHANNELS</span>
+    <!-- 4. Three-Group Official Channels (1:1 SPA Pastel Vector Cards) -->
+    <section class="order-3 space-y-3.5">
+      <div class="flex items-baseline gap-2.5">
+        <h3 class="inline-flex items-center gap-2 text-[19px] font-bold tracking-tight">
+          <img :src="triSlashSvg" alt="" class="w-[18px] h-[11px] shrink-0" />
+          <span>归档频道</span>
+        </h3>
+        <span class="hidden sm:inline text-[11px] tracking-[0.14em] uppercase text-[var(--skin-muted)] font-semibold">SAKAMICHI CHANNELS</span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <button
           v-for="ch in GROUP_CHANNELS"
           :key="ch.id"
           type="button"
-          class="sk-card relative overflow-hidden text-left p-4 sm:p-5 text-white transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-3 min-h-[112px]"
+          class="sk-card relative overflow-hidden text-left px-[22px] py-5 min-h-[116px] border border-[var(--skin-border)] text-[#1c1926] bg-cover bg-right transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between dark:brightness-90"
           :style="{
             borderRadius: 'var(--skin-radius)',
-            background: ch.id === 'nogizaka'
-              ? 'linear-gradient(135deg, #7e53b8 0%, #533180 100%)'
-              : ch.id === 'sakurazaka'
-                ? 'linear-gradient(135deg, #ea84ad 0%, #c64f82 100%)'
-                : 'linear-gradient(135deg, #56b6e8 0%, #2780b5 100%)',
+            backgroundImage: `url(${CHANNEL_META[ch.id].bg})`,
           }"
           @click="openGroupChannel(ch.id)"
         >
           <span
-            class="pointer-events-none select-none absolute -right-2 -bottom-4 text-6xl font-black italic text-white/15 tracking-tighter"
+            class="absolute top-3.5 right-3.5 w-7 h-7 rounded-full bg-white/85 text-[#1c1926] inline-flex items-center justify-center text-[13px] font-bold shadow-sm"
             aria-hidden="true"
           >
-            46
+            →
           </span>
-          <div class="flex items-center justify-between gap-2 z-10">
-            <span class="text-base font-bold tracking-tight">{{ ch.name }}</span>
-            <span
-              v-if="ch.total"
-              class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/20 backdrop-blur-sm tabular-nums shrink-0"
-            >
-              {{ formatStatNumber(ch.total) }} 篇博客
-            </span>
+          <div>
+            <div class="text-[10.5px] tracking-[0.14em] font-bold opacity-65">{{ CHANNEL_META[ch.id].en }}</div>
+            <div class="text-[20px] font-extrabold mt-0.5 mb-2 tracking-tight">{{ ch.name }}</div>
           </div>
-          <div v-if="ch.latestAuthor || ch.latestTitle" class="space-y-0.5 text-xs text-white/90 z-10 min-w-0">
-            <div class="flex items-center justify-between gap-2 text-[11px] text-white/80">
-              <span class="truncate font-medium">最新 · {{ ch.latestAuthor }}</span>
-              <span v-if="ch.latestDate" class="font-mono tabular-nums text-[10px] shrink-0">{{ ch.latestDate }}</span>
-            </div>
-            <div v-if="ch.latestTitle" class="text-xs font-medium truncate">{{ ch.latestTitle }}</div>
+          <div class="text-[12px] font-medium opacity-80 truncate pr-6">
+            <template v-if="ch.total">{{ formatStatNumber(ch.total) }} 篇博客</template>
+            <template v-if="ch.latestAuthor"> · 最新 {{ ch.latestAuthor }}</template>
           </div>
-          <div v-else class="text-xs text-white/80 z-10">进入 {{ ch.name }} 官方博客归档 →</div>
         </button>
       </div>
     </section>

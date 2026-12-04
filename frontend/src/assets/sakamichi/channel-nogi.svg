@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 120" preserveAspectRatio="xMaxYMid slice">
+  <defs>
+    <linearGradient id="ng" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f4effb"/>
+      <stop offset="55%" stop-color="#eae0f7"/>
+      <stop offset="100%" stop-color="#d5c0ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="380" height="120" fill="url(#ng)"/>
+  <g transform="translate(275 128)" opacity="0.42" fill="#8b62b8">
+    <polygon points="0,0 -88,-130 -64,-136"/>
+    <polygon points="0,0 -50,-138 -24,-140"/>
+    <polygon points="0,0 -10,-140 16,-138"/>
+    <polygon points="0,0 30,-134 56,-126"/>
+    <polygon points="0,0 68,-118 92,-104"/>
+  </g>
+</svg>

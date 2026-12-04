@@ -408,37 +408,43 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </div>
       </div>
 
-      <!-- Uniform 3:4 Grid -->
+      <!-- Uniform 1:1 Square 5-Column Grid (1:1 SPA .photo-grid) -->
       <div
         v-else-if="store.filteredGallery.length"
-        class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
+        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"
       >
         <figure
           v-for="(p, idx) in store.filteredGallery"
           :key="p.url + idx"
           class="sk-card group overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]/50 transition-all duration-200 hover:-translate-y-0.5 cursor-zoom-in"
-          style="border-radius: var(--skin-radius);"
+          style="border-radius: 14px;"
           @click="store.openLightbox(store.filteredGallery, idx)"
         >
-          <div class="relative overflow-hidden bg-[var(--skin-surface-2)]">
+          <div class="relative aspect-square overflow-hidden bg-[var(--skin-surface-2)]">
             <img
               :src="p.thumb || p.url"
               alt=""
               loading="lazy"
               decoding="async"
-              class="w-full aspect-[3/4] object-cover object-top transition duration-300 group-hover:scale-105"
+              class="w-full h-full object-cover object-top transition duration-300 group-hover:scale-105"
             />
             <span
               v-if="p.group"
-              class="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/90 text-[#1c1926] shadow-sm backdrop-blur-sm"
+              class="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-white/92 text-[#1c1926] shadow-sm backdrop-blur-sm"
             >
               <span class="w-1.5 h-1.5 rounded-full" :style="{ background: groupDotColor(p.group) }" />
               {{ groupLabel(p.group) }}
             </span>
+            <span
+              class="absolute right-2 bottom-2 w-6 h-6 rounded-full bg-black/50 text-white text-[11px] inline-flex items-center justify-center"
+              aria-hidden="true"
+            >
+              ⤢
+            </span>
           </div>
-          <figcaption class="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
-            <span class="font-semibold truncate text-[var(--skin-text)]">{{ p.member || "坂道" }}</span>
-            <span class="text-[10px] text-[var(--skin-muted)] shrink-0">{{ p.source === "blog" ? "博客" : "消息" }}</span>
+          <figcaption class="px-3 py-2.5 flex items-center justify-between gap-2 text-[12px]">
+            <span class="font-bold truncate text-[var(--skin-text)]">{{ p.member || "坂道" }}</span>
+            <span class="text-[10.5px] text-[var(--skin-muted)] shrink-0">{{ p.source === "blog" ? "博客" : "消息" }}</span>
           </figcaption>
         </figure>
       </div>

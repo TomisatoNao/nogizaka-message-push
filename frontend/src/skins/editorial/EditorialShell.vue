@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
     <header
       class="sk-header sticky top-0 z-40 w-full h-14 md:h-16 border-b border-[var(--skin-border)] bg-[var(--skin-surface)]/85 backdrop-blur-xl transition-colors"
     >
-      <div class="max-w-7xl h-full mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-3">
+      <div class="max-w-[1240px] h-full mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-3">
         <!-- Brand Logo -->
         <button
           type="button"
@@ -223,13 +223,13 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- Main Content -->
-    <main class="sk-main max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-5 md:pt-7 pb-8 flex-1 min-w-0">
+    <main class="sk-main max-w-[1240px] w-full mx-auto px-3.5 sm:px-6 pt-5 md:pt-7 pb-8 flex-1 min-w-0">
       <slot />
     </main>
 
     <!-- Unified Clean Footer -->
     <footer
-      class="sk-footer max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
+      class="sk-footer max-w-[1240px] w-full mx-auto px-3.5 sm:px-6 pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
       :style="isArchiveRoute ? 'padding-bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px));' : 'padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));'"
     >
       <div class="flex flex-wrap items-center gap-2.5 font-mono">
