@@ -415,7 +415,8 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         year = int(qp("year", "0") or "0")
         month = int(qp("month", "0") or "0")
         page = max(1, int(qp("page", "1") or "1"))
-        per_page = min(100, max(1, int(qp("per_page", "30") or "30")))
+        raw_per_page = qp("per_page", "").strip()
+        per_page = min(100, max(1, int(raw_per_page or "30")))
         q = qp("q", "").strip()
         if len(q) > 100:
             _send_json_resp(handler, {"ok": False, "errors": ["搜索关键词不能超过 100 个字符"]}, 400)
@@ -454,7 +455,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                     params.extend([pat, pat, pat])
             total = db.execute(f"SELECT COUNT(*) FROM blog_posts {where}", params).fetchone()[0]
 
-            has_hero_mode = (not q and not date_filter and not (year and month))
+            has_hero_mode = (not raw_per_page and not q and not date_filter and not (year and month))
             if has_hero_mode:
                 limit = 25 if page == 1 else 24
                 offset = 0 if page == 1 else 25 + (page - 2) * 24
