@@ -28,19 +28,62 @@ const activeCarouselIdx = ref(0);
 const canScrollPrev = ref(false);
 const canScrollNext = ref(true);
 const isDesktop = ref(typeof window !== "undefined" ? window.innerWidth >= 768 : true);
+const carouselPaused = ref(false);
+let autoplayTimer: ReturnType<typeof setInterval> | null = null;
 
 function onWindowResize() {
   isDesktop.value = window.innerWidth >= 768;
   updateCarouselNav();
 }
 
+function advanceCarouselAuto() {
+  if (
+    carouselPaused.value ||
+    store.lightboxIndex >= 0 ||
+    (typeof document !== "undefined" && document.hidden) ||
+    latestPhotos.value.length <= 1
+  ) {
+    return;
+  }
+  const el = carouselEl.value;
+  if (!el || el.scrollWidth <= el.clientWidth + 4) return;
+  const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8;
+  if (atEnd) {
+    activeCarouselIdx.value = 0;
+    el.scrollTo({ left: 0, behavior: "smooth" });
+  } else {
+    const nextIdx = Math.min(latestPhotos.value.length - 1, activeCarouselIdx.value + 1);
+    scrollCarouselTo(nextIdx);
+  }
+}
+
+function restartAutoplay() {
+  if (autoplayTimer) {
+    clearInterval(autoplayTimer);
+    autoplayTimer = null;
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return;
+  }
+  autoplayTimer = setInterval(advanceCarouselAuto, 4500);
+}
+
 onMounted(() => {
   window.addEventListener("resize", onWindowResize, { passive: true });
   setTimeout(updateCarouselNav, 80);
+  restartAutoplay();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", onWindowResize);
+  if (autoplayTimer) {
+    clearInterval(autoplayTimer);
+    autoplayTimer = null;
+  }
 });
 
 // Equal-height variable-width carousel (250px desktop, 300px mobile; zero layout shift via backend w/h)
@@ -85,6 +128,7 @@ function scrollCarouselTo(idx: number) {
   if (!el) return;
   const target = el.children[idx] as HTMLElement | undefined;
   if (target) {
+    activeCarouselIdx.value = idx;
     el.scrollTo({ left: target.offsetLeft - el.offsetLeft, behavior: "smooth" });
   }
 }
@@ -94,6 +138,7 @@ function stepCarousel(direction: -1 | 1) {
   if (!el) return;
   const delta = Math.max(260, Math.round(el.clientWidth * 0.75)) * direction;
   el.scrollBy({ left: delta, behavior: "smooth" });
+  restartAutoplay();
 }
 
 const MEMBER_GROUP_TABS: Array<{ id: "all" | "nogizaka" | "sakurazaka" | "hinatazaka"; label: string }> = [
@@ -325,7 +370,13 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </button>
       </div>
 
-      <div class="relative group/carousel">
+      <div
+        class="relative group/carousel"
+        @mouseenter="carouselPaused = true"
+        @mouseleave="carouselPaused = false"
+        @touchstart.passive="carouselPaused = true"
+        @touchend.passive="carouselPaused = false"
+      >
         <div
           ref="carouselEl"
           class="flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
@@ -396,16 +447,16 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </button>
       </div>
 
-      <!-- Minimal scroll-synced indicator dots (mobile only) -->
-      <div v-if="latestPhotos.length > 1" class="flex md:hidden items-center justify-center gap-1.5 pt-0.5">
+      <!-- Minimal scroll-synced indicator dots (both desktop & mobile) -->
+      <div v-if="latestPhotos.length > 1" class="flex items-center justify-center gap-1.5 pt-1">
         <button
           v-for="(_, dotIdx) in latestPhotos"
           :key="dotIdx"
           type="button"
-          class="h-1.5 rounded-full transition-all duration-200"
-          :class="activeCarouselIdx === dotIdx ? 'w-4 bg-[var(--skin-accent)]' : 'w-1.5 bg-[var(--skin-border)]'"
+          class="h-1.5 rounded-full transition-all duration-200 hover:opacity-80"
+          :class="activeCarouselIdx === dotIdx ? 'w-5 bg-[var(--skin-accent)]' : 'w-1.5 bg-[var(--skin-border)]'"
           :aria-label="`第 ${dotIdx + 1} 张写真`"
-          @click="scrollCarouselTo(dotIdx)"
+          @click="scrollCarouselTo(dotIdx); restartAutoplay()"
         />
       </div>
     </section>
