@@ -78,7 +78,15 @@ onBeforeUnmount(() => {
           </h1>
           <div class="w-full md:w-auto flex items-center justify-between gap-3 md:gap-5 text-xs">
             <nav class="sk-nav flex items-center gap-4 md:gap-5 tracking-wider">
+              <a
+                v-if="skinStore.activeThemeItem?.type === 'spa' && !skinStore.previewThemeId"
+                href="/v2/archive"
+                class="inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              >
+                归档站
+              </a>
               <RouterLink
+                v-else
                 to="/archive"
                 class="inline-flex items-center min-h-[36px] md:min-h-0 pb-1 transition"
                 :class="route.path.startsWith('/archive') ? 'border-b border-[var(--skin-text)] font-medium' : 'text-[var(--skin-muted)]'"
@@ -114,7 +122,14 @@ onBeforeUnmount(() => {
           <span>· {{ skinStore.activeThemeItem?.name || "日系纸媒杂志" }}</span>
         </div>
         <div class="flex flex-wrap items-center gap-4">
-          <RouterLink to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
+          <a
+            v-if="skinStore.activeThemeItem?.type === 'spa' && !skinStore.previewThemeId"
+            href="/v2/archive"
+            class="hover:text-[var(--skin-text)]"
+          >
+            归档首页
+          </a>
+          <RouterLink v-else to="/archive" class="hover:text-[var(--skin-text)]" @click="onArchiveNavClick">归档首页</RouterLink>
           <RouterLink v-if="authStore.isAdmin" to="/admin" class="hover:text-[var(--skin-text)]">管理编目</RouterLink>
         </div>
       </footer>

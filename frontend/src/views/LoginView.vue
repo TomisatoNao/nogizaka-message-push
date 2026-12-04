@@ -40,6 +40,10 @@ async function handleLogin() {
         nextPath = stripped;
       }
     }
+    if (nextPath === "/archive" || nextPath.startsWith("/archive/")) {
+      window.location.replace(`/v2${nextPath}`);
+      return;
+    }
     router.replace(nextPath);
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
