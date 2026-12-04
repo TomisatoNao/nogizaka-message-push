@@ -201,7 +201,7 @@ export const useSkinStore = defineStore("skin", () => {
     document.documentElement.setAttribute("data-skin", plugin.id);
     document.documentElement.setAttribute("data-theme", effectiveTheme);
     const current = activeThemeItem.value;
-    if (current && !current.builtin && current.type !== "spa") {
+    if (current && !current.builtin && (current.type !== "spa" || Boolean(current.tokens_url))) {
       document.documentElement.setAttribute("data-custom-theme", current.id);
       syncCustomThemeStylesheet(current.tokens_url);
       syncThemeSettingsStyle(current);
@@ -210,7 +210,7 @@ export const useSkinStore = defineStore("skin", () => {
       syncCustomThemeStylesheet(undefined);
       syncThemeSettingsStyle(current);
     } else {
-      // SPA 独立主题仅接管访客归档站，管理后台保持官方安全样式
+      // 未提供伴生 tokens_css 的 SPA 主题：管理后台/登录/404 保持官方安全样式
       document.documentElement.removeAttribute("data-custom-theme");
       syncCustomThemeStylesheet(undefined);
       syncThemeSettingsStyle(null);

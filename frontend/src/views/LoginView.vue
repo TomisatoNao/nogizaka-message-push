@@ -54,9 +54,9 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--skin-bg)] text-[var(--skin-text)]">
+  <div class="sk-login-page min-h-screen flex items-center justify-center p-4 bg-[var(--skin-bg)] text-[var(--skin-text)]">
     <form
-      class="w-full max-w-sm p-6 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4 shadow-xl text-xs"
+      class="sk-login-card sk-card w-full max-w-sm p-6 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4 shadow-xl text-xs"
       style="border-radius: var(--skin-radius);"
       @submit.prevent="handleLogin"
     >

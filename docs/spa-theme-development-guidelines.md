@@ -19,6 +19,7 @@
   "description": "一句话描述主题视觉气质与核心特性",
   "type": "spa",
   "entry": "index.html",
+  "tokens_css": "admin-tokens.css",
   "base_skin": "editorial",
   "preview": "preview.svg",
   "settings": [
@@ -43,7 +44,7 @@
 - **服务端自动注入**：访问归档站（`/`、`/archive`、`/v2`、`/v2/archive`）时，服务端会自动向入口 `index.html` 的 `<head>` 注入：
   - `<base href="/v2/themes/<id>/">`（因此主题包内直接写相对路径 `style.css`、`app.js`、`assets/hero.svg` 即可）；
   - `window.__SAKAMICHI_THEME__ = { id, name, version, preview, baseUrl, settings }`，主题应优先读取 `settings` 覆盖 CSS 变量，并在 `preview === true` 时展示顶部预览提示条。
-- **管理后台安全隔离**：`/v2/admin*`、`/v2/login*`、`/api/*` 永远由官方内置前端与后端提供服务，SPA 主题**不得**试图劫持管理后台，确保任何时候均可安全切回官方主题。
+- **管理后台安全隔离与伴生样式（`tokens_css`）**：`/v2/admin*`、`/v2/login*`、`/v2/404`、`/api/*` 永远由官方内置前端与后端提供服务，SPA 主题**不得**试图劫持管理后台，确保任何时候均可安全切回官方主题。如需让管理后台、登录页与 404 页面视觉与 SPA 主题保持一致，可在 `sakamichi-theme.json` 中额外声明可选的 `"tokens_css": "admin-tokens.css"`，通过 `html[data-custom-theme="<id>"]`（及 `[data-theme="dark"]`）覆写 `--skin-bg` / `--skin-surface` / `--skin-accent` / `--skin-radius` / `--skin-serif` 等变量及 `.sk-login-page` / `.sk-login-card` / `.sk-404-card` / `.sk-card` / `.sk-header` 样式。
 - **零外部 CDN 依赖（强约束）**：所有 JS、CSS、图标、SVG 插画均须打包在 `.zip` 内，确保内网 NAS / 离线环境秒开，无外链阻塞。
 
 ---
