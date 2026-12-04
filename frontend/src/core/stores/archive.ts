@@ -655,10 +655,11 @@ export const useArchiveStore = defineStore("archive", () => {
       groupFilter.value === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [groupFilter.value];
     const authorParam = blogAuthor.value ? `&author=${encodeURIComponent(blogAuthor.value)}` : "";
     const qParam = searchQuery.value.trim() ? `&q=${encodeURIComponent(searchQuery.value.trim())}` : "";
+    const perPage = groupsToFetch.length > 1 ? 5 : 15;
     const results = await Promise.all(
       groupsToFetch.map((g) =>
         apiRequest<{ ok: boolean; posts?: Record<string, unknown>[]; total?: number; total_pages?: number }>(
-          `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=15${authorParam}${qParam}`,
+          `/api/archive/blogs?group=${encodeURIComponent(g)}&page=${page}&per_page=${perPage}${authorParam}${qParam}`,
         ).catch(() => ({ ok: false, posts: [], total: 0, total_pages: 1 })),
       ),
     );
