@@ -57,6 +57,7 @@ COPY config/ ./config/
 COPY src/ ./src/
 COPY --from=frontend-builder /build/src/webui_static/dist ./src/webui_static/dist
 COPY tools/ ./tools/
+COPY docs/spa-theme-development-guidelines.md ./docs/spa-theme-development-guidelines.md
 COPY config/config.example.json ./config.example.json.default
 
 # 赋予执行权限并创建数据与日志目录

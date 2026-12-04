@@ -295,3 +295,32 @@ def test_spa_theme_upload_resolve_and_index_injection(tmp_path: Path, monkeypatc
     assert '<base href="/v2/themes/time-spa/">' in html_out
     assert "window.__SAKAMICHI_THEME__=" in html_out
     assert '"accent": "#5f4389"' in html_out
+
+
+def test_spa_guide_markdown_endpoint():
+    class _StreamHandler:
+        command = "GET"
+
+        def __init__(self):
+            self.status = 0
+            self.headers = {}
+            self.wfile = io.BytesIO()
+
+        def send_response(self, code):
+            self.status = code
+
+        def send_header(self, k, v):
+            self.headers[k] = v
+
+        def end_headers(self):
+            pass
+
+    sh = _StreamHandler()
+    theme_handlers.handle_theme_spa_guide(sh)
+    assert sh.status == 200
+    assert sh.headers.get("Content-Type", "").startswith("text/markdown")
+    assert "sakamichi-spa-theme-guidelines.md" in sh.headers.get("Content-Disposition", "")
+    md = sh.wfile.getvalue().decode("utf-8")
+    assert "window.__SAKAMICHI_THEME__" in md
+    assert "/api/archive/home" in md
+    assert "thumb_url" in md

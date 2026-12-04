@@ -18,3 +18,13 @@ When working on the Vue 3 V2 frontend (`frontend/`) and its theme subsystem (`sr
 - **Single builtin theme (`editorial`)**: Only maintain and polish the sole builtin theme **日系纸媒杂志 (`editorial`)**. Do NOT re-introduce or add extra builtin layout skins (the former `glass`, `cinema`, and `workbench` skins have been removed by user decision).
 - **Preserve Komari-style `.zip` custom theme upload & switching**: Always keep the complete custom theme package lifecycle intact — admin `.zip` upload (`sakamichi-theme.json` + `tokens.css` + static assets), Zip Slip / Zip Bomb / extension validation, site-wide theme activation (`/api/themes/activate`), uninstall (`/api/themes/<id>`), static asset serving (`/v2/themes/<id>/*`), and the Komari-style card gallery in `ThemeManagerPanel.vue`. All V2 components must continue using `--skin-*` CSS variables so external `.zip` theme packages can cleanly override styling and switch seamlessly.
 - **Backward compatibility & silent fallback**: If legacy state (`data/themes/active.json`) or an already-installed custom theme references removed builtin skin IDs (`glass`, `cinema`, `workbench`), silently fall back to `editorial` without errors.
+
+## SPA Theme Development & Maintenance
+
+Before creating, modifying, or reviewing any standalone `type: "spa"` custom theme package (`.zip` with `index.html` taking over `/v2/archive`), read and strictly follow:
+
+- [`docs/spa-theme-development-guidelines.md`](docs/spa-theme-development-guidelines.md) — mandatory contract covering package/admin isolation, real backend API schemas, HTTP/1.1 & mobile performance (SWR, `?thumb=1` WebP thumbnails, `AbortController`), Plan-A bilingual typography, iOS Safari layout red lines, and verification gates.
+
+**Theme evolution & sync-update policy**:
+- Whenever backend archive APIs (`/api/archive/*`), media/thumbnail fields, or `window.__SAKAMICHI_THEME__` injection contracts change in a meaningful way (new fields, new archive tabs/capabilities, breaking fixes, or performance optimizations), update `docs/spa-theme-development-guidelines.md` in the same change or follow-up PR and note whether existing official/example SPA themes (e.g., `sakamichi-time-archive-spa`) should bump a patch/minor version to adopt the improvement.
+- Keep `docs/spa-theme-development-guidelines.md` as the single source of truth: it is served directly via `GET /api/themes/spa-guide.md` for external theme authors and referenced by the Admin Theme Manager UI.

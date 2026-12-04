@@ -44,6 +44,7 @@ scratch/
 docs/*
 !docs/frontend-design-guidelines.md
 !docs/frontend-design-optimization-plan.md
+!docs/spa-theme-development-guidelines.md
 
 # 测试与覆盖率
 .coverage

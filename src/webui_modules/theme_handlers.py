@@ -756,6 +756,30 @@ def handle_theme_starter_zip(handler: Any) -> None:
         handler.wfile.write(body)
 
 
+def handle_theme_spa_guide(handler: Any) -> None:
+    """GET /api/themes/spa-guide.md — 下载/阅读官方 SPA 独立主题开发行为规范（单一真源）。"""
+    guide_path = _PROJECT_ROOT / "docs" / "spa-theme-development-guidelines.md"
+    if guide_path.is_file():
+        body = guide_path.read_bytes()
+    else:
+        fallback = (
+            "# 坂道归档站 · SPA 独立主题开发行为规范\n\n"
+            "完整规范文档见项目仓库 `docs/spa-theme-development-guidelines.md`。\n"
+        )
+        body = fallback.encode("utf-8")
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/markdown; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header(
+        "Content-Disposition",
+        'attachment; filename="sakamichi-spa-theme-guidelines.md"',
+    )
+    handler.send_header("Cache-Control", "no-cache")
+    handler.end_headers()
+    if getattr(handler, "command", "") != "HEAD":
+        handler.wfile.write(body)
+
+
 def serve_custom_theme_asset(handler: Any, sub_path: str) -> None:
     """托管 /v2/themes/<id>/<file> 自定义主题静态资源。"""
     parts = [p for p in sub_path.lstrip("/").split("/") if p]

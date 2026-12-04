@@ -449,7 +449,16 @@ async function resetSettings() {
                 零构建热换肤引擎 · 自动继承全部官方功能与移动端适配
               </p>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href="/api/themes/spa-guide.md"
+                download="sakamichi-spa-theme-guidelines.md"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <BookOpen class="w-3.5 h-3.5" />
+                <span>SPA 主题规范 (.md)</span>
+              </a>
               <a
                 href="/api/themes/starter.zip"
                 download="sakamichi-theme-starter.zip"
