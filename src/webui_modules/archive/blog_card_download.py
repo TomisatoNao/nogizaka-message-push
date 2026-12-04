@@ -307,6 +307,7 @@ def prepare_card(post: dict, mode: str, style: str = "classic") -> tuple[dict, l
         "group_key": post.get("group_key") or "",
         "author": post.get("author") or "",
         "title": post.get("title") or "",
+        "title_zh": post.get("title_zh") or "",
         "date": post.get("date") or "",
         "translation_model": post.get("translation_model") or "",
         "author_avatar_b64": "",  # 导出只用服务端受控头像查询

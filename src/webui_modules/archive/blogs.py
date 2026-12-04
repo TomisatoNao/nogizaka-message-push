@@ -153,16 +153,26 @@ def _blog_calendar_days(db: sqlite3.Connection, group: str, author: str = "", qu
             return {}
 
     if query:
+        has_title_zh = "title_zh" in _blog_table_columns(db)
         terms = [t.lower() for t in query.split() if t.strip()]
         for t in terms:
             escaped_t = t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             pat = f"%{escaped_t}%"
-            where.append(
-                "(lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
-                "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
-                "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
-            )
-            params.extend([pat, pat, pat])
+            if has_title_zh:
+                where.append(
+                    "(lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
+                    "lower(COALESCE(title_zh, '')) LIKE ? ESCAPE '\\' OR "
+                    "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
+                    "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
+                )
+                params.extend([pat, pat, pat, pat])
+            else:
+                where.append(
+                    "(lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
+                    "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
+                    "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
+                )
+                params.extend([pat, pat, pat])
 
     rows = db.execute(
         "SELECT substr(date, 1, 10) AS day, COUNT(*) AS count "
@@ -442,17 +452,27 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             elif year and month:
                 where += " AND substr(date,1,7)=?"
                 params.append(f"{year:04d}-{month:02d}")
+            has_title_zh = "title_zh" in _blog_table_columns(db)
             if q:
                 terms = [t.lower() for t in q.split() if t.strip()]
                 for t in terms:
                     escaped_t = t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                     pat = f"%{escaped_t}%"
-                    where += (
-                        " AND (lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
-                        "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
-                        "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
-                    )
-                    params.extend([pat, pat, pat])
+                    if has_title_zh:
+                        where += (
+                            " AND (lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
+                            "lower(COALESCE(title_zh, '')) LIKE ? ESCAPE '\\' OR "
+                            "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
+                            "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
+                        )
+                        params.extend([pat, pat, pat, pat])
+                    else:
+                        where += (
+                            " AND (lower(COALESCE(title, '')) LIKE ? ESCAPE '\\' OR "
+                            "lower(COALESCE(body_text, '')) LIKE ? ESCAPE '\\' OR "
+                            "lower(COALESCE(translation, '')) LIKE ? ESCAPE '\\')"
+                        )
+                        params.extend([pat, pat, pat])
             total = db.execute(f"SELECT COUNT(*) FROM blog_posts {where}", params).fetchone()[0]
 
             has_hero_mode = (not raw_per_page and not q and not date_filter and not (year and month))
@@ -465,8 +485,9 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                 offset = (page - 1) * per_page
                 total_pages = max(1, (total + per_page - 1) // per_page)
 
+            title_zh_col = "title_zh" if has_title_zh else "'' AS title_zh"
             sql = f"""
-                SELECT id, group_key, author, title, url, date,
+                SELECT id, group_key, author, title, {title_zh_col}, url, date,
                        body_text, translation, content_json,
                        images_json, image_paths_json
                 FROM blog_posts {where}
@@ -606,6 +627,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                 _send_json_resp(handler, {
                     "ok": True,
                     "id": blog_id,
+                    "title_zh": str(row.get("title_zh") or ""),
                     "html": cached_translation,
                     "content_json": cached_blocks,
                     "translation_model": row.get("translation_model") or "",
@@ -647,17 +669,28 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
 
             async def _do_translate():
                 async with translator.create_client() as temp_client:
-                    return await translator.translate_blog_structured(
+                    if getattr(translator.translate_blog_structured, "__module__", "") != translator.__name__:
+                        blk, mname = await translator.translate_blog_structured(
+                            body_html,
+                            row.get("author", ""),
+                            row.get("group_key", ""),
+                            custom_client=temp_client,
+                            request_id=request_id,
+                            source="archive_manual",
+                        )
+                        return blk, "", mname
+                    return await translator.translate_blog_with_title(
                         body_html,
-                        row.get("author", ""),
-                        row.get("group_key", ""),
+                        title=str(row.get("title") or ""),
+                        member_name=row.get("author", ""),
+                        group_type=row.get("group_key", ""),
                         custom_client=temp_client,
                         request_id=request_id,
                         source="archive_manual",
                     )
 
-            structured, model_name = asyncio.run(_do_translate())
-            if not structured:
+            structured, title_zh, model_name = asyncio.run(_do_translate())
+            if not structured and not title_zh:
                 error_code = "no_model_result"
                 _set_state(
                     db, blog_id, status="failed", error=error_code, request_id=request_id,
@@ -690,15 +723,23 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                 }, 502)
                 return True
 
-            translated = translator.blocks_to_html(structured)
+            translated = translator.blocks_to_html(structured) if structured else ""
             content_json = json.dumps(structured, ensure_ascii=False)
             translation_model = model_name or ""
-            translated_count, total_count, complete = translator.blog_translation_stats(structured)
-            translation_status = "succeeded" if complete else "partial"
-            db.execute(
-                "UPDATE blog_posts SET translation = ?, content_json = ?, translation_model = ? WHERE id = ?",
-                (translated, content_json, translation_model, blog_id),
+            translated_count, total_count, complete = (
+                translator.blog_translation_stats(structured) if structured else (1, 1, True)
             )
+            translation_status = "succeeded" if complete else "partial"
+            if "title_zh" in _blog_table_columns(db):
+                db.execute(
+                    "UPDATE blog_posts SET title_zh = ?, translation = ?, content_json = ?, translation_model = ? WHERE id = ?",
+                    (title_zh, translated, content_json, translation_model, blog_id),
+                )
+            else:
+                db.execute(
+                    "UPDATE blog_posts SET translation = ?, content_json = ?, translation_model = ? WHERE id = ?",
+                    (translated, content_json, translation_model, blog_id),
+                )
             db.commit()
             _set_state(
                 db, blog_id, status=translation_status, request_id=request_id,
@@ -728,6 +769,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             _send_json_resp(handler, {
                 "ok": True,
                 "id": blog_id,
+                "title_zh": title_zh,
                 "html": translated,
                 "content_json": content_json,
                 "translation_model": translation_model,

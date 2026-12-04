@@ -369,20 +369,22 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
     blog_db = get_blog_db()
     if blog_db:
         try:
+            from src.webui_modules.archive.common import _blog_table_columns
+            title_zh_col = "title_zh" if "title_zh" in _blog_table_columns(blog_db) else "'' AS title_zh"
             total_blogs = blog_db.execute("SELECT COUNT(*) FROM blog_posts").fetchone()[0]
             total_blog_authors = blog_db.execute("SELECT COUNT(DISTINCT author) FROM blog_posts").fetchone()[0]
             for gkey, gmeta in GROUP_INFO.items():
                 row = blog_db.execute("SELECT COUNT(*), COUNT(DISTINCT author), MIN(date), MAX(date) FROM blog_posts WHERE group_key=?", (gkey,)).fetchone()
                 count = row[0] if row else 0
                 if count > 0:
-                    lp_row = blog_db.execute("SELECT id, author, title, date, image_paths_json FROM blog_posts WHERE group_key=? ORDER BY date DESC LIMIT 1", (gkey,)).fetchone()
+                    lp_row = blog_db.execute(f"SELECT id, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts WHERE group_key=? ORDER BY date DESC LIMIT 1", (gkey,)).fetchone()
                     latest_post = None
                     if lp_row:
                         lp = dict(lp_row)
                         imgs = json.loads(lp.get("image_paths_json") or "[]")
                         first_img = imgs[0].replace("\\", "/") if imgs and imgs[0] else ""
                         cover = _encode_blog_media_url(first_img) if first_img else ""
-                        latest_post = {"id": lp["id"], "author": lp["author"], "title": lp["title"], "date": lp["date"], "cover": cover}
+                        latest_post = {"id": lp["id"], "author": lp["author"], "title": lp["title"], "title_zh": lp.get("title_zh") or "", "date": lp["date"], "cover": cover}
                     blog_groups.append({
                         "key": gkey, "name": gmeta["name"], "icon": gmeta["icon"], "color": gmeta["color"],
                         "total": count, "author_count": row[1],
@@ -391,7 +393,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                         "latest_post": latest_post,
                     })
 
-            for r in blog_db.execute("SELECT id, group_key, author, title, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 6").fetchall():
+            for r in blog_db.execute(f"SELECT id, group_key, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 6").fetchall():
                 bp = dict(r)
                 imgs = json.loads(bp.get("image_paths_json") or "[]")
                 first_img = imgs[0].replace("\\", "/") if imgs and imgs[0] else ""
@@ -401,7 +403,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 recent_blogs.append({
                     "type": "blog", "id": bp["id"], "group_key": bp["group_key"],
                     "group_name": gname, "group_icon": gicon, "author": bp["author"],
-                    "title": bp["title"], "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
+                    "title": bp["title"], "title_zh": bp.get("title_zh") or "", "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
                 })
                 if cover:
                     thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"

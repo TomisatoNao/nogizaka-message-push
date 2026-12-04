@@ -308,6 +308,18 @@ def _editorial_style_override(theme: dict, *, dark: bool = False) -> str:
     font-size: 13.5px;
     letter-spacing: 0.06em;
   }}
+  .blog-title-jp {{
+    font-size: 18px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: {muted};
+    margin-top: 14px;
+    margin-bottom: 4px;
+    font-family: "Noto Sans JP", "Noto Sans SC", sans-serif;
+  }}
+  .blog-title-jp + .blog-title {{
+    margin-top: 0;
+  }}
   .blog-title {{
     font-size: 32px;
     font-weight: 600;
@@ -405,7 +417,21 @@ def _render_html_document(
     theme = GROUP_THEMES.get(group_key, DEFAULT_THEME)
 
     author = html_lib.escape(str(post.get("author", "成员")))
-    title = html_lib.escape(str(post.get("title", "无标题")))
+    raw_title = str(post.get("title", "无标题") or "无标题")
+    raw_title_zh = str(post.get("title_zh") or "").strip()
+    title = html_lib.escape(raw_title)
+    title_zh = html_lib.escape(raw_title_zh)
+    show_bilingual_title = bool(
+        raw_title_zh
+        and raw_title_zh != raw_title.strip()
+        and not (export and norm_content.actual_mode == "ja-only")
+    )
+    if show_bilingual_title:
+        title_block_p1 = f'<div class="blog-title-jp">{title}</div>\n    <div class="blog-title">{title_zh}</div>'
+        title_block_cont = f'<div class="blog-title" style="font-size: 24px; margin-top: 0;">{title_zh}</div>'
+    else:
+        title_block_p1 = f'<div class="blog-title">{title}</div>'
+        title_block_cont = f'<div class="blog-title" style="font-size: 24px; margin-top: 0;">{title}</div>'
     date_str = html_lib.escape(str(post.get("date", "")))
     processed_body = "\n".join(body_elements)
 
@@ -450,7 +476,7 @@ def _render_html_document(
         <div class="author-tag">{theme["tag"]}</div>
       </div>
     </div>
-    <div class="blog-title">{title}</div>
+    {title_block_p1}
     {ai_badge}
   </div>'''
     else:
@@ -459,7 +485,7 @@ def _render_html_document(
       <div class="brand-badge">{theme["badge_icon"]} {theme["name"]} · {author}（续）</div>
       <div class="time-badge">第 {page_index}/{total_pages} 页</div>
     </div>
-    <div class="blog-title" style="font-size: 24px; margin-top: 0;">{title}</div>
+    {title_block_cont}
   </div>'''
 
     html_code = f"""<!DOCTYPE html>
@@ -573,6 +599,14 @@ def _render_html_document(
     font-size: 14.5px;
     color: rgba(255, 255, 255, 0.9);
     font-weight: 500;
+  }}
+
+  .blog-title-jp {{
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 4px;
   }}
 
   .blog-title {{

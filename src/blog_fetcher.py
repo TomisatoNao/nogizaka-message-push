@@ -337,6 +337,7 @@ def init_blog_db() -> sqlite3.Connection:
                     group_key TEXT NOT NULL,
                     author TEXT NOT NULL,
                     title TEXT NOT NULL,
+                    title_zh TEXT,
                     url TEXT NOT NULL UNIQUE,
                     date TEXT,
                     body_html TEXT,
@@ -379,7 +380,7 @@ def init_blog_db() -> sqlite3.Connection:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_delivery_receipts ON blog_delivery_receipts(blog_url, route_id);")
             # 增量升级：旧表可能没有这些列
             for col in [
-                "body_html", "body_text", "translation", "content_json", "translation_model", "image_paths_json",
+                "title_zh", "body_html", "body_text", "translation", "content_json", "translation_model", "image_paths_json",
                 "translation_status", "translation_error", "translation_request_id", "translation_updated_at",
             ]:
                 try:
@@ -617,6 +618,7 @@ async def _process_single_post(post: dict, key: str, group_name: str,
     translation_error = ""
     translation_request_id = f"auto-{uuid.uuid4().hex[:12]}"
     translation_started = time.monotonic()
+    title_zh = ""
     if post.get("body_html"):
         translation_status = "running"
         try:
@@ -628,19 +630,33 @@ async def _process_single_post(post: dict, key: str, group_name: str,
                 f"author={post.get('author', '')} | title={post.get('title', '')}",
                 is_debug=True,
             )
-            structured, model_name = await translator.translate_blog_structured(
-                post["body_html"],
-                post.get("author", ""),
-                key,
-                custom_client=client,
-                request_id=translation_request_id,
-                source="blog_auto",
-            )
-            if structured:
-                content_json = json.dumps(structured, ensure_ascii=False)
-                translated_html = translator.blocks_to_html(structured)
+            if getattr(translator.translate_blog_structured, "__module__", "") != translator.__name__:
+                structured, model_name = await translator.translate_blog_structured(
+                    post["body_html"],
+                    post.get("author", ""),
+                    key,
+                    custom_client=client,
+                    request_id=translation_request_id,
+                    source="blog_auto",
+                )
+                translated_title = ""
+            else:
+                structured, translated_title, model_name = await translator.translate_blog_with_title(
+                    post["body_html"],
+                    title=post.get("title", ""),
+                    member_name=post.get("author", ""),
+                    group_type=key,
+                    custom_client=client,
+                    request_id=translation_request_id,
+                    source="blog_auto",
+                )
+            if structured or translated_title:
+                title_zh = translated_title or ""
+                if structured:
+                    content_json = json.dumps(structured, ensure_ascii=False)
+                    translated_html = translator.blocks_to_html(structured)
                 translation_model = model_name or ""
-                _, _, complete = translator.blog_translation_stats(structured)
+                _, _, complete = translator.blog_translation_stats(structured) if structured else (0, 0, True)
                 translation_status = "succeeded" if complete else "partial"
                 log_all(
                     f"✅ 后台博客翻译完成 | trace={translation_request_id} | "
@@ -701,6 +717,7 @@ async def _process_single_post(post: dict, key: str, group_name: str,
             )
 
     post["image_paths"] = image_paths
+    post["title_zh"] = title_zh
     post["translation"] = translated_html
     post["content_json"] = content_json
     post["translation_model"] = translation_model
@@ -723,12 +740,12 @@ def _store_blog_post(db: sqlite3.Connection, post: dict) -> bool:
         )
         cursor = db.execute("""
             INSERT OR IGNORE INTO blog_posts
-            (group_key, author, title, url, date, body_html, body_text, translation, content_json, translation_model,
+            (group_key, author, title, title_zh, url, date, body_html, body_text, translation, content_json, translation_model,
              translation_status, translation_error, translation_request_id, translation_updated_at,
              images_json, image_paths_json, image_count, raw_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            post.get("group_key", ""), post.get("author", ""), post.get("title", ""), post["url"],
+            post.get("group_key", ""), post.get("author", ""), post.get("title", ""), post.get("title_zh", ""), post["url"],
             _normalize_date(post.get("date", "")),
             post.get("body_html", ""), post.get("body", ""),
             post.get("translation", ""),

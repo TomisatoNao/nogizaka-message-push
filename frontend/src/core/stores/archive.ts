@@ -44,6 +44,7 @@ export interface ArchiveMessageItem {
 export interface ArchiveBlogItem {
   id: string | number;
   title: string;
+  title_zh?: string;
   author?: string;
   member?: string;
   group?: string;
@@ -244,9 +245,11 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
     images = localPaths.length ? localPaths : parseArr(raw.images_json);
   }
   const rawTitle = String(raw.title || raw.text || "").trim();
+  const rawTitleZh = String(raw.title_zh || "").trim();
   return {
     id: (raw.id as string | number) ?? "",
     title: rawTitle || "（无标题博客）",
+    title_zh: rawTitleZh && rawTitleZh !== rawTitle ? rawTitleZh : "",
     author: String(raw.author || raw.member || ""),
     member: String(raw.author || raw.member || ""),
     group: String(raw.group_key || raw.group || ""),

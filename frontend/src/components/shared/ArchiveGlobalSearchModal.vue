@@ -178,8 +178,14 @@ function openBlogHit(blog: ArchiveBlogItem) {
                 </span>
                 <span class="font-mono shrink-0">{{ b.published_at || b.date || "" }}</span>
               </div>
+              <div v-if="b.title_zh && b.title_zh !== b.title" class="text-[11px] text-[var(--skin-muted)] leading-snug">
+                <template v-for="(seg, idx) in splitHighlight(b.title || '', store.serverSearchQuery)" :key="`jp-${idx}`">
+                  <mark v-if="seg.hit" class="bg-amber-400/35 text-inherit px-0.5 rounded">{{ seg.text }}</mark>
+                  <span v-else>{{ seg.text }}</span>
+                </template>
+              </div>
               <div class="font-medium leading-relaxed">
-                <template v-for="(seg, idx) in splitHighlight(b.title || '', store.serverSearchQuery)" :key="idx">
+                <template v-for="(seg, idx) in splitHighlight((b.title_zh && b.title_zh !== b.title) ? b.title_zh : (b.title || ''), store.serverSearchQuery)" :key="idx">
                   <mark v-if="seg.hit" class="bg-amber-400/35 text-inherit px-0.5 rounded">{{ seg.text }}</mark>
                   <span v-else>{{ seg.text }}</span>
                 </template>

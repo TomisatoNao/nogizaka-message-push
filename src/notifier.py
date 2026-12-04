@@ -675,6 +675,8 @@ async def send_blog_post(post: dict) -> bool:
     durable_enabled = bool(blog_url) and (durable_receipts_enabled() or bool(post.get("durable_receipts", False)))
     author = post.get("author", "")
     title = post.get("title", "")
+    title_zh = str(post.get("title_zh") or "").strip()
+    display_title = f"{title_zh}（{title}）" if (title_zh and title_zh != str(title or "").strip()) else title
     date = post.get("date", "")
 
     imgs_raw = post.get("images") or (json.loads(post.get("images_json")) if isinstance(post.get("images_json"), str) else [])
@@ -686,7 +688,7 @@ async def send_blog_post(post: dict) -> bool:
     header_text = (
         f"{emoji} {group_name} ブログ更新\n\n"
         f"作者：{author}\n"
-        f"标题：{title}\n"
+        f"标题：{display_title}\n"
         f"时间：{date}\n"
         f"{model_line}"
         f"照片：共 {len(media_urls)} 张\n\n"

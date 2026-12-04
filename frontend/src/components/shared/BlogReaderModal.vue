@@ -303,13 +303,19 @@ async function triggerBlogTranslate() {
   translateBusy.value = true;
   cardStatus.value = "正在触发 AI 翻译...";
   try {
-    const res = await apiRequest<{ ok: boolean; translation?: string }>(
+    const res = await apiRequest<{ ok: boolean; translation?: string; html?: string; title_zh?: string }>(
       "/api/archive/blogs/translate",
       { method: "POST", body: { id: b.id } },
     );
-    if (res.translation && archiveStore.activeBlog?.id === b.id) {
-      archiveStore.activeBlog.translated_content = res.translation;
-      readMode.value = "ja-zh";
+    const translatedHtml = res.translation || res.html || "";
+    if (archiveStore.activeBlog?.id === b.id) {
+      if (translatedHtml) {
+        archiveStore.activeBlog.translated_content = translatedHtml;
+        readMode.value = "ja-zh";
+      }
+      if (res.title_zh && res.title_zh !== archiveStore.activeBlog.title) {
+        archiveStore.activeBlog.title_zh = res.title_zh;
+      }
     }
     cardStatus.value = "翻译已完成";
   } catch (err) {
@@ -330,6 +336,7 @@ async function deleteBlogTranslation() {
     });
     if (archiveStore.activeBlog?.id === b.id) {
       archiveStore.activeBlog.translated_content = "";
+      archiveStore.activeBlog.title_zh = "";
     }
     cardStatus.value = "已删除译文";
   } catch (err) {
@@ -445,7 +452,20 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             <div class="text-xs text-[var(--skin-muted)] font-mono">
               {{ groupLabel(archiveStore.activeBlog.group) }} · {{ archiveStore.activeBlog.author || archiveStore.activeBlog.member || "" }} · {{ archiveStore.activeBlog.published_at || archiveStore.activeBlog.date || "" }}
             </div>
-            <h3 v-if="furiganaOn && furiganaTitleHtml" class="text-xl font-semibold mt-1 leading-9" v-html="furiganaTitleHtml"></h3>
+            <div
+              v-if="archiveStore.activeBlog.title_zh && archiveStore.activeBlog.title_zh !== archiveStore.activeBlog.title && readMode !== 'ja-only' && readMode !== 'zh-only'"
+              class="text-xs text-[var(--skin-muted)] mt-1 leading-relaxed"
+            >
+              <span v-if="furiganaOn && furiganaTitleHtml" v-html="furiganaTitleHtml"></span>
+              <span v-else>{{ archiveStore.activeBlog.title }}</span>
+            </div>
+            <h3
+              v-if="archiveStore.activeBlog.title_zh && archiveStore.activeBlog.title_zh !== archiveStore.activeBlog.title && readMode !== 'ja-only'"
+              class="text-xl font-semibold mt-0.5"
+            >
+              {{ archiveStore.activeBlog.title_zh }}
+            </h3>
+            <h3 v-else-if="furiganaOn && furiganaTitleHtml" class="text-xl font-semibold mt-1 leading-9" v-html="furiganaTitleHtml"></h3>
             <h3 v-else class="text-xl font-semibold mt-1">{{ archiveStore.activeBlog.title }}</h3>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
@@ -555,8 +575,22 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
             <div class="text-[11px] text-[var(--skin-muted)] font-mono tabular-nums truncate">
               {{ groupLabel(archiveStore.activeBlog.group) }} · {{ archiveStore.activeBlog.author || archiveStore.activeBlog.member || "" }} · {{ archiveStore.activeBlog.published_at || archiveStore.activeBlog.date || "" }}
             </div>
+            <div
+              v-if="archiveStore.activeBlog.title_zh && archiveStore.activeBlog.title_zh !== archiveStore.activeBlog.title && readMode !== 'ja-only' && readMode !== 'zh-only'"
+              class="text-xs text-[var(--skin-muted)] leading-relaxed break-words"
+            >
+              <span v-if="furiganaOn && furiganaTitleHtml" v-html="furiganaTitleHtml"></span>
+              <span v-else>{{ archiveStore.activeBlog.title }}</span>
+            </div>
             <h3
-              v-if="furiganaOn && furiganaTitleHtml"
+              v-if="archiveStore.activeBlog.title_zh && archiveStore.activeBlog.title_zh !== archiveStore.activeBlog.title && readMode !== 'ja-only'"
+              class="text-lg font-semibold leading-snug break-words"
+              style="font-family: var(--skin-serif);"
+            >
+              {{ archiveStore.activeBlog.title_zh }}
+            </h3>
+            <h3
+              v-else-if="furiganaOn && furiganaTitleHtml"
               class="text-lg font-semibold leading-8 break-words"
               style="font-family: var(--skin-serif);"
               v-html="furiganaTitleHtml"

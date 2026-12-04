@@ -344,7 +344,15 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
           </div>
         </div>
         <div class="sm:col-span-6 min-w-0">
-          <h3 class="text-lg" style="font-family: var(--skin-serif);">{{ b.title }}</h3>
+          <div
+            v-if="b.title_zh && b.title_zh !== b.title"
+            class="text-xs text-[var(--skin-muted)] truncate mb-0.5"
+          >
+            {{ b.title }}
+          </div>
+          <h3 class="text-lg" style="font-family: var(--skin-serif);">
+            {{ (b.title_zh && b.title_zh !== b.title) ? b.title_zh : b.title }}
+          </h3>
           <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] mt-1 line-clamp-2">{{ b.summary }}</p>
         </div>
         <div class="sm:col-span-3 flex items-center justify-end gap-3">

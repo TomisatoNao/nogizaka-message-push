@@ -497,47 +497,53 @@ def blog_translation_stats(blocks: list[dict]) -> tuple[int, int, bool]:
     return translated, total, bool(total and translated == total)
 
 
-async def translate_blog_structured(
+async def translate_blog_with_title(
     html: str,
+    title: str = "",
     member_name: str = "",
     group_type: str = "",
     custom_client: httpx.AsyncClient = None,
     *,
     request_id: str = "",
     source: str = "unknown",
-) -> tuple[list[dict], str]:
+) -> tuple[list[dict], str, str]:
     """
-    结构化博客翻译接口（解耦存储：绝不把日中文本硬拼接成单一文本）。
+    结构化博客翻译接口（含标题同批翻译，解耦存储）。
 
-    返回 (有序块列表, 翻译模型名)，jp / zh 分离存储、图片原位：
-      [{"type": "text", "jp": "日文原文", "zh": "中文译文"},  # zh="" 表示该段暂无译文
-       {"type": "img",  "src": "https://..."}]
-    无 API key / 空输入 / 无需翻译时返回 ([], "")。
+    返回 (有序块列表, 中文标题译文, 翻译模型名)：
+      - 有序块列表：[{"type": "text", "jp": "...", "zh": "..."}, {"type": "img", "src": "..."}]
+      - 中文标题译文：与原文一起在同一批次内结合正文语境翻译；无需翻译或与原标题相同时返回 ""。
     """
     started = time.monotonic()
-    trace_id = request_id or f"blog-{_get_text_hash(html or str(time.time()))[:12]}"
-    if not html or (not getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") and not getattr(cfg, "GEMINI_API_KEY", "") and not getattr(cfg, "ZHIPU_API_KEY", "")):
+    clean_title = (title or "").strip()
+    trace_id = request_id or f"blog-{_get_text_hash(html or clean_title or str(time.time()))[:12]}"
+    if (not html and not clean_title) or (not getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") and not getattr(cfg, "GEMINI_API_KEY", "") and not getattr(cfg, "ZHIPU_API_KEY", "")):
         log_all(
             f"⚠️ 博客翻译跳过 | trace={trace_id} | source={source} | "
-            f"reason={'empty_html' if not html else 'no_api_key'}",
+            f"reason={'empty_html' if (not html and not clean_title) else 'no_api_key'}",
             is_debug=True,
         )
-        return [], ""
+        return [], "", ""
 
-    cache_key = (member_name, _get_text_hash(html))
+    cache_key = (member_name, _get_text_hash(f"{clean_title}\n{html or ''}"))
     if cache_key in _blog_structured_cache:
         log_all(
             f"⚡ 命中博客结构化翻译内存缓存 | trace={trace_id} | source={source} | "
             f"member={member_name}",
             is_debug=True,
         )
-        return _blog_structured_cache[cache_key]
+        cached = _blog_structured_cache[cache_key]
+        if len(cached) == 3:
+            return cached
+        return cached[0], "", cached[1]
 
     # 1. 节点化拆解：段落文本块 + 图片块（按原文顺序交替）
-    blocks = _flatten_html_blocks(html, group_type)
+    blocks = _flatten_html_blocks(html, group_type) if html else []
 
-    # 2. 收集需翻译的文本块（跳过纯中文/符号块），顺序键 → 全局块索引
+    # 2. 收集需翻译的标题与文本块（跳过纯中文/符号块），顺序键 → 全局块索引
     items_to_translate: dict[str, str] = {}
+    if clean_title and not _is_already_chinese(clean_title):
+        items_to_translate["title"] = clean_title
     seq_map: dict[int, str] = {}
     counter = 0
     for idx, (kind, content) in enumerate(blocks):
@@ -553,7 +559,7 @@ async def translate_blog_structured(
             f"member={member_name} | blocks={len(blocks)} | 耗时={int((time.monotonic() - started) * 1000)}ms",
             is_debug=True,
         )
-        return [], ""  # 无需翻译
+        return [], "", ""  # 无需翻译
 
     # 3. 动态自适应大批次（支持全篇单次吞吐，最大 5000 字符 / 60 段，兼顾全篇全局文脉与大模型高吞吐量）
     batches = []
@@ -617,7 +623,7 @@ async def translate_blog_structured(
 
     # 3.5 模型偶发漏项/空值/串行重复校验自愈
     missing = []
-    keys_sorted = sorted(items_to_translate.keys(), key=lambda x: int(x) if x.isdigit() else 999)
+    keys_sorted = sorted(items_to_translate.keys(), key=lambda x: -1 if x == "title" else (int(x) if x.isdigit() else 999))
     for i, k in enumerate(keys_sorted):
         zh = (translated_map.get(k) or "").strip()
         if not zh or "[翻译失败]" in zh:
@@ -678,6 +684,9 @@ async def translate_blog_structured(
         else:
             structured.append({"type": "text", "jp": content, "zh": ""})
 
+    raw_title_zh = (translated_map.get("title") or "").strip()
+    title_zh = raw_title_zh if (raw_title_zh and "[翻译失败]" not in raw_title_zh and raw_title_zh != clean_title) else ""
+
     translated_count = sum(
         1 for key in items_to_translate if (translated_map.get(key) or "").strip()
     )
@@ -689,9 +698,9 @@ async def translate_blog_structured(
             is_error=True,
         )
         # 不缓存失败结果，下一次手动重试可以重新选择模型/网络路径。
-        return [], ""
+        return [], "", ""
 
-    result = (structured, model_name)
+    result = (structured, title_zh, model_name)
     # 仅缓存完整结果；部分译文必须允许后续重试补齐缺失段落。
     if complete:
         if len(_blog_structured_cache) >= _MAX_CACHE_SIZE:
@@ -704,6 +713,30 @@ async def translate_blog_structured(
         f"{icon} 博客翻译结束：{member_name or '成员'}（{status_desc}，总耗时 {elapsed_s}s，主用模型: {model_name or '未知'}）",
     )
     return result
+
+
+async def translate_blog_structured(
+    html: str,
+    member_name: str = "",
+    group_type: str = "",
+    custom_client: httpx.AsyncClient = None,
+    *,
+    request_id: str = "",
+    source: str = "unknown",
+) -> tuple[list[dict], str]:
+    """
+    结构化博客翻译接口（兼容旧调用方）：返回 (有序块列表, 翻译模型名)。
+    """
+    blocks, _title_zh, model_name = await translate_blog_with_title(
+        html,
+        title="",
+        member_name=member_name,
+        group_type=group_type,
+        custom_client=custom_client,
+        request_id=request_id,
+        source=source,
+    )
+    return blocks, model_name
 
 
 async def translate_blog_html(html: str, member_name: str = "", group_type: str = "", custom_client: httpx.AsyncClient = None) -> str:
