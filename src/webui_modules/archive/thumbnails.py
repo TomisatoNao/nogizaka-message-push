@@ -48,13 +48,19 @@ def get_or_create_thumbnail(
         from PIL import Image, ImageOps
 
         with Image.open(src_path) as img:
+            # 对大图 JPEG 启用 libjpeg DCT 快速降采样，显著降低 NAS 低功耗 CPU 解码耗时
+            try:
+                if getattr(img, "format", "") == "JPEG":
+                    img.draft("RGB", (max_width * 2, max_width * 2))
+            except Exception:
+                pass
             # 自动校正手机拍摄/相机 EXIF 旋转
             img = ImageOps.exif_transpose(img)
             w, h_img = img.size
 
             if w > max_width:
                 new_h = max(1, int(h_img * (max_width / w)))
-                resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+                resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
                 img = img.resize((max_width, new_h), resample=resample)
 
             # WebP 色彩空间处理：如果是 RGBA/LA 或包含透明度保留透明，否则转为标准 RGB
@@ -66,7 +72,7 @@ def get_or_create_thumbnail(
 
             thumb_path.parent.mkdir(parents=True, exist_ok=True)
             tmp_thumb = thumb_path.with_suffix(".tmp")
-            img.save(tmp_thumb, format="WEBP", quality=quality, method=4)
+            img.save(tmp_thumb, format="WEBP", quality=quality, method=2)
             os.replace(tmp_thumb, thumb_path)
 
         return thumb_path
