@@ -295,10 +295,18 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
 
           <MessageMediaBlock :msg="msg" />
 
-          <p v-if="msg.text" class="text-[15px] leading-8 whitespace-pre-line" style="font-family: var(--skin-serif);">
+          <p
+            v-if="msg.text"
+            class="whitespace-pre-line"
+            :class="(msg.translated_text || msg.translation) ? 'text-[13.5px] leading-7 text-[var(--skin-muted)]' : 'text-[15px] leading-8'"
+            style="font-family: var(--skin-serif);"
+          >
             {{ msg.text }}
           </p>
-          <p v-if="msg.translated_text || msg.translation" class="text-sm leading-7 text-[var(--skin-muted)] whitespace-pre-line pl-3 border-l-2 border-[var(--skin-border)]">
+          <p
+            v-if="msg.translated_text || msg.translation"
+            class="text-[15px] font-medium leading-8 text-[var(--skin-text)] whitespace-pre-line pt-2.5 border-t border-dashed border-[var(--skin-border)]"
+          >
             {{ msg.translated_text || msg.translation }}
           </p>
 

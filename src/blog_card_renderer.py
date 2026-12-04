@@ -349,8 +349,8 @@ def _editorial_style_override(theme: dict, *, dark: bool = False) -> str:
     font-weight: 500;
     font-size: 23px;
     line-height: 1.82;
-    padding-left: 14px;
-    border-left: 2px solid {border};
+    padding-left: 0;
+    border-left: none;
   }}
   .export-single-language .zh-text, .export-single-language .card-body span {{
     padding-left: 0;
