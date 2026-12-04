@@ -264,8 +264,18 @@ async function generateBlogCard() {
       : readMode.value === "zh-only"
         ? "zh-only"
         : "ja-zh";
+  const triggerCardDownload = (jobId: string) => {
+    const a = document.createElement("a");
+    a.href = `/api/archive/blogs/card_file?job_id=${encodeURIComponent(jobId)}`;
+    a.download = `blog-${b.id}.jpg`;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1200);
+  };
   try {
-    const created = await apiRequest<{ ok: boolean; job_id?: string }>(
+    const created = await apiRequest<{ ok: boolean; status?: string; job_id?: string }>(
       "/api/archive/blogs/card",
       { method: "POST", body: { id: b.id, mode: apiMode, style: resolvedStyle } },
     );
@@ -274,13 +284,18 @@ async function generateBlogCard() {
       cardStatus.value = "未返回任务 ID";
       return;
     }
-    for (let i = 0; i < 30; i += 1) {
+    if (created.status === "done" || created.status === "ready") {
+      cardStatus.value = "长图已就绪，开始下载";
+      triggerCardDownload(jobId);
+      return;
+    }
+    for (let i = 0; i < 40; i += 1) {
       const st = await apiRequest<{ ok: boolean; status?: string; error?: string }>(
         `/api/archive/blogs/card_status?job_id=${encodeURIComponent(jobId)}`,
       );
       if (st.status === "done" || st.status === "ready") {
         cardStatus.value = "长图已就绪，开始下载";
-        window.open(`/api/archive/blogs/card_file?job_id=${encodeURIComponent(jobId)}`, "_blank", "noopener");
+        triggerCardDownload(jobId);
         return;
       }
       if (st.status === "failed" || st.status === "error") {
