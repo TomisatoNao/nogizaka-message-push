@@ -516,7 +516,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       >
         <div
           ref="carouselEl"
-          class="flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+          class="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2"
           style="-webkit-overflow-scrolling: touch;"
           @scroll.passive="onCarouselScroll"
         >
@@ -524,40 +524,52 @@ async function jumpToHomeMessage(msg: { member?: string }) {
             v-for="(p, idx) in latestPhotos"
             :key="p.url + idx"
             type="button"
-            class="sk-card sk-carousel-item shrink-0 h-[300px] md:h-[250px] snap-start group relative overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-zoom-in text-left"
-            :style="{ borderRadius: 'var(--skin-radius-sm)', width: carouselCardWidthStyle(p) }"
+            class="sk-card sk-carousel-item shrink-0 snap-start group flex flex-col overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]/50 transition-all duration-200 hover:-translate-y-0.5 cursor-zoom-in text-left"
+            :style="{ borderRadius: 'var(--skin-radius)', width: carouselCardWidthStyle(p) }"
             @click="store.openLightbox(latestPhotos, idx)"
           >
-            <div
-              v-if="failedPhotos[p.url + idx]"
-              class="w-full h-full bg-[var(--skin-surface-2)] flex flex-col items-center justify-center gap-1 text-[10px] text-[var(--skin-muted)]"
-            >
-              <ImageOff class="w-4 h-4 opacity-65" />
-              <span>暂无图片</span>
+            <div class="relative w-full h-[240px] md:h-[235px] overflow-hidden bg-[var(--skin-surface-2)]">
+              <div
+                v-if="failedPhotos[p.url + idx]"
+                class="w-full h-full flex flex-col items-center justify-center gap-1 text-[10px] text-[var(--skin-muted)]"
+              >
+                <ImageOff class="w-4 h-4 opacity-65" />
+                <span>暂无图片</span>
+              </div>
+              <img
+                v-else
+                :src="p.thumb || p.url"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-cover object-top transition duration-300 group-hover:scale-105"
+                @error="failedPhotos[p.url + idx] = true"
+              />
+              <span
+                v-if="p.group"
+                class="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/92 text-[#1c1926] shadow-sm backdrop-blur-sm"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: groupDotColor(p.group) }" />
+                <span>{{ groupLabel(p.group) }}</span>
+              </span>
+              <span
+                class="absolute bottom-2.5 right-2.5 w-7 h-7 rounded-full bg-black/45 text-white/90 backdrop-blur-sm inline-flex items-center justify-center text-[11px] opacity-80 group-hover:opacity-100 transition"
+                aria-hidden="true"
+              >
+                ⤢
+              </span>
             </div>
-            <img
-              v-else
-              :src="p.thumb || p.url"
-              alt=""
-              loading="lazy"
-              decoding="async"
-              class="w-full h-full object-cover object-top transition duration-300 group-hover:scale-105 bg-[var(--skin-surface-2)]"
-              @error="failedPhotos[p.url + idx] = true"
-            />
-            <span
-              v-if="p.member"
-              class="absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate px-1.5 py-0.5 text-[10px] bg-black/55 text-white backdrop-blur-sm"
-              style="border-radius: var(--skin-radius-sm);"
-            >
-              {{ p.member }}
-            </span>
-            <span
-              v-if="photoCaption(p.caption, p.member)"
-              class="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 text-[11px] text-white truncate"
-              style="background: linear-gradient(to top, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0) 100%);"
-            >
-              {{ photoCaption(p.caption, p.member) }}
-            </span>
+            <div class="px-3.5 py-2.5 bg-[var(--skin-surface)] space-y-0.5 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold truncate text-[var(--skin-text)]">{{ p.member || "坂道成员" }}</span>
+                <span class="text-[10px] text-[var(--skin-muted)] shrink-0">
+                  {{ p.source === "blog" ? "博客写真" : "消息写真" }}
+                </span>
+              </div>
+              <div class="text-[11px] text-[var(--skin-muted)] truncate">
+                {{ photoCaption(p.caption, p.member) || formatHomeTimestamp(p.published_at) || "高清原图" }}
+              </div>
+            </div>
           </button>
         </div>
 
@@ -676,37 +688,56 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </section>
     </div>
 
-    <!-- 4. Three-Group Official Channels (unique per-group latest post & count, zero boilerplate) -->
-    <section class="order-3 md:order-4 space-y-2.5">
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <h3 class="font-semibold">三坂官方博客专区</h3>
+    <!-- 4. Three-Group Official Channels (Signature Tri-Group Gradient Cards) -->
+    <section class="order-3 md:order-4 space-y-3">
+      <div class="flex items-center gap-2 text-xs">
+        <svg class="w-4 h-3.5 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
+          <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
+          <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
+          <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
+        </svg>
+        <h3 class="text-sm sm:text-base font-bold tracking-tight">三坂官方频道</h3>
+        <span class="hidden sm:inline text-[10px] font-mono tracking-widest uppercase text-[var(--skin-muted)]">CHANNELS</span>
       </div>
-      <div class="grid grid-cols-3 gap-2 sm:gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <button
           v-for="ch in GROUP_CHANNELS"
           :key="ch.id"
           type="button"
-          class="text-left px-2.5 py-2.5 sm:p-3.5 min-h-[44px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex flex-col justify-between gap-1.5"
-          style="border-radius: var(--skin-radius-sm);"
+          class="sk-card relative overflow-hidden text-left p-4 sm:p-5 text-white transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-3 min-h-[112px]"
+          :style="{
+            borderRadius: 'var(--skin-radius)',
+            background: ch.id === 'nogizaka'
+              ? 'linear-gradient(135deg, #7e53b8 0%, #533180 100%)'
+              : ch.id === 'sakurazaka'
+                ? 'linear-gradient(135deg, #ea84ad 0%, #c64f82 100%)'
+                : 'linear-gradient(135deg, #56b6e8 0%, #2780b5 100%)',
+          }"
           @click="openGroupChannel(ch.id)"
         >
-          <div class="flex items-center justify-between gap-1.5 w-full">
-            <div class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold min-w-0">
-              <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
-              <span class="truncate">{{ ch.name }}</span>
-            </div>
-            <span v-if="ch.total" class="hidden sm:inline font-mono tabular-nums text-[11px] text-[var(--skin-text)]/65 shrink-0">
-              {{ formatStatNumber(ch.total) }} 篇
+          <span
+            class="pointer-events-none select-none absolute -right-2 -bottom-4 text-6xl font-black italic text-white/15 tracking-tighter"
+            aria-hidden="true"
+          >
+            46
+          </span>
+          <div class="flex items-center justify-between gap-2 z-10">
+            <span class="text-base font-bold tracking-tight">{{ ch.name }}</span>
+            <span
+              v-if="ch.total"
+              class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/20 backdrop-blur-sm tabular-nums shrink-0"
+            >
+              {{ formatStatNumber(ch.total) }} 篇博客
             </span>
-            <span class="sm:hidden text-[11px] text-[var(--skin-muted)] shrink-0">→</span>
           </div>
-          <div v-if="ch.latestAuthor || ch.latestTitle" class="hidden sm:block space-y-0.5 text-[11px] min-w-0">
-            <div class="flex items-center justify-between gap-2 text-[var(--skin-text)]/70">
+          <div v-if="ch.latestAuthor || ch.latestTitle" class="space-y-0.5 text-xs text-white/90 z-10 min-w-0">
+            <div class="flex items-center justify-between gap-2 text-[11px] text-white/80">
               <span class="truncate font-medium">最新 · {{ ch.latestAuthor }}</span>
               <span v-if="ch.latestDate" class="font-mono tabular-nums text-[10px] shrink-0">{{ ch.latestDate }}</span>
             </div>
-            <div v-if="ch.latestTitle" class="text-[var(--skin-text)]/60 truncate">{{ ch.latestTitle }}</div>
+            <div v-if="ch.latestTitle" class="text-xs font-medium truncate">{{ ch.latestTitle }}</div>
           </div>
+          <div v-else class="text-xs text-white/80 z-10">进入 {{ ch.name }} 官方博客归档 →</div>
         </button>
       </div>
     </section>

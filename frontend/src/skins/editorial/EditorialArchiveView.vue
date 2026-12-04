@@ -159,8 +159,8 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     <!-- Messages Unified Filter Bar (shared desktop & mobile DOM; collapsible on mobile with live summary) -->
     <section
       v-if="store.section === 'messages'"
-      class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
-      style="border-radius: var(--skin-radius-sm);"
+      class="sk-filter-bar sk-card text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] p-3.5 md:p-4 space-y-2.5"
+      style="border-radius: var(--skin-radius);"
     >
       <!-- Mobile Collapsible Header / Summary Row -->
       <div class="flex md:hidden items-center justify-between gap-2">
@@ -248,26 +248,38 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
     <!-- HOME -->
     <ArchiveHomePortal v-else-if="store.section === 'home'" />
 
-    <!-- MESSAGES: Full-width Editorial Journal Timeline (aligned with Blogs & Gallery) -->
-    <div v-else-if="store.section === 'messages'" class="w-full space-y-5">
-      <div class="flex items-center justify-between text-[11px] tracking-[0.18em] uppercase text-[var(--skin-muted)] border-b border-[var(--skin-border)] pb-2 font-mono">
-        <span>MESSAGE JOURNAL · {{ currentMemberDisplay || "SAKAMICHI" }}</span>
-        <span>已加载 {{ store.filteredMessages.length }} 条</span>
+    <!-- MESSAGES: Modern Rounded Card Stream matching Sakamichi Time Archive -->
+    <div v-else-if="store.section === 'messages'" class="w-full space-y-4">
+      <div class="flex items-center justify-between text-xs px-1">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-3.5 shrink-0" viewBox="0 0 36 28" fill="none" aria-hidden="true">
+            <polygon points="8,3 14,3 8,25 2,25" fill="#7c4fb5" />
+            <polygon points="17,3 23,3 17,25 11,25" fill="#e57ba5" />
+            <polygon points="26,3 32,3 26,25 20,25" fill="#4aaee0" />
+          </svg>
+          <span class="font-bold text-sm">{{ currentMemberDisplay || "全部消息" }}</span>
+        </div>
+        <span class="text-[11px] text-[var(--skin-muted)] tabular-nums">已加载 {{ store.filteredMessages.length }} 条</span>
       </div>
 
-      <div v-if="store.filteredMessages.length" class="divide-y divide-[var(--skin-border)]">
+      <div v-if="store.filteredMessages.length" class="space-y-3.5">
         <article
           v-for="msg in store.filteredMessages"
           :key="msg.id"
-          class="py-6 space-y-3.5"
+          class="sk-card p-4 sm:p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3.5"
+          style="border-radius: var(--skin-radius);"
         >
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="w-2 h-2 rounded-full shrink-0" :style="{ background: groupDotColor(msg.group) }"></span>
-              <span class="text-base font-medium truncate" style="font-family: var(--skin-serif);">{{ msg.member }}</span>
-              <span class="text-[11px] text-[var(--skin-muted)] shrink-0">{{ groupLabel(msg.group) }}</span>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(msg.group) }"></span>
+              <span class="text-sm font-bold truncate">{{ msg.member }}</span>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--skin-surface-2)] text-[var(--skin-muted)] shrink-0"
+              >
+                {{ groupLabel(msg.group) }}
+              </span>
             </div>
-            <span class="text-[11px] font-mono text-[var(--skin-muted)] shrink-0">{{ msg.published_at || msg.time || "" }}</span>
+            <span class="text-[11px] font-mono tabular-nums text-[var(--skin-muted)] shrink-0">{{ msg.published_at || msg.time || "" }}</span>
           </div>
 
           <MessageMediaBlock :msg="msg" />
@@ -275,14 +287,13 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
           <p
             v-if="msg.text"
             class="whitespace-pre-line"
-            :class="(msg.translated_text || msg.translation) ? 'text-[13.5px] leading-7 text-[var(--skin-muted)]' : 'text-[15px] leading-8'"
-            style="font-family: var(--skin-serif);"
+            :class="(msg.translated_text || msg.translation) ? 'text-[13px] leading-relaxed text-[var(--skin-muted)]' : 'text-[14.5px] leading-7'"
           >
             {{ msg.text }}
           </p>
           <p
             v-if="msg.translated_text || msg.translation"
-            class="text-[15px] font-medium leading-8 text-[var(--skin-text)] whitespace-pre-line pt-2.5 border-t border-dashed border-[var(--skin-border)]"
+            class="text-[14.5px] font-medium leading-7 text-[var(--skin-text)] whitespace-pre-line pt-2.5 border-t border-dashed border-[var(--skin-border)]"
           >
             {{ msg.translated_text || msg.translation }}
           </p>
@@ -290,80 +301,108 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
           <MessageActionsBar :msg="msg" />
         </article>
       </div>
-      <div v-else class="py-12 text-center text-xs text-[var(--skin-muted)]">当前筛选条件下暂无归档消息。</div>
+      <div
+        v-else
+        class="sk-card py-14 text-center text-xs text-[var(--skin-muted)] border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+        style="border-radius: var(--skin-radius);"
+      >
+        当前筛选条件下暂无归档消息。
+      </div>
     </div>
 
-    <!-- BLOGS -->
-    <div v-else-if="store.section === 'blogs'" class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
+    <!-- BLOGS: Modern Rounded Cards matching Sakamichi Time Archive -->
+    <div v-else-if="store.section === 'blogs'" class="space-y-3">
       <article
         v-for="b in store.filteredBlogs"
         :key="b.id"
-        class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center cursor-pointer hover:opacity-85 transition"
+        class="sk-card p-4 sm:p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]/60 transition-all duration-200 hover:-translate-y-0.5 flex items-center justify-between gap-4 cursor-pointer"
+        style="border-radius: var(--skin-radius);"
         @click="store.openBlogDetail(b)"
       >
-        <div class="sm:col-span-3 space-y-1 text-xs font-mono text-[var(--skin-muted)]">
-          <div>{{ b.published_at || b.date || "" }} · {{ groupLabel(b.group) }}</div>
-          <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-            <span v-if="b.has_translation" class="px-1.5 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">已翻译</span>
-            <span v-if="b.image_count" class="px-1.5 py-0.5 border border-[var(--skin-border)]">{{ b.image_count }} 图</span>
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--skin-muted)]">
+            <span
+              class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--skin-surface-2)] text-[var(--skin-text)]"
+            >
+              <span class="w-1.5 h-1.5 rounded-full" :style="{ background: groupDotColor(b.group) }" />
+              {{ groupLabel(b.group) }}
+            </span>
+            <span class="font-semibold text-[var(--skin-text)]/85">{{ b.author || b.member || "" }}</span>
+            <span class="font-mono tabular-nums">{{ b.published_at || b.date || "" }}</span>
+            <span v-if="b.has_translation" class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">已翻译</span>
+            <span v-if="b.image_count" class="px-2 py-0.5 rounded-full text-[10px] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">{{ b.image_count }} 图</span>
           </div>
-        </div>
-        <div class="sm:col-span-6 min-w-0">
           <div
             v-if="b.title_zh && b.title_zh !== b.title"
-            class="text-xs text-[var(--skin-muted)] truncate mb-0.5"
+            class="text-xs text-[var(--skin-muted)] truncate"
           >
             {{ b.title }}
           </div>
-          <h3 class="text-lg" style="font-family: var(--skin-serif);">
+          <h3 class="text-base sm:text-[17px] font-bold tracking-tight leading-snug line-clamp-2">
             {{ (b.title_zh && b.title_zh !== b.title) ? b.title_zh : b.title }}
           </h3>
-          <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] mt-1 line-clamp-2">{{ b.summary }}</p>
+          <p v-if="b.summary" class="text-xs text-[var(--skin-muted)] line-clamp-2 leading-relaxed">{{ b.summary }}</p>
         </div>
-        <div class="sm:col-span-3 flex items-center justify-end gap-3">
-          <span class="text-xs text-[var(--skin-muted)] truncate text-right">{{ b.author || b.member || "" }} →</span>
-          <div class="w-14 h-14 shrink-0 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] overflow-hidden flex items-center justify-center">
-            <img
-              v-if="b.cover"
-              :src="b.cover"
-              :alt="b.title"
-              loading="lazy"
-              decoding="async"
-              class="w-full h-full object-cover"
-            />
-            <span v-else class="text-[10px] font-mono text-[var(--skin-muted)]">文</span>
-          </div>
+        <div
+          class="w-20 h-20 sm:w-24 sm:h-24 shrink-0 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] overflow-hidden flex items-center justify-center"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          <img
+            v-if="b.cover"
+            :src="b.cover"
+            :alt="b.title"
+            loading="lazy"
+            decoding="async"
+            class="w-full h-full object-cover"
+          />
+          <span v-else class="text-xs font-medium text-[var(--skin-muted)]">博客</span>
         </div>
       </article>
-      <div v-if="!store.filteredBlogs.length" class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配博客。</div>
+      <div
+        v-if="!store.filteredBlogs.length"
+        class="sk-card py-14 text-center text-xs text-[var(--skin-muted)] border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+        style="border-radius: var(--skin-radius);"
+      >
+        暂无匹配博客。
+      </div>
     </div>
 
-    <!-- GALLERY -->
+    <!-- GALLERY: Modern Rounded Photo Cards matching Sakamichi Time Archive -->
     <template v-else-if="store.section === 'gallery'">
       <!-- Stable Multi-Column Masonry (appending more photos never shifts existing cards) -->
       <div
         v-if="store.galleryLayout === 'masonry' && store.filteredGallery.length"
-        class="grid gap-5 items-start"
+        class="grid gap-4 items-start"
         :style="{ gridTemplateColumns: `repeat(${masonryColCount}, minmax(0, 1fr))` }"
       >
-        <div v-for="(col, colIdx) in masonryColumns" :key="colIdx" class="space-y-5 min-w-0">
+        <div v-for="(col, colIdx) in masonryColumns" :key="colIdx" class="space-y-4 min-w-0">
           <figure
             v-for="entry in col"
             :key="entry.item.url + entry.index"
-            class="space-y-2 cursor-zoom-in"
+            class="sk-card group overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]/50 transition-all duration-200 hover:-translate-y-0.5 cursor-zoom-in"
+            style="border-radius: var(--skin-radius);"
             @click="store.openLightbox(store.filteredGallery, entry.index)"
           >
-            <img
-              :src="entry.item.thumb || entry.item.url"
-              alt=""
-              loading="lazy"
-              decoding="async"
-              class="w-full object-cover border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-              :style="entry.item.width && entry.item.height ? { aspectRatio: `${entry.item.width} / ${entry.item.height}` } : undefined"
-            />
-            <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
-              <span class="truncate">{{ entry.item.member || "坂道" }}</span>
-              <span>{{ String(entry.index + 1).padStart(2, "0") }}</span>
+            <div class="relative overflow-hidden bg-[var(--skin-surface-2)]">
+              <img
+                :src="entry.item.thumb || entry.item.url"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="w-full object-cover transition duration-300 group-hover:scale-105"
+                :style="entry.item.width && entry.item.height ? { aspectRatio: `${entry.item.width} / ${entry.item.height}` } : undefined"
+              />
+              <span
+                v-if="entry.item.group"
+                class="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/90 text-[#1c1926] shadow-sm backdrop-blur-sm"
+              >
+                <span class="w-1.5 h-1.5 rounded-full" :style="{ background: groupDotColor(entry.item.group) }" />
+                {{ groupLabel(entry.item.group) }}
+              </span>
+            </div>
+            <figcaption class="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+              <span class="font-semibold truncate text-[var(--skin-text)]">{{ entry.item.member || "坂道" }}</span>
+              <span class="text-[10px] text-[var(--skin-muted)] shrink-0">{{ entry.item.source === "blog" ? "博客" : "消息" }}</span>
             </figcaption>
           </figure>
         </div>
@@ -372,36 +411,52 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       <!-- Uniform 3:4 Grid -->
       <div
         v-else-if="store.filteredGallery.length"
-        class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6"
+        class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
       >
         <figure
           v-for="(p, idx) in store.filteredGallery"
           :key="p.url + idx"
-          class="space-y-2 cursor-zoom-in"
+          class="sk-card group overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]/50 transition-all duration-200 hover:-translate-y-0.5 cursor-zoom-in"
+          style="border-radius: var(--skin-radius);"
           @click="store.openLightbox(store.filteredGallery, idx)"
         >
-          <img
-            :src="p.thumb || p.url"
-            alt=""
-            loading="lazy"
-            decoding="async"
-            class="w-full aspect-[3/4] object-cover border border-[var(--skin-border)]"
-          />
-          <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
-            <span class="truncate">{{ p.member || "坂道" }}</span>
-            <span>{{ String(idx + 1).padStart(2, "0") }}</span>
+          <div class="relative overflow-hidden bg-[var(--skin-surface-2)]">
+            <img
+              :src="p.thumb || p.url"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              class="w-full aspect-[3/4] object-cover object-top transition duration-300 group-hover:scale-105"
+            />
+            <span
+              v-if="p.group"
+              class="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/90 text-[#1c1926] shadow-sm backdrop-blur-sm"
+            >
+              <span class="w-1.5 h-1.5 rounded-full" :style="{ background: groupDotColor(p.group) }" />
+              {{ groupLabel(p.group) }}
+            </span>
+          </div>
+          <figcaption class="px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+            <span class="font-semibold truncate text-[var(--skin-text)]">{{ p.member || "坂道" }}</span>
+            <span class="text-[10px] text-[var(--skin-muted)] shrink-0">{{ p.source === "blog" ? "博客" : "消息" }}</span>
           </figcaption>
         </figure>
       </div>
 
-      <div v-else class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
+      <div
+        v-else
+        class="sk-card py-14 text-center text-xs text-[var(--skin-muted)] border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+        style="border-radius: var(--skin-radius);"
+      >
+        暂无匹配的画廊图片。
+      </div>
     </template>
 
-    <!-- LETTERS (unified .sk-filter-bar across desktop & mobile: member dropdown on left, sync button on right) -->
+    <!-- LETTERS: Modern Rounded Cards -->
     <div v-else class="w-full space-y-4">
       <section
-        class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 flex flex-wrap items-center justify-between gap-2.5"
-        style="border-radius: var(--skin-radius-sm);"
+        class="sk-filter-bar sk-card text-xs border border-[var(--skin-border)] bg-[var(--skin-surface)] p-3.5 flex flex-wrap items-center justify-between gap-2.5"
+        style="border-radius: var(--skin-radius);"
       >
         <div class="flex-1 md:flex-none min-w-0">
           <GroupedMemberSelect
@@ -416,8 +471,8 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         </div>
         <button
           type="button"
-          class="shrink-0 min-h-[40px] md:min-h-0 px-3 py-2 md:py-1.5 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface-2)] md:bg-transparent hover:opacity-80 disabled:opacity-50"
-          style="border-radius: var(--skin-radius-sm);"
+          class="shrink-0 min-h-[38px] md:min-h-0 px-3.5 py-2 text-xs text-white font-medium hover:opacity-90 disabled:opacity-50 transition"
+          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
           title="从已配置的订阅账号拉取该成员最新粉丝信件"
           :disabled="store.lettersSyncing"
           @click="store.syncLetters()"
@@ -425,12 +480,17 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
           {{ store.lettersSyncing ? "同步中..." : "同步最新信件" }}
         </button>
       </section>
-      <div class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
-        <div v-for="l in store.letters" :key="l.id" class="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div class="space-y-2 min-w-0 flex-1">
-            <div class="flex items-center gap-2 text-xs text-[var(--skin-muted)] font-mono">
-              <span class="font-semibold text-[var(--skin-text)]">{{ (l.member || currentMemberDisplay || "粉丝信件").replace(/_/g, " ") }}</span>
-              <span v-if="l.published_at">{{ l.published_at }}</span>
+      <div v-if="store.letters.length" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          v-for="l in store.letters"
+          :key="l.id"
+          class="sk-card p-4 sm:p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-col justify-between gap-3"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="space-y-2.5 min-w-0">
+            <div class="flex items-center justify-between gap-2 text-xs text-[var(--skin-muted)]">
+              <span class="font-bold text-[var(--skin-text)]">{{ (l.member || currentMemberDisplay || "粉丝信件").replace(/_/g, " ") }}</span>
+              <span v-if="l.published_at" class="font-mono text-[11px] tabular-nums">{{ l.published_at }}</span>
             </div>
             <p v-if="l.text" class="text-sm leading-relaxed whitespace-pre-line">{{ l.text }}</p>
             <img
@@ -439,14 +499,16 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
               alt=""
               loading="lazy"
               decoding="async"
-              class="mt-2 w-full sm:w-auto sm:max-w-full max-h-[75vh] sm:max-h-72 object-contain border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-zoom-in"
+              class="w-full max-h-80 object-contain border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-zoom-in"
+              style="border-radius: var(--skin-radius-sm);"
               @click="store.openLightbox((l.images?.length ? l.images : [l.url || l.thumbnail_url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             />
           </div>
-          <div class="flex items-center gap-2 text-xs shrink-0">
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--skin-border)]/70 text-xs">
             <button
               type="button"
-              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 hover:opacity-80"
+              class="inline-flex items-center justify-center px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] transition"
+              style="border-radius: var(--skin-radius-sm);"
               @click="store.toggleLetterFavorite(l)"
             >
               {{ l.is_favorite ? "★ 已收藏" : "☆ 收藏" }}
@@ -454,14 +516,21 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
             <button
               v-if="l.url || l.images?.[0]"
               type="button"
-              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 underline"
+              class="inline-flex items-center justify-center px-3 py-1.5 text-white font-medium hover:opacity-90 transition"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
               @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
             >
-              查看大图 →
+              查看大图
             </button>
           </div>
         </div>
-        <div v-if="!store.letters.length" class="py-10 text-xs text-[var(--skin-muted)]">暂无归档信件。</div>
+      </div>
+      <div
+        v-else
+        class="sk-card py-14 text-center text-xs text-[var(--skin-muted)] border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+        style="border-radius: var(--skin-radius);"
+      >
+        暂无归档信件。
       </div>
     </div>
   </div>
