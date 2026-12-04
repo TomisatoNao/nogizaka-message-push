@@ -128,6 +128,10 @@ def send_json(handler, obj: dict, code: int = 200) -> None:
         handler.send_header("Content-Length", str(len(body)))
         handler.send_header("Cache-Control", "no-store")
         handler.send_header("Vary", "Accept-Encoding")
+        if int(code) >= 400 and getattr(handler, "command", "") not in ("", "GET", "HEAD"):
+            # 提前拒绝 POST/PUT/DELETE 时可能尚未读取请求体；强制关闭连接避免残留字节污染同一 Keep-Alive 连接导致下一次请求报 501
+            handler.close_connection = True
+            handler.send_header("Connection", "close")
         for k, v in enc_headers.items():
             handler.send_header(k, v)
         for k, v in pending_headers:
