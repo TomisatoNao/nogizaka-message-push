@@ -378,6 +378,29 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                     d = dict(r)
                     d["images_json"] = d.get("images_json") or "[]"
                     d["image_paths_json"] = d.get("image_paths_json") or "[]"
+                    try:
+                        cdn_imgs = json.loads(d["images_json"]) if isinstance(d["images_json"], str) else d["images_json"]
+                    except (TypeError, ValueError):
+                        cdn_imgs = []
+                    try:
+                        rel_paths = json.loads(d["image_paths_json"]) if isinstance(d["image_paths_json"], str) else d["image_paths_json"]
+                    except (TypeError, ValueError):
+                        rel_paths = []
+                    cdn_imgs = cdn_imgs if isinstance(cdn_imgs, list) else []
+                    rel_paths = rel_paths if isinstance(rel_paths, list) else []
+                    blog_root = Path("data/archive/blogs")
+                    resolved: list[str] = []
+                    total_slots = max(len(rel_paths), len(cdn_imgs))
+                    for idx in range(total_slots):
+                        rel = str(rel_paths[idx] or "").replace("\\", "/").lstrip("/") if idx < len(rel_paths) else ""
+                        cdn = str(cdn_imgs[idx] or "").strip() if idx < len(cdn_imgs) else ""
+                        if rel and (blog_root / rel).is_file():
+                            resolved.append(_blog_media_url(rel))
+                        elif cdn:
+                            resolved.append(cdn)
+                        elif rel:
+                            resolved.append(_blog_media_url(rel))
+                    d["resolved_images"] = resolved
                     _send_json_resp(handler, {"ok": True, "post": d})
                     return True
                 _send_json_resp(handler, {"ok": False, "errors": ["博客不存在"]}, 404)
@@ -464,9 +487,10 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                     paths = []
                 images = images if isinstance(images, list) else []
                 paths = paths if isinstance(paths, list) else []
-                first_path = next((str(item) for item in paths if item), "")
+                first_path = next((str(item).replace("\\", "/").lstrip("/") for item in paths if item), "")
                 first_image = next((str(item) for item in images if item), "")
-                d["cover"] = _blog_media_url(first_path) if first_path else first_image
+                local_cover_ok = bool(first_path and (Path("data/archive/blogs") / first_path).is_file())
+                d["cover"] = _blog_media_url(first_path) if local_cover_ok else (first_image or (_blog_media_url(first_path) if first_path else ""))
                 d["cover_original"] = first_image if first_path and first_image else ""
                 d["image_count"] = max(len(images), len(paths))
                 translation = d.pop("translation", "") or ""

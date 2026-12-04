@@ -218,7 +218,9 @@ function normalizeMessage(raw: Record<string, unknown>, fallbackMember = "", fal
 
 function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
   let images: string[] = [];
-  if (Array.isArray(raw.images)) {
+  if (Array.isArray(raw.resolved_images) && raw.resolved_images.length) {
+    images = raw.resolved_images.map(String).filter(Boolean);
+  } else if (Array.isArray(raw.images) && raw.images.length) {
     images = raw.images.map(String).filter(Boolean);
   } else {
     const parseArr = (v: unknown): string[] => {
@@ -234,8 +236,9 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
       return [];
     };
     const localPaths = parseArr(raw.image_paths_json).map((p) => {
-      if (p.startsWith("/api/") || p.startsWith("http")) return p;
-      const clean = p.replace(/^\/+/, "");
+      const normalized = p.replace(/\\/g, "/");
+      if (normalized.startsWith("/api/") || normalized.startsWith("http")) return normalized;
+      const clean = normalized.replace(/^\/+/, "");
       return `/api/archive/blog_media/${clean.split("/").map(encodeURIComponent).join("/")}`;
     });
     images = localPaths.length ? localPaths : parseArr(raw.images_json);
