@@ -110,7 +110,7 @@ async function resetFilters() {
 
 <template>
   <section
-    class="text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
+    class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
     style="border-radius: var(--skin-radius-sm);"
   >
     <!-- Mobile Collapsible Header / Summary Row -->
@@ -129,22 +129,27 @@ async function resetFilters() {
       </button>
     </div>
 
-    <!-- Single Desktop-Baseline Filter Area (always visible on md+; collapsible on mobile) -->
+    <!-- Single Unified Filter Area (shared desktop & mobile DOM; collapsible on mobile) -->
     <div :class="collapsed ? 'hidden md:flex' : 'flex'" class="flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2.5 md:gap-2">
-      <!-- Mobile Search Input (desktop search lives in top sub-nav bar) -->
-      <div class="relative md:hidden w-full">
-        <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          v-model="store.searchQuery"
-          type="search"
-          placeholder="检索博客标题或正文..."
-          class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
-          style="border-radius: var(--skin-radius-sm);"
-          @keyup.enter="store.loadSection('blogs')"
-        />
+      <!-- Unified Search Input (top full-width on mobile; right-aligned inline on desktop) -->
+      <div class="order-1 md:order-2 flex flex-col md:flex-row md:items-center gap-2 w-full md:w-auto">
+        <div class="relative w-full md:w-60">
+          <Search class="w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--skin-muted)] pointer-events-none absolute left-3 md:left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            v-model="store.searchQuery"
+            type="search"
+            placeholder="检索博客标题或正文..."
+            class="w-full min-h-[40px] md:min-h-0 pl-9 md:pl-8 pr-3 md:pr-2.5 py-2 md:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @keyup.enter="store.loadSection('blogs')"
+          />
+        </div>
+        <div class="font-mono tabular-nums text-[11px] text-[var(--skin-muted)] whitespace-nowrap">
+          共 {{ displayTotal.toLocaleString() }} 篇博客
+        </div>
       </div>
 
-      <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
+      <div class="order-2 md:order-1 flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
         <!-- Group Pills with Real Counts -->
         <div class="flex flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           <button
@@ -224,10 +229,6 @@ async function resetFilters() {
             重置筛选
           </button>
         </div>
-      </div>
-
-      <div class="font-mono tabular-nums text-[11px] text-[var(--skin-muted)]">
-        共 {{ displayTotal.toLocaleString() }} 篇博客
       </div>
     </div>
   </section>

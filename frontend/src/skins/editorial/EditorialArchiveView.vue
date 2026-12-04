@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ChevronDown, ChevronUp, Search } from "lucide-vue-next";
-import MemberPickerBar from "@/components/shared/MemberPickerBar.vue";
 import ArchiveMonthCalendar from "@/components/shared/ArchiveMonthCalendar.vue";
 import ArchiveHomePortal from "@/components/shared/ArchiveHomePortal.vue";
 import MessageMediaBlock from "@/components/shared/MessageMediaBlock.vue";
@@ -161,43 +160,26 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
 
 <template>
   <div class="space-y-5 md:space-y-7 min-w-0">
-    <!-- Editorial Section Bar: sticks as compact 1-line (tabs + search icon) on mobile scroll -->
+    <!-- Editorial Section Bar: Pure & stable tab navigation across all sections (desktop & mobile) -->
     <div
       class="sk-subnav sticky top-0 z-30 -mx-4 px-4 sm:-mx-8 sm:px-8 border-b border-[var(--skin-border)] bg-[var(--skin-bg)]/95 backdrop-blur-sm transition-all text-xs"
       :class="compactSticky ? 'py-1.5 shadow-sm' : 'py-2.5 md:py-3'"
     >
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex flex-1 flex-nowrap items-center gap-3.5 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
-          <button
-            v-for="t in tabs"
-            :key="t.id"
-            type="button"
-            class="sk-tab shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
-            :class="store.section === t.id ? 'sk-tab--active border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="store.loadSection(t.id)"
-          >
-            {{ t.label }}
-          </button>
-        </div>
-        <!-- Desktop inline member picker & unified search input -->
-        <div v-if="store.section !== 'home'" class="hidden md:flex items-center gap-3 shrink-0">
-          <MemberPickerBar v-if="store.section === 'messages' || store.section === 'letters'" />
-          <div v-if="store.section === 'messages' || store.section === 'blogs'" class="relative">
-            <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              v-model="store.searchQuery"
-              type="search"
-              :placeholder="store.section === 'blogs' ? '检索博客标题或正文...' : '检索当前成员消息...'"
-              class="w-60 pl-8 pr-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
-              style="border-radius: var(--skin-radius-sm);"
-              @keyup.enter="store.loadSection(store.section)"
-            />
-          </div>
-        </div>
+      <div class="flex items-center gap-3.5 md:gap-5 tracking-wider md:tracking-widest overflow-x-auto no-scrollbar min-w-0">
+        <button
+          v-for="t in tabs"
+          :key="t.id"
+          type="button"
+          class="sk-tab shrink-0 whitespace-nowrap inline-flex items-center min-h-[40px] md:min-h-0 pb-1 transition"
+          :class="store.section === t.id ? 'sk-tab--active border-b-2 border-[var(--skin-text)] font-medium text-[var(--skin-text)]' : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+          @click="store.loadSection(t.id)"
+        >
+          {{ t.label }}
+        </button>
       </div>
     </div>
 
-    <!-- Messages Single Desktop-Baseline Filter Section (collapsible on mobile with live summary) -->
+    <!-- Messages Unified Filter Bar (shared desktop & mobile DOM; collapsible on mobile with live summary) -->
     <section
       v-if="store.section === 'messages'"
       class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
@@ -220,29 +202,30 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       </div>
 
       <div :class="msgFilterCollapsed ? 'hidden md:block' : 'block'" class="space-y-2.5">
-        <!-- Mobile Search + Full-Width Member Dropdown (desktop has both in top sub-nav bar) -->
-        <div class="md:hidden space-y-2">
-          <div class="relative w-full">
-            <Search class="w-4 h-4 text-[var(--skin-muted)] pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+        <!-- Unified Member Select + Search Input (desktop: 1-row inline; mobile: stacked full-width) -->
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+          <div class="w-full md:w-auto">
+            <GroupedMemberSelect
+              v-if="messageMemberOptions.length"
+              :model-value="store.selectedMember"
+              :options="messageMemberOptions"
+              :allow-all="false"
+              all-label="选择成员"
+              count-unit=" 条"
+              @change="onMemberPicked"
+            />
+          </div>
+          <div class="relative w-full md:w-72">
+            <Search class="w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--skin-muted)] pointer-events-none absolute left-3 md:left-2.5 top-1/2 -translate-y-1/2" />
             <input
               v-model="store.searchQuery"
               type="search"
               placeholder="检索当前成员消息..."
-              class="w-full min-h-[40px] pl-9 pr-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
+              class="w-full min-h-[40px] md:min-h-0 pl-9 md:pl-8 pr-3 md:pr-2.5 py-2 md:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs focus:outline-none focus:border-[var(--skin-text)]"
               style="border-radius: var(--skin-radius-sm);"
               @keyup.enter="store.loadSection('messages')"
             />
           </div>
-          <GroupedMemberSelect
-            v-if="messageMemberOptions.length"
-            :model-value="store.selectedMember"
-            :options="messageMemberOptions"
-            :allow-all="false"
-            all-label="选择成员"
-            count-unit=" 条"
-            full-width
-            @change="onMemberPicked"
-          />
         </div>
 
         <ArchiveMonthCalendar />
@@ -420,24 +403,23 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
       <div v-else class="py-10 text-xs text-[var(--skin-muted)]">暂无匹配的画廊图片。</div>
     </template>
 
-    <!-- LETTERS (single-row merged toolbar on mobile: clickable member+count dropdown on left, sync button on right) -->
+    <!-- LETTERS (unified .sk-filter-bar across desktop & mobile: member dropdown on left, sync button on right) -->
     <div v-else class="w-full space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <div class="md:hidden flex-1 min-w-0">
+      <section
+        class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 flex flex-wrap items-center justify-between gap-2.5"
+        style="border-radius: var(--skin-radius-sm);"
+      >
+        <div class="flex-1 md:flex-none min-w-0">
           <GroupedMemberSelect
             :model-value="store.selectedMember"
             :options="letterMemberOptions"
             :allow-all="false"
             all-label="选择成员"
             count-unit=" 封"
-            full-width
             :trigger-label-override="`${currentMemberDisplay || '选择成员'}（${store.letters.length} 封信件）`"
             @change="onMemberPicked"
           />
         </div>
-        <span class="hidden md:inline text-xs text-[var(--skin-muted)] font-mono">
-          当前成员：{{ currentMemberDisplay || "未选择" }}（{{ store.letters.length }} 封信件）
-        </span>
         <button
           type="button"
           class="shrink-0 min-h-[40px] md:min-h-0 px-3 py-2 md:py-1.5 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface-2)] md:bg-transparent hover:opacity-80 disabled:opacity-50"
@@ -448,7 +430,7 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
         >
           {{ store.lettersSyncing ? "同步中..." : "同步最新信件" }}
         </button>
-      </div>
+      </section>
       <div class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
         <div v-for="l in store.letters" :key="l.id" class="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div class="space-y-2 min-w-0 flex-1">

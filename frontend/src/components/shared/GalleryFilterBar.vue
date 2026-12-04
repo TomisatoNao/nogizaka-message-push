@@ -86,7 +86,7 @@ async function resetFilters() {
 
 <template>
   <section
-    class="text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
+    class="sk-filter-bar text-xs border md:border-0 border-[var(--skin-border)] bg-[var(--skin-surface)] md:bg-transparent p-3 md:p-0 space-y-2.5"
     style="border-radius: var(--skin-radius-sm);"
   >
     <!-- Mobile Collapsible Header / Summary Row -->
