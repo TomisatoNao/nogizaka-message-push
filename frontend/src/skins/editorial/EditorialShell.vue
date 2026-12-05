@@ -113,8 +113,8 @@ onBeforeUnmount(() => {
     </main>
     <div class="max-w-6xl w-full mx-auto px-4 sm:px-8">
       <footer
-        class="sk-footer w-full pt-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
-        style="padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));"
+        class="sk-footer w-full py-5 border-t border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)] flex flex-wrap items-center justify-between gap-3"
+        style="padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));"
       >
         <div class="flex flex-wrap items-center gap-3 font-mono">
           <span>Sakamichi Archive V2</span>

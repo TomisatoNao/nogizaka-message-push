@@ -63,6 +63,29 @@ const letterMemberOptions = computed<GroupedMemberOption[]>(() => {
   }));
 });
 
+const letterLightboxItems = computed(() =>
+  store.letters
+    .map((l) => {
+      const u = l.url || l.thumbnail_url || l.images?.[0] || "";
+      if (!u) return null;
+      return {
+        url: u,
+        thumb: l.thumbnail_url || u,
+        member: (l.member || currentMemberDisplay.value || "粉丝信件").replace(/_/g, " "),
+        published_at: l.published_at || "",
+        _letterId: l.id,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x)),
+);
+
+function openLetterLightbox(letterId: string | number) {
+  const list = letterLightboxItems.value;
+  if (!list.length) return;
+  const idx = list.findIndex((x) => String(x._letterId) === String(letterId));
+  store.openLightbox(list, idx >= 0 ? idx : 0);
+}
+
 async function onMemberPicked(name: string) {
   store.selectedMember = name;
   store.selectedMonth = "";
@@ -396,9 +419,19 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
               class="w-full object-cover border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
               :style="entry.item.width && entry.item.height ? { aspectRatio: `${entry.item.width} / ${entry.item.height}` } : undefined"
             />
-            <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
-              <span class="truncate">{{ entry.item.member || "坂道" }}</span>
-              <span>{{ String(entry.index + 1).padStart(2, "0") }}</span>
+            <figcaption class="flex items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)] font-mono">
+              <span class="inline-flex items-center gap-1.5 min-w-0">
+                <span class="truncate text-[var(--skin-text)] font-sans font-medium">{{ entry.item.member || "坂道" }}</span>
+                <span
+                  class="px-1.5 py-0.5 rounded-full text-[10px] font-sans font-semibold shrink-0 leading-none"
+                  :class="(entry.item.source === 'blog' || entry.item.blog_id)
+                    ? 'bg-pink-500/12 text-pink-600 dark:text-pink-300'
+                    : 'bg-sky-500/12 text-sky-600 dark:text-sky-300'"
+                >
+                  {{ (entry.item.source === "blog" || entry.item.blog_id) ? "博客" : "Message" }}
+                </span>
+              </span>
+              <span class="shrink-0">{{ (entry.item.published_at || "").slice(0, 10) || String(entry.index + 1).padStart(2, "0") }}</span>
             </figcaption>
           </figure>
         </div>
@@ -422,9 +455,19 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
             decoding="async"
             class="w-full aspect-[3/4] object-cover border border-[var(--skin-border)]"
           />
-          <figcaption class="flex items-center justify-between text-[11px] text-[var(--skin-muted)] font-mono">
-            <span class="truncate">{{ p.member || "坂道" }}</span>
-            <span>{{ String(idx + 1).padStart(2, "0") }}</span>
+          <figcaption class="flex items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)] font-mono">
+            <span class="inline-flex items-center gap-1.5 min-w-0">
+              <span class="truncate text-[var(--skin-text)] font-sans font-medium">{{ p.member || "坂道" }}</span>
+              <span
+                class="px-1.5 py-0.5 rounded-full text-[10px] font-sans font-semibold shrink-0 leading-none"
+                :class="(p.source === 'blog' || p.blog_id)
+                  ? 'bg-pink-500/12 text-pink-600 dark:text-pink-300'
+                  : 'bg-sky-500/12 text-sky-600 dark:text-sky-300'"
+              >
+                {{ (p.source === "blog" || p.blog_id) ? "博客" : "Message" }}
+              </span>
+            </span>
+            <span class="shrink-0">{{ (p.published_at || "").slice(0, 10) || String(idx + 1).padStart(2, "0") }}</span>
           </figcaption>
         </figure>
       </div>
@@ -460,44 +503,63 @@ const masonryColumns = computed<Array<Array<{ item: ArchiveGalleryItem; index: n
           {{ store.lettersSyncing ? "同步中..." : "同步最新信件" }}
         </button>
       </section>
-      <div class="divide-y divide-[var(--skin-border)] border-t border-[var(--skin-border)]">
-        <div v-for="l in store.letters" :key="l.id" class="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div class="space-y-2 min-w-0 flex-1">
-            <div class="flex items-center gap-2 text-xs text-[var(--skin-muted)] font-mono">
-              <span class="font-semibold text-[var(--skin-text)]">{{ (l.member || currentMemberDisplay || "粉丝信件").replace(/_/g, " ") }}</span>
-              <span v-if="l.published_at">{{ l.published_at }}</span>
-            </div>
-            <p v-if="l.text" class="text-sm leading-relaxed whitespace-pre-line">{{ l.text }}</p>
+      <div v-if="store.letters.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <article
+          v-for="l in store.letters"
+          :key="l.id"
+          class="sk-card border border-[var(--skin-border)] bg-[var(--skin-surface)] overflow-hidden flex flex-col transition hover:border-[var(--skin-accent)]"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div
+            v-if="l.url || l.thumbnail_url || l.images?.[0]"
+            class="relative w-full aspect-[3/4.15] bg-[var(--skin-surface-2)] overflow-hidden cursor-zoom-in group"
+            @click="openLetterLightbox(l.id)"
+          >
             <img
-              v-if="l.url || l.thumbnail_url"
-              :src="l.url || l.thumbnail_url"
+              :src="l.url || l.thumbnail_url || l.images?.[0]"
               alt=""
               loading="lazy"
               decoding="async"
-              class="mt-2 w-full sm:w-auto sm:max-w-full max-h-[75vh] sm:max-h-72 object-contain border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-zoom-in"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url || l.thumbnail_url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
+              class="w-full h-full object-cover object-top transition duration-300 group-hover:scale-[1.02]"
             />
+            <span class="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 text-white text-[11px] font-medium backdrop-blur-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-400" />
+              <span>查看大图</span>
+            </span>
           </div>
-          <div class="flex items-center gap-2 text-xs shrink-0">
-            <button
-              type="button"
-              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 hover:opacity-80"
-              @click="store.toggleLetterFavorite(l)"
+          <div class="p-3.5 flex flex-col gap-2.5 flex-1">
+            <div class="flex items-center justify-between gap-2 text-xs text-[var(--skin-muted)]">
+              <span class="font-mono text-[11px] truncate">
+                {{ l.published_at ? `📅 ${String(l.published_at).replace(/-/g, "/")}` : "" }}
+              </span>
+              <div class="inline-flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  class="px-1.5 py-0.5 text-sm leading-none transition hover:scale-110"
+                  :class="l.is_favorite ? 'text-amber-500' : 'text-[var(--skin-muted)] hover:text-amber-500'"
+                  :title="l.is_favorite ? '取消收藏' : '收藏信件'"
+                  @click="store.toggleLetterFavorite(l)"
+                >
+                  {{ l.is_favorite ? "★" : "☆" }}
+                </button>
+                <span
+                  class="px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[10px] text-[var(--skin-muted)]"
+                >
+                  #{{ l.id }}<template v-if="l.text"> · {{ String(l.text).replace(/\s+/g, "").length }}字</template>
+                </span>
+              </div>
+            </div>
+            <div
+              v-if="l.text"
+              class="h-44 overflow-y-auto p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs leading-relaxed whitespace-pre-line break-anywhere text-[var(--skin-text)]"
+              style="border-radius: var(--skin-radius-sm);"
             >
-              {{ l.is_favorite ? "★ 已收藏" : "☆ 收藏" }}
-            </button>
-            <button
-              v-if="l.url || l.images?.[0]"
-              type="button"
-              class="inline-flex items-center justify-center min-h-[40px] px-2.5 py-2 underline"
-              @click="store.openLightbox((l.images?.length ? l.images : [l.url!]).map(u => ({ url: u, member: l.member, published_at: l.published_at })), 0)"
-            >
-              查看大图 →
-            </button>
+              {{ l.text }}
+            </div>
           </div>
-        </div>
-        <div v-if="!store.letters.length" class="py-10 text-xs text-[var(--skin-muted)]">暂无归档信件。</div>
+        </article>
       </div>
+      <div v-else class="py-10 text-center text-xs text-[var(--skin-muted)]">暂无归档信件。</div>
     </div>
   </div>
 </template>

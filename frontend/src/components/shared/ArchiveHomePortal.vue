@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   ImageOff,
-  Search,
 } from "lucide-vue-next";
 import {
   formatLocalTime,
@@ -14,15 +11,11 @@ import {
   groupLabel,
   normalizeGroupKey,
   useArchiveStore,
-  type ArchiveMember,
 } from "@/core/stores/archive";
 
 const store = useArchiveStore();
 const failedPhotos = reactive<Record<string, boolean>>({});
 const failedThumbs = reactive<Record<string, boolean>>({});
-const membersExpandedMobile = ref(false);
-const memberGroupTab = ref<"all" | "nogizaka" | "sakurazaka" | "hinatazaka">("all");
-const memberSearch = ref("");
 const carouselEl = ref<HTMLElement | null>(null);
 const activeCarouselIdx = ref(0);
 const canScrollPrev = ref(false);
@@ -141,56 +134,6 @@ function stepCarousel(direction: -1 | 1) {
   restartAutoplay();
 }
 
-const MEMBER_GROUP_TABS: Array<{ id: "all" | "nogizaka" | "sakurazaka" | "hinatazaka"; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "nogizaka", label: "乃木坂" },
-  { id: "sakurazaka", label: "櫻坂" },
-  { id: "hinatazaka", label: "日向坂" },
-];
-
-const filteredHomeMembers = computed(() => {
-  const kw = memberSearch.value.trim().toLowerCase();
-  return store.members.filter((m) => {
-    if (memberGroupTab.value !== "all" && normalizeGroupKey(m.group) !== memberGroupTab.value) {
-      return false;
-    }
-    if (kw) {
-      const label = (m.display || m.name || "").toLowerCase();
-      if (!label.includes(kw) && !m.name.toLowerCase().includes(kw)) return false;
-    }
-    return true;
-  });
-});
-
-// Desktop grouped member directory: each group starts on its own section row
-const groupedMemberSections = computed(() => {
-  const kw = memberSearch.value.trim().toLowerCase();
-  const buckets: Record<"nogizaka" | "sakurazaka" | "hinatazaka" | "other", ArchiveMember[]> = {
-    nogizaka: [],
-    sakurazaka: [],
-    hinatazaka: [],
-    other: [],
-  };
-  for (const m of store.members) {
-    if (kw) {
-      const label = (m.display || m.name || "").toLowerCase();
-      if (!label.includes(kw) && !m.name.toLowerCase().includes(kw)) continue;
-    }
-    const gk = normalizeGroupKey(m.group);
-    if (gk === "nogizaka" || gk === "sakurazaka" || gk === "hinatazaka") {
-      buckets[gk].push(m);
-    } else {
-      buckets.other.push(m);
-    }
-  }
-  return [
-    { key: "nogizaka", label: "乃木坂46", items: buckets.nogizaka },
-    { key: "sakurazaka", label: "櫻坂46", items: buckets.sakurazaka },
-    { key: "hinatazaka", label: "日向坂46", items: buckets.hinatazaka },
-    { key: "other", label: "其他", items: buckets.other },
-  ].filter((sec) => sec.items.length > 0);
-});
-
 const CURRENT_YEAR = String(new Date().getFullYear());
 
 function formatHomeTimestamp(raw?: string): string {
@@ -257,6 +200,17 @@ const GROUP_CHANNELS = computed(() => {
   const bgMap = new Map(
     (store.home?.blog_groups ?? []).map((g) => [normalizeGroupKey(g.key || g.name), g]),
   );
+  const msgCountByGroup: Record<"nogizaka" | "sakurazaka" | "hinatazaka", number> = {
+    nogizaka: 0,
+    sakurazaka: 0,
+    hinatazaka: 0,
+  };
+  for (const m of store.members) {
+    const gk = normalizeGroupKey(m.group);
+    if (gk === "nogizaka" || gk === "sakurazaka" || gk === "hinatazaka") {
+      msgCountByGroup[gk] += Number(m.count || 0);
+    }
+  }
   return defs.map((d) => {
     const info = bgMap.get(d.id);
     const lp = info?.latest_post;
@@ -266,6 +220,7 @@ const GROUP_CHANNELS = computed(() => {
     return {
       id: d.id,
       name: d.name,
+      msgTotal: msgCountByGroup[d.id],
       total: Number(info?.total || 0),
       latestAuthor,
       latestTitle,
@@ -279,11 +234,6 @@ async function openGroupChannel(groupId: "nogizaka" | "sakurazaka" | "hinatazaka
   store.blogAuthor = "";
   store.blogDate = "";
   await store.loadSection("blogs");
-}
-
-async function jumpToMember(name: string) {
-  store.selectedMember = name;
-  await store.loadSection("messages");
 }
 
 async function jumpToHomeMessage(msg: { member?: string }) {
@@ -461,9 +411,44 @@ async function jumpToHomeMessage(msg: { member?: string }) {
       </div>
     </section>
 
-    <!-- 3. Latest Activity Feed (Desktop: order-3 above fold; Mobile: order-5) -->
-    <div class="order-5 md:order-3 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
-      <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
+    <!-- 3. Three-Group Archive Channels (order-3: right below Photo Gallery, click jumps to group blogs) -->
+    <section class="order-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <h3 class="font-semibold">三坂归档频道</h3>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <button
+          v-for="ch in GROUP_CHANNELS"
+          :key="ch.id"
+          type="button"
+          class="sk-card text-left px-3.5 py-3.5 min-h-[44px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex flex-col justify-between gap-2"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="openGroupChannel(ch.id)"
+        >
+          <div class="flex items-center justify-between gap-2 w-full">
+            <div class="flex items-center gap-2 text-sm font-semibold min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
+              <span class="truncate">{{ ch.name }}</span>
+            </div>
+            <span class="text-xs text-[var(--skin-muted)] shrink-0">↗</span>
+          </div>
+          <div class="text-[11px] font-mono tabular-nums text-[var(--skin-text)]/70">
+            Message {{ formatStatNumber(ch.msgTotal) }} · 博客 {{ formatStatNumber(ch.total) }}
+          </div>
+          <div v-if="ch.latestAuthor || ch.latestTitle" class="hidden sm:block space-y-0.5 text-[11px] min-w-0 pt-1 border-t border-[var(--skin-border)]/60">
+            <div class="flex items-center justify-between gap-2 text-[var(--skin-text)]/70">
+              <span class="truncate font-medium">最新 · {{ ch.latestAuthor }}</span>
+              <span v-if="ch.latestDate" class="font-mono tabular-nums text-[10px] shrink-0">{{ ch.latestDate }}</span>
+            </div>
+            <div v-if="ch.latestTitle" class="text-[var(--skin-text)]/60 truncate">{{ ch.latestTitle }}</div>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. Latest Activity Feed (order-4: Latest Messages & Latest Blogs side by side) -->
+    <div class="order-4 grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
+      <section class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
         <div class="flex items-center justify-between text-xs pb-1 border-b border-[var(--skin-border)]/70">
           <h3 class="font-semibold">最新消息动态</h3>
           <button type="button" class="text-[var(--skin-text)]/70 hover:text-[var(--skin-text)]" @click="store.loadSection('messages')">
@@ -472,7 +457,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
         <div class="divide-y divide-[var(--skin-border)]/70">
           <button
-            v-for="m in store.messages.slice(0, 5)"
+            v-for="m in store.messages.slice(0, 6)"
             :key="m.id"
             type="button"
             class="w-full text-left py-2.5 flex items-start justify-between gap-3 text-xs hover:opacity-80 transition cursor-pointer"
@@ -511,7 +496,7 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
       </section>
 
-      <section class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
+      <section class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-2.5" style="border-radius: var(--skin-radius);">
         <div class="flex items-center justify-between text-xs pb-1 border-b border-[var(--skin-border)]/70">
           <h3 class="font-semibold">最新公式博客</h3>
           <button type="button" class="text-[var(--skin-text)]/70 hover:text-[var(--skin-text)]" @click="store.loadSection('blogs')">
@@ -520,14 +505,14 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
         <div class="divide-y divide-[var(--skin-border)]/70">
           <button
-            v-for="b in store.blogs.slice(0, 5)"
+            v-for="b in store.blogs.slice(0, 6)"
             :key="b.id"
             type="button"
             class="w-full text-left py-2.5 flex items-baseline justify-between gap-3 text-xs hover:opacity-80 transition"
             @click="store.openBlogDetail(b)"
           >
             <div class="min-w-0">
-              <div class="font-semibold truncate">{{ b.title }}</div>
+              <div class="font-semibold truncate">{{ (b.title_zh && b.title_zh !== b.title) ? b.title_zh : b.title }}</div>
               <div class="text-[11px] text-[var(--skin-text)]/65 mt-0.5 truncate">{{ groupLabel(b.group || b.group_key) }} · {{ b.author || b.member }}</div>
             </div>
             <span class="font-mono tabular-nums text-[11px] text-[var(--skin-text)]/65 shrink-0">
@@ -538,140 +523,5 @@ async function jumpToHomeMessage(msg: { member?: string }) {
         </div>
       </section>
     </div>
-
-    <!-- 4. Three-Group Official Channels (unique per-group latest post & count, zero boilerplate) -->
-    <section class="order-3 md:order-4 space-y-2.5">
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <h3 class="font-semibold">三坂官方博客专区</h3>
-      </div>
-      <div class="grid grid-cols-3 gap-2 sm:gap-3">
-        <button
-          v-for="ch in GROUP_CHANNELS"
-          :key="ch.id"
-          type="button"
-          class="text-left px-2.5 py-2.5 sm:p-3.5 min-h-[44px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex flex-col justify-between gap-1.5"
-          style="border-radius: var(--skin-radius-sm);"
-          @click="openGroupChannel(ch.id)"
-        >
-          <div class="flex items-center justify-between gap-1.5 w-full">
-            <div class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold min-w-0">
-              <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0" :style="{ background: groupDotColor(ch.id) }"></span>
-              <span class="truncate">{{ ch.name }}</span>
-            </div>
-            <span v-if="ch.total" class="hidden sm:inline font-mono tabular-nums text-[11px] text-[var(--skin-text)]/65 shrink-0">
-              {{ formatStatNumber(ch.total) }} 篇
-            </span>
-            <span class="sm:hidden text-[11px] text-[var(--skin-muted)] shrink-0">→</span>
-          </div>
-          <div v-if="ch.latestAuthor || ch.latestTitle" class="hidden sm:block space-y-0.5 text-[11px] min-w-0">
-            <div class="flex items-center justify-between gap-2 text-[var(--skin-text)]/70">
-              <span class="truncate font-medium">最新 · {{ ch.latestAuthor }}</span>
-              <span v-if="ch.latestDate" class="font-mono tabular-nums text-[10px] shrink-0">{{ ch.latestDate }}</span>
-            </div>
-            <div v-if="ch.latestTitle" class="text-[var(--skin-text)]/60 truncate">{{ ch.latestTitle }}</div>
-          </div>
-        </button>
-      </div>
-    </section>
-
-    <!-- 5. Member Directory (Editorial grouped index without uniform boxes + search + clear metric label) -->
-    <section v-if="store.members.length" class="order-4 md:order-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-baseline gap-2">
-          <h3 class="font-semibold">成员归档直达（{{ store.members.length }}）</h3>
-          <span class="text-[11px] text-[var(--skin-text)]/60">右侧数字为归档消息条数</span>
-        </div>
-        <div class="flex items-center gap-3 w-full sm:w-auto">
-          <div class="relative flex-1 sm:flex-none sm:w-48">
-            <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              v-model="memberSearch"
-              type="search"
-              placeholder="搜索成员..."
-              class="w-full min-h-[38px] md:min-h-0 pl-8 pr-2.5 py-1 border-b border-[var(--skin-border)] bg-transparent text-xs focus:outline-none focus:border-[var(--skin-accent)]"
-            />
-          </div>
-          <button
-            type="button"
-            class="shrink-0 text-[var(--skin-text)]/70 hover:text-[var(--skin-text)]"
-            @click="store.selectedMember = ''; store.loadSection('messages')"
-          >
-            全部消息 →
-          </button>
-        </div>
-      </div>
-
-      <!-- Mobile: Group Tabs + Collapsible 2-col Index (clean bottom rules, no heavy boxes) -->
-      <div class="md:hidden space-y-2.5">
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
-          <button
-            v-for="gt in MEMBER_GROUP_TABS"
-            :key="gt.id"
-            type="button"
-            class="shrink-0 min-h-[34px] px-2.5 py-1 border transition"
-            style="border-radius: var(--skin-radius-sm);"
-            :class="memberGroupTab === gt.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
-            @click="memberGroupTab = gt.id; membersExpandedMobile = false"
-          >
-            {{ gt.label }}
-          </button>
-        </div>
-        <div class="grid grid-cols-2 gap-x-4 border-t border-[var(--skin-border)]">
-          <button
-            v-for="(m, idx) in filteredHomeMembers"
-            :key="m.name"
-            type="button"
-            class="text-left py-2.5 px-1 min-h-[40px] border-b border-[var(--skin-border)]/65 hover:bg-[var(--skin-surface-2)]/70 transition items-center justify-between gap-2 text-xs"
-            :class="!membersExpandedMobile && !memberSearch.trim() && idx >= 8 ? 'hidden' : 'flex'"
-            @click="jumpToMember(m.name)"
-          >
-            <span class="flex items-center gap-1.5 min-w-0">
-              <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: groupDotColor(m.group) }"></span>
-              <span class="font-medium truncate">{{ m.display || m.name }}</span>
-            </span>
-            <span v-if="m.count" class="font-mono tabular-nums text-[11px] text-[var(--skin-text)]/65 shrink-0">{{ m.count }}</span>
-          </button>
-        </div>
-        <button
-          v-if="!memberSearch.trim() && filteredHomeMembers.length > 8"
-          type="button"
-          class="w-full min-h-[42px] py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs text-[var(--skin-text)]/75 hover:text-[var(--skin-text)] flex items-center justify-center gap-1.5 transition"
-          style="border-radius: var(--skin-radius-sm);"
-          @click="membersExpandedMobile = !membersExpandedMobile"
-        >
-          <span>{{ membersExpandedMobile ? "收起成员列表" : `展开全部 ${filteredHomeMembers.length} 位成员` }}</span>
-          <ChevronUp v-if="membersExpandedMobile" class="w-3.5 h-3.5" />
-          <ChevronDown v-else class="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <!-- Desktop: Grouped Directory Index (each group starts on its own row, clean hairline dividers) -->
-      <div class="hidden md:block space-y-5">
-        <div v-for="sec in groupedMemberSections" :key="sec.key" class="space-y-1.5">
-          <div class="flex items-center gap-2 pb-1.5 border-b border-[var(--skin-border)] text-xs">
-            <span class="w-2 h-2 rounded-full shrink-0" :style="{ background: groupDotColor(sec.key) }"></span>
-            <span class="font-semibold">{{ sec.label }}</span>
-            <span class="font-mono tabular-nums text-[11px] text-[var(--skin-text)]/60">{{ sec.items.length }} 人</span>
-          </div>
-          <div class="grid grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-x-5">
-            <button
-              v-for="m in sec.items"
-              :key="m.name"
-              type="button"
-              class="text-left py-2 px-1.5 border-b border-[var(--skin-border)]/50 hover:bg-[var(--skin-surface-2)]/80 hover:text-[var(--skin-accent)] transition flex items-center justify-between gap-2 text-xs"
-              @click="jumpToMember(m.name)"
-            >
-              <span class="font-medium truncate">{{ m.display || m.name }}</span>
-              <span v-if="m.count" class="font-mono tabular-nums text-[11px] text-[var(--skin-text)]/70 shrink-0 text-right">
-                {{ formatStatNumber(m.count) }}
-              </span>
-            </button>
-          </div>
-        </div>
-        <div v-if="!groupedMemberSections.length" class="py-4 text-center text-xs text-[var(--skin-muted)]">
-          未找到匹配的归档成员
-        </div>
-      </div>
-    </section>
   </div>
 </template>
