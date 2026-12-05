@@ -585,7 +585,22 @@ class NapCatChatService:
                 if "key=" not in url:
                     headers["x-goog-api-key"] = api_key
                 try:
-                    resp = await client.post(url, json=gemini_payload, headers=headers)
+                    from src.translation.providers import _post_gemini_payload_with_compat
+
+                    resp = await _post_gemini_payload_with_compat(
+                        url,
+                        {
+                            "systemInstruction": gemini_payload["systemInstruction"],
+                            "contents": gemini_payload["contents"],
+                        },
+                        model_name,
+                        headers=headers,
+                        custom_client=client,
+                        timeout=25.0,
+                        max_output_tokens=1024,
+                        temperature=0.8,
+                        json_mode=False,
+                    )
                     if resp.status_code == 200:
                         data = resp.json()
                         parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []

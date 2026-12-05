@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import sys
+import weakref
 
 import httpx
 
@@ -50,6 +51,9 @@ def _get_post_json():
     return getattr(mod, "_post_json", _post_json) if mod is not None else _post_json
 
 
+_LOOP_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str | None, httpx.AsyncClient]] = weakref.WeakKeyDictionary()
+
+
 def create_client(timeout: float | None = None) -> _get_httpx().AsyncClient:
     """创建与主循环一致的翻译 HTTP 客户端。
 
@@ -62,12 +66,12 @@ def create_client(timeout: float | None = None) -> _get_httpx().AsyncClient:
         timeout=req_timeout,
         proxy=proxy_url,
         follow_redirects=True,
-        limits=_get_httpx().Limits(max_connections=4, max_keepalive_connections=2),
+        limits=_get_httpx().Limits(max_connections=12, max_keepalive_connections=8, keepalive_expiry=60.0),
     )
 
 
 async def _post_json(url: str, payload: dict, headers: dict | None = None, custom_client: _get_httpx().AsyncClient = None, timeout: float | None = None) -> _get_httpx().Response:
-    """发送翻译请求。优先复用当前事件循环内可用的共享连接池。"""
+    """发送 AI 请求。优先复用当前事件循环内可用的共享保活连接池，避免重复 TCP/TLS 握手。"""
     req_headers = {"Content-Type": "application/json"}
     if headers:
         req_headers.update(headers)
@@ -82,7 +86,6 @@ async def _post_json(url: str, payload: dict, headers: dict | None = None, custo
         curr_loop = None
 
     if _get_http_client() is not None and not _get_http_client().is_closed and curr_loop is not None and curr_loop.is_running():
-        # 尝试检查 client transport 绑定的 loop
         transport = getattr(_get_http_client(), "_transport", None)
         t_loop = getattr(transport, "_loop", None)
         if t_loop is None or t_loop is curr_loop:
@@ -90,12 +93,23 @@ async def _post_json(url: str, payload: dict, headers: dict | None = None, custo
                 return await _get_http_client().post(url, json=payload, headers=req_headers, timeout=req_timeout)
             except RuntimeError as ex:
                 if "Event loop" in str(ex):
-                    pass  # 跨 loop 导致异常，进入下方独立客户端 fallback
+                    pass
                 else:
                     raise
 
     proxy_url = getattr(cfg, "PROXY", "") or None
-    async with _get_httpx().AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
+    httpx_mod = _get_httpx()
+    if curr_loop is not None and curr_loop.is_running() and httpx_mod is httpx:
+        cached = _LOOP_CLIENTS.get(curr_loop)
+        if cached is not None:
+            cached_proxy, cached_client = cached
+            if cached_proxy == proxy_url and not cached_client.is_closed:
+                return await cached_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+        warm_client = create_client(timeout=req_timeout)
+        _LOOP_CLIENTS[curr_loop] = (proxy_url, warm_client)
+        return await warm_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+
+    async with httpx_mod.AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
         return await client.post(url, json=payload, headers=req_headers)
 
 
@@ -188,10 +202,11 @@ def _build_gemini_generation_config(
     model_name: str,
     *,
     max_output_tokens: int,
+    temperature: float = 0.3,
     json_mode: bool = False,
 ) -> dict:
     gen_cfg: dict = {
-        "temperature": 0.3,
+        "temperature": temperature,
         "maxOutputTokens": max_output_tokens,
     }
     key = (model_name or "").strip().lower()
@@ -203,26 +218,28 @@ def _build_gemini_generation_config(
     return gen_cfg
 
 
-async def _post_gemini_with_compat(
+async def _post_gemini_payload_with_compat(
     url: str,
-    prompt: str,
+    base_payload: dict,
     model_name: str,
     *,
     headers: dict | None,
     custom_client: httpx.AsyncClient | None,
     timeout: float,
     max_output_tokens: int,
+    temperature: float = 0.3,
     json_mode: bool = False,
 ):
-    """发送 Gemini 请求；若中转/旧模型返回 400 拒绝 thinkingConfig 或 responseMimeType，自动降级重试并记忆。"""
+    """统一发送 Gemini 请求（文本/博客/语音/识图/群聊共用）：自动附加低思考预算与原生 JSON 模式，并在 400 时平滑降级记忆。"""
     key = (model_name or "").strip().lower()
     gen_cfg = _build_gemini_generation_config(
-        model_name, max_output_tokens=max_output_tokens, json_mode=json_mode
+        model_name,
+        max_output_tokens=max_output_tokens,
+        temperature=temperature,
+        json_mode=json_mode,
     )
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": gen_cfg,
-    }
+    payload = dict(base_payload)
+    payload["generationConfig"] = gen_cfg
     resp = await _get_post_json()(
         url,
         payload,
@@ -259,6 +276,31 @@ async def _post_gemini_with_compat(
                 timeout=timeout,
             )
     return resp
+
+
+async def _post_gemini_with_compat(
+    url: str,
+    prompt: str,
+    model_name: str,
+    *,
+    headers: dict | None,
+    custom_client: httpx.AsyncClient | None,
+    timeout: float,
+    max_output_tokens: int,
+    temperature: float = 0.3,
+    json_mode: bool = False,
+):
+    return await _post_gemini_payload_with_compat(
+        url,
+        {"contents": [{"parts": [{"text": prompt}]}]},
+        model_name,
+        headers=headers,
+        custom_client=custom_client,
+        timeout=timeout,
+        max_output_tokens=max_output_tokens,
+        temperature=temperature,
+        json_mode=json_mode,
+    )
 
 
 async def _call_model_json(
@@ -361,7 +403,7 @@ async def _call_model_audio_json(
         headers["x-goog-api-key"] = api_key
 
     voice_timeout = _safe_float_config("TRANSLATE_VOICE_TIMEOUT", 60.0, minimum=10.0)
-    payload = {
+    base_payload = {
         "contents": [
             {
                 "parts": [
@@ -375,18 +417,17 @@ async def _call_model_audio_json(
                 ]
             }
         ],
-        "generationConfig": {
-            "temperature": 0.2,
-            "maxOutputTokens": 4096,
-            "responseMimeType": "application/json",
-        },
     }
-    resp = await _get_post_json()(
+    resp = await _post_gemini_payload_with_compat(
         url,
-        payload,
+        base_payload,
+        model.get("name", ""),
         headers=headers if headers else None,
         custom_client=custom_client,
         timeout=voice_timeout,
+        max_output_tokens=4096,
+        temperature=0.2,
+        json_mode=True,
     )
     if resp.status_code == 200:
         res_txt = _extract_text_gemini(resp.json(), model["name"])

@@ -187,49 +187,63 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
     img_b64, mime = _optimize_image_for_gemini(img_data, img_path.suffix)
     prompt = _build_tag_prompt(member_dir, message_text=text)
 
-    payload = {
+    base_payload = {
         "contents": [{
             "parts": [
                 {"inlineData": {"mimeType": mime, "data": img_b64}},
                 {"text": prompt},
             ]
         }],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 128},
     }
+
+    from src.translation.providers import _post_gemini_payload_with_compat
+    from src.translation.router import clear_model_cooldown, is_model_cooling, mark_model_cooldown
 
     limiter = _get_limiter()
     async with limiter:
-        for model in cfg.GEMINI_TAG_MODELS:
+        ordered_models = [
+            m for m in cfg.GEMINI_TAG_MODELS if not is_model_cooling(m.get("name", ""))
+        ] or list(cfg.GEMINI_TAG_MODELS)
+        for model in ordered_models:
+            model_name = model.get("name", "")
             url = model["url"]
             headers = {}
             if "key=" not in url and getattr(cfg, "GEMINI_API_KEY", ""):
                 headers["x-goog-api-key"] = cfg.GEMINI_API_KEY
             elif "key=" not in url:
                 url = f"{url}?key={cfg.GEMINI_API_KEY}"
-            for attempt in range(2):
-                try:
-                    resp = await _post_json(url, payload, headers=headers if headers else None)
+            try:
+                resp = await _post_gemini_payload_with_compat(
+                    url,
+                    base_payload,
+                    model_name,
+                    headers=headers if headers else None,
+                    custom_client=None,
+                    timeout=30.0,
+                    max_output_tokens=128,
+                    temperature=0.2,
+                    json_mode=False,
+                )
 
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-                        for part in parts:
-                            out_text = part.get("text", "")
-                            if out_text and not part.get("thought"):
-                                tags = _clean_tags_output(out_text)
-                                if tags:
-                                    return tags
-                        log_all(f"⚠️ 打标签模型 {model['name']} 响应无可用文本，换下一个", is_debug=True)
-                        break
-                    elif resp.status_code == 429:
-                        await asyncio.sleep((attempt + 1) * 3)
-                        continue
-                    else:
-                        log_all(f"⚠️ 打标签模型 {model['name']} HTTP {resp.status_code}，换下一个", is_debug=True)
-                        break
-                except Exception as e:
-                    log_all(f"⚠️ 打标签模型 {model['name']} 异常: {e}", is_debug=True)
-                    break
+                if resp.status_code == 200:
+                    data = resp.json()
+                    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                    for part in parts:
+                        out_text = part.get("text", "")
+                        if out_text and not part.get("thought"):
+                            tags = _clean_tags_output(out_text)
+                            if tags:
+                                clear_model_cooldown(model_name)
+                                return tags
+                    log_all(f"⚠️ 打标签模型 {model_name} 响应无可用文本，换下一个", is_debug=True)
+                elif resp.status_code in (429, 500, 502, 503, 504):
+                    mark_model_cooldown(model_name, 60.0, reason=f"打标签 HTTP {resp.status_code}")
+                    log_all(f"⚠️ 打标签模型 {model_name} HTTP {resp.status_code}，已置入冷却并切换下一个", is_debug=True)
+                else:
+                    log_all(f"⚠️ 打标签模型 {model_name} HTTP {resp.status_code}，换下一个", is_debug=True)
+            except Exception as e:
+                mark_model_cooldown(model_name, 60.0, reason=f"打标签 {type(e).__name__}")
+                log_all(f"⚠️ 打标签模型 {model_name} 异常: {e}", is_debug=True)
 
     return ""
 
