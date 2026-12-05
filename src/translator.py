@@ -126,7 +126,7 @@ async def _do_translate_gemini_json(
         })
 
     group_name = _GROUP_DISPLAY.get(group_type, group_type or "坂道系")
-    payload_text = json.dumps(items_list, ensure_ascii=False, indent=2)
+    payload_text = json.dumps(items_list, ensure_ascii=False, separators=(",", ":"))
     prompt = _BLOG_JSON_PROMPT_TEMPLATE.format(
         group_name=group_name,
         member_name=member_name or "未知成员",

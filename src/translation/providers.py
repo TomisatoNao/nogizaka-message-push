@@ -135,11 +135,16 @@ async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncC
         headers = {}
         if "key=" not in url and api_key:
             headers["x-goog-api-key"] = api_key
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096},
-        }
-        resp = await _get_post_json()(url, payload, headers=headers if headers else None, custom_client=custom_client, timeout=text_timeout)
+        resp = await _post_gemini_with_compat(
+            url,
+            prompt,
+            model.get("name", ""),
+            headers=headers if headers else None,
+            custom_client=custom_client,
+            timeout=text_timeout,
+            max_output_tokens=4096,
+            json_mode=False,
+        )
         if resp.status_code == 200:
             res_txt = _extract_text_gemini(resp.json(), model["name"])
             if res_txt:
@@ -157,6 +162,104 @@ async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncC
             log_all(f"⚠️ Gemini 模型 {model['name']} 返回 HTTP {resp.status_code}", is_debug=True)
             return ""
     return ""
+
+_UNSUPPORTED_THINKING_MODELS: set[str] = set()
+_UNSUPPORTED_JSON_MODE_MODELS: set[str] = set()
+
+
+def _default_thinking_budget(model_name: str) -> int | None:
+    """为支持思考模式的 Gemini 模型返回低延迟翻译思考预算。
+
+    - Flash 系列支持 0（完全关闭隐式思考链，最快响应）
+    - Pro / 3.x / 4.x 推理模型使用最小思考预算 128（保留 Pro 级语感同时砍掉 15~25s 冗余思考耗时）
+    - 1.5 / 2.0 等旧模型不传 thinkingConfig
+    """
+    low = (model_name or "").strip().lower()
+    if not low or "gemini-1." in low or "gemini-2.0" in low:
+        return None
+    if "flash" in low:
+        return 0
+    if any(tag in low for tag in ("2.5-pro", "gemini-3", "gemini-4", "pro-latest", "pro-preview")):
+        return 128
+    return None
+
+
+def _build_gemini_generation_config(
+    model_name: str,
+    *,
+    max_output_tokens: int,
+    json_mode: bool = False,
+) -> dict:
+    gen_cfg: dict = {
+        "temperature": 0.3,
+        "maxOutputTokens": max_output_tokens,
+    }
+    key = (model_name or "").strip().lower()
+    if json_mode and key not in _UNSUPPORTED_JSON_MODE_MODELS:
+        gen_cfg["responseMimeType"] = "application/json"
+    budget = _default_thinking_budget(model_name)
+    if budget is not None and key not in _UNSUPPORTED_THINKING_MODELS:
+        gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
+    return gen_cfg
+
+
+async def _post_gemini_with_compat(
+    url: str,
+    prompt: str,
+    model_name: str,
+    *,
+    headers: dict | None,
+    custom_client: httpx.AsyncClient | None,
+    timeout: float,
+    max_output_tokens: int,
+    json_mode: bool = False,
+):
+    """发送 Gemini 请求；若中转/旧模型返回 400 拒绝 thinkingConfig 或 responseMimeType，自动降级重试并记忆。"""
+    key = (model_name or "").strip().lower()
+    gen_cfg = _build_gemini_generation_config(
+        model_name, max_output_tokens=max_output_tokens, json_mode=json_mode
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": gen_cfg,
+    }
+    resp = await _get_post_json()(
+        url,
+        payload,
+        headers=headers if headers else None,
+        custom_client=custom_client,
+        timeout=timeout,
+    )
+    if resp.status_code == 400 and ("thinkingConfig" in gen_cfg or "responseMimeType" in gen_cfg):
+        err_text = (getattr(resp, "text", "") or "").lower()
+        stripped = False
+        if "thinkingConfig" in gen_cfg and (
+            "thinking" in err_text or "unknown name" in err_text or "invalid" in err_text
+        ):
+            _UNSUPPORTED_THINKING_MODELS.add(key)
+            gen_cfg.pop("thinkingConfig", None)
+            stripped = True
+        if "responseMimeType" in gen_cfg and (
+            "responsemimetype" in err_text or "mime" in err_text or "json" in err_text
+        ):
+            _UNSUPPORTED_JSON_MODE_MODELS.add(key)
+            gen_cfg.pop("responseMimeType", None)
+            stripped = True
+        if stripped:
+            log_all(
+                f"🔧 模型 {model_name} 不支持高级 generationConfig 参数，已自动兼容降级重试",
+                is_debug=True,
+            )
+            payload["generationConfig"] = gen_cfg
+            resp = await _get_post_json()(
+                url,
+                payload,
+                headers=headers if headers else None,
+                custom_client=custom_client,
+                timeout=timeout,
+            )
+    return resp
+
 
 async def _call_model_json(
     model: dict,
@@ -209,16 +312,15 @@ async def _call_model_json(
         headers = {}
         if "key=" not in url and api_key:
             headers["x-goog-api-key"] = api_key
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 8192},
-        }
-        resp = await _get_post_json()(
+        resp = await _post_gemini_with_compat(
             url,
-            payload,
+            prompt,
+            model.get("name", ""),
             headers=headers if headers else None,
             custom_client=custom_client,
             timeout=_model_timeout(),
+            max_output_tokens=8192,
+            json_mode=True,
         )
         if resp.status_code == 200:
             raw_text = _extract_text_gemini(resp.json(), model["name"])
