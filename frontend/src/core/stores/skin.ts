@@ -266,8 +266,23 @@ export const useSkinStore = defineStore("skin", () => {
     await applyDomSkin();
   }
 
+  function clearUrlSkinOverride(): void {
+    urlSkinOverride.value = null;
+    safeSessionSet(STORAGE_KEY_SKIN_OVERRIDE, null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("skin")) {
+        url.searchParams.delete("skin");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+    } catch {
+      // Ignore non-browser environments.
+    }
+  }
+
   async function startPreview(themeId: string): Promise<void> {
     if (!themes.value.some((t) => t.id === themeId)) return;
+    clearUrlSkinOverride();
     previewThemeId.value = themeId;
     safeSessionSet(STORAGE_KEY_PREVIEW, themeId);
     await applyDomSkin();
@@ -279,6 +294,7 @@ export const useSkinStore = defineStore("skin", () => {
   }
 
   async function exitPreview(): Promise<void> {
+    clearUrlSkinOverride();
     previewThemeId.value = null;
     safeSessionSet(STORAGE_KEY_PREVIEW, null);
     await applyDomSkin();
@@ -332,6 +348,7 @@ export const useSkinStore = defineStore("skin", () => {
       });
       if (Array.isArray(data.themes)) themes.value = data.themes;
       activeThemeId.value = data.active_theme || themeId;
+      clearUrlSkinOverride();
       if (previewThemeId.value) {
         previewThemeId.value = null;
         safeSessionSet(STORAGE_KEY_PREVIEW, null);
@@ -391,7 +408,8 @@ export const useSkinStore = defineStore("skin", () => {
         method: "DELETE",
       });
       if (Array.isArray(data.themes)) themes.value = data.themes;
-      activeThemeId.value = data.active_theme || "editorial";
+      activeThemeId.value = data.active_theme || "sakamichi";
+      clearUrlSkinOverride();
       if (previewThemeId.value === themeId) {
         previewThemeId.value = null;
         safeSessionSet(STORAGE_KEY_PREVIEW, null);
@@ -432,7 +450,7 @@ export const useSkinStore = defineStore("skin", () => {
       }
       message.value = {
         type: "ok",
-        text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版（日系纸媒杂志）" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
+        text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
       };
       return true;
     } catch (err) {

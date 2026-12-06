@@ -8,6 +8,7 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     setActivePinia(createPinia());
     vi.restoreAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     document.documentElement.removeAttribute("data-skin");
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("data-custom-theme");
@@ -58,5 +59,32 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     expect(document.documentElement.getAttribute("data-custom-theme")).toBe("hinata-sky");
     const link = document.getElementById("sakamichi-custom-theme-css");
     expect(link?.getAttribute("href")).toBe("/v2/themes/hinata-sky/tokens.css");
+  });
+
+  it("clears sticky urlSkinOverride when activating or previewing editorial theme", async () => {
+    window.sessionStorage.setItem("sakamichi_v2_skin_override", "sakamichi");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          active_theme: "editorial",
+          themes: [
+            { id: "sakamichi", name: "坂道时光归档", author: "Official", version: "v2", type: "builtin", builtin: true },
+            { id: "editorial", name: "日系纸媒杂志", author: "Official", version: "v2", type: "builtin", builtin: true },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const store = useSkinStore();
+    expect(store.activeSkinId).toBe("sakamichi");
+
+    const ok = await store.activateTheme("editorial");
+    expect(ok).toBe(true);
+    expect(store.activeThemeId).toBe("editorial");
+    expect(store.activeSkinId).toBe("editorial");
+    expect(document.documentElement.getAttribute("data-skin")).toBe("editorial");
+    expect(window.sessionStorage.getItem("sakamichi_v2_skin_override")).toBeNull();
   });
 });

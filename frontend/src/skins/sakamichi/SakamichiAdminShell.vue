@@ -34,7 +34,7 @@ function goTab(id: AdminTabId) {
 }
 
 function goArchive() {
-  router.push({ path: "/archive", query: { skin: "sakamichi" } });
+  router.push({ path: "/archive" });
 }
 </script>
 
