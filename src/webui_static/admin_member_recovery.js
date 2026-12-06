@@ -29,9 +29,18 @@
 
   function identity(item) {
     const members = typeof config === "object" && config && Array.isArray(config.monitor) ? config.monitor : [];
-    const member = members.find((entry) => String(entry.m_id) === String(item.member_id)
-      && (!entry.group_type || entry.group_type === item.group_type));
-    const name = member?.m_name || `成员 ${item.member_id}`;
+    const accounts = typeof config === "object" && config && config.accounts && typeof config.accounts === "object"
+      ? config.accounts : {};
+    const itemGroup = String(item.group_type || "").trim().toLowerCase();
+    const member = members.find((entry) => {
+      if (!entry || typeof entry !== "object") return false;
+      if (String(entry.m_id ?? entry.member_id ?? entry.id ?? "") !== String(item.member_id)) return false;
+      const accId = String(entry.account || entry.account_id || "").trim();
+      const acc = accId ? accounts[accId] : null;
+      const entryGroup = String(entry.group_type || (acc && (acc.group || acc.group_type)) || "").trim().toLowerCase();
+      return !entryGroup || !itemGroup || entryGroup === itemGroup;
+    });
+    const name = member?.m_name || member?.name || member?.member || `成员 ${item.member_id}`;
     const route = String(item.route_id || "");
     let target = route;
     if (route.startsWith("napcat:")) target = `OneBot 群 ${route.slice(7)}`;
