@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { ListChecks, RotateCw, Activity, ShieldAlert, Play, Copy, CheckCircle2, AlertTriangle, MessageSquare, BookOpen, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import { resolveMonitorMemberLabel } from "@/core/utils/monitorMembers";
 
 const store = useAdminStore();
 
@@ -392,18 +393,8 @@ async function loadDeliveryIntents() {
 
 function intentMemberLabel(intent: Record<string, unknown>): string {
   const mid = intent.member_id;
-  const gtype = String(intent.group_type || "");
-  if (mid != null && Array.isArray(store.config?.monitor)) {
-    const hit = (store.config.monitor as Array<Record<string, unknown> | string>).find((entry) => {
-      if (!entry || typeof entry !== "object") return false;
-      const entryId = entry.m_id ?? entry.member_id ?? entry.id;
-      if (String(entryId ?? "") !== String(mid)) return false;
-      if (entry.group_type && gtype && String(entry.group_type) !== gtype) return false;
-      return true;
-    }) as Record<string, unknown> | undefined;
-    if (hit) return String(hit.m_name || hit.name || hit.member || `成员 ${mid}`);
-  }
-  return String(intent.member_name || intent.member || (mid != null ? `成员 #${mid}` : "未知成员"));
+  const fallback = intent.member_name || intent.member || (mid != null ? `成员 #${mid}` : undefined);
+  return resolveMonitorMemberLabel(store.config, mid, intent.group_type, fallback);
 }
 
 function intentTargetLabel(intent: Record<string, unknown>): string {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { KeyRound, Sparkles, ShieldCheck, Plus, Trash2, CheckCircle2, Users, Pencil, Eye, EyeOff, RefreshCw, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import { buildMonitorMemberEntry, isMonitorMemberPresent } from "@/core/utils/monitorMembers";
 
 const store = useAdminStore();
 
@@ -392,12 +393,16 @@ const pickerErr = ref("");
 const pickerSearch = ref("");
 const pickerFilter = ref<"all" | "subscribed" | "past">("all");
 const pickerMembers = ref<FetchedAccountMember[]>([]);
+let pickerFetchSeq = 0;
 
 async function fetchAccountMembers(account: string) {
   if (!account) {
+    pickerFetchSeq += 1;
     pickerMembers.value = [];
+    pickerLoading.value = false;
     return;
   }
+  const seq = ++pickerFetchSeq;
   pickerAccount.value = account;
   pickerLoading.value = true;
   pickerErr.value = "";
@@ -407,6 +412,7 @@ async function fetchAccountMembers(account: string) {
       members?: Array<Record<string, unknown>>;
       errors?: string[];
     }>(`/api/members?account=${encodeURIComponent(account)}`);
+    if (seq !== pickerFetchSeq) return;
     const raw = Array.isArray(res.members) ? res.members : [];
     const accGroup = accountEntries.value.find((a) => a.name === account)?.group || "";
     pickerMembers.value = raw.map((m) => {
@@ -430,10 +436,13 @@ async function fetchAccountMembers(account: string) {
       };
     });
   } catch (err) {
+    if (seq !== pickerFetchSeq) return;
     pickerErr.value = err instanceof Error ? err.message : "拉取成员目录失败";
     pickerMembers.value = [];
   } finally {
-    pickerLoading.value = false;
+    if (seq === pickerFetchSeq) {
+      pickerLoading.value = false;
+    }
   }
 }
 
@@ -457,14 +466,8 @@ const filteredPickerMembers = computed(() => {
   });
 });
 
-function isMemberMonitored(name: string, id?: number | string): boolean {
-  const norm = name.replace(/\s+/g, "");
-  return monitorList.value.some((item) => {
-    if (typeof item === "string") return item.replace(/\s+/g, "") === norm;
-    const itemName = String(item.name || item.member || "").replace(/\s+/g, "");
-    const itemId = item.id ?? item.member_id ?? item.m_id;
-    return itemName === norm || (id !== undefined && id !== "" && String(itemId ?? "") === String(id));
-  });
+function isMemberMonitored(name: string, id?: number | string, account?: string): boolean {
+  return isMonitorMemberPresent(monitorList.value, { name, id, account });
 }
 
 function memberEntryAccount(item: Record<string, unknown> | string): string {
@@ -552,14 +555,12 @@ function addMonitorMember(m: { id?: number | string; name: string; group: string
   if (!store.config) return;
   if (!Array.isArray(store.config.monitor)) store.config.monitor = [];
   const list = store.config.monitor as Array<Record<string, unknown> | string>;
-  if (list.some((item) => memberEntryName(item) === m.name)) {
-    store.showToast(`${m.name} 已在监控列表中`);
+  const resolvedAccount = String(m.account || selectedMonitorAccount.value || accountEntries.value[0]?.name || "").trim();
+  if (isMonitorMemberPresent(list, { id: m.id, name: m.name, account: resolvedAccount })) {
+    store.showToast(`${m.name} 已在该账号监控列表中`);
     return;
   }
-  const entry: Record<string, unknown> = { name: m.name };
-  if (m.id !== undefined) entry.id = m.id;
-  const acc = selectedMonitorAccount.value || m.account || accountEntries.value[0]?.name;
-  if (acc) entry.account = acc;
+  const entry = buildMonitorMemberEntry(m, resolvedAccount);
   list.push(entry);
   store.showToast(`已添加监控成员 ${m.name}`);
 }
@@ -965,7 +966,7 @@ onMounted(() => {
         <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
           <button
             v-for="m in filteredCatalog"
-            :key="`${m.group}-${m.name}`"
+            :key="`${m.account || m.group}-${m.id ?? ''}-${m.name}`"
             type="button"
             class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)]"
             style="border-radius: var(--skin-radius-sm);"
@@ -1402,7 +1403,7 @@ onMounted(() => {
                     </span>
                   </div>
                 </div>
-                <span v-if="isMemberMonitored(m.name, m.id)" class="text-[11px] text-emerald-500 shrink-0 font-medium">
+                <span v-if="isMemberMonitored(m.name, m.id, m.account)" class="text-[11px] text-emerald-500 shrink-0 font-medium">
                   ✓ 已监控
                 </span>
                 <button
