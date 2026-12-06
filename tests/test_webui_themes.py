@@ -38,13 +38,13 @@ def test_builtin_themes_list_and_legacy_fallback(tmp_path: Path, monkeypatch):
     theme_handlers.handle_themes_get(h)
     status, data = h.responses[-1]
     assert status == 200
-    assert data["active_theme"] == "editorial"
+    assert data["active_theme"] == "sakamichi"
     assert {t["id"] for t in data["themes"]} == {"editorial", "sakamichi"}
 
     # Legacy active.json pointing to a removed builtin skin silently falls back to editorial
     themes_dir.mkdir(parents=True, exist_ok=True)
     (themes_dir / "active.json").write_text(json.dumps({"active_theme": "cinema"}), encoding="utf-8")
-    assert theme_handlers.get_active_theme_id() == "editorial"
+    assert theme_handlers.get_active_theme_id() == "sakamichi"
 
     # Activating editorial explicitly succeeds
     theme_handlers.handle_theme_activate(h, {"theme_id": "editorial"})
@@ -82,7 +82,7 @@ def test_upload_activate_and_delete_custom_theme(tmp_path: Path, monkeypatch):
     theme_handlers.handle_theme_delete(h, "hinata-sky")
     status, data = h.responses[-1]
     assert status == 200
-    assert data["active_theme"] == "editorial"
+    assert data["active_theme"] == "sakamichi"
     assert not any(t["id"] == "hinata-sky" for t in data["themes"])
 
 

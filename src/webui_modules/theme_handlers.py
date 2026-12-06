@@ -58,6 +58,26 @@ _EXT_MIME = {
 
 BUILTIN_THEMES: list[dict[str, Any]] = [
     {
+        "id": "sakamichi",
+        "name": "坂道时光归档",
+        "author": "Sakamichi Official",
+        "version": "v2.0.0",
+        "description": "毛玻璃单行顶栏、柔和圆角卡片与 SPA 1:1 全站统一体验（归档/后台/登录/404）。",
+        "type": "builtin",
+        "builtin": True,
+        "preview_gradient": "linear-gradient(135deg, #f6f6fb 0%, #eb729f 50%, #5bb4e5 100%)",
+        "settings_schema": [
+            {
+                "key": "accent",
+                "label": "主强调色",
+                "type": "color",
+                "css_var": "--accent",
+                "default": "#7c49a6",
+                "description": "全站主按钮、当前页签与强调色（如乃木紫 #7c49a6 / 樱粉 #eb729f / 日向蓝 #5bb4e5）",
+            },
+        ],
+    },
+    {
         "id": "editorial",
         "name": "日系纸媒杂志",
         "author": "Sakamichi Official",
@@ -98,26 +118,6 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
                     {"label": "微圆角 (4px)", "value": "4px"},
                     {"label": "胶囊圆角 (8px)", "value": "8px"},
                 ],
-            },
-        ],
-    },
-    {
-        "id": "sakamichi",
-        "name": "坂道时光归档",
-        "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "毛玻璃单行顶栏、柔和圆角卡片与 SPA 1:1 全站统一体验（归档/后台/登录/404）。",
-        "type": "builtin",
-        "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #f6f6fb 0%, #eb729f 50%, #5bb4e5 100%)",
-        "settings_schema": [
-            {
-                "key": "accent",
-                "label": "主强调色",
-                "type": "color",
-                "css_var": "--accent",
-                "default": "#7c49a6",
-                "description": "全站主按钮、当前页签与强调色（如乃木紫 #7c49a6 / 樱粉 #eb729f / 日向蓝 #5bb4e5）",
             },
         ],
     },
@@ -236,7 +236,7 @@ def get_active_theme_id() -> str:
     tid = str(_read_active_state().get("active_theme") or "").strip()
     if tid and _theme_exists(tid):
         return tid
-    return "editorial"
+    return "sakamichi"
 
 
 def get_default_frontend() -> str:
@@ -572,7 +572,7 @@ def handle_theme_delete(handler: Any, theme_id: str) -> None:
         all_settings.pop(tid, None)
         _write_all_theme_settings(all_settings)
     if get_active_theme_id() == tid:
-        _save_active_theme_id("editorial")
+        _save_active_theme_id("sakamichi")
     if hasattr(handler, "_audit"):
         handler._audit("themes.delete", target=tid, details={"theme_id": tid})
     handler._send_json(list_all_themes(), 200)

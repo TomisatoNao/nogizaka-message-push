@@ -160,7 +160,7 @@ export const useSkinStore = defineStore("skin", () => {
       builtin: true,
     })),
   );
-  const activeThemeId = ref<string>("editorial");
+  const activeThemeId = ref<string>("sakamichi");
   const previewThemeId = ref<string | null>(safeSessionGet(STORAGE_KEY_PREVIEW));
   const initialUrlSkin = (() => {
     try {
@@ -206,7 +206,7 @@ export const useSkinStore = defineStore("skin", () => {
     const item = activeThemeItem.value;
     if (item && isBuiltinSkin(item.id)) return item.id;
     if (item && isBuiltinSkin(item.base_skin)) return item.base_skin;
-    return "editorial";
+    return "sakamichi";
   });
 
   const activePlugin = computed(() => getSkinPlugin(activeSkinId.value));

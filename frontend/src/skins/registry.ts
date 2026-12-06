@@ -50,10 +50,10 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
   },
 };
 
-export const SKIN_LIST: SkinPlugin[] = [REGISTRY.editorial, REGISTRY.sakamichi];
+export const SKIN_LIST: SkinPlugin[] = [REGISTRY.sakamichi, REGISTRY.editorial];
 
 export function getSkinPlugin(id?: string): SkinPlugin {
-  if (id === "sakamichi") return REGISTRY.sakamichi;
   if (id === "editorial") return REGISTRY.editorial;
-  return REGISTRY.editorial;
+  if (id === "sakamichi") return REGISTRY.sakamichi;
+  return REGISTRY.sakamichi;
 }

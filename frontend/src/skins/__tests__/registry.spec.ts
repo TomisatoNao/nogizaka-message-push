@@ -14,8 +14,8 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     document.getElementById("sakamichi-custom-theme-css")?.remove();
   });
 
-  it("registers builtin editorial and sakamichi skins and falls back safely", () => {
-    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["A:editorial", "B:sakamichi"]);
+  it("registers builtin sakamichi (default) and editorial skins and falls back safely", () => {
+    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["B:sakamichi", "A:editorial"]);
     for (const skin of SKIN_LIST) {
       expect(typeof skin.slots.ArchiveShell).toBe("function");
       expect(typeof skin.slots.AdminShell).toBe("function");
@@ -23,7 +23,7 @@ describe("SkinPlugin registry & server-managed theme store", () => {
       expect(typeof skin.slots.AdminBody).toBe("function");
       expect(getSkinPlugin(skin.id).id).toBe(skin.id);
     }
-    expect(getSkinPlugin("legacy-removed-skin").id).toBe("editorial");
+    expect(getSkinPlugin("legacy-removed-skin").id).toBe("sakamichi");
   });
 
   it("loads server active custom zip theme and mounts its tokens stylesheet on editorial", async () => {

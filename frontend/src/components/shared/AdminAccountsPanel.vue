@@ -459,9 +459,13 @@ function openMemberPicker() {
 const filteredPickerMembers = computed(() => {
   const q = pickerSearch.value.trim().toLowerCase();
   return pickerMembers.value.filter((m) => {
+    const cleanName = String(m.name || "").trim();
+    if (!cleanName || cleanName === "(无名)" || cleanName === "无名" || cleanName === "未知成员") {
+      return false;
+    }
     if (pickerFilter.value === "subscribed" && !m.is_subscribed) return false;
     if (pickerFilter.value === "past" && !m.is_past_subscribed) return false;
-    if (q && !m.name.toLowerCase().includes(q) && !String(m.id).includes(q)) return false;
+    if (q && !cleanName.toLowerCase().includes(q) && !String(m.id).includes(q)) return false;
     return true;
   });
 });
