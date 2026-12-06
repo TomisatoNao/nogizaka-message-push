@@ -85,7 +85,12 @@ frontend/src/skins/sakamichi/
 - [ ] 在 `frontend/src/skins/sakamichi/` 落位 5 份 SVG 资产与 `styles/sakamichi.css`。
 - [ ] 在 `frontend/src/skins/registry.ts` 注册新皮肤 `sakamichi`（代码 `B`，名称「坂道时光归档」），**暂时保持 `editorial` 为默认皮肤**，避免未完工前影响现有默认行为。
 - [ ] 调整 `frontend/src/views/ArchiveView.vue`：当激活皮肤为 `sakamichi` 时，不渲染旧纸媒的右下角悬浮搜索条、`ArchiveLoadMoreBar`、旧版 `ArchiveGlobalSearchModal` / `ArchiveLightbox` / `BlogReaderModal`，完全交由 `SakamichiArchiveShell` 接管（`editorial` 皮肤行为保持 100% 不变）。
-- [ ] 确认本地前端构建与预览链路可用（Node/Vite 构建、本地代理连 NAS 只读 `/api`）。
+- [ ] **锁定本地真实数据源（绝不使用假数据、绝不启动监控和推送）**：
+  - 本地已有完整真实数据位于 `D:\workspace\nogizaka-message-push\data\`：
+    - `data\archive\archive.db`（28.3 MB）：**10,978 条真实 Message + 6 封真实信件 + 19+ 成员本地媒体目录**
+    - `data\archive\blogs.db`（334.7 MB）：**17,188 篇真实三团博客**
+    - `data\blog_images\`：乃木坂46 / 櫻坂46 / 日向坂46 本地博客原图
+  - 本地预览统一采用 **纯 WebUI 模式**（仅调用 `src.webui.start_webui()`，不启动 `app.py` 监控循环、不执行任何拉取与推送），通过 `PYTHONPATH` 指向特性分支工作区、工作目录指向真实 `data/` 目录运行，确保看到 100% 真实线上级数据与交互表现。
 
 ### Phase 1：顶栏、通用交互底座与样式规范 1:1
 - [ ] `SakamichiTopbar.vue`：桌面单行毛玻璃顶栏（品牌三斜杠 + 首页/消息/博客/相册/信件 + 极简 `[🔍]` 图标 + `◐` 深浅色切换 + 用户菜单 + 管理后台）；移动端双行布局（顶行品牌与工具、次行横向滚动 Tab）。
