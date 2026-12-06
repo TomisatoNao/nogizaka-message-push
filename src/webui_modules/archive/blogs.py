@@ -24,6 +24,7 @@ from src.webui_modules.archive.common import (
     _blog_table_columns,
     _send_json_resp,
 )
+from src.webui_modules.archive.media_filters import pick_blog_cover
 from src.audit import record_event
 from src.webui_modules.media_service import serve_file_range
 from src.webui_modules.archive import blog_card_download as _card_download
@@ -509,11 +510,12 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                     paths = []
                 images = images if isinstance(images, list) else []
                 paths = paths if isinstance(paths, list) else []
-                first_path = next((str(item).replace("\\", "/").lstrip("/") for item in paths if item), "")
-                first_image = next((str(item) for item in images if item), "")
+                first_path, first_image, valid_count = pick_blog_cover(
+                    paths, images, blog_image_dir=BLOG_IMAGE_DIR
+                )
                 d["cover"] = _blog_media_url(first_path) if first_path else first_image
                 d["cover_original"] = first_image if first_path and first_image else ""
-                d["image_count"] = max(len(images), len(paths))
+                d["image_count"] = valid_count
                 translation = d.pop("translation", "") or ""
                 d["has_translation"] = bool(
                     str(translation).strip() or

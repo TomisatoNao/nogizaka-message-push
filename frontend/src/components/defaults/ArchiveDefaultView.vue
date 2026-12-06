@@ -63,7 +63,7 @@ const tabs: Array<{ id: ArchiveSection; label: string }> = [
         :key="b.id"
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer space-y-1.5"
         style="border-radius: var(--skin-radius);"
-        @click="store.activeBlog = b"
+        @click="store.openBlogDetail(b)"
       >
         <div class="text-xs font-mono text-[var(--skin-muted)]">{{ groupLabel(b.group) }} · {{ b.author || b.member }}</div>
         <h3 class="font-semibold">{{ b.title }}</h3>

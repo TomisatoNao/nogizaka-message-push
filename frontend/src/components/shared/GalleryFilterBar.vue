@@ -34,14 +34,22 @@ function scrollActiveYearIntoView() {
 watch(() => store.galleryYear, scrollActiveYearIntoView);
 
 const galleryMemberOptions = computed<GroupedMemberOption[]>(() =>
-  store.galleryMembers.map((m) => ({
-    value: m.name,
-    label: m.display || m.name,
-    group: m.group,
-    count: m.count,
-    countUnit: " 张",
-    avatar: m.avatar,
-  })),
+  store.galleryMembers.map((m) => {
+    const count =
+      store.gallerySource === "blog"
+        ? (m.blog_photos ?? m.total_photos ?? m.count)
+        : store.gallerySource === "message"
+          ? (m.msg_photos ?? m.total_photos ?? m.count)
+          : (m.total_photos ?? m.count);
+    return {
+      value: m.name,
+      label: m.display || m.name,
+      group: m.group,
+      count,
+      countUnit: " 张",
+      avatar: m.avatar,
+    };
+  }),
 );
 
 const sources: Array<{ id: GallerySource; label: string }> = [
@@ -110,15 +118,25 @@ async function resetFilters() {
       <div class="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2">
         <!-- Source + Member (desktop inline; mobile stacked full-width member & single-row source chips) -->
         <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
-          <!-- Member select: full-width on mobile, inline on desktop -->
-          <div v-if="galleryMemberOptions.length" class="order-1 md:order-2 w-full md:w-auto">
+          <!-- Member select: full-width on mobile, inline on desktop (keep slot stable during cold load) -->
+          <div class="order-1 md:order-2 w-full md:w-auto">
             <GroupedMemberSelect
+              v-if="galleryMemberOptions.length"
               v-model="store.galleryMember"
               :options="galleryMemberOptions"
               all-label="全部成员"
               count-unit=" 张"
               @change="store.galleryYear = ''; store.loadSection('gallery')"
             />
+            <button
+              v-else
+              type="button"
+              disabled
+              class="inline-flex items-center justify-between gap-2 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-xs text-[var(--skin-muted)] opacity-75 cursor-wait w-full md:w-auto md:min-w-[148px]"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <span>{{ store.galleryMembersLoading ? "加载成员中..." : "全部成员" }}</span>
+            </button>
           </div>
 
           <!-- Source chips -->

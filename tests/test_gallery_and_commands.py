@@ -1632,3 +1632,283 @@ def test_gallery_lightbox_mobile_gesture_and_viewport_recovery_contract():
     assert "resetMobileViewport();" in js
 
 
+
+
+def test_gallery_excludes_decorative_emojis_but_keeps_real_small_photos(tmp_path, monkeypatch):
+    """验证相册、年份统计、成员统计与随机抽图统一过滤装饰性表情包，但保留真实老旧小图与高清图。"""
+    from types import SimpleNamespace
+    from PIL import Image
+    import src.archive_query as aq
+    import src.blog_fetcher as bf
+    import src.webui_modules.archive.common as ac
+    import src.webui_modules.archive.gallery as gm
+
+    blog_img_dir = tmp_path / "blog_images"
+    post_dir = blog_img_dir / "nogizaka" / "星野 みなみ" / "201212190800_post1"
+    post_dir.mkdir(parents=True)
+
+    emoji_gif = post_dir / "01.gif"
+    Image.new("RGB", (20, 20), color=(255, 0, 0)).save(emoji_gif, format="GIF")
+
+    divider_gif = post_dir / "02.gif"
+    Image.new("RGB", (171, 23), color=(0, 255, 0)).save(divider_gif, format="GIF")
+
+    emoji_jpeg = post_dir / "03.jpeg"
+    Image.new("RGB", (20, 20), color=(0, 0, 255)).save(emoji_jpeg, format="JPEG")
+
+    real_old = post_dir / "04.jpg"
+    Image.new("RGB", (96, 128), color=(210, 180, 160)).save(real_old, format="JPEG")
+
+    real_hq = post_dir / "05.jpg"
+    Image.new("RGB", (640, 480), color=(180, 200, 220)).save(real_hq, format="JPEG")
+
+    rels = [
+        "nogizaka/星野 みなみ/201212190800_post1/01.gif",
+        "nogizaka/星野 みなみ/201212190800_post1/02.gif",
+        "nogizaka/星野 みなみ/201212190800_post1/03.jpeg",
+        "nogizaka/星野 みなみ/201212190800_post1/04.jpg",
+        "nogizaka/星野 みなみ/201212190800_post1/05.jpg",
+    ]
+    blog_conn = sqlite3.connect(":memory:")
+    blog_conn.row_factory = sqlite3.Row
+    blog_conn.execute("""
+        CREATE TABLE blog_posts (
+            id INTEGER PRIMARY KEY,
+            group_key TEXT,
+            author TEXT,
+            title TEXT,
+            url TEXT,
+            date TEXT,
+            images_json TEXT,
+            image_paths_json TEXT,
+            body_html TEXT
+        );
+    """)
+    blog_conn.execute(
+        "INSERT INTO blog_posts VALUES (1, 'nogizaka', '星野 みなみ', 'テスト', 'https://example.com/1', '2012-12-19 08:00', '[]', ?, '<img src=\"01.gif\"><img src=\"04.jpg\">');",
+        (json.dumps(rels, ensure_ascii=False),),
+    )
+    blog_conn.commit()
+
+    monkeypatch.setattr(bf, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(ac, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(bf, "init_blog_db", lambda: blog_conn)
+    monkeypatch.setattr("src.webui_modules.archive_handlers.get_blog_db", lambda: blog_conn)
+    monkeypatch.setattr(ac, "get_blog_db", lambda: blog_conn)
+    monkeypatch.setattr(_archive, "init_db", lambda: None)
+    monkeypatch.setattr(aq, "_get_init_db", lambda: None)
+
+    gm._gallery_total_cache.clear()
+    gm._gallery_years_cache.clear()
+    gm._gallery_members_cache = None
+    aq._random_photo_counts_cache.clear()
+
+    res_blog = gm._get_blog_gallery(member="星野みなみ", page=1, per_page=20)
+    assert res_blog["ok"] is True
+    assert res_blog["total"] == 2
+    assert [p["local_file"].rsplit("/", 1)[-1] for p in res_blog["photos"]] == ["04.jpg", "05.jpg"]
+
+    res_all = gm._get_combined_gallery(member="星野みなみ", page=1, per_page=20)
+    assert res_all["ok"] is True
+    assert res_all["total"] == 2
+    assert [p["local_file"].rsplit("/", 1)[-1] for p in res_all["photos"]] == ["04.jpg", "05.jpg"]
+
+    years = gm.get_gallery_years(member="星野みなみ", source="blog")
+    assert years["total"] == 2
+    assert years["years"] == [{"year": 2012, "count": 2}]
+
+    members = gm.get_gallery_members()
+    hoshino = next(m for m in members["members"] if m["display"] == "星野 みなみ")
+    assert hoshino["blog_photos"] == 2
+    assert hoshino["total_photos"] == 2
+
+    for _ in range(10):
+        drawn = aq._draw_blog_photo("星野みなみ")
+        assert drawn is not None
+        assert drawn["local_file"].rsplit("/", 1)[-1] in {"04.jpg", "05.jpg"}
+
+    resp = {}
+    handler = SimpleNamespace(
+        path="/api/archive/gallery?member=星野みなみ&year=2012&page=1&per_page=20",
+        headers={},
+        send_response=lambda code: resp.update({"code": code}),
+        send_header=lambda k, v: None,
+        end_headers=lambda: None,
+        wfile=SimpleNamespace(write=lambda b: resp.update({"body": json.loads(b.decode("utf-8"))})),
+    )
+    assert handle_gallery(handler, "gallery", lambda **_: True, None) is True
+    assert resp["code"] == 200
+    assert resp["body"]["total"] == 2
+    blog_conn.close()
+
+
+def test_blog_list_cover_skips_emojis_while_detail_preserves_them(tmp_path, monkeypatch):
+    """验证博客列表封面自动跳过装饰表情包，而博客详情正文与配图仍完整保留表情。"""
+    from types import SimpleNamespace
+    from PIL import Image
+    import src.blog_fetcher as bf
+    import src.webui_modules.archive.blogs as bm
+    import src.webui_modules.archive.common as ac
+
+    blog_img_dir = tmp_path / "blog_images"
+    post_dir = blog_img_dir / "nogizaka" / "星野 みなみ" / "20121219"
+    post_dir.mkdir(parents=True)
+
+    emoji1 = post_dir / "01.gif"
+    Image.new("RGB", (20, 20), color=(255, 0, 0)).save(emoji1, format="GIF")
+    emoji2 = post_dir / "02.jpeg"
+    Image.new("RGB", (20, 20), color=(0, 255, 0)).save(emoji2, format="JPEG")
+    selfie = post_dir / "03.jpg"
+    Image.new("RGB", (480, 640), color=(120, 150, 200)).save(selfie, format="JPEG")
+
+    blog_conn = sqlite3.connect(":memory:")
+    blog_conn.row_factory = sqlite3.Row
+    blog_conn.execute("""
+        CREATE TABLE blog_posts (
+            id INTEGER PRIMARY KEY,
+            group_key TEXT,
+            author TEXT,
+            title TEXT,
+            url TEXT,
+            date TEXT,
+            body_text TEXT,
+            body_html TEXT,
+            translation TEXT,
+            content_json TEXT,
+            images_json TEXT,
+            image_paths_json TEXT
+        );
+    """)
+    p1_paths = [
+        "nogizaka/星野 みなみ/20121219/01.gif",
+        "nogizaka/星野 みなみ/20121219/02.jpeg",
+        "nogizaka/星野 みなみ/20121219/03.jpg",
+    ]
+    p2_paths = ["nogizaka/星野 みなみ/20121219/01.gif"]
+    p1_html = '<p>本文<img src="01.gif"><img src="02.jpeg"><img src="03.jpg"></p>'
+    blog_conn.execute(
+        "INSERT INTO blog_posts VALUES (1, 'nogizaka', '星野 みなみ', '自拍博客', 'https://example.com/1', '2012-12-19 08:00', '本文', ?, '', '[]', '[]', ?);",
+        (p1_html, json.dumps(p1_paths, ensure_ascii=False)),
+    )
+    blog_conn.execute(
+        "INSERT INTO blog_posts VALUES (2, 'nogizaka', '星野 みなみ', '纯表情博客', 'https://example.com/2', '2012-12-18 08:00', '早安', '<p><img src=\"01.gif\"></p>', '', '[]', '[]', ?);",
+        (json.dumps(p2_paths, ensure_ascii=False),),
+    )
+    blog_conn.commit()
+
+    monkeypatch.setattr(bf, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(bm, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(ac, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(bm, "_get_db", lambda: blog_conn)
+
+    def _call(path: str) -> dict:
+        out = {}
+        h = SimpleNamespace(
+            path=path,
+            command="GET",
+            headers={},
+            send_response=lambda code: out.update({"code": code}),
+            send_header=lambda k, v: None,
+            end_headers=lambda: None,
+            wfile=SimpleNamespace(write=lambda b: out.update({"body": json.loads(b.decode("utf-8"))})),
+        )
+        assert bm.handle_blogs(h, "blogs", lambda **_: True, lambda: {}) is True
+        assert out["code"] == 200
+        return out["body"]
+
+    list_res = _call("/api/archive/blogs?group=nogizaka&author=星野%20みなみ")
+    by_id = {post["id"]: post for post in list_res["posts"]}
+    assert by_id[1]["cover"].endswith("03.jpg")
+    assert by_id[1]["image_count"] == 1
+    assert by_id[2]["cover"] == ""
+    assert by_id[2]["image_count"] == 0
+
+    detail_res = _call("/api/archive/blogs?id=1")
+    post_detail = detail_res["post"]
+    assert post_detail["body_html"] == p1_html
+    assert json.loads(post_detail["image_paths_json"]) == p1_paths
+    blog_conn.close()
+
+
+def test_gallery_large_db_uses_zero_io_fast_path_with_cache(tmp_path, monkeypatch):
+    """验证大库(>200篇)走零磁盘I/O快路径，同时过滤 .gif 与缓存中的非GIF小图标。"""
+    from PIL import Image
+    import src.blog_fetcher as bf
+    import src.webui_modules.archive.common as ac
+    import src.webui_modules.archive.gallery as gm
+    import src.webui_modules.archive.media_filters as mf
+
+    blog_img_dir = tmp_path / "blog_images"
+    post_dir = blog_img_dir / "nogizaka" / "星野 みなみ" / "20121219"
+    post_dir.mkdir(parents=True)
+
+    emoji_gif = post_dir / "01.gif"
+    Image.new("RGB", (20, 20), color=(255, 0, 0)).save(emoji_gif, format="GIF")
+    emoji_jpeg = post_dir / "02.jpeg"
+    Image.new("RGB", (20, 20), color=(0, 255, 0)).save(emoji_jpeg, format="JPEG")
+    real_jpg = post_dir / "03.jpg"
+    Image.new("RGB", (400, 300), color=(100, 120, 150)).save(real_jpg, format="JPEG")
+
+    db_path = tmp_path / "blogs.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("""
+        CREATE TABLE blog_posts (
+            id INTEGER PRIMARY KEY,
+            group_key TEXT,
+            author TEXT,
+            title TEXT,
+            url TEXT,
+            date TEXT,
+            images_json TEXT,
+            image_paths_json TEXT,
+            body_html TEXT
+        );
+    """)
+    conn.execute(
+        "INSERT INTO blog_posts VALUES (1, 'nogizaka', '星野 みなみ', '帖子1', 'u1', '2012-12-19', '[]', ?, '');",
+        (json.dumps([
+            "nogizaka/星野 みなみ/20121219/01.gif",
+            "nogizaka/星野 みなみ/20121219/02.jpeg",
+            "nogizaka/星野 みなみ/20121219/03.jpg",
+        ], ensure_ascii=False),),
+    )
+    rows = [
+        (i, "nogizaka", "星野 みなみ", f"帖子{i}", f"u{i}", "2012-12-19", "[]",
+         json.dumps(["nogizaka/星野 みなみ/20121219/03.jpg"], ensure_ascii=False), "")
+        for i in range(2, 212)
+    ]
+    conn.executemany("INSERT INTO blog_posts VALUES (?,?,?,?,?,?,?,?,?);", rows)
+    conn.commit()
+
+    monkeypatch.setattr(bf, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr(bf, "BLOG_DB_PATH", db_path)
+    monkeypatch.setattr(ac, "BLOG_IMAGE_DIR", blog_img_dir)
+    monkeypatch.setattr("src.webui_modules.archive_handlers.get_blog_db", lambda: conn)
+    monkeypatch.setattr(_archive, "init_db", lambda: None)
+    monkeypatch.setattr(mf, "_cached_root", "")
+    monkeypatch.setattr(mf, "_cached_post_count", None)
+    monkeypatch.setattr(mf, "_excluded_paths", frozenset())
+    monkeypatch.setattr(mf, "_scan_in_progress", False)
+
+    cached_count = mf.rebuild_decorative_cache_sync(blog_image_dir=blog_img_dir, blog_db_path=db_path)
+    assert cached_count == 1
+
+    gm._gallery_members_cache = None
+    gm._gallery_years_cache.clear()
+    gm._gallery_total_cache.clear()
+
+    def _forbid_disk(*_args, **_kwargs):
+        raise AssertionError("大库统计不得在 SQL UDF 中触发磁盘读取")
+
+    monkeypatch.setattr(mf, "_read_image_dimensions", _forbid_disk)
+    monkeypatch.setattr(mf, "is_gallery_blog_image", _forbid_disk)
+
+    members = gm.get_gallery_members()
+    assert members["ok"] is True
+    hoshino = next(m for m in members["members"] if m["display"] == "星野 みなみ")
+    assert hoshino["blog_photos"] == 211
+
+    years = gm.get_gallery_years(member="星野みなみ", source="blog")
+    assert years["total"] == 211
+    assert years["years"] == [{"year": 2012, "count": 211}]
+    conn.close()

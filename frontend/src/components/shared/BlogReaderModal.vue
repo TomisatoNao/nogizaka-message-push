@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { X, Languages, Download, Sparkles, Trash2, MoreHorizontal } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { groupLabel, useArchiveStore } from "@/core/stores/archive";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
+import {
+  buildBlogImgMapper,
+  collectResolvedBlogImages,
+  renderStructuredBlogBlocks,
+  rewriteTranslatedHtmlImages,
+  sanitizeOriginalBlogHtml,
+  type BlogContentBlock,
+  type BlogReadMode,
+} from "@/core/utils/blogMedia";
 
 const archiveStore = useArchiveStore();
 const authStore = useAuthStore();
@@ -13,7 +22,7 @@ const furiganaOn = ref(false);
 const furiganaLoading = ref(false);
 const furiganaHtml = ref<string>("");
 const furiganaTitleHtml = ref<string>("");
-const furiganaBlocks = ref<Array<{ type?: string; jp?: string; zh?: string; src?: string }>>([]);
+const furiganaBlocks = ref<BlogContentBlock[]>([]);
 const cardStatus = ref<string>("");
 const cardBusy = ref(false);
 const cardStyle = ref<"auto" | "editorial" | "editorial-dark" | "classic">("auto");
@@ -22,8 +31,9 @@ const mobileMoreOpen = ref(false);
 const mobileCardSheetOpen = ref(false);
 const desktopCardMenuOpen = ref(false);
 const confirmDeleteTransOpen = ref(false);
-type BlogReadMode = "ja-zh" | "zh-ja" | "ja-only" | "zh-only";
+const bodyWrapEl = ref<HTMLElement | null>(null);
 const readMode = ref<BlogReadMode>("ja-zh");
+const userChangedMode = ref(false);
 
 const READ_MODES: Array<{ id: BlogReadMode; label: string }> = [
   { id: "ja-zh", label: "日中对照" },
@@ -32,62 +42,14 @@ const READ_MODES: Array<{ id: BlogReadMode; label: string }> = [
   { id: "zh-only", label: "纯中文" },
 ];
 
-const ALLOWED_TAGS = new Set([
-  "EM", "SPAN", "BR", "P", "DIV", "B", "STRONG", "I", "U", "RUBY", "RT", "RP", "IMG", "A", "HR",
-]);
-
-function sanitizeBlogHtml(raw: string): string {
-  if (!raw) return "";
-  if (typeof DOMParser === "undefined") {
-    return raw.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-  }
-  const hasBlockOrBr = /<(?:br|p|div)\b/i.test(raw);
-  const input = hasBlockOrBr ? raw : raw.replace(/\r?\n/g, "<br>");
-  const doc = new DOMParser().parseFromString(input, "text/html");
-
-  function cleanNode(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return (node.textContent || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return "";
-    const el = node as Element;
-    const tag = el.tagName.toUpperCase();
-    const inner = Array.from(el.childNodes).map(cleanNode).join("");
-    if (!ALLOWED_TAGS.has(tag)) return inner;
-    if (tag === "BR" || tag === "HR") return `<${tag.toLowerCase()}>`;
-    if (tag === "IMG") {
-      const src = (el.getAttribute("src") || "").trim();
-      if (!/^(https?:\/\/|\/api\/)/i.test(src)) return "";
-      const safeSrc = src.replace(/"/g, "&quot;");
-      return `<img src="${safeSrc}" loading="lazy" class="my-3 max-w-full rounded border border-[var(--skin-border)]" />`;
-    }
-    if (tag === "A") {
-      const href = (el.getAttribute("href") || "").trim();
-      if (!/^https?:\/\//i.test(href)) return inner;
-      const safeHref = href.replace(/"/g, "&quot;");
-      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)]">${inner}</a>`;
-    }
-    return `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>`;
-  }
-
-  return Array.from(doc.body.childNodes).map(cleanNode).join("");
-}
-
-function injectInlineBlogImages(raw: string, images: string[]): string {
-  if (!raw || !images.length) return raw;
-  return raw.replace(/【图片(\d+)】/g, (_match, numStr: string) => {
-    const idx = Number(numStr) - 1;
-    const url = images[idx];
-    if (!url) return "";
-    return `<img src="${url}" />`;
-  });
+function sanitizeTitleHtml(raw: string): string {
+  return String(raw || "").replace(/<(?!\/?(?:ruby|rt|rp|span)\b)[^>]*>/gi, "");
 }
 
 function transformBilingualHtml(sanitized: string, mode: BlogReadMode): string {
-  if (!sanitized || mode === "ja-zh" || typeof DOMParser === "undefined") return sanitized;
+  if (!sanitized || mode === "ja-zh" || typeof DOMParser === "undefined" || typeof Node === "undefined") {
+    return sanitized;
+  }
   const doc = new DOMParser().parseFromString(sanitized, "text/html");
   if (mode === "zh-only") {
     doc.body.querySelectorAll("em").forEach((el) => el.remove());
@@ -98,7 +60,6 @@ function transformBilingualHtml(sanitized: string, mode: BlogReadMode): string {
     for (let i = 0; i < nodes.length; i += 1) {
       const cur = nodes[i];
       if (cur.nodeType === Node.ELEMENT_NODE && (cur as Element).tagName.toUpperCase() === "EM") {
-        // Look ahead past <br> and whitespace text nodes for the paired <span>
         let j = i + 1;
         while (j < nodes.length) {
           const n = nodes[j];
@@ -127,83 +88,164 @@ function transformBilingualHtml(sanitized: string, mode: BlogReadMode): string {
   return sanitized;
 }
 
-function renderFuriganaBlocks(
-  blocks: Array<{ type?: string; jp?: string; zh?: string; src?: string }>,
-  mode: BlogReadMode,
-): string {
-  const parts: string[] = [];
-  for (const blk of blocks) {
-    if (blk.type === "img") {
-      const safeSrc = String(blk.src || "").replace(/"/g, "&quot;");
-      if (/^(https?:\/\/|\/api\/)/i.test(safeSrc)) {
-        parts.push(`<img src="${safeSrc}" loading="lazy" class="my-3 max-w-full rounded border border-[var(--skin-border)]" />`);
-      }
-      continue;
-    }
-    const jpRaw = String(blk.jp || "");
-    const jpHtml = sanitizeBlogHtml(jpRaw);
-    const zhRaw = String(blk.zh || "").trim();
-    const zhHtml = zhRaw
-      ? zhRaw
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/\r?\n/g, "<br>")
-      : "";
-    if (mode === "zh-only") {
-      parts.push(zhHtml ? `<span>${zhHtml}</span>` : `<em>${jpHtml}</em>`);
-    } else if (mode === "zh-ja") {
-      parts.push(zhHtml ? `<span>${zhHtml}</span><br><em>${jpHtml}</em>` : `<em>${jpHtml}</em>`);
-    } else {
-      parts.push(zhHtml ? `<em>${jpHtml}</em><br><span>${zhHtml}</span>` : `<em>${jpHtml}</em>`);
-    }
-  }
-  return parts.join("<br><br>");
-}
+const resolvedImagesList = computed(() => collectResolvedBlogImages(archiveStore.activeBlog));
 
-const renderedTranslationHtml = computed(() => {
-  const b = archiveStore.activeBlog;
-  if (!b?.translated_content) return "";
-  if (furiganaOn.value && furiganaBlocks.value.length && readMode.value !== "ja-only") {
-    return renderFuriganaBlocks(furiganaBlocks.value, readMode.value);
+const baseBlocks = computed<BlogContentBlock[]>(() => {
+  const raw = archiveStore.activeBlog?.content_json;
+  if (!raw || raw === "[]") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as BlogContentBlock[]) : [];
+  } catch {
+    return [];
   }
-  const base = sanitizeBlogHtml(injectInlineBlogImages(b.translated_content, b.images ?? []));
-  return transformBilingualHtml(base, readMode.value);
 });
 
-const isBilingualTranslation = computed(() =>
-  /<em\b/i.test(archiveStore.activeBlog?.translated_content || ""),
+const activeBlocks = computed<BlogContentBlock[]>(() =>
+  furiganaOn.value && furiganaBlocks.value.length ? furiganaBlocks.value : baseBlocks.value,
 );
+
+const hasTranslation = computed(() => {
+  const b = archiveStore.activeBlog;
+  if (!b) return false;
+  if (String(b.translated_content || "").trim()) return true;
+  return baseBlocks.value.some((blk) => blk && blk.type === "text" && String(blk.zh || "").trim());
+});
 
 const renderedOriginalHtml = computed(() => {
   const b = archiveStore.activeBlog;
-  const raw = b?.content || b?.summary || "";
+  if (!b) return "";
+  const raw =
+    furiganaOn.value && furiganaHtml.value
+      ? furiganaHtml.value
+      : b.body_html || b.body_text || b.content || b.summary || "";
   if (!raw) return "";
-  return sanitizeBlogHtml(injectInlineBlogImages(raw, b?.images ?? []));
+  const totalImgSlots = (raw.match(/<img\b/gi) || []).length;
+  const mapper = buildBlogImgMapper(b, resolvedImagesList.value, totalImgSlots);
+  const sanitized = sanitizeOriginalBlogHtml(raw, mapper);
+  const extras = mapper
+    .getUnplacedImgs()
+    .map((u) => {
+      const isGif = /\.gif(?:[?#]|$)/i.test(u);
+      const cls = isGif ? ' class="blog-inline-emoji"' : "";
+      const escaped = u.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      return `<img src="${escaped}"${cls} alt="" loading="lazy" />`;
+    })
+    .join("");
+  return sanitized + extras;
 });
+
+const renderedTranslationHtml = computed(() => {
+  const b = archiveStore.activeBlog;
+  if (!b || !hasTranslation.value || readMode.value === "ja-only") return "";
+  const mode = readMode.value;
+  if (activeBlocks.value.length) {
+    const totalImgSlots = activeBlocks.value.filter((blk) => blk && blk.type === "img").length;
+    const mapper = buildBlogImgMapper(b, resolvedImagesList.value, totalImgSlots);
+    return renderStructuredBlogBlocks(activeBlocks.value, mode, mapper, furiganaOn.value);
+  }
+  const transRaw = b.translated_content || "";
+  if (!transRaw) return "";
+  const totalImgSlots = (transRaw.match(/<img\b/gi) || []).length;
+  const mapper = buildBlogImgMapper(b, resolvedImagesList.value, totalImgSlots);
+  const rewritten = rewriteTranslatedHtmlImages(transRaw, mapper);
+  const extras = mapper
+    .getUnplacedImgs()
+    .map((u) => {
+      const isGif = /\.gif(?:[?#]|$)/i.test(u);
+      const cls = isGif ? ' class="blog-inline-emoji"' : "";
+      const escaped = u.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      return `<img src="${escaped}"${cls} alt="" loading="lazy" />`;
+    })
+    .join("");
+  return transformBilingualHtml(rewritten + extras, mode);
+});
+
+const isBilingualTranslation = computed(() =>
+  Boolean(baseBlocks.value.length || /<em\b/i.test(archiveStore.activeBlog?.translated_content || "")),
+);
 
 const hasInlineImagesInBody = computed(() => {
-  const b = archiveStore.activeBlog;
-  const combined = `${b?.translated_content || ""} ${b?.content || ""}`;
-  return /<img\b|【图片\d+】/i.test(combined);
+  const activeHtml =
+    readMode.value === "ja-only" || !renderedTranslationHtml.value
+      ? renderedOriginalHtml.value
+      : renderedTranslationHtml.value;
+  return /<img\b/i.test(activeHtml);
 });
 
+function selectReadMode(mode: BlogReadMode) {
+  userChangedMode.value = true;
+  readMode.value = mode;
+}
+
+function classifyInlineEmojiImg(imgEl: HTMLImageElement) {
+  const nw = imgEl.naturalWidth || 0;
+  const nh = imgEl.naturalHeight || 0;
+  if (nw > 0 && nh > 0 && (Math.min(nw, nh) <= 60 || (nw <= 64 && nh <= 64))) {
+    imgEl.classList.add("blog-inline-emoji");
+  }
+}
+
+function bindBlogBodyImages() {
+  const container = bodyWrapEl.value;
+  const b = archiveStore.activeBlog;
+  if (!container || !b) return;
+  container.querySelectorAll<HTMLImageElement>("img").forEach((imgEl) => {
+    if (imgEl.dataset.bound === "1") return;
+    imgEl.dataset.bound = "1";
+    if (imgEl.complete) {
+      if (imgEl.naturalWidth === 0) imgEl.style.display = "none";
+      else classifyInlineEmojiImg(imgEl);
+    }
+    imgEl.addEventListener("error", () => {
+      imgEl.style.display = "none";
+    });
+    imgEl.addEventListener("load", () => classifyInlineEmojiImg(imgEl));
+    imgEl.addEventListener("click", () => {
+      if (imgEl.classList.contains("blog-inline-emoji")) return;
+      const galleryImgs = Array.from(
+        container.querySelectorAll<HTMLImageElement>("img:not(.blog-inline-emoji)"),
+      ).filter((x) => x.style.display !== "none");
+      const clickedIdx = Math.max(0, galleryImgs.indexOf(imgEl));
+      archiveStore.openLightbox(
+        galleryImgs.map((x) => ({ url: x.src, member: b.author || b.member })),
+        clickedIdx,
+      );
+    });
+  });
+}
+
+let lastActiveBlogId: string | number | null = null;
 watch(
   () => archiveStore.activeBlog,
   (blog) => {
-    furiganaOn.value = false;
-    furiganaHtml.value = "";
-    furiganaTitleHtml.value = "";
-    furiganaBlocks.value = [];
-    cardStatus.value = "";
-    cardBusy.value = false;
-    mobileMoreOpen.value = false;
-    mobileCardSheetOpen.value = false;
-    desktopCardMenuOpen.value = false;
-    confirmDeleteTransOpen.value = false;
-    readMode.value = blog?.translated_content ? "ja-zh" : "ja-only";
+    const curId = blog?.id ?? null;
+    const idChanged = curId !== lastActiveBlogId;
+    lastActiveBlogId = curId;
+    if (idChanged) {
+      userChangedMode.value = false;
+      furiganaOn.value = false;
+      furiganaHtml.value = "";
+      furiganaTitleHtml.value = "";
+      furiganaBlocks.value = [];
+      cardStatus.value = "";
+      cardBusy.value = false;
+      mobileMoreOpen.value = false;
+      mobileCardSheetOpen.value = false;
+      desktopCardMenuOpen.value = false;
+      confirmDeleteTransOpen.value = false;
+      readMode.value =
+        blog?.translated_content || blog?.content_json || blog?.has_translation ? "ja-zh" : "ja-only";
+    } else if (!userChangedMode.value && readMode.value === "ja-only" && hasTranslation.value) {
+      readMode.value = "ja-zh";
+    }
+    void nextTick(bindBlogBodyImages);
   },
 );
+
+watch([renderedOriginalHtml, renderedTranslationHtml, readMode, furiganaOn], () => {
+  void nextTick(bindBlogBodyImages);
+});
 
 async function toggleFurigana() {
   const b = archiveStore.activeBlog;
@@ -228,13 +270,12 @@ async function toggleFurigana() {
       method: "POST",
       body: { id: b.id, title: b.title },
     });
-    const raw = res.furigana_html || res.html || "";
-    furiganaHtml.value = raw ? sanitizeBlogHtml(injectInlineBlogImages(raw, b.images ?? [])) : "";
-    furiganaTitleHtml.value = res.title ? sanitizeBlogHtml(res.title) : "";
+    furiganaHtml.value = res.furigana_html || res.html || "";
+    furiganaTitleHtml.value = res.title ? sanitizeTitleHtml(res.title) : "";
     if (res.furigana_content_json) {
       try {
         const parsed = JSON.parse(res.furigana_content_json);
-        if (Array.isArray(parsed)) furiganaBlocks.value = parsed;
+        if (Array.isArray(parsed)) furiganaBlocks.value = parsed as BlogContentBlock[];
       } catch {
         furiganaBlocks.value = [];
       }
@@ -259,7 +300,7 @@ async function generateBlogCard() {
         : "editorial"
       : cardStyle.value;
   const apiMode =
-    !b.translated_content || readMode.value === "ja-only"
+    !hasTranslation.value || readMode.value === "ja-only"
       ? "ja-only"
       : readMode.value === "zh-only"
         ? "zh-only"
@@ -318,14 +359,23 @@ async function triggerBlogTranslate() {
   translateBusy.value = true;
   cardStatus.value = "正在触发 AI 翻译...";
   try {
-    const res = await apiRequest<{ ok: boolean; translation?: string; html?: string; title_zh?: string }>(
-      "/api/archive/blogs/translate",
-      { method: "POST", body: { id: b.id } },
-    );
+    const res = await apiRequest<{
+      ok: boolean;
+      translation?: string;
+      html?: string;
+      content_json?: string;
+      title_zh?: string;
+    }>("/api/archive/blogs/translate", { method: "POST", body: { id: b.id } });
     const translatedHtml = res.translation || res.html || "";
     if (archiveStore.activeBlog?.id === b.id) {
       if (translatedHtml) {
         archiveStore.activeBlog.translated_content = translatedHtml;
+      }
+      if (res.content_json) {
+        archiveStore.activeBlog.content_json = res.content_json;
+      }
+      if (translatedHtml || res.content_json) {
+        archiveStore.activeBlog.has_translation = true;
         readMode.value = "ja-zh";
       }
       if (res.title_zh && res.title_zh !== archiveStore.activeBlog.title) {
@@ -351,7 +401,11 @@ async function deleteBlogTranslation() {
     });
     if (archiveStore.activeBlog?.id === b.id) {
       archiveStore.activeBlog.translated_content = "";
+      archiveStore.activeBlog.content_json = "";
       archiveStore.activeBlog.title_zh = "";
+      archiveStore.activeBlog.has_translation = false;
+      furiganaBlocks.value = [];
+      readMode.value = "ja-only";
     }
     cardStatus.value = "已删除译文";
   } catch (err) {
@@ -406,12 +460,12 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               type="button"
               class="inline-flex items-center justify-center gap-1 min-h-[38px] px-2.5 border border-[var(--skin-border)] transition whitespace-nowrap"
               style="border-radius: var(--skin-radius-sm);"
-              :class="archiveStore.activeBlog.translated_content ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-[var(--skin-surface-2)]'"
-              :disabled="translateBusy || Boolean(archiveStore.activeBlog.translated_content)"
+              :class="hasTranslation ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-[var(--skin-surface-2)]'"
+              :disabled="translateBusy || hasTranslation"
               @click="triggerBlogTranslate"
             >
               <Sparkles class="w-3.5 h-3.5 shrink-0" />
-              <span>{{ translateBusy ? "翻译中" : archiveStore.activeBlog.translated_content ? "已翻译" : "翻译" }}</span>
+              <span>{{ translateBusy ? "翻译中" : hasTranslation ? "已翻译" : "翻译" }}</span>
             </button>
             <button
               type="button"
@@ -426,7 +480,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           </div>
           <div class="flex items-center gap-1 shrink-0 relative">
             <button
-              v-if="authStore.isAdmin && archiveStore.activeBlog.translated_content"
+              v-if="authStore.isAdmin && hasTranslation"
               type="button"
               class="inline-flex items-center justify-center min-w-[38px] min-h-[38px] border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]"
               style="border-radius: var(--skin-radius-sm);"
@@ -500,16 +554,16 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               type="button"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] transition"
               style="border-radius: var(--skin-radius-sm);"
-              :class="archiveStore.activeBlog.translated_content ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 cursor-default' : 'bg-[var(--skin-surface-2)] hover:opacity-85'"
-              :disabled="translateBusy || Boolean(archiveStore.activeBlog.translated_content)"
-              :title="archiveStore.activeBlog.translated_content ? '该博客已包含完整译文' : '触发智能模型翻译'"
+              :class="hasTranslation ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 cursor-default' : 'bg-[var(--skin-surface-2)] hover:opacity-85'"
+              :disabled="translateBusy || hasTranslation"
+              :title="hasTranslation ? '该博客已包含完整译文' : '触发智能模型翻译'"
               @click="triggerBlogTranslate"
             >
               <Sparkles class="w-3.5 h-3.5" />
-              <span>{{ translateBusy ? "翻译中" : archiveStore.activeBlog.translated_content ? "✓ 已翻译" : "翻译" }}</span>
+              <span>{{ translateBusy ? "翻译中" : hasTranslation ? "✓ 已翻译" : "翻译" }}</span>
             </button>
             <button
-              v-else-if="!archiveStore.activeBlog.translated_content"
+              v-else-if="!hasTranslation"
               type="button"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] opacity-60 cursor-not-allowed"
               style="border-radius: var(--skin-radius-sm);"
@@ -520,7 +574,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               <span>需翻译权限</span>
             </button>
             <button
-              v-if="authStore.isAdmin && archiveStore.activeBlog.translated_content"
+              v-if="authStore.isAdmin && hasTranslation"
               type="button"
               class="p-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-red-500"
               style="border-radius: var(--skin-radius-sm);"
@@ -582,6 +636,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
         <!-- Mobile Scrollable Article Container (full-width meta + title + segmented tabs + rich body) -->
         <div
+          ref="bodyWrapEl"
           class="px-4 sm:px-5 md:px-0 pt-3.5 md:pt-0 space-y-3.5 md:space-y-4"
           style="padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));"
         >
@@ -624,7 +679,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
           <!-- Reading Mode Bar: 4-col full-width grid on mobile; inline + card style on desktop -->
           <div
-            v-if="archiveStore.activeBlog.translated_content"
+            v-if="hasTranslation"
             class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 pb-2.5 border-b border-[var(--skin-border)] text-xs"
           >
             <div class="grid grid-cols-4 w-full md:w-auto md:inline-flex border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
@@ -634,14 +689,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
                 type="button"
                 class="min-h-[38px] md:min-h-0 px-1.5 md:px-3 py-1.5 md:py-1 text-center whitespace-nowrap transition text-[11px] md:text-xs"
                 :class="readMode === m.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-                @click="readMode = m.id"
+                @click="selectReadMode(m.id)"
               >
                 {{ m.label }}
               </button>
             </div>
           </div>
 
-          <!-- Mode: Japanese Original -->
+          <!-- Mode: Japanese Original (always preserves original body_html / furigana_html layout) -->
           <div
             v-if="readMode === 'ja-only' || !renderedTranslationHtml"
             class="space-y-2"
@@ -650,32 +705,32 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
               {{ furiganaOn ? "日文原文（振假名注音）" : "日文原文" }}
             </div>
             <div
-              v-if="furiganaOn && furiganaHtml"
-              class="blog-rich-body text-[15px] md:text-sm leading-[1.85] md:leading-8"
-              v-html="furiganaHtml"
-            ></div>
-            <div
-              v-else
-              class="blog-rich-body text-[15px] md:text-sm leading-[1.8] md:leading-7"
+              class="blog-rich-body text-[15px] md:text-sm"
+              :class="furiganaOn ? 'leading-[1.85] md:leading-8' : 'leading-[1.8] md:leading-7'"
               v-html="renderedOriginalHtml"
             ></div>
           </div>
 
           <!-- Mode: Bilingual (ja-zh / zh-ja) or Chinese Only (zh-only) -->
           <div v-else class="space-y-2">
-            <div class="blog-rich-body text-[15px] md:text-sm" :class="furiganaOn ? 'leading-[1.85] md:leading-8' : 'leading-[1.8] md:leading-7'" v-html="renderedTranslationHtml"></div>
+            <div
+              class="blog-rich-body text-[15px] md:text-sm"
+              :class="furiganaOn ? 'leading-[1.85] md:leading-8' : 'leading-[1.8] md:leading-7'"
+              :data-bilingual="isBilingualTranslation ? '1' : '0'"
+              v-html="renderedTranslationHtml"
+            ></div>
           </div>
 
-          <div v-if="archiveStore.activeBlog.images?.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+          <div v-if="resolvedImagesList.length && !hasInlineImagesInBody" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             <img
-              v-for="(img, idx) in archiveStore.activeBlog.images"
+              v-for="(img, idx) in resolvedImagesList"
               :key="img"
               :src="img"
               :alt="`${archiveStore.activeBlog.title} #${idx + 1}`"
               loading="lazy"
               class="w-full h-auto max-w-full object-cover cursor-zoom-in border border-[var(--skin-border)]"
               style="border-radius: var(--skin-radius-sm);"
-              @click="archiveStore.openLightbox(archiveStore.activeBlog!.images!.map(u => ({ url: u, member: archiveStore.activeBlog!.author })), idx)"
+              @click="archiveStore.openLightbox(resolvedImagesList.map(u => ({ url: u, member: archiveStore.activeBlog!.author })), idx)"
             />
           </div>
         </div>
@@ -745,11 +800,26 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   color: var(--skin-muted);
   display: inline;
 }
-.blog-rich-body :deep(span) {
+.blog-rich-body :deep(span:not([style*="color"])) {
   color: var(--skin-text);
 }
-.blog-rich-body :deep(img) {
+.blog-rich-body :deep(img:not(.blog-inline-emoji)) {
+  display: block;
   max-width: 100%;
   height: auto;
+  margin: 12px auto;
+  border-radius: var(--skin-radius-sm);
+  border: 1px solid var(--skin-border);
+  cursor: zoom-in;
+}
+.blog-rich-body :deep(img.blog-inline-emoji) {
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin: 0 2px;
+  border: none;
+  border-radius: 0;
+  max-height: 28px;
+  width: auto;
+  cursor: default;
 }
 </style>

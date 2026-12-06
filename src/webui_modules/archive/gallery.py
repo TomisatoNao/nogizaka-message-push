@@ -12,6 +12,11 @@ from urllib.parse import parse_qs
 
 from src import archive as _archive
 from src.webui_modules.archive.common import _blog_media_url, _send_json_resp
+from src.webui_modules.archive.media_filters import (
+    ensure_blog_gallery_sql_filter,
+    is_gallery_blog_image,
+    resolve_blog_local_path,
+)
 
 
 _GALLERY_JST = timezone(timedelta(hours=9))
@@ -250,12 +255,15 @@ def _get_gallery_total_count(
                 from src.webui_modules.archive.common import _blog_table_columns, _get_matching_blog_authors
                 b_cols = _blog_table_columns(blog_db)
                 img_where, json_target = _get_blog_image_expr(b_cols)
+                has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
+                paths_expr = "p.image_paths_json" if "image_paths_json" in b_cols else "NULL"
                 b_where = [
                     img_where,
                     "j.value IS NOT NULL",
                     "j.value != ''",
                     "j.value NOT LIKE '%_pre/blog%'",
                     "j.value NOT LIKE '%img.nogizaka46.com%'",
+                    _get_blog_gallery_media_filter(has_media_udf, paths_expr),
                     _get_blog_image_body_filter(b_cols),
                 ]
                 b_params: list[object] = []
@@ -330,6 +338,16 @@ def _get_blog_image_body_filter(cols: set[str], image_value: str = "j.value") ->
     )
 
 
+def _get_blog_gallery_media_filter(has_udf: bool, paths_expr: str = "NULL") -> str:
+    """生成过滤博客装饰性表情包的 SQL 谓词；不支持自定义函数时退化为 GIF 后缀过滤。"""
+    if has_udf:
+        return f"is_gallery_blog_media(j.value, {paths_expr}, j.key) = 1"
+    return (
+        "lower(CAST(j.value AS TEXT)) NOT LIKE '%.gif' "
+        "AND lower(CAST(j.value AS TEXT)) NOT LIKE '%.gif?%'"
+    )
+
+
 def _blog_count_source(cols: set[str], where: str) -> tuple[str, str]:
     """Normalize each article once, not once per expanded photo.
 
@@ -337,6 +355,7 @@ def _blog_count_source(cols: set[str], where: str) -> tuple[str, str]:
     their per-article Python fallback for older SQLite versions.
     """
     _, target = _get_blog_image_expr(cols)
+    paths_select = "p.image_paths_json" if "image_paths_json" in cols else "NULL"
     if "images_json" in cols and "body_html" in cols:
         body = "COALESCE(p.body_html, '')"
         bypass = (
@@ -356,6 +375,7 @@ def _blog_count_source(cols: set[str], where: str) -> tuple[str, str]:
         bypass, normalized, body_filter = "1", "''", "1 = 1"
     cte = f"""WITH gallery_posts AS MATERIALIZED (
         SELECT p.group_key, p.author, p.date, {target} AS gallery_images,
+               {paths_select} AS gallery_paths,
                {bypass} AS body_bypass,
                CASE WHEN {bypass} THEN '' ELSE {normalized} END AS body_normalized
         FROM blog_posts p WHERE {where}
@@ -434,11 +454,15 @@ def _get_blog_gallery(
         # 1. 尝试使用 SQLite json_each 引擎级极速分页
         try:
             offset = (page - 1) * per_page
+            has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
             paths_col = "p.image_paths_json" if "image_paths_json" in cols else "NULL"
+            media_filter = _get_blog_gallery_media_filter(has_media_udf, paths_col)
             photos_sql = f"""
                 SELECT p.id, p.group_key, p.author, p.title, p.date, j.key, j.value, {paths_col}
                 FROM blog_posts p, json_each({json_target}) j
                 WHERE {where_str} AND j.value IS NOT NULL AND j.value != ''
+                  AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
+                  AND {media_filter}
                 ORDER BY p.date {order_dir}, p.id {order_dir}, CAST(j.key AS INTEGER) ASC
                 LIMIT ? OFFSET ?;
             """
@@ -464,28 +488,16 @@ def _get_blog_gallery(
                     if not img_val:
                         continue
 
-                    idx_int = int(idx) if str(idx).isdigit() else 0
-                    clean_local = ""
-                    if paths_raw:
-                        try:
-                            paths = json.loads(paths_raw)
-                            if isinstance(paths, list) and 0 <= idx_int < len(paths) and paths[idx_int]:
-                                clean_local = str(paths[idx_int]).replace("\\", "/")
-                        except Exception:
-                            pass
+                    clean_local = resolve_blog_local_path(img_val, paths_raw, idx)
+                    if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
+                        continue
 
                     url = ""
                     if clean_local:
-                        full_p = BLOG_IMAGE_DIR / clean_local
-                        if full_p.exists() and full_p.stat().st_size <= 200:
-                            clean_local = ""
-                        else:
-                            url = _blog_media_url(clean_local)
+                        url = _blog_media_url(clean_local)
 
                     if not url:
                         val_str = str(img_val).strip()
-                        if "_pre/blog" in val_str or "img.nogizaka46.com" in val_str:
-                            continue
                         if val_str.startswith("http://") or val_str.startswith("https://"):
                             url = val_str
                         elif val_str.startswith("/"):
@@ -498,9 +510,6 @@ def _get_blog_gallery(
                             )
                             url = base + val_str
                         elif val_str:
-                            full_p = BLOG_IMAGE_DIR / val_str.replace("\\", "/")
-                            if full_p.exists() and full_p.stat().st_size <= 200:
-                                continue
                             url = _blog_media_url(val_str.replace("\\", "/"))
 
                     if not url:
@@ -590,20 +599,14 @@ def _get_blog_gallery(
                 for idx, img_val in enumerate(source_list):
                     if not img_val:
                         continue
-                    clean_local = ""
-                    if isinstance(paths, list) and idx < len(paths) and paths[idx]:
-                        clean_local = str(paths[idx]).replace("\\", "/")
+                    clean_local = resolve_blog_local_path(img_val, paths, idx)
+                    if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
+                        continue
                     url = ""
                     if clean_local:
-                        full_p = BLOG_IMAGE_DIR / clean_local
-                        if full_p.exists() and full_p.stat().st_size <= 200:
-                            clean_local = ""
-                        else:
-                            url = _blog_media_url(clean_local)
+                        url = _blog_media_url(clean_local)
                     if not url:
                         val_str = str(img_val).strip()
-                        if "_pre/blog" in val_str or "img.nogizaka46.com" in val_str:
-                            continue
                         if val_str.startswith("http://") or val_str.startswith("https://"):
                             url = val_str
                         elif val_str.startswith("/"):
@@ -616,9 +619,6 @@ def _get_blog_gallery(
                             )
                             url = base + val_str
                         elif val_str:
-                            full_p = BLOG_IMAGE_DIR / val_str.replace("\\", "/")
-                            if full_p.exists() and full_p.stat().st_size <= 200:
-                                continue
                             url = _blog_media_url(val_str.replace("\\", "/"))
                     if not url:
                         continue
@@ -781,11 +781,15 @@ def _fetch_blog_gallery_photos(
 
     where_str = " AND ".join(where)
     order_dir = "ASC" if str(order).lower() == "asc" else "DESC"
+    has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
     paths_col = "p.image_paths_json" if "image_paths_json" in cols else "NULL"
+    media_filter = _get_blog_gallery_media_filter(has_media_udf, paths_col)
     photos_sql = f"""
         SELECT p.id, p.group_key, p.author, p.title, p.date, j.key, j.value, {paths_col}
         FROM blog_posts p, json_each({json_target}) j
         WHERE {where_str} AND j.value IS NOT NULL AND j.value != ''
+          AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
+          AND {media_filter}
         ORDER BY p.date {order_dir}, p.id {order_dir}, CAST(j.key AS INTEGER) ASC
         LIMIT ? OFFSET ?;
     """
@@ -804,28 +808,16 @@ def _fetch_blog_gallery_photos(
                 if not img_val:
                     continue
 
-                idx_int = int(idx) if str(idx).isdigit() else 0
-                clean_local = ""
-                if paths_raw:
-                    try:
-                        paths = json.loads(paths_raw)
-                        if isinstance(paths, list) and 0 <= idx_int < len(paths) and paths[idx_int]:
-                            clean_local = str(paths[idx_int]).replace("\\", "/")
-                    except Exception:
-                        pass
+                clean_local = resolve_blog_local_path(img_val, paths_raw, idx)
+                if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
+                    continue
 
                 url = ""
                 if clean_local:
-                    full_p = BLOG_IMAGE_DIR / clean_local
-                    if full_p.exists() and full_p.stat().st_size <= 200:
-                        clean_local = ""
-                    else:
-                        url = _blog_media_url(clean_local)
+                    url = _blog_media_url(clean_local)
 
                 if not url:
                     val_str = str(img_val).strip()
-                    if "_pre/blog" in val_str or "img.nogizaka46.com" in val_str:
-                        continue
                     if val_str.startswith("http://") or val_str.startswith("https://"):
                         url = val_str
                     elif val_str.startswith("/"):
@@ -838,9 +830,6 @@ def _fetch_blog_gallery_photos(
                         )
                         url = base + val_str
                     elif val_str:
-                        full_p = BLOG_IMAGE_DIR / val_str.replace("\\", "/")
-                        if full_p.exists() and full_p.stat().st_size <= 200:
-                            continue
                         url = _blog_media_url(val_str.replace("\\", "/"))
 
                 if not url:
@@ -912,20 +901,14 @@ def _fetch_blog_gallery_photos(
             for idx, img_val in enumerate(source_list):
                 if not img_val:
                     continue
-                clean_local = ""
-                if isinstance(paths, list) and idx < len(paths) and paths[idx]:
-                    clean_local = str(paths[idx]).replace("\\", "/")
+                clean_local = resolve_blog_local_path(img_val, paths, idx)
+                if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
+                    continue
                 url = ""
                 if clean_local:
-                    full_p = BLOG_IMAGE_DIR / clean_local
-                    if full_p.exists() and full_p.stat().st_size <= 200:
-                        clean_local = ""
-                    else:
-                        url = _blog_media_url(clean_local)
+                    url = _blog_media_url(clean_local)
                 if not url:
                     val_str = str(img_val).strip()
-                    if "_pre/blog" in val_str or "img.nogizaka46.com" in val_str:
-                        continue
                     if val_str.startswith("http://") or val_str.startswith("https://"):
                         url = val_str
                     elif val_str.startswith("/"):
@@ -938,9 +921,6 @@ def _fetch_blog_gallery_photos(
                         )
                         url = base + val_str
                     elif val_str:
-                        full_p = BLOG_IMAGE_DIR / val_str.replace("\\", "/")
-                        if full_p.exists() and full_p.stat().st_size <= 200:
-                            continue
                         url = _blog_media_url(val_str.replace("\\", "/"))
                 if not url:
                     continue
@@ -1094,11 +1074,14 @@ def _get_gallery_years_locked(member: str = "", source: str = "all") -> dict:
 
                 try:
                     cte, body_filter = _blog_count_source(cols, where_str)
+                    has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
+                    media_filter = _get_blog_gallery_media_filter(has_media_udf, "p.gallery_paths")
                     sql = cte + f"""
                         SELECT CAST(substr(p.date, 1, 4) AS INTEGER) AS y, COUNT(*)
                         FROM gallery_posts p, json_each(p.gallery_images) j
                         WHERE j.value IS NOT NULL AND j.value != ''
                           AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
+                          AND {media_filter}
                           AND {body_filter}
                         GROUP BY y
                         ORDER BY y DESC;
@@ -1115,6 +1098,8 @@ def _get_gallery_years_locked(member: str = "", source: str = "all") -> dict:
                     if "images_json" in cols:
                         select_cols.append("p.images_json")
                     select_cols.append(json_target)
+                    if "image_paths_json" in cols:
+                        select_cols.append("p.image_paths_json")
                     if "body_html" in cols:
                         select_cols.append("p.body_html")
                     b_posts = blog_db.execute(
@@ -1128,27 +1113,47 @@ def _get_gallery_years_locked(member: str = "", source: str = "all") -> dict:
                         y = int(dt[:4])
                         if not (2010 <= y <= 2035):
                             continue
-                        image_json_idx = 2 if "images_json" in cols else None
-                        gallery_images_idx = 3 if image_json_idx is not None else 2
+                        cur_idx = 2
+                        image_json_idx = None
+                        if "images_json" in cols:
+                            image_json_idx = cur_idx
+                            cur_idx += 1
+                        gallery_images_idx = cur_idx
+                        cur_idx += 1
+                        paths_idx = None
+                        if "image_paths_json" in cols:
+                            paths_idx = cur_idx
+                            cur_idx += 1
+                        body_idx = cur_idx if "body_html" in cols else None
                         try:
                             imgs = json.loads(row[gallery_images_idx]) if row[gallery_images_idx] else []
                         except (TypeError, ValueError):
                             imgs = []
                         if not isinstance(imgs, list):
                             continue
+                        paths_list = []
+                        if paths_idx is not None and row[paths_idx]:
+                            try:
+                                parsed_paths = json.loads(row[paths_idx])
+                                if isinstance(parsed_paths, list):
+                                    paths_list = parsed_paths
+                            except (TypeError, ValueError):
+                                paths_list = []
                         if image_json_idx is not None and row[image_json_idx]:
-                            body_idx = gallery_images_idx + 1
                             imgs = _filter_blog_images_by_body(
                                 imgs,
-                                row[body_idx] if "body_html" in cols else "",
+                                row[body_idx] if body_idx is not None else "",
                                 str(row[1] or ""),
                             )
-                        valid_imgs = [
-                            img for img in imgs
-                            if img and "_pre/blog" not in str(img) and "img.nogizaka46.com" not in str(img)
-                        ]
-                        if valid_imgs:
-                            counts_by_year[y] = counts_by_year.get(y, 0) + len(valid_imgs)
+                        valid_cnt = 0
+                        for idx, img in enumerate(imgs):
+                            if not img:
+                                continue
+                            clean_local = resolve_blog_local_path(img, paths_list, idx)
+                            if is_gallery_blog_image(img, local_path=clean_local):
+                                valid_cnt += 1
+                        if valid_cnt:
+                            counts_by_year[y] = counts_by_year.get(y, 0) + valid_cnt
         except Exception:
             pass
 
@@ -1236,10 +1241,14 @@ def _get_gallery_members_locked() -> dict:
                 where_expr, json_target = _get_blog_image_expr(b_cols)
                 try:
                     cte, body_filter = _blog_count_source(b_cols, where_expr)
+                    has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
+                    media_filter = _get_blog_gallery_media_filter(has_media_udf, "p.gallery_paths")
                     b_rows = blog_db.execute(cte + f"""
                         SELECT p.group_key, p.author, COUNT(*)
                         FROM gallery_posts p, json_each(p.gallery_images) j
                         WHERE j.value IS NOT NULL AND j.value != ''
+                          AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
+                          AND {media_filter}
                           AND {body_filter}
                         GROUP BY p.group_key, p.author;
                     """).fetchall()
@@ -1248,6 +1257,8 @@ def _get_gallery_members_locked() -> dict:
                     if "images_json" in b_cols:
                         select_cols.append("p.images_json")
                     select_cols.append(json_target)
+                    if "image_paths_json" in b_cols:
+                        select_cols.append("p.image_paths_json")
                     if "body_html" in b_cols:
                         select_cols.append("p.body_html")
                     b_posts = blog_db.execute(f"""
@@ -1261,21 +1272,42 @@ def _get_gallery_members_locked() -> dict:
                         auth = row[1]
                         if not auth:
                             continue
+                        cur_idx = 2
+                        remote_images_raw = None
+                        if "images_json" in b_cols:
+                            remote_images_raw = row[cur_idx]
+                            cur_idx += 1
+                        gallery_images_idx = cur_idx
+                        cur_idx += 1
+                        paths_idx = None
+                        if "image_paths_json" in b_cols:
+                            paths_idx = cur_idx
+                            cur_idx += 1
+                        body_idx = cur_idx if "body_html" in b_cols else None
                         try:
-                            remote_images_raw = row[2] if "images_json" in b_cols else None
-                            gallery_images_idx = 3 if "images_json" in b_cols else 2
                             imgs = json.loads(row[gallery_images_idx]) if row[gallery_images_idx] else []
                         except (TypeError, ValueError):
                             remote_images_raw = None
                             imgs = []
                         if not isinstance(imgs, list):
                             imgs = []
+                        paths_list = []
+                        if paths_idx is not None and row[paths_idx]:
+                            try:
+                                parsed_paths = json.loads(row[paths_idx])
+                                if isinstance(parsed_paths, list):
+                                    paths_list = parsed_paths
+                            except (TypeError, ValueError):
+                                paths_list = []
                         if remote_images_raw and str(remote_images_raw).strip() not in {"", "[]"}:
-                            body_idx = gallery_images_idx + 1
                             imgs = _filter_blog_images_by_body(
-                                imgs, row[body_idx] if "body_html" in b_cols else "", g_k
+                                imgs, row[body_idx] if body_idx is not None else "", g_k
                             )
-                        c = len([img for img in imgs if img])
+                        c = sum(
+                            1
+                            for idx, img in enumerate(imgs)
+                            if img and is_gallery_blog_image(img, local_path=resolve_blog_local_path(img, paths_list, idx))
+                        )
                         counts_dict[(g_k, auth)] = counts_dict.get((g_k, auth), 0) + c
                     b_rows = [(k[0], k[1], v) for k, v in counts_dict.items()]
 

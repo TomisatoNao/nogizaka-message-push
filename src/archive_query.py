@@ -789,9 +789,13 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
                 ORDER BY RANDOM() LIMIT 20;
             """
             b_rows = blog_db.execute(b_sql, b_params).fetchall()
+        from src.webui_modules.archive.media_filters import is_gallery_blog_image
         for br in b_rows:
             paths = json.loads(br[5]) if br[5] else []
-            valid_paths = [p for p in paths if p]
+            valid_paths = [
+                p for p in paths
+                if p and is_gallery_blog_image(p, local_path=str(p), blog_image_dir=BLOG_IMAGE_DIR)
+            ]
             random.shuffle(valid_paths)
             for p in valid_paths:
                 clean_p = str(p).replace(chr(92), "/")
@@ -855,10 +859,11 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
                 r_rows = []
             for rr in r_rows:
                 imgs = json.loads(rr[5]) if rr[5] else []
+                from src.webui_modules.archive.media_filters import is_gallery_blog_image
                 valid_imgs = [
                     u for u in imgs
                     if u and (str(u).startswith("http://") or str(u).startswith("https://"))
-                    and "_pre/blog" not in str(u) and "img.nogizaka46.com" not in str(u)
+                    and is_gallery_blog_image(u)
                 ]
                 random.shuffle(valid_imgs)
                 for img_url in valid_imgs:

@@ -12,6 +12,9 @@ export interface ArchiveMember {
   group?: string;
   avatar?: string;
   count?: number;
+  msg_photos?: number;
+  blog_photos?: number;
+  total_photos?: number;
   letters_total?: number;
   latest?: string;
   stats?: { total?: number };
@@ -55,12 +58,17 @@ export interface ArchiveBlogItem {
   excerpt?: string;
   content?: string;
   body_text?: string;
+  body_html?: string;
   translated_content?: string;
   translation?: string;
+  content_json?: string;
   cover?: string;
   image_count?: number;
   has_translation?: boolean;
   images?: string[];
+  resolved_images?: string[];
+  images_json?: string;
+  image_paths_json?: string;
 }
 
 export interface ArchiveGalleryItem {
@@ -246,6 +254,14 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
   }
   const rawTitle = String(raw.title || raw.text || "").trim();
   const rawTitleZh = String(raw.title_zh || "").trim();
+  const rawBodyText = String(raw.body_text || raw.content || "");
+  const rawBodyHtml = typeof raw.body_html === "string" ? raw.body_html : "";
+  const rawContentJson = typeof raw.content_json === "string" ? raw.content_json : "";
+  const rawImagesJson = typeof raw.images_json === "string" ? raw.images_json : "";
+  const rawImagePathsJson = typeof raw.image_paths_json === "string" ? raw.image_paths_json : "";
+  const rawResolvedImages = Array.isArray(raw.resolved_images)
+    ? raw.resolved_images.map(String).filter(Boolean)
+    : undefined;
   return {
     id: (raw.id as string | number) ?? "",
     title: rawTitle || "（无标题博客）",
@@ -257,12 +273,18 @@ function normalizeBlog(raw: Record<string, unknown>): ArchiveBlogItem {
     published_at: formatLocalTime(String(raw.date || raw.published_at || ""), true),
     date: formatLocalTime(String(raw.date || raw.published_at || ""), true),
     summary: String(raw.excerpt || raw.summary || ""),
-    content: String(raw.body_text || raw.content || ""),
+    content: rawBodyText,
+    body_text: rawBodyText,
+    body_html: rawBodyHtml,
     translated_content: String(raw.translation || raw.translated_content || ""),
+    content_json: rawContentJson,
     cover: typeof raw.cover === "string" ? raw.cover : undefined,
     image_count: typeof raw.image_count === "number" ? raw.image_count : images.length,
-    has_translation: Boolean(raw.has_translation || raw.translation || raw.translated_content),
+    has_translation: Boolean(raw.has_translation || raw.translation || raw.translated_content || rawContentJson),
     images,
+    resolved_images: rawResolvedImages,
+    images_json: rawImagesJson,
+    image_paths_json: rawImagePathsJson,
   };
 }
 
@@ -364,6 +386,7 @@ export const useArchiveStore = defineStore("archive", () => {
   const galleryYear = ref<string>("");
   const galleryMember = ref<string>("");
   const galleryMembers = ref<ArchiveMember[]>([]);
+  const galleryMembersLoading = ref(false);
   const galleryYears = ref<Array<{ year: number; count: number }>>([]);
 
   // Data collections
@@ -515,7 +538,7 @@ export const useArchiveStore = defineStore("archive", () => {
 
   async function openBlogDetail(blog: ArchiveBlogItem): Promise<void> {
     activeBlog.value = blog;
-    if (blog.content || blog.translated_content) return;
+    if (blog.body_html || blog.content || blog.translated_content) return;
     blogDetailLoading.value = true;
     try {
       const res = await apiRequest<{ ok: boolean; post?: Record<string, unknown> }>(
@@ -642,15 +665,30 @@ export const useArchiveStore = defineStore("archive", () => {
     void loadBlogCalendar(blogCalYear.value, blogCalMonth.value, Boolean(blogAuthor.value));
   }
 
+  let galleryMetaVer = 0;
+
   async function loadGalleryMeta(): Promise<void> {
-    const [mRes, yRes] = await Promise.all([
-      apiRequest<{ ok: boolean; members?: ArchiveMember[] }>("/api/archive/gallery_members").catch(() => ({ ok: false, members: [] })),
-      apiRequest<{ ok: boolean; years?: Array<{ year: number; count: number }> }>(
-        `/api/archive/gallery_years?source=${encodeURIComponent(gallerySource.value)}${galleryMember.value ? `&member=${encodeURIComponent(galleryMember.value)}` : ""}`,
-      ).catch(() => ({ ok: false, years: [] })),
-    ]);
-    if (Array.isArray(mRes.members)) galleryMembers.value = mRes.members;
-    if (Array.isArray(yRes.years)) galleryYears.value = yRes.years;
+    const ver = ++galleryMetaVer;
+    const needMembers = galleryMembers.value.length === 0;
+    if (needMembers) galleryMembersLoading.value = true;
+    try {
+      const [mRes, yRes] = await Promise.all([
+        needMembers
+          ? apiRequest<{ ok: boolean; members?: ArchiveMember[] }>("/api/archive/gallery_members").catch(() => null)
+          : Promise.resolve(null),
+        apiRequest<{ ok: boolean; years?: Array<{ year: number; count: number }> }>(
+          `/api/archive/gallery_years?source=${encodeURIComponent(gallerySource.value)}${galleryMember.value ? `&member=${encodeURIComponent(galleryMember.value)}` : ""}`,
+        ).catch(() => null),
+      ]);
+      if (mRes && mRes.ok !== false && Array.isArray(mRes.members) && mRes.members.length) {
+        galleryMembers.value = mRes.members;
+      }
+      if (ver === galleryMetaVer && yRes && yRes.ok !== false && Array.isArray(yRes.years)) {
+        galleryYears.value = yRes.years;
+      }
+    } finally {
+      if (needMembers) galleryMembersLoading.value = false;
+    }
   }
 
   async function fetchBlogsForFilter(page: number): Promise<{ items: ArchiveBlogItem[]; hasMore: boolean; total: number; totalPages: number }> {
@@ -1224,6 +1262,7 @@ export const useArchiveStore = defineStore("archive", () => {
     galleryYear,
     galleryMember,
     galleryMembers,
+    galleryMembersLoading,
     galleryYears,
     home,
     members,
