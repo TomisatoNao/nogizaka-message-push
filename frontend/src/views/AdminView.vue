@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import SubFilterModal from "@/components/shared/SubFilterModal.vue";
@@ -43,6 +43,7 @@ const route = useRoute();
 const router = useRouter();
 const adminStore = useAdminStore();
 const skinStore = useSkinStore();
+const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
 const settingsSubTab = ref<"schedule" | "system">("schedule");
 const opsSubTab = ref<"logs" | "tools">("logs");
@@ -90,6 +91,10 @@ function switchTab(tab: AdminTab) {
 
 onMounted(async () => {
   scrollActiveAdminTabIntoView();
+  const urlSkin = new URLSearchParams(window.location.search).get("skin");
+  if (urlSkin === "sakamichi" || urlSkin === "editorial") {
+    await skinStore.applySkin(urlSkin);
+  }
   await skinStore.setSurface("admin");
   await Promise.all([adminStore.loadOverview(), skinStore.loadServerThemes()]);
 });
@@ -98,7 +103,7 @@ onMounted(async () => {
 <template>
   <SkinSlot name="AdminShell">
     <div class="w-full min-w-0 space-y-5 pb-16">
-      <div class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
+      <div v-if="!isSakamichiSkin" class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
         <div
           ref="adminTabBarEl"
           class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs"
@@ -136,7 +141,28 @@ onMounted(async () => {
       </div>
       <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
       <div v-else-if="activeTab === 'settings'" class="space-y-4 min-w-0">
-        <div class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
+        <div
+          v-if="isSakamichiSkin"
+          class="sk-admin-subtabs"
+        >
+          <button
+            type="button"
+            class="sk-admin-subtab"
+            :class="{ active: settingsSubTab === 'schedule' }"
+            @click="settingsSubTab = 'schedule'"
+          >
+            动态监控与 AI 梯队
+          </button>
+          <button
+            type="button"
+            class="sk-admin-subtab"
+            :class="{ active: settingsSubTab === 'system' }"
+            @click="settingsSubTab = 'system'"
+          >
+            系统设置与提示词
+          </button>
+        </div>
+        <div v-else class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
             class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
@@ -159,7 +185,28 @@ onMounted(async () => {
       </div>
       <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
       <div v-else-if="activeTab === 'ops'" class="space-y-4 min-w-0">
-        <div class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
+        <div
+          v-if="isSakamichiSkin"
+          class="sk-admin-subtabs"
+        >
+          <button
+            type="button"
+            class="sk-admin-subtab"
+            :class="{ active: opsSubTab === 'logs' }"
+            @click="opsSubTab = 'logs'"
+          >
+            实时日志与存储空间
+          </button>
+          <button
+            type="button"
+            class="sk-admin-subtab"
+            :class="{ active: opsSubTab === 'tools' }"
+            @click="opsSubTab = 'tools'"
+          >
+            手动巡查、快照与原始 JSON
+          </button>
+        </div>
+        <div v-else class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
             class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"

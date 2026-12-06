@@ -1,0 +1,297 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
+import { apiRequest } from "@/core/api/client";
+import { useAdminStore } from "@/core/stores/admin";
+import triSlashUrl from "./assets/tri-slash.svg";
+
+const store = useAdminStore();
+const router = useRouter();
+
+interface DiagSummary {
+  total: number;
+  issues: number;
+}
+const diagSummary = ref<DiagSummary | null>(null);
+const storageHuman = ref<string>("—");
+const revExpanded = ref(false);
+const revCopied = ref(false);
+const refreshing = ref(false);
+
+const fullRevision = computed(() => String(store.revision || "").trim());
+const shortRevision = computed(() => {
+  if (!fullRevision.value) return "readonly";
+  return fullRevision.value.length > 8 ? fullRevision.value.slice(0, 8) : fullRevision.value;
+});
+
+async function copyRevision() {
+  if (!fullRevision.value) return;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(fullRevision.value);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = fullRevision.value;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    revCopied.value = true;
+    setTimeout(() => {
+      revCopied.value = false;
+    }, 1500);
+  } catch {
+    // Ignore copy error.
+  }
+}
+
+function formatRemaining(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined || Number.isNaN(sec)) return "—";
+  if (sec <= 0) return "已过期";
+  const mins = Math.floor(sec / 60);
+  const remSec = Math.floor(sec % 60);
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    return `${hrs} 小时 ${mins % 60} 分`;
+  }
+  return `${mins} 分 ${remSec} 秒`;
+}
+
+function resolveTokenRowState(
+  status?: string,
+  remaining?: number | null,
+): { text: string; tone: "ok" | "warn" | "err" | "muted"; remainingText: string } {
+  const s = (status || "").toLowerCase();
+  const hasRemaining = typeof remaining === "number" && !Number.isNaN(remaining);
+  if (s === "normal" || s === "ok" || s === "valid") {
+    return { text: "正常", tone: "ok", remainingText: formatRemaining(remaining) };
+  }
+  if (s === "expiring" || s === "refreshing") {
+    return { text: "即将续期", tone: "warn", remainingText: formatRemaining(remaining) };
+  }
+  if (s === "expired" || s === "error" || s === "invalid") {
+    return { text: "已失效", tone: "err", remainingText: formatRemaining(remaining) };
+  }
+  if (hasRemaining && remaining <= 0) {
+    return { text: "已过期", tone: "err", remainingText: "已过期" };
+  }
+  if (hasRemaining && remaining > 0) {
+    return { text: "正常", tone: "ok", remainingText: formatRemaining(remaining) };
+  }
+  return { text: "检测中…", tone: "muted", remainingText: "—" };
+}
+
+const tokenChecking = computed(() => !store.statusSnapshot);
+
+const tokenRows = computed(() => {
+  if (!store.statusSnapshot) return [];
+  const tokens = store.statusSnapshot?.tokens ?? {};
+  const accounts = (store.config?.accounts as Record<string, Record<string, unknown>>) ?? {};
+  const ids = Array.from(new Set([...Object.keys(accounts), ...Object.keys(tokens)]));
+  return ids.map((id) => {
+    const t = tokens[id];
+    const st = resolveTokenRowState(t?.status, t?.remaining);
+    return {
+      id,
+      group: String(accounts[id]?.group || accounts[id]?.type || "—"),
+      remaining: st.remainingText,
+      statusText: st.text,
+      tone: st.tone,
+      message: t?.message || "",
+    };
+  });
+});
+
+const healthyTokenCount = computed(() => tokenRows.value.filter((r) => r.tone === "ok").length);
+
+const recentErrorLogs = computed(() =>
+  store.recentLogs
+    .filter((line) => /ERROR|FAIL|✗|❌/i.test(line))
+    .slice(-6)
+    .reverse(),
+);
+
+const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
+
+const igMonitorStatus = computed(() => {
+  const platforms = (store.config?.platforms as Record<string, Record<string, unknown>>) ?? {};
+  const enabled = Boolean(platforms.instagram?.enabled);
+  if (!enabled) return { text: "未启用", tone: "muted" as const };
+  return store.statusSnapshot?.instagram_monitor?.running
+    ? { text: "运行中", tone: "ok" as const }
+    : { text: "已停止", tone: "warn" as const };
+});
+
+async function loadExtraStats() {
+  try {
+    const d = await apiRequest<{
+      routes?: Array<{ health_state?: string }>;
+      summary?: { total?: number; issues?: number };
+    }>("/api/route-diagnostics");
+    if (d?.summary && typeof d.summary.total === "number") {
+      diagSummary.value = { total: d.summary.total, issues: d.summary.issues ?? 0 };
+    } else if (Array.isArray(d?.routes)) {
+      const issues = d.routes.filter((r) => r.health_state && r.health_state !== "healthy").length;
+      diagSummary.value = { total: d.routes.length, issues };
+    }
+  } catch {
+    diagSummary.value = null;
+  }
+
+  try {
+    const s = await apiRequest<{ total_human?: string; archive_human?: string }>("/api/system/storage");
+    storageHuman.value = s?.total_human || s?.archive_human || "—";
+  } catch {
+    storageHuman.value = "—";
+  }
+}
+
+async function handleRefresh() {
+  refreshing.value = true;
+  try {
+    await Promise.all([store.loadOverview(), loadExtraStats()]);
+  } finally {
+    refreshing.value = false;
+  }
+}
+
+onMounted(() => {
+  loadExtraStats();
+});
+</script>
+
+<template>
+  <div class="space-y-5">
+    <!-- Hero Status Banner (100% aligned with Archive Home Hero) -->
+    <section class="sk-ov-hero">
+      <div>
+        <div class="sk-ov-kicker">
+          <img :src="triSlashUrl" alt="" />
+          <span>SAKAMICHI ADMIN</span>
+        </div>
+        <h1 class="sk-ov-title">运行状态总览</h1>
+        <div class="sk-ov-sub">
+          <span>统一监控坂道三团账号凭证、推送通道、归档存储与路由健康</span>
+          <button
+            v-if="fullRevision"
+            type="button"
+            class="sk-ov-pill"
+            :title="revExpanded ? '点击复制完整版本号' : '点击展开或复制版本号'"
+            @click="revExpanded ? copyRevision() : (revExpanded = true)"
+          >
+            <span>rev: {{ revExpanded ? fullRevision : shortRevision }}</span>
+            <span v-if="revCopied" class="text-emerald-500">已复制</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sk-ov-actions">
+        <button type="button" class="sk-ov-btn-primary" :disabled="refreshing" @click="handleRefresh">
+          {{ refreshing ? "刷新中…" : "↻ 刷新状态" }}
+        </button>
+        <button type="button" class="sk-ov-btn-ghost" @click="router.replace({ query: { tab: 'ops' } })">
+          查看日志 →
+        </button>
+      </div>
+    </section>
+
+    <!-- 4-Column Rounded Stats Card (1:1 Archive Home stats-card geometry) -->
+    <section class="stats-card">
+      <div class="stats-grid">
+        <div class="stat-cell">
+          <div class="stat-label"><span class="dot" style="background:#7c49a6;" />推送通道</div>
+          <div class="stat-val">{{ enabledChannelCount }}<span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
+          <div class="stat-sub">QQ / NapCat / Telegram 推送路由</div>
+        </div>
+
+        <div class="stat-cell">
+          <div class="stat-label"><span class="dot" style="background:#eb729f;" />账号凭证</div>
+          <div class="stat-val">
+            {{ tokenChecking ? "…" : healthyTokenCount }}<span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
+          </div>
+          <div class="stat-sub">IG 监控：{{ igMonitorStatus.text }}</div>
+        </div>
+
+        <div class="stat-cell">
+          <div class="stat-label"><span class="dot" style="background:#5bb4e5;" />归档存储</div>
+          <div class="stat-val">{{ storageHuman }}</div>
+          <div class="stat-sub">消息、博客数据库与高清媒体</div>
+        </div>
+
+        <div class="stat-cell">
+          <div class="stat-label"><span class="dot" style="background:#eab308;" />路由诊断</div>
+          <div class="stat-val">
+            <template v-if="!diagSummary">—</template>
+            <template v-else-if="diagSummary.issues === 0">全部正常</template>
+            <template v-else>{{ diagSummary.issues }}<span class="stat-unit"> 项待关注</span></template>
+          </div>
+          <div class="stat-sub">共检测 {{ diagSummary?.total ?? 0 }} 条投递链路</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual-Column Status & Recent Errors (1:1 Archive Home dual-grid) -->
+    <section class="dual-grid">
+      <div class="sk-ov-card">
+        <div class="sk-ov-card-hd">
+          <h2 class="sk-ov-card-title">账号凭证健康状态</h2>
+          <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'accounts' } })">
+            管理账号 →
+          </button>
+        </div>
+
+        <div v-if="tokenChecking" class="text-xs text-[var(--skin-muted)] py-6 text-center">
+          正在检测账号凭证状态…
+        </div>
+        <div v-else-if="!tokenRows.length" class="text-xs text-[var(--skin-muted)] py-6 text-center">
+          暂未配置坂道账号，可前往「账号」页添加
+        </div>
+        <div v-else>
+          <div v-for="row in tokenRows" :key="row.id" class="sk-ov-row">
+            <div class="min-w-0">
+              <div class="font-semibold truncate">{{ row.id }}</div>
+              <div class="text-[11.5px] text-[var(--skin-muted)]">
+                {{ row.group }} · 剩余 {{ row.remaining }}
+              </div>
+            </div>
+            <span
+              class="shrink-0 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold"
+              :class="
+                row.tone === 'ok'
+                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                  : row.tone === 'warn'
+                    ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                    : row.tone === 'err'
+                      ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                      : 'bg-slate-500/12 text-[var(--skin-muted)]'
+              "
+            >
+              {{ row.statusText }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sk-ov-card">
+        <div class="sk-ov-card-hd">
+          <h2 class="sk-ov-card-title">最近异常日志速览</h2>
+          <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'ops' } })">
+            完整日志 →
+          </button>
+        </div>
+
+        <div v-if="!recentErrorLogs.length" class="text-xs text-[var(--skin-muted)] py-8 text-center">
+          运行平稳，最近暂无异常日志
+        </div>
+        <div v-else>
+          <div v-for="(line, i) in recentErrorLogs" :key="i" class="sk-ov-log-line">
+            {{ line }}
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

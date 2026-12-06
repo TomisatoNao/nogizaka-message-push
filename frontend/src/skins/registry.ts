@@ -43,9 +43,9 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
     loadTokens: () => import("./sakamichi/tokens.css"),
     slots: {
       ArchiveShell: () => import("./sakamichi/SakamichiArchiveShell.vue"),
-      AdminShell: () => import("./editorial/EditorialShell.vue"),
+      AdminShell: () => import("./sakamichi/SakamichiAdminShell.vue"),
       ArchiveBody: () => import("./sakamichi/SakamichiArchiveView.vue"),
-      AdminBody: () => import("./editorial/EditorialAdminView.vue"),
+      AdminBody: () => import("./sakamichi/SakamichiAdminView.vue"),
     },
   },
 };

@@ -101,6 +101,26 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
             },
         ],
     },
+    {
+        "id": "sakamichi",
+        "name": "坂道时光归档",
+        "author": "Sakamichi Official",
+        "version": "v2.0.0",
+        "description": "毛玻璃单行顶栏、柔和圆角卡片与 SPA 1:1 全站统一体验（归档/后台/登录/404）。",
+        "type": "builtin",
+        "builtin": True,
+        "preview_gradient": "linear-gradient(135deg, #f6f6fb 0%, #eb729f 50%, #5bb4e5 100%)",
+        "settings_schema": [
+            {
+                "key": "accent",
+                "label": "主强调色",
+                "type": "color",
+                "css_var": "--accent",
+                "default": "#7c49a6",
+                "description": "全站主按钮、当前页签与强调色（如乃木紫 #7c49a6 / 樱粉 #eb729f / 日向蓝 #5bb4e5）",
+            },
+        ],
+    },
 ]
 _BUILTIN_IDS = {t["id"] for t in BUILTIN_THEMES}
 

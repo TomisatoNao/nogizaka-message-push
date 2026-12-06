@@ -39,7 +39,7 @@ def test_builtin_themes_list_and_legacy_fallback(tmp_path: Path, monkeypatch):
     status, data = h.responses[-1]
     assert status == 200
     assert data["active_theme"] == "editorial"
-    assert {t["id"] for t in data["themes"]} == {"editorial"}
+    assert {t["id"] for t in data["themes"]} == {"editorial", "sakamichi"}
 
     # Legacy active.json pointing to a removed builtin skin silently falls back to editorial
     themes_dir.mkdir(parents=True, exist_ok=True)
