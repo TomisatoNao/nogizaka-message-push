@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { Lock } from "lucide-vue-next";
+import { onMounted, ref } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
+import { useSkinStore } from "@/core/stores/skin";
+import triSlashUrl from "@/skins/sakamichi/assets/tri-slash.svg";
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const skinStore = useSkinStore();
 
 const username = ref("");
 const password = ref("");
+const showPassword = ref(false);
 const busy = ref(false);
 const errorMsg = ref("");
+
+onMounted(() => {
+  skinStore.applyDomSkin();
+});
 
 async function handleLogin() {
   if (!username.value.trim() || !password.value) {
@@ -40,7 +47,7 @@ async function handleLogin() {
         nextPath = stripped;
       }
     }
-    if (nextPath === "/archive" || nextPath.startsWith("/archive/")) {
+    if (nextPath === "/archive" || nextPath.startsWith("/archive/") || nextPath.startsWith("/archive?")) {
       window.location.replace(`/v2${nextPath}`);
       return;
     }
@@ -54,53 +61,358 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center p-4 bg-[var(--skin-bg)] text-[var(--skin-text)]">
-    <form
-      class="w-full max-w-sm p-6 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4 shadow-xl text-xs"
-      style="border-radius: var(--skin-radius);"
-      @submit.prevent="handleLogin"
+  <div class="sk-auth-page" :class="{ 'is-dark': skinStore.colorScheme === 'dark' }">
+    <button
+      type="button"
+      class="sk-auth-theme-btn"
+      title="切换浅色 / 深色模式"
+      aria-label="切换深浅色"
+      @click="skinStore.toggleColorScheme()"
     >
-      <div class="flex items-center gap-2">
-        <Lock class="w-5 h-5 text-[var(--skin-accent)]" />
-        <div>
-          <h1 class="text-base font-semibold">Sakamichi V2 登录</h1>
-          <p class="text-[11px] text-[var(--skin-muted)]">输入账号密码以访问归档站与管理后台</p>
-        </div>
+      ◐
+    </button>
+
+    <form class="sk-auth-card" @submit.prevent="handleLogin">
+      <div class="sk-auth-accent-bar" aria-hidden="true" />
+
+      <div class="sk-auth-brand">
+        <img :src="triSlashUrl" alt="" class="sk-auth-logo" />
+        <span class="sk-auth-kicker">SAKAMICHI ARCHIVE</span>
       </div>
 
-      <div class="space-y-2.5">
-        <div>
-          <label class="block text-[var(--skin-muted)] mb-1">用户名</label>
+      <h1 class="sk-auth-title">
+        坂道<span class="sk-auth-title-accent">时光</span>归档
+      </h1>
+      <p class="sk-auth-sub">登录账号以访问成员消息、官方博客与管理后台</p>
+
+      <div class="sk-auth-fields">
+        <div class="sk-auth-field">
+          <label for="loginUsername">用户名</label>
           <input
+            id="loginUsername"
             v-model="username"
             type="text"
             autocomplete="username"
-            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
+            placeholder="请输入用户名"
+            class="sk-auth-input"
           />
         </div>
-        <div>
-          <label class="block text-[var(--skin-muted)] mb-1">密码</label>
-          <input
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-          />
+
+        <div class="sk-auth-field">
+          <label for="loginPassword">密码</label>
+          <div class="sk-auth-pw-wrap">
+            <input
+              id="loginPassword"
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              placeholder="请输入密码"
+              class="sk-auth-input sk-auth-input-pw"
+            />
+            <button
+              type="button"
+              class="sk-auth-pw-toggle"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              @click="showPassword = !showPassword"
+            >
+              {{ showPassword ? "隐藏" : "显示" }}
+            </button>
+          </div>
         </div>
       </div>
 
-      <div v-if="errorMsg" class="text-rose-500 font-mono text-[11px]">{{ errorMsg }}</div>
+      <div v-if="errorMsg" class="sk-auth-error" role="alert">
+        {{ errorMsg }}
+      </div>
 
-      <button
-        type="submit"
-        class="w-full py-2 text-white font-medium disabled:opacity-50"
-        style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-        :disabled="busy"
-      >
-        {{ busy ? "登录中..." : "登录" }}
+      <button type="submit" class="sk-auth-submit" :disabled="busy">
+        {{ busy ? "正在登录…" : "登录" }}
       </button>
+
+      <div class="sk-auth-footer">
+        <RouterLink to="/archive" class="sk-auth-link">← 返回归档首页</RouterLink>
+        <span class="sk-auth-foot-note">乃木坂46 · 櫻坂46 · 日向坂46</span>
+      </div>
     </form>
   </div>
 </template>
+
+<style scoped>
+.sk-auth-page {
+  --sk-bg: #f6f6fb;
+  --sk-card: rgba(255, 255, 255, 0.86);
+  --sk-input-bg: rgba(247, 247, 252, 0.9);
+  --sk-border: rgba(15, 23, 42, 0.09);
+  --sk-text: #141824;
+  --sk-muted: #64748b;
+  --sk-accent: #7c49a6;
+  --sk-accent-hover: #6a3c91;
+  --sk-shadow: 0 20px 50px rgba(20, 24, 36, 0.08), 0 2px 10px rgba(20, 24, 36, 0.04);
+
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  color: var(--sk-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background-color: var(--sk-bg);
+  background-image:
+    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.13), transparent 60%),
+    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.10), transparent 62%),
+    radial-gradient(620px circle at 88% 22%, rgba(91, 180, 229, 0.14), transparent 58%);
+}
+
+.sk-auth-page.is-dark {
+  --sk-bg: #0b0e17;
+  --sk-card: rgba(19, 24, 38, 0.84);
+  --sk-input-bg: rgba(11, 14, 23, 0.72);
+  --sk-border: rgba(255, 255, 255, 0.09);
+  --sk-text: #f1f5f9;
+  --sk-muted: #94a3b8;
+  --sk-accent: #9d6bd0;
+  --sk-accent-hover: #ad7ce0;
+  --sk-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 2px 12px rgba(0, 0, 0, 0.25);
+
+  background-image:
+    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.22), transparent 60%),
+    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.14), transparent 62%),
+    radial-gradient(620px circle at 88% 22%, rgba(56, 189, 248, 0.16), transparent 58%);
+}
+
+.sk-auth-theme-btn {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--sk-border);
+  background: var(--sk-card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--sk-text);
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  transition: transform 0.15s, border-color 0.15s, color 0.15s;
+}
+.sk-auth-theme-btn:hover {
+  border-color: var(--sk-accent);
+  color: var(--sk-accent);
+  transform: translateY(-1px);
+}
+
+.sk-auth-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 404px;
+  padding: 34px 30px 28px;
+  border-radius: 22px;
+  border: 1px solid var(--sk-border);
+  background: var(--sk-card);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: var(--sk-shadow);
+}
+
+.sk-auth-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #7c49a6 0%, #eb729f 50%, #5bb4e5 100%);
+}
+
+.sk-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sk-auth-logo {
+  height: 15px;
+  width: auto;
+  display: block;
+}
+
+.sk-auth-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--sk-muted);
+}
+
+.sk-auth-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.sk-auth-title-accent {
+  background: linear-gradient(135deg, #7c49a6, #eb729f 58%, #5bb4e5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.sk-auth-sub {
+  margin: 8px 0 24px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sk-muted);
+}
+
+.sk-auth-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sk-auth-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sk-muted);
+}
+
+.sk-auth-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sk-border);
+  background: var(--sk-input-bg);
+  color: var(--sk-text);
+  font-size: 14px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.16s, box-shadow 0.16s, background-color 0.16s;
+}
+
+.sk-auth-input::placeholder {
+  color: var(--sk-muted);
+  opacity: 0.68;
+}
+
+.sk-auth-input:focus {
+  border-color: var(--sk-accent);
+  box-shadow: 0 0 0 3px rgba(124, 73, 166, 0.16);
+}
+
+.sk-auth-pw-wrap {
+  position: relative;
+}
+
+.sk-auth-input-pw {
+  padding-right: 54px;
+}
+
+.sk-auth-pw-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sk-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+.sk-auth-pw-toggle:hover {
+  color: var(--sk-text);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.sk-auth-error {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  background: rgba(244, 63, 94, 0.09);
+  color: #e11d48;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.sk-auth-page.is-dark .sk-auth-error {
+  color: #fda4af;
+}
+
+.sk-auth-submit {
+  margin-top: 22px;
+  width: 100%;
+  height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: var(--sk-accent);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(124, 73, 166, 0.26);
+  transition: background-color 0.15s, transform 0.15s, opacity 0.15s;
+}
+
+.sk-auth-submit:hover:not(:disabled) {
+  background: var(--sk-accent-hover);
+  transform: translateY(-1px);
+}
+
+.sk-auth-submit:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.sk-auth-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sk-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.sk-auth-link {
+  color: var(--sk-muted);
+  text-decoration: none;
+  font-weight: 600;
+  transition: color 0.15s;
+}
+.sk-auth-link:hover {
+  color: var(--sk-accent);
+}
+
+.sk-auth-foot-note {
+  color: var(--sk-muted);
+  opacity: 0.78;
+}
+
+@media (max-width: 480px) {
+  .sk-auth-card {
+    padding: 28px 22px 24px;
+    border-radius: 18px;
+  }
+  .sk-auth-title {
+    font-size: 23px;
+  }
+}
+</style>
