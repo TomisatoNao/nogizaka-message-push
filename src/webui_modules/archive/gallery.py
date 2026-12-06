@@ -407,6 +407,154 @@ def _filter_blog_images_by_body(images: list, body_html: str, group_key: str = "
     return [image for image in images if image and _matches_body(image)]
 
 
+def _stream_blog_gallery_photos(
+    blog_db,
+    *,
+    member: str = "",
+    year: int | None = None,
+    month: int | None = None,
+    order: str = "desc",
+    offset: int = 0,
+    limit: int = 20,
+) -> list[dict]:
+    """按日期索引顺序流式扫描 blog_posts，避免 json_each 全表扫描与临时表排序。"""
+    from src.blog_fetcher import BLOG_IMAGE_DIR
+    from src.webui_modules.archive.common import _blog_table_columns
+
+    cols = _blog_table_columns(blog_db)
+    img_where, _ = _get_blog_image_expr(cols)
+    where = [img_where]
+    params: list[object] = []
+
+    if member:
+        from src.webui_modules.archive.common import _get_matching_blog_authors
+        matched_authors = _get_matching_blog_authors(blog_db, member)
+        if not matched_authors:
+            return []
+        placeholders = ", ".join(["?"] * len(matched_authors))
+        where.append(f"p.author IN ({placeholders})")
+        params.extend(matched_authors)
+    if year and month:
+        ym = f"{year:04d}-{month:02d}"
+        where.append("p.date >= ? AND p.date < ?")
+        next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+        params.extend([f"{ym}-01", f"{next_y:04d}-{next_m:02d}-01"])
+    elif year:
+        where.append("p.date >= ? AND p.date < ?")
+        params.extend([f"{year:04d}-01-01", f"{year + 1:04d}-01-01"])
+
+    has_images = "images_json" in cols
+    has_paths = "image_paths_json" in cols
+    has_body = "body_html" in cols
+    images_col = "p.images_json" if has_images else "NULL"
+    paths_col = "p.image_paths_json" if has_paths else "NULL"
+    body_col = "p.body_html" if has_body else "NULL"
+
+    where_str = " AND ".join(where)
+    order_dir = "ASC" if str(order).lower() == "asc" else "DESC"
+    # 仅按 p.date 排序可直接命中 idx_blog_date / idx_blog_author_date，无需全表扫和临时表排序
+    post_sql = f"""
+        SELECT p.id, p.group_key, p.author, p.title, p.date, {images_col}, {paths_col}, {body_col}
+        FROM blog_posts p
+        WHERE {where_str}
+        ORDER BY p.date {order_dir}
+        LIMIT ? OFFSET ?;
+    """
+
+    photos: list[dict] = []
+    skipped = 0
+    post_offset = 0
+    post_batch_size = max(40, min(120, (limit + offset) // 2 + 20))
+
+    while len(photos) < limit:
+        post_rows = blog_db.execute(post_sql, params + [post_batch_size, post_offset]).fetchall()
+        if not post_rows:
+            break
+        for r in post_rows:
+            post_id, g_key, author, title, raw_dt, imgs_raw, paths_raw, body_html = r
+            dt = raw_dt or ""
+
+            use_imgs_json = bool(imgs_raw and str(imgs_raw).strip() not in ("", "[]"))
+            target_raw = imgs_raw if use_imgs_json else paths_raw
+            if not target_raw:
+                continue
+            try:
+                items = json.loads(target_raw) if isinstance(target_raw, str) else target_raw
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(items, list) or not items:
+                continue
+
+            # 仅对日向坂且使用 images_json 的文章做正文匹配过滤（与原 SQL 规则完全一致）
+            norm_body = ""
+            need_body_check = False
+            if use_imgs_json and str(g_key or "").lower() in ("hinatazaka", "hinatazaka46") and body_html:
+                low_body = str(body_html).lower()
+                if "<img" in low_body:
+                    need_body_check = True
+                    norm_body = low_body.replace("&amp;", "&").replace("https://", "//").replace("http://", "//")
+
+            for idx, img_val in enumerate(items):
+                if not img_val:
+                    continue
+                val_str = str(img_val).strip()
+                if not val_str or "_pre/blog" in val_str or "img.nogizaka46.com" in val_str:
+                    continue
+                if need_body_check:
+                    norm_img = val_str.lower().replace("&amp;", "&").replace("https://", "//").replace("http://", "//")
+                    if norm_img not in norm_body:
+                        continue
+
+                clean_local = resolve_blog_local_path(val_str, paths_raw, idx)
+                if not is_gallery_blog_image(val_str, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
+                    continue
+
+                url = _blog_media_url(clean_local) if clean_local else ""
+                if not url:
+                    if val_str.startswith(("http://", "https://")):
+                        url = val_str
+                    elif val_str.startswith("/"):
+                        base = (
+                            "https://www.nogizaka46.com"
+                            if g_key == "nogizaka"
+                            else "https://sakurazaka46.com"
+                            if g_key == "sakurazaka"
+                            else "https://www.hinatazaka46.com"
+                        )
+                        url = base + val_str
+                    else:
+                        url = _blog_media_url(val_str.replace("\\", "/"))
+                if not url:
+                    continue
+
+                if skipped < offset:
+                    skipped += 1
+                    continue
+
+                photos.append({
+                    "id": f"blog_{post_id}_{idx}",
+                    "blog_id": str(post_id),
+                    "source": "blog",
+                    "group_key": g_key,
+                    "member_name": author,
+                    "member_dir": _archive.member_dir_name(author),
+                    "published_at": dt,
+                    "text": title,
+                    "url": url,
+                    "local_file": clean_local or (val_str if not val_str.startswith("http") else ""),
+                    "year": int(dt[:4]) if len(dt) >= 4 and dt[:4].isdigit() else None,
+                    "month": int(dt[5:7]) if len(dt) >= 7 and dt[5:7].isdigit() else None,
+                })
+                if len(photos) >= limit:
+                    return photos
+
+        post_offset += len(post_rows)
+        if len(post_rows) < post_batch_size:
+            break
+
+    return photos
+
+
 def _get_blog_gallery(
     member: str = "",
     page: int = 1,
@@ -415,246 +563,38 @@ def _get_blog_gallery(
     month: int | None = None,
     order: str = "desc",
 ) -> dict:
-    """从 blog.db 检索博客配图（利用 SQLite json_each 引擎级分页，极速毫秒响应）。"""
+    """从 blog.db 检索博客配图（按日期索引流式分页，极速毫秒响应）。"""
     try:
-        from src.webui_modules.archive.common import _blog_table_columns
         from src.webui_modules.archive_handlers import get_blog_db
         blog_db = get_blog_db()
         if not blog_db:
             return {"ok": True, "total": 0, "photos": [], "page": page, "per_page": per_page, "has_more": False}
 
-        cols = _blog_table_columns(blog_db)
-        img_where, json_target = _get_blog_image_expr(cols)
-        body_filter = _get_blog_image_body_filter(cols)
-        where = [img_where, body_filter]
-        params: list[object] = []
-
-        if member:
-            from src.webui_modules.archive.common import _get_matching_blog_authors
-            matched_authors = _get_matching_blog_authors(blog_db, member)
-            if not matched_authors:
-                return {"ok": True, "total": 0, "photos": [], "page": page, "per_page": per_page, "has_more": False}
-            placeholders = ", ".join(["?"] * len(matched_authors))
-            where.append(f"p.author IN ({placeholders})")
-            params.extend(matched_authors)
-        if year:
-            y_str = f"{year:04d}"
-            where.append("substr(p.date, 1, 4) = ?")
-            params.append(y_str)
-        if month and year:
-            ym_str = f"{year:04d}-{month:02d}"
-            where.append("substr(p.date, 1, 7) = ?")
-            params.append(ym_str)
-
-        where_str = " AND ".join(where)
-        order_dir = "ASC" if str(order).lower() == "asc" else "DESC"
-
         total_photos = _get_gallery_total_count(source="blog", member=member, year=year, month=month)
-
-        # 1. 尝试使用 SQLite json_each 引擎级极速分页
-        try:
-            offset = (page - 1) * per_page
-            has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
-            paths_col = "p.image_paths_json" if "image_paths_json" in cols else "NULL"
-            media_filter = _get_blog_gallery_media_filter(has_media_udf, paths_col)
-            photos_sql = f"""
-                SELECT p.id, p.group_key, p.author, p.title, p.date, j.key, j.value, {paths_col}
-                FROM blog_posts p, json_each({json_target}) j
-                WHERE {where_str} AND j.value IS NOT NULL AND j.value != ''
-                  AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
-                  AND {media_filter}
-                ORDER BY p.date {order_dir}, p.id {order_dir}, CAST(j.key AS INTEGER) ASC
-                LIMIT ? OFFSET ?;
-            """
-            from src.blog_fetcher import BLOG_IMAGE_DIR
-
-            photos = []
-            fetch_limit = per_page
-            fetch_offset = offset
-
-            while len(photos) < per_page:
-                batch_rows = blog_db.execute(photos_sql, params + [fetch_limit, fetch_offset]).fetchall()
-                if not batch_rows:
-                    break
-                for r in batch_rows:
-                    post_id = r[0]
-                    g_key = r[1]
-                    author = r[2]
-                    title = r[3]
-                    dt = r[4] or ""
-                    idx = r[5]
-                    img_val = r[6]
-                    paths_raw = r[7]
-                    if not img_val:
-                        continue
-
-                    clean_local = resolve_blog_local_path(img_val, paths_raw, idx)
-                    if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
-                        continue
-
-                    url = ""
-                    if clean_local:
-                        url = _blog_media_url(clean_local)
-
-                    if not url:
-                        val_str = str(img_val).strip()
-                        if val_str.startswith("http://") or val_str.startswith("https://"):
-                            url = val_str
-                        elif val_str.startswith("/"):
-                            base = (
-                                "https://www.nogizaka46.com"
-                                if g_key == "nogizaka"
-                                else "https://sakurazaka46.com"
-                                if g_key == "sakurazaka"
-                                else "https://www.hinatazaka46.com"
-                            )
-                            url = base + val_str
-                        elif val_str:
-                            url = _blog_media_url(val_str.replace("\\", "/"))
-
-                    if not url:
-                        continue
-
-                    photos.append({
-                        "id": f"blog_{post_id}_{idx}",
-                        "blog_id": str(post_id),
-                        "source": "blog",
-                        "group_key": g_key,
-                        "member_name": author,
-                        "member_dir": _archive.member_dir_name(author),
-                        "published_at": dt,
-                        "text": title,
-                        "url": url,
-                        "local_file": clean_local or (str(img_val) if not str(img_val).startswith("http") else ""),
-                        "year": int(dt[:4]) if len(dt) >= 4 and dt[:4].isdigit() else None,
-                        "month": int(dt[5:7]) if len(dt) >= 7 and dt[5:7].isdigit() else None,
-                    })
-                    if len(photos) >= per_page:
-                        break
-
-                fetch_offset += len(batch_rows)
-                if len(batch_rows) < fetch_limit:
-                    break
-
-            total_pages = (total_photos + per_page - 1) // per_page if total_photos > 0 else 1
-            return {
-                "ok": True,
-                "source": "blog",
-                "member": member,
-                "page": page,
-                "per_page": per_page,
-                "total": total_photos,
-                "total_pages": total_pages,
-                "has_more": bool(len(photos) == per_page and page < total_pages),
-                "photos": photos,
-            }
-        except Exception:
-            # 降级方案：针对不支持 json_each 的旧 SQLite 环境
-            select_cols = ["p.id", "p.group_key", "p.author", "p.title", "p.date"]
-            if "images_json" in cols:
-                select_cols.append("p.images_json")
-            if "image_paths_json" in cols:
-                select_cols.append("p.image_paths_json")
-            if "body_html" in cols:
-                select_cols.append("p.body_html")
-            fallback_where_str = " AND ".join(item for item in where if item != body_filter)
-            posts_sql = f"""
-                SELECT {', '.join(select_cols)}
-                FROM blog_posts p
-                WHERE {fallback_where_str}
-                ORDER BY p.date {order_dir}, p.id {order_dir};
-            """
-            rows = blog_db.execute(posts_sql, params).fetchall()
-            all_photos = []
-            for r in rows:
-                post_id = r[0]
-                g_key = r[1]
-                author = r[2]
-                title = r[3]
-                dt = r[4] or ""
-                extra = r[5:]
-                imgs = []
-                paths = []
-                if "images_json" in cols and extra:
-                    try:
-                        imgs = json.loads(extra[0]) if extra[0] else []
-                    except Exception:
-                        pass
-                if "image_paths_json" in cols and extra:
-                    p_idx = 1 if "images_json" in cols else 0
-                    if p_idx < len(extra):
-                        try:
-                            paths = json.loads(extra[p_idx]) if extra[p_idx] else []
-                        except Exception:
-                            pass
-                selected_images = isinstance(imgs, list) and bool(imgs)
-                if selected_images and "body_html" in cols:
-                    body_idx = (1 if "images_json" in cols else 0) + (1 if "image_paths_json" in cols else 0)
-                    imgs = _filter_blog_images_by_body(
-                        imgs, extra[body_idx] if body_idx < len(extra) else "", g_key
-                    )
-                source_list = imgs if (isinstance(imgs, list) and imgs) else paths if isinstance(paths, list) else []
-                if selected_images and not imgs:
-                    source_list = []
-                for idx, img_val in enumerate(source_list):
-                    if not img_val:
-                        continue
-                    clean_local = resolve_blog_local_path(img_val, paths, idx)
-                    if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
-                        continue
-                    url = ""
-                    if clean_local:
-                        url = _blog_media_url(clean_local)
-                    if not url:
-                        val_str = str(img_val).strip()
-                        if val_str.startswith("http://") or val_str.startswith("https://"):
-                            url = val_str
-                        elif val_str.startswith("/"):
-                            base = (
-                                "https://www.nogizaka46.com"
-                                if g_key == "nogizaka"
-                                else "https://sakurazaka46.com"
-                                if g_key == "sakurazaka"
-                                else "https://www.hinatazaka46.com"
-                            )
-                            url = base + val_str
-                        elif val_str:
-                            url = _blog_media_url(val_str.replace("\\", "/"))
-                    if not url:
-                        continue
-                    all_photos.append({
-                        "id": f"blog_{post_id}_{idx}",
-                        "blog_id": str(post_id),
-                        "source": "blog",
-                        "group_key": g_key,
-                        "member_name": author,
-                        "member_dir": _archive.member_dir_name(author),
-                        "published_at": dt,
-                        "text": title,
-                        "url": url,
-                        "local_file": clean_local or (str(img_val) if not str(img_val).startswith("http") else ""),
-                        "year": int(dt[:4]) if len(dt) >= 4 and dt[:4].isdigit() else None,
-                        "month": int(dt[5:7]) if len(dt) >= 7 and dt[5:7].isdigit() else None,
-                    })
-
-            total_photos = len(all_photos)
-            offset = (page - 1) * per_page
-            photos = all_photos[offset:offset + per_page]
-            total_pages = (total_photos + per_page - 1) // per_page if total_photos > 0 else 1
-
-            return {
-                "ok": True,
-                "source": "blog",
-                "member": member,
-                "page": page,
-                "per_page": per_page,
-                "total": total_photos,
-                "total_pages": total_pages,
-                "has_more": bool(len(photos) == per_page and page < total_pages),
-                "photos": photos,
-            }
-    except Exception as ex:
-        return {"ok": False, "errors": [f"博客图片查询异常: {ex}"], "total": 0, "photos": []}
+        offset = (page - 1) * per_page
+        photos = _stream_blog_gallery_photos(
+            blog_db,
+            member=member,
+            year=year,
+            month=month,
+            order=order,
+            offset=offset,
+            limit=per_page,
+        )
+        total_pages = (total_photos + per_page - 1) // per_page if total_photos > 0 else 1
+        return {
+            "ok": True,
+            "source": "blog",
+            "member": member,
+            "page": page,
+            "per_page": per_page,
+            "total": total_photos,
+            "total_pages": total_pages,
+            "has_more": bool(len(photos) == per_page and page < total_pages),
+            "photos": photos,
+        }
+    except Exception as exc:
+        return {"ok": False, "errors": [f"博客相册暂时不可用: {exc}"], "photos": [], "total": 0}
 
 
 def _fetch_message_gallery_photos(
@@ -745,205 +685,26 @@ def _fetch_blog_gallery_photos(
     month: int | None = None,
     order: str = "desc",
 ) -> list[dict]:
-    """按时间排序从 blog.db 中提取指定数量的博客配图记录。"""
-    blog_db = None
+    """按日期索引顺序从 blog.db 中流式提取指定数量的博客配图记录。"""
     try:
         from src.webui_modules.archive_handlers import get_blog_db
         blog_db = get_blog_db()
     except Exception:
-        pass
+        blog_db = None
     if not blog_db:
         return []
-
-    from src.blog_fetcher import BLOG_IMAGE_DIR
-    from src.webui_modules.archive.common import _blog_table_columns
-
-    cols = _blog_table_columns(blog_db)
-    img_where, json_target = _get_blog_image_expr(cols)
-    body_filter = _get_blog_image_body_filter(cols)
-    where = [img_where, body_filter]
-    params: list[object] = []
-
-    if member:
-        from src.webui_modules.archive.common import _get_matching_blog_authors
-        matched_authors = _get_matching_blog_authors(blog_db, member)
-        if not matched_authors:
-            return []
-        placeholders = ", ".join(["?"] * len(matched_authors))
-        where.append(f"p.author IN ({placeholders})")
-        params.extend(matched_authors)
-    if year:
-        where.append("substr(p.date, 1, 4) = ?")
-        params.append(f"{year:04d}")
-    if month and year:
-        where.append("substr(p.date, 1, 7) = ?")
-        params.append(f"{year:04d}-{month:02d}")
-
-    where_str = " AND ".join(where)
-    order_dir = "ASC" if str(order).lower() == "asc" else "DESC"
-    has_media_udf = ensure_blog_gallery_sql_filter(blog_db)
-    paths_col = "p.image_paths_json" if "image_paths_json" in cols else "NULL"
-    media_filter = _get_blog_gallery_media_filter(has_media_udf, paths_col)
-    photos_sql = f"""
-        SELECT p.id, p.group_key, p.author, p.title, p.date, j.key, j.value, {paths_col}
-        FROM blog_posts p, json_each({json_target}) j
-        WHERE {where_str} AND j.value IS NOT NULL AND j.value != ''
-          AND j.value NOT LIKE '%_pre/blog%' AND j.value NOT LIKE '%img.nogizaka46.com%'
-          AND {media_filter}
-        ORDER BY p.date {order_dir}, p.id {order_dir}, CAST(j.key AS INTEGER) ASC
-        LIMIT ? OFFSET ?;
-    """
-
-    photos = []
-    fetch_limit = max(limit, 20)
-    fetch_offset = 0
-
     try:
-        while len(photos) < limit:
-            batch_rows = blog_db.execute(photos_sql, params + [fetch_limit, fetch_offset]).fetchall()
-            if not batch_rows:
-                break
-            for r in batch_rows:
-                post_id, g_key, author, title, dt, idx, img_val, paths_raw = r
-                if not img_val:
-                    continue
-
-                clean_local = resolve_blog_local_path(img_val, paths_raw, idx)
-                if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
-                    continue
-
-                url = ""
-                if clean_local:
-                    url = _blog_media_url(clean_local)
-
-                if not url:
-                    val_str = str(img_val).strip()
-                    if val_str.startswith("http://") or val_str.startswith("https://"):
-                        url = val_str
-                    elif val_str.startswith("/"):
-                        base = (
-                            "https://www.nogizaka46.com"
-                            if g_key == "nogizaka"
-                            else "https://sakurazaka46.com"
-                            if g_key == "sakurazaka"
-                            else "https://www.hinatazaka46.com"
-                        )
-                        url = base + val_str
-                    elif val_str:
-                        url = _blog_media_url(val_str.replace("\\", "/"))
-
-                if not url:
-                    continue
-
-                photos.append({
-                    "id": f"blog_{post_id}_{idx}",
-                    "blog_id": str(post_id),
-                    "source": "blog",
-                    "group_key": g_key,
-                    "member_name": author,
-                    "member_dir": _archive.member_dir_name(author),
-                    "published_at": dt or "",
-                    "text": title or "",
-                    "url": url,
-                    "local_file": clean_local or (str(img_val) if not str(img_val).startswith("http") else ""),
-                    "year": int(dt[:4]) if dt and len(dt) >= 4 and dt[:4].isdigit() else None,
-                    "month": int(dt[5:7]) if dt and len(dt) >= 7 and dt[5:7].isdigit() else None,
-                })
-                if len(photos) >= limit:
-                    break
-            fetch_offset += len(batch_rows)
-            if len(batch_rows) < fetch_limit:
-                break
+        return _stream_blog_gallery_photos(
+            blog_db,
+            member=member,
+            year=year,
+            month=month,
+            order=order,
+            offset=0,
+            limit=limit,
+        )
     except Exception:
-        # 降级方案：针对不支持 json_each 的旧 SQLite 环境
-        select_cols = ["p.id", "p.group_key", "p.author", "p.title", "p.date"]
-        if "images_json" in cols:
-            select_cols.append("p.images_json")
-        if "image_paths_json" in cols:
-            select_cols.append("p.image_paths_json")
-        if "body_html" in cols:
-            select_cols.append("p.body_html")
-        fallback_where_str = " AND ".join(item for item in where if item != body_filter)
-        posts_sql = f"""
-            SELECT {', '.join(select_cols)}
-            FROM blog_posts p
-            WHERE {fallback_where_str}
-            ORDER BY p.date {order_dir}, p.id {order_dir};
-        """
-        rows = blog_db.execute(posts_sql, params).fetchall()
-        for r in rows:
-            post_id, g_key, author, title, dt = r[:5]
-            dt = dt or ""
-            extra = r[5:]
-            imgs = []
-            paths = []
-            if "images_json" in cols and extra:
-                try:
-                    imgs = json.loads(extra[0]) if extra[0] else []
-                except Exception:
-                    pass
-            if "image_paths_json" in cols and extra:
-                p_idx = 1 if "images_json" in cols else 0
-                if p_idx < len(extra):
-                    try:
-                        paths = json.loads(extra[p_idx]) if extra[p_idx] else []
-                    except Exception:
-                        pass
-            selected_images = isinstance(imgs, list) and bool(imgs)
-            if selected_images and "body_html" in cols:
-                body_idx = (1 if "images_json" in cols else 0) + (1 if "image_paths_json" in cols else 0)
-                imgs = _filter_blog_images_by_body(
-                    imgs, extra[body_idx] if body_idx < len(extra) else "", g_key
-                )
-            source_list = imgs if (isinstance(imgs, list) and imgs) else paths if isinstance(paths, list) else []
-            if selected_images and not imgs:
-                source_list = []
-            for idx, img_val in enumerate(source_list):
-                if not img_val:
-                    continue
-                clean_local = resolve_blog_local_path(img_val, paths, idx)
-                if not is_gallery_blog_image(img_val, local_path=clean_local, blog_image_dir=BLOG_IMAGE_DIR):
-                    continue
-                url = ""
-                if clean_local:
-                    url = _blog_media_url(clean_local)
-                if not url:
-                    val_str = str(img_val).strip()
-                    if val_str.startswith("http://") or val_str.startswith("https://"):
-                        url = val_str
-                    elif val_str.startswith("/"):
-                        base = (
-                            "https://www.nogizaka46.com"
-                            if g_key == "nogizaka"
-                            else "https://sakurazaka46.com"
-                            if g_key == "sakurazaka"
-                            else "https://www.hinatazaka46.com"
-                        )
-                        url = base + val_str
-                    elif val_str:
-                        url = _blog_media_url(val_str.replace("\\", "/"))
-                if not url:
-                    continue
-                photos.append({
-                    "id": f"blog_{post_id}_{idx}",
-                    "blog_id": str(post_id),
-                    "source": "blog",
-                    "group_key": g_key,
-                    "member_name": author,
-                    "member_dir": _archive.member_dir_name(author),
-                    "published_at": dt,
-                    "text": title,
-                    "url": url,
-                    "local_file": clean_local or (str(img_val) if not str(img_val).startswith("http") else ""),
-                    "year": int(dt[:4]) if dt and len(dt) >= 4 and dt[:4].isdigit() else None,
-                    "month": int(dt[5:7]) if dt and len(dt) >= 7 and dt[5:7].isdigit() else None,
-                })
-                if len(photos) >= limit:
-                    break
-            if len(photos) >= limit:
-                break
-
-    return photos
+        return []
 
 
 def _get_combined_gallery(

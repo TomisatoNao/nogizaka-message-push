@@ -1,0 +1,1 @@
+const l="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2028%2016'%3e%3cpolygon%20points='4,15%209,1%2013,1%208,15'%20fill='%237c4da8'/%3e%3cpolygon%20points='11,15%2016,1%2020,1%2015,15'%20fill='%23e27ba6'/%3e%3cpolygon%20points='18,15%2023,1%2027,1%2022,15'%20fill='%235bb4e5'/%3e%3c/svg%3e";export{l as t};

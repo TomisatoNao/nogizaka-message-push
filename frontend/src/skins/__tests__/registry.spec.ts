@@ -14,14 +14,15 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     document.getElementById("sakamichi-custom-theme-css")?.remove();
   });
 
-  it("registers the sole builtin editorial skin and falls back safely", () => {
-    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["A:editorial"]);
-    const skin = SKIN_LIST[0];
-    expect(typeof skin.slots.ArchiveShell).toBe("function");
-    expect(typeof skin.slots.AdminShell).toBe("function");
-    expect(typeof skin.slots.ArchiveBody).toBe("function");
-    expect(typeof skin.slots.AdminBody).toBe("function");
-    expect(getSkinPlugin(skin.id).id).toBe("editorial");
+  it("registers builtin editorial and sakamichi skins and falls back safely", () => {
+    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["A:editorial", "B:sakamichi"]);
+    for (const skin of SKIN_LIST) {
+      expect(typeof skin.slots.ArchiveShell).toBe("function");
+      expect(typeof skin.slots.AdminShell).toBe("function");
+      expect(typeof skin.slots.ArchiveBody).toBe("function");
+      expect(typeof skin.slots.AdminBody).toBe("function");
+      expect(getSkinPlugin(skin.id).id).toBe(skin.id);
+    }
     expect(getSkinPlugin("legacy-removed-skin").id).toBe("editorial");
   });
 

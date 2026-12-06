@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 
-export type SkinId = "editorial";
+export type SkinId = "editorial" | "sakamichi";
 export type SurfaceKind = "archive" | "admin";
 export type SkinSlotName = "ArchiveShell" | "AdminShell" | "ArchiveBody" | "AdminBody";
 
@@ -8,7 +8,7 @@ export type AsyncComponentLoader = () => Promise<{ default: Component }>;
 
 export interface SkinPlugin {
   id: SkinId;
-  code: "A";
+  code: "A" | "B";
   name: string;
   subtitle: string;
   defaultColorScheme: "light" | "dark";
@@ -33,11 +33,27 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
       AdminBody: () => import("./editorial/EditorialAdminView.vue"),
     },
   },
+  sakamichi: {
+    id: "sakamichi",
+    code: "B",
+    name: "坂道时光归档",
+    subtitle: "毛玻璃顶栏 · 柔和圆角 · SPA 1:1 归档体验",
+    defaultColorScheme: "light",
+    supportsLightMode: true,
+    loadTokens: () => import("./sakamichi/tokens.css"),
+    slots: {
+      ArchiveShell: () => import("./sakamichi/SakamichiArchiveShell.vue"),
+      AdminShell: () => import("./editorial/EditorialShell.vue"),
+      ArchiveBody: () => import("./sakamichi/SakamichiArchiveView.vue"),
+      AdminBody: () => import("./editorial/EditorialAdminView.vue"),
+    },
+  },
 };
 
-export const SKIN_LIST: SkinPlugin[] = [REGISTRY.editorial];
+export const SKIN_LIST: SkinPlugin[] = [REGISTRY.editorial, REGISTRY.sakamichi];
 
 export function getSkinPlugin(id?: string): SkinPlugin {
+  if (id === "sakamichi") return REGISTRY.sakamichi;
   if (id === "editorial") return REGISTRY.editorial;
   return REGISTRY.editorial;
 }

@@ -5,6 +5,7 @@ import { getSkinPlugin, SKIN_LIST, type SkinId, type SurfaceKind } from "@/skins
 
 const STORAGE_KEY_THEME = "sakamichi_v2_color_scheme";
 const STORAGE_KEY_PREVIEW = "sakamichi_v2_preview_theme";
+const STORAGE_KEY_SKIN_OVERRIDE = "sakamichi_v2_skin_override";
 
 export interface ThemeSettingOption {
   label: string;
@@ -161,6 +162,21 @@ export const useSkinStore = defineStore("skin", () => {
   );
   const activeThemeId = ref<string>("editorial");
   const previewThemeId = ref<string | null>(safeSessionGet(STORAGE_KEY_PREVIEW));
+  const initialUrlSkin = (() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("skin");
+      if (isBuiltinSkin(q || undefined)) {
+        safeSessionSet(STORAGE_KEY_SKIN_OVERRIDE, q);
+        return q as SkinId;
+      }
+      const saved = safeSessionGet(STORAGE_KEY_SKIN_OVERRIDE);
+      if (isBuiltinSkin(saved || undefined)) return saved as SkinId;
+    } catch {
+      // Ignore SSR/non-browser env
+    }
+    return null;
+  })();
+  const urlSkinOverride = ref<SkinId | null>(initialUrlSkin);
   const defaultFrontend = ref<"legacy" | "v2">("v2");
   const blogCardStyle = ref<BlogCardStyle>("editorial");
   const blogCardFooter = ref<string>("");
@@ -186,6 +202,7 @@ export const useSkinStore = defineStore("skin", () => {
   );
 
   const activeSkinId = computed<SkinId>(() => {
+    if (urlSkinOverride.value) return urlSkinOverride.value;
     const item = activeThemeItem.value;
     if (item && isBuiltinSkin(item.id)) return item.id;
     if (item && isBuiltinSkin(item.base_skin)) return item.base_skin;
@@ -296,6 +313,12 @@ export const useSkinStore = defineStore("skin", () => {
 
   async function setSurface(surface: SurfaceKind): Promise<void> {
     currentSurface.value = surface;
+    await applyDomSkin();
+  }
+
+  async function applySkin(skinId: SkinId | null): Promise<void> {
+    urlSkinOverride.value = skinId;
+    safeSessionSet(STORAGE_KEY_SKIN_OVERRIDE, skinId);
     await applyDomSkin();
   }
 
@@ -482,6 +505,13 @@ export const useSkinStore = defineStore("skin", () => {
     }
   }
 
+  async function setColorScheme(next: "light" | "dark"): Promise<void> {
+    if (!activePlugin.value.supportsLightMode) return;
+    colorScheme.value = next;
+    safeSet(STORAGE_KEY_THEME, next);
+    await applyDomSkin();
+  }
+
   async function toggleColorScheme(): Promise<void> {
     if (!activePlugin.value.supportsLightMode) return;
     colorScheme.value = colorScheme.value === "dark" ? "light" : "dark";
@@ -506,6 +536,7 @@ export const useSkinStore = defineStore("skin", () => {
     busy,
     message,
     applyDomSkin,
+    applySkin,
     loadServerThemes,
     setSurface,
     activateTheme,
@@ -517,6 +548,7 @@ export const useSkinStore = defineStore("skin", () => {
     setBlogCardFooter,
     uploadThemeZip,
     deleteTheme,
+    setColorScheme,
     toggleColorScheme,
   };
 });
