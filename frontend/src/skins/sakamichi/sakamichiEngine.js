@@ -1764,7 +1764,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
       if (state.galleryMember) p.set("member", state.galleryMember);
       if (state.galleryYear) p.set("year", state.galleryYear);
-      const data = await api(`/api/archive/gallery?${p.toString()}`, signal ? { signal } : undefined);
+      const facetsPromise = reset ? fetchGalleryFacets() : null;
+      const [data] = await Promise.all([
+        api(`/api/archive/gallery?${p.toString()}`, signal ? { signal } : undefined),
+        facetsPromise ? facetsPromise.catch(() => null) : Promise.resolve(null),
+      ]);
       if (ver !== state.galleryReqVer) return;
       const rows = (data.photos || data.items || []).map((item) => {
         const fullUrl = item.url || item.thumb_url || item.thumb || "";
@@ -1792,12 +1796,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       } else {
         appendGalleryItems(rows, prevLen);
       }
-
-      // Defer gallery metadata until AFTER first-page photos are fetched so nothing competes for HTTP connections.
-      // Update filter controls IN-PLACE (never re-render the photo grid / destroy loaded <img> nodes!).
-      if (reset) {
-        fetchGalleryFacets();
-      }
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.galleryReqVer) return;
@@ -1813,7 +1811,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const needMembers = !state.galleryMembers.length;
     const src = state.gallerySource;
     const mem = state.galleryMember;
-    Promise.all([
+    return Promise.all([
       needMembers ? api("/api/archive/gallery_members").catch(() => null) : Promise.resolve(null),
       api(`/api/archive/gallery_years?source=${encodeURIComponent(src)}${mem ? `&member=${encodeURIComponent(mem)}` : ""}`).catch(() => null),
     ]).then(([gm, gy]) => {
