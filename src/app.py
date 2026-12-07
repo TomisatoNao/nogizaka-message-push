@@ -809,11 +809,21 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
 # ──────────────────────────────────────────────
 # WebUI 回调处理（线程安全调度至主事件循环）
 # ──────────────────────────────────────────────
-def handle_test_push(channel: str, target: str, text: str, loop: asyncio.AbstractEventLoop | None = None) -> tuple[bool, str]:
-    """网页「测试推送」回调（HTTP 线程调用）：把发送协程调度到主事件循环执行。"""
-    active_loop = loop or _main_loop
-    if active_loop is None or active_loop.is_closed():
-        return False, "主事件循环未就绪"
+def _resolve_test_push_wait_timeout(channel: str) -> float:
+    wait_timeout = 45.0
+    if channel == "napcat":
+        try:
+            wait_timeout = min(
+                305.0,
+                max(1.0, float(getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45))) + 5.0,
+            )
+        except (TypeError, ValueError):
+            wait_timeout = 50.0
+    return wait_timeout
+
+
+async def handle_test_push_async(channel: str, target: str, text: str) -> tuple[bool, str]:
+    """原生异步测试推送（FastAPI 嵌入式主循环直接 await，零跨线程桥接）。"""
     try:
         if channel == "tg":
             if not getattr(cfg, "ENABLE_TG_BOT", False):
@@ -849,22 +859,12 @@ def handle_test_push(channel: str, target: str, text: str, loop: asyncio.Abstrac
                 coro = bot.send_private_text(bot.target_openid, text)
         else:
             return False, f"不支持的通道: {channel}"
-        fut = asyncio.run_coroutine_threadsafe(coro, active_loop)
-        wait_timeout = 45.0
-        if channel == "napcat":
-            try:
-                wait_timeout = min(
-                    305.0,
-                    max(1.0, float(getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45))) + 5.0,
-                )
-            except (TypeError, ValueError):
-                wait_timeout = 50.0
-        ok = fut.result(timeout=wait_timeout)
+
+        wait_timeout = _resolve_test_push_wait_timeout(channel)
+        ok = await asyncio.wait_for(coro, timeout=wait_timeout)
         if ok:
             err = ""
         elif channel == "napcat":
-            # NapCat 的 HTTP 接口可能返回 200，但 QQNT 业务层仍然失败。
-            # 将稳定错误码带回测试推送响应，避免管理员只能再去翻日志。
             snapshot = napcat.get_send_gate_snapshot()
             error_code = (
                 snapshot.get("last_error")
@@ -874,12 +874,8 @@ def handle_test_push(channel: str, target: str, text: str, loop: asyncio.Abstrac
             err = f"{error_code}（NapCat 接口可达，但 QQNT 发送未完成）"
         else:
             err = "发送失败（详见日志）"
-    except FutureTimeoutError:
+    except asyncio.TimeoutError:
         if channel == "napcat":
-            try:
-                fut.cancel()
-            except (UnboundLocalError, AttributeError):
-                pass
             napcat.record_send_timeout(target)
             ok, err = False, "timeout（NapCat 单路发送超时，已记录并进入恢复流程）"
         else:
@@ -890,22 +886,73 @@ def handle_test_push(channel: str, target: str, text: str, loop: asyncio.Abstrac
     return ok, err
 
 
-def handle_openid_action(action: str, app_id: str, secret: str, mode: str = "user", loop: asyncio.AbstractEventLoop | None = None) -> tuple[bool, str]:
-    """网页端的 openid 监听控制（HTTP 线程调用，调度到主事件循环）。"""
-    from src import qq_openid
-
+def handle_test_push(channel: str, target: str, text: str, loop: asyncio.AbstractEventLoop | None = None) -> tuple[bool, str]:
+    """网页「测试推送」同步兼容回调（供 legacy HTTP 线程调度至主事件循环）。"""
     active_loop = loop or _main_loop
     if active_loop is None or active_loop.is_closed():
         return False, "主事件循环未就绪"
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+    if running_loop is active_loop:
+        return False, "检测到同循环同步重入，请使用异步测试推送入口"
+    wait_timeout = _resolve_test_push_wait_timeout(channel) + 2.0
+    try:
+        fut = asyncio.run_coroutine_threadsafe(
+            handle_test_push_async(channel, target, text),
+            active_loop,
+        )
+        return fut.result(timeout=wait_timeout)
+    except FutureTimeoutError:
+        try:
+            fut.cancel()
+        except (UnboundLocalError, AttributeError):
+            pass
+        if channel == "napcat":
+            napcat.record_send_timeout(target)
+            ok, err = False, "timeout（NapCat 单路发送超时，已记录并进入恢复流程）"
+        else:
+            ok, err = False, "timeout（发送超时）"
+        health.get_tracker().record_channel(channel, ok, err)
+        return ok, err
+    except Exception as e:
+        ok, err = False, f"{type(e).__name__}: {e}"
+        health.get_tracker().record_channel(channel, ok, err)
+        return ok, err
 
-    async def _do():
+
+async def handle_openid_action_async(
+    action: str, app_id: str, secret: str, mode: str = "user",
+) -> tuple[bool, str]:
+    """原生异步 openid 监听控制（FastAPI 主循环直接 await，零跨线程桥接）。"""
+    from src import qq_openid
+
+    try:
         if action == "stop":
             qq_openid.stop_session()
             return True, "已停止监听"
         return qq_openid.start_session(app_id, secret, mode)
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
 
+
+def handle_openid_action(action: str, app_id: str, secret: str, mode: str = "user", loop: asyncio.AbstractEventLoop | None = None) -> tuple[bool, str]:
+    """网页端的 openid 监听同步兼容控制（供 legacy HTTP 线程调度到主事件循环）。"""
+    active_loop = loop or _main_loop
+    if active_loop is None or active_loop.is_closed():
+        return False, "主事件循环未就绪"
     try:
-        return asyncio.run_coroutine_threadsafe(_do(), active_loop).result(timeout=20)
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+    if running_loop is active_loop:
+        return False, "检测到同循环同步重入，请使用异步 openid 入口"
+    try:
+        return asyncio.run_coroutine_threadsafe(
+            handle_openid_action_async(action, app_id, secret, mode),
+            active_loop,
+        ).result(timeout=20)
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
@@ -1186,6 +1233,8 @@ async def main() -> None:
                 on_poll=_request_poll,
                 on_test_push=_request_test_push,
                 on_openid=_openid_action,
+                on_test_push_async=handle_test_push_async,
+                on_openid_async=handle_openid_action_async,
                 prewarm_home=True,
             )
             if cfg.WEB_ADMIN_ENABLED else None

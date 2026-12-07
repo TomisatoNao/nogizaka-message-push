@@ -206,6 +206,7 @@ def test_logger_redacts_extra_secrets_and_bridges_stdlib_src_loggers():
 
 def test_fastapi_native_routes_health_diagnostics_logs_and_sse_stream(monkeypatch):
     monkeypatch.setattr(webui, "_enforce_host_check", True)
+    monkeypatch.setattr(webui, "_on_poll_cb", None)
     monkeypatch.setattr(cfg, "AUTH_ENABLED", False)
     monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
 

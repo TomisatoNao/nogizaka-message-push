@@ -452,7 +452,12 @@ class _SecurityAndLimitsMiddleware:
         await self.app(scope, receive, _send_with_server_header)
 
         elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
-        if response_status >= 500 and not state.get("unhandled_logged"):
+        is_expected_health_503 = response_status == 503 and path_part in (
+            "/api/health",
+            "/api/health/status",
+            "/api/health/live",
+        )
+        if response_status >= 500 and not state.get("unhandled_logged") and not is_expected_health_503:
             from src.logger import log_all
             log_all(
                 f"🚨 HTTP {response_status} | {method} {path_part} | elapsed_ms={elapsed_ms} | req={req_id}",
@@ -484,6 +489,9 @@ def create_fastapi_app() -> FastAPI:
 
     from src.webui_modules.asgi_routes_core import router as core_router
     app.include_router(core_router)
+
+    from src.webui_modules.asgi_routes_admin import router as admin_router
+    app.include_router(admin_router)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error_handler(_request: Request, exc: RequestValidationError):
