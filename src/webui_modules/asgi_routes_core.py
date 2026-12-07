@@ -14,7 +14,7 @@ import asyncio
 import json
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from src import webui
 from src.logger import (
@@ -66,13 +66,19 @@ def _guard_or_reject(
 
 
 def _json_response(payload: dict, status_code: int = 200, *, extra_headers: dict[str, str] | None = None) -> Response:
-    headers = {
-        "Cache-Control": "no-store",
-        "Server": _SERVER_HEADER_VALUE,
-    }
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    raw_headers: list[tuple[bytes, bytes]] = [
+        (b"Content-Type", b"application/json; charset=utf-8"),
+        (b"Content-Length", str(len(body)).encode("latin-1")),
+        (b"Cache-Control", b"no-store"),
+        (b"Server", _SERVER_HEADER_VALUE.encode("latin-1")),
+    ]
     if extra_headers:
-        headers.update(extra_headers)
-    return JSONResponse(payload, status_code=status_code, headers=headers)
+        for k, v in extra_headers.items():
+            raw_headers.append((k.encode("latin-1"), str(v).encode("latin-1")))
+    resp = Response(content=body, status_code=status_code)
+    resp.raw_headers = raw_headers
+    return resp
 
 
 # ── 1. 健康与就绪探针（普通 def，自动入线程池不阻塞主循环）──────────────────
