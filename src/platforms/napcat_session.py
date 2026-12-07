@@ -234,6 +234,7 @@ class NapCatSessionMonitor:
             self._emit_log(
                 f"⚠️ NapCat 会话探针异常 | error={_safe_reason(reason)}",
                 is_warning=True,
+                exc=exc,
             )
 
         snapshot = NapCatSessionSnapshot(

@@ -706,7 +706,7 @@ async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
                             result["extracted"].append("session Cookie (由登录响应下发，可长期自动续期)")
         except Exception as e:
             from src.logger import log_all
-            log_all(f"⚠️ smart_parse 模拟登录请求失败: {e}")
+            log_all(f"⚠️ smart_parse 模拟登录请求失败: {type(e).__name__}: {e}", is_warning=True, exc=e)
 
     # 2. 提取所有 Authorization Bearer 或 access_token，并自动优选最新未过期的 Token
     if not result["token"]:

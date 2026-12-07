@@ -1265,13 +1265,25 @@ def reload() -> bool:
 
             return True
         except SystemExit as e:
-            # _load_config 在致命错误时调用 sys.exit(message)，拦截并把原因打出来
-            # （不能 import src.logger —— 会形成循环依赖，用 print）
-            print(f"🚨 配置重载失败（保留旧配置）: {e.code}")
+            # _load_config 在致命错误时调用 sys.exit(message)，拦截并把原因写入日志系统（避免循环 import）
+            _logger_mod = _sys.modules.get("src.logger")
+            if _logger_mod is not None and hasattr(_logger_mod, "log_all"):
+                _logger_mod.log_all(f"🚨 配置重载失败（保留旧配置）: {e.code}", is_error=True, module="config")
+            else:
+                print(f"🚨 配置重载失败（保留旧配置）: {e.code}")
             return False
-        except Exception:
-            import traceback as _tb
-            print(f"🚨 配置重载失败（保留旧配置）:\n{_tb.format_exc()}")
+        except Exception as exc:
+            _logger_mod = _sys.modules.get("src.logger")
+            if _logger_mod is not None and hasattr(_logger_mod, "log_all"):
+                _logger_mod.log_all(
+                    f"🚨 配置重载失败（保留旧配置）: {type(exc).__name__}: {exc}",
+                    is_error=True,
+                    exc=exc,
+                    module="config",
+                )
+            else:
+                import traceback as _tb
+                print(f"🚨 配置重载失败（保留旧配置）:\n{_tb.format_exc()}")
             return False
 
 

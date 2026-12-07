@@ -183,8 +183,9 @@ async def _send_napcat_session_alert(event: str, reason: str = "") -> bool:
     except Exception as exc:  # 告警不能反向打断会话巡检
         log_all(
             f"⚠️ NapCat 会话告警发送异常 | event={normalized} | "
-            f"error={type(exc).__name__}",
+            f"error={type(exc).__name__}: {exc}",
             is_warning=True,
+            exc=exc,
         )
         return False
 
@@ -500,7 +501,7 @@ def _apply_reload_component(reload_id: str | None, component_id: str, action) ->
         result = action()
     except Exception as exc:
         _record_reload_component(reload_id, component_id, "failed", reason_code="component_exception")
-        log_all(f"⚠️ 配置重载组件失败: {component_id} ({type(exc).__name__})", is_error=True)
+        log_all(f"⚠️ 配置重载组件失败: {component_id} ({type(exc).__name__}: {exc})", is_error=True, exc=exc)
         return False
     if result is False:
         _record_reload_component(reload_id, component_id, "failed", reason_code="component_reported_failure")
@@ -560,7 +561,14 @@ def _command_listener_task_done(app_id: str, task: asyncio.Task) -> None:
         _drop_command_reload_tracking(reload_id)
     if not task.cancelled():
         try:
-            task.exception()
+            task_exc = task.exception()
+            if task_exc is not None:
+                log_all(
+                    f"⚠️ 官方 Bot 指令监听任务异常退出 ({app_id[:6]}...): {type(task_exc).__name__}: {task_exc}",
+                    is_error=True,
+                    exc=task_exc,
+                    module="qq_commands",
+                )
         except (asyncio.CancelledError, Exception):
             pass
 
@@ -571,7 +579,7 @@ def _sync_command_listeners(reload_id: str | None = None) -> None:
         _sync_command_listeners_impl(reload_id)
     except Exception as exc:
         _record_reload_component(reload_id, "qq_command_listener", "failed", reason_code="component_exception")
-        log_all(f"⚠️ 官方 Bot 指令监听同步失败 ({type(exc).__name__})", is_error=True)
+        log_all(f"⚠️ 官方 Bot 指令监听同步失败 ({type(exc).__name__}: {exc})", is_error=True, exc=exc)
         if reload_id is None:
             raise
 
@@ -706,7 +714,7 @@ async def _sync_napcat_inbound_listener(reload_id: str | None = None) -> bool:
         return applied
     except Exception as exc:
         _record_reload_component(reload_id, "napcat_inbound_listener", "failed", reason_code="component_exception")
-        log_all(f"⚠️ NapCat 入站监听同步失败: {type(exc).__name__}", is_error=True)
+        log_all(f"⚠️ NapCat 入站监听同步失败: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
         return False
 
 
@@ -759,7 +767,7 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
             _apply_reload_component(reload_id, "social_config", reload_social_service)
     except Exception as exc:
         _record_reload_component(reload_id, "social_config", "failed", reason_code="component_exception")
-        log_all(f"⚠️ 热重载社媒监控配置失败 ({type(exc).__name__})", is_error=True)
+        log_all(f"⚠️ 热重载社媒监控配置失败 ({type(exc).__name__}: {exc})", is_error=True, exc=exc)
 
     loop = _main_loop
     command_enabled = bool(getattr(cfg, "QQ_COMMANDS_ENABLED", False))
@@ -994,7 +1002,7 @@ async def main() -> None:
             log_all("⚠️ 无法读取中断投递状态，请检查归档数据库；发送前仍会执行状态保护检查", is_error=True)
         else:
             if recovered:
-                log_all(f"⚠️ 已将 {recovered} 条中断投递转为待核实，禁止自动重发")
+                log_all(f"⚠️ 已将 {recovered} 条中断投递转为待核实，禁止自动重发", is_warning=True)
         # 自动检查并纠正历史归档中因旧版 UTC 导致的跨月错位数据（全自动无损自愈）
         try:
             archive.realign_archive_timezones()
@@ -1116,7 +1124,7 @@ async def main() -> None:
                 raw_cfg = json5.load(f)
             start_social_service(raw_cfg)
         except Exception as e:
-            log_all(f"⚠️ 启动社交媒体监控失败: {e}", is_error=True)
+            log_all(f"⚠️ 启动社交媒体监控失败: {type(e).__name__}: {e}", is_error=True, exc=e)
 
         # NapCat 入站监听使用独立端口，仅在显式开启、NapCat 通道开启且
         # NAPCAT_EVENT_TOKEN 已配置时启动；事件接收本身只做校验和排队。
