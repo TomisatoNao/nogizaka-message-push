@@ -156,3 +156,84 @@ async function scenario(year, stale = false) {
 '''
     result = subprocess.run([node, '-e', script, json.dumps(fn)], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+def test_unified_blog_gallery_stats_index_persists_and_updates_incrementally(tmp_path, monkeypatch):
+    from src import blog_fetcher
+    from src.webui_modules import archive_handlers
+    from src.webui_modules.archive import media_filters as mf
+
+    db_path = tmp_path / "blogs.db"
+    img_dir = tmp_path / "blog_images"
+    img_dir.mkdir()
+
+    db = sqlite3.connect(str(db_path))
+    db.execute(
+        "CREATE TABLE blog_posts("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT, author TEXT, date TEXT, "
+        "images_json TEXT, image_paths_json TEXT, body_html TEXT)"
+    )
+    rows = []
+    for i in range(205):
+        if i % 3 == 0:
+            rows.append((
+                "hinatazaka", "小坂 菜緒", "2024-05-01",
+                json.dumps(["https://cdn/ok.jpg", "https://cdn/wrong.jpg", "https://cdn/e.gif"]),
+                "[]",
+                '<img src="https://cdn/ok.jpg">',
+            ))
+        else:
+            rows.append((
+                "nogizaka", "冨里 奈央", "2025-06-01",
+                json.dumps(["https://cdn/p1.jpg", "https://cdn/p2.jpg"]),
+                "[]",
+                "",
+            ))
+    db.executemany(
+        "INSERT INTO blog_posts(group_key,author,date,images_json,image_paths_json,body_html) VALUES(?,?,?,?,?,?)",
+        rows,
+    )
+    db.commit()
+
+    monkeypatch.setattr(blog_fetcher, "BLOG_IMAGE_DIR", img_dir)
+    monkeypatch.setattr(blog_fetcher, "BLOG_DB_PATH", db_path)
+    monkeypatch.setattr(archive_handlers, "get_blog_db", lambda: db)
+    monkeypatch.setattr(gm, "_blog_stats_index", None)
+    monkeypatch.setattr(gm, "_gallery_years_cache", {})
+    monkeypatch.setattr(gm, "_gallery_total_cache", {})
+    monkeypatch.setattr(gm, "_gallery_members_cache", None)
+    monkeypatch.setattr(mf, "_cached_root", "")
+    monkeypatch.setattr(mf, "_cached_post_count", None)
+    monkeypatch.setattr(mf, "_excluded_paths", frozenset())
+
+    # 1. Initial full single-pass build + disk cache write
+    y1 = gm.get_gallery_years(source="blog")
+    expected_2024 = sum(1 for i in range(205) if i % 3 == 0)
+    expected_2025 = sum(2 for i in range(205) if i % 3 != 0)
+    assert y1["years"] == [
+        {"year": 2025, "count": expected_2025},
+        {"year": 2024, "count": expected_2024},
+    ]
+    assert (img_dir / gm._BLOG_STATS_CACHE_FILENAME).is_file()
+
+    # 2. Simulate container restart: clear RAM index and verify disk cache reload
+    monkeypatch.setattr(gm, "_blog_stats_index", None)
+    monkeypatch.setattr(gm, "_gallery_years_cache", {})
+    y2 = gm.get_gallery_years(source="blog")
+    assert y2["years"] == y1["years"]
+
+    # 3. Append 1 new post and verify incremental delta updates counts accurately
+    db.execute(
+        "INSERT INTO blog_posts(group_key,author,date,images_json,image_paths_json,body_html) VALUES(?,?,?,?,?,?)",
+        ("nogizaka", "冨里 奈央", "2026-01-02", json.dumps(["https://cdn/new1.jpg", "https://cdn/new2.jpg"]), "[]", ""),
+    )
+    db.commit()
+    monkeypatch.setattr(gm, "_gallery_years_cache", {})
+    monkeypatch.setattr(gm, "_gallery_total_cache", {})
+    y3 = gm.get_gallery_years(source="blog")
+    assert y3["years"] == [
+        {"year": 2026, "count": 2},
+        {"year": 2025, "count": expected_2025},
+        {"year": 2024, "count": expected_2024},
+    ]
+    db.close()

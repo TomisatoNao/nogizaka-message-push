@@ -1835,11 +1835,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function buildGalleryCardHtml(p, idx, isMasonry) {
     const isBlog = p.source === "blog" || Boolean(p.blog_id);
     const srcTagHtml = `<span class="photo-src-tag ${isBlog ? "blog" : "msg"}">${isBlog ? "博客" : "Message"}</span>`;
+    const loadAttr = idx < 8 ? 'loading="eager"' : 'loading="lazy"';
+    const prioAttr = idx < 4 ? ' fetchpriority="high"' : "";
     if (isMasonry) {
       const arStyle = (p.w && p.h) ? ` style="aspect-ratio:${p.w}/${p.h};"` : "";
       return `
         <article class="masonry-card" data-gidx="${idx}">
-          <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" decoding="async"${arStyle} />
+          <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async"${arStyle} />
           <div class="photo-meta">
             <div class="photo-meta-top">
               <span class="photo-author-wrap">
@@ -1855,7 +1857,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return `
       <article class="photo-card" data-gidx="${idx}">
         <div class="photo-thumb-wrap">
-          <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" decoding="async" />
+          <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
           <span class="photo-zoom">⤢</span>
         </div>
         <div class="photo-meta">
@@ -1877,7 +1879,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         value: m.name,
         label: cleanMemberLabel(m.display || m.name),
         group: m.group || "",
-        count: m.count || 0,
+        count: m.total_photos || m.count || 0,
       })),
       value: state.galleryMember,
       allowAll: true,

@@ -309,6 +309,7 @@ def _invalidate_gallery_caches() -> None:
         _gm._gallery_members_cache = None
         _gm._gallery_years_cache.clear()
         _gm._gallery_total_cache.clear()
+        _gm._blog_stats_index = None
     except Exception:
         pass
     try:

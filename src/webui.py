@@ -1391,8 +1391,16 @@ def start_webui(
     thread.start()
 
     if prewarm_home:
+        def _prewarm_archive_caches() -> None:
+            _warm_archive_home_cache()
+            try:
+                from src.webui_modules.archive.gallery import warm_gallery_stats_cache
+                warm_gallery_stats_cache()
+            except Exception:
+                pass
+
         threading.Thread(
-            target=_warm_archive_home_cache,
+            target=_prewarm_archive_caches,
             name="archive-home-warmup",
             daemon=True,
         ).start()
