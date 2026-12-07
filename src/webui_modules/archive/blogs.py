@@ -286,13 +286,23 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         if path is None:
             _send_json_resp(handler, {"ok": False, "errors": ["卡片尚未生成或已过期"]}, 404)
             return True
+        size = path.stat().st_size
+        resp_headers = [
+            ("Content-Type", "image/jpeg"),
+            ("Content-Disposition", 'attachment; filename="blog-card.jpg"'),
+            ("Content-Length", str(size)),
+            ("Cache-Control", "private, no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+        ]
+        if getattr(handler, "command", "").upper() != "HEAD" and getattr(handler, "_supports_file_stream", False) is True:
+            handler._send_file_stream(path, status=200, headers=resp_headers, start=0, length=size)
+            return True
         handler.send_response(200)
-        handler.send_header("Content-Type", "image/jpeg")
-        handler.send_header("Content-Disposition", 'attachment; filename="blog-card.jpg"')
-        handler.send_header("Content-Length", str(path.stat().st_size))
-        handler.send_header("Cache-Control", "private, no-store")
-        handler.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in resp_headers:
+            handler.send_header(k, v)
         handler.end_headers()
+        if getattr(handler, "command", "").upper() == "HEAD":
+            return True
         try:
             with path.open("rb") as source:
                 while chunk := source.read(65536):

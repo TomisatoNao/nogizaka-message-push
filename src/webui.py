@@ -170,6 +170,7 @@ __all__ = [
     "serialize_config",
     "set_on_reload_callback",
     "start_webui",
+    "start_webui_async",
     "update_env_file",
     "validate_config",
     "validate_secret_values",
@@ -494,9 +495,13 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         except (ConnectionResetError, BrokenPipeError):
             return None
-        import json5
         try:
-            return json5.loads(body.decode("utf-8"))
+            text = body.decode("utf-8")
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                import json5
+                return json5.loads(text)
         except Exception as e:
             self._send_json({"ok": False, "errors": [f"JSON 解析失败: {e}"]}, 400)
             return None
@@ -1352,17 +1357,17 @@ class _ThreadingHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def start_webui(
-    host: str | None = None,
-    port: int | None = None,
+def _prepare_webui_runtime(
+    host: str | None,
+    port: int | None,
+    *,
     on_reload=None,
     on_restart=None,
     on_poll=None,
     on_test_push=None,
     on_openid=None,
-    prewarm_home: bool = False,
-):
-    """启动网页管理端（后台守护线程）。"""
+) -> tuple[str, int]:
+    """初始化回调与监听地址，供 legacy 与 fastapi 两种启动路径共用。"""
     global _on_reload_cb, _on_restart_cb, _on_poll_cb, _on_test_push_cb, _on_openid_cb, _enforce_host_check
     _on_reload_cb = on_reload
     set_on_reload_callback(on_reload)
@@ -1377,19 +1382,11 @@ def start_webui(
         port = port if port is not None else getattr(cfg, "WEB_ADMIN_PORT", 46046)
 
     _enforce_host_check = host in _LOOPBACK_HOSTS
+    return host, int(port)
 
-    try:
-        _ThreadingHTTPServer.request_queue_size = 128
-        server = _ThreadingHTTPServer((host, port), _Handler)
-        server.daemon_threads = True
-    except OSError as e:
-        from src.logger import log_all
-        log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
-        return None
 
-    thread = threading.Thread(target=server.serve_forever, name="webui", daemon=True)
-    thread.start()
-
+def _finalize_webui_startup(server: Any, host: str, *, prewarm_home: bool, engine_label: str) -> None:
+    """触发可选缓存预热并打印统一的安全与监听启动日志。"""
     if prewarm_home:
         def _prewarm_archive_caches() -> None:
             _warm_archive_home_cache()
@@ -1426,16 +1423,145 @@ def start_webui(
     if host not in _LOOPBACK_HOSTS and not has_auth:
         log_all(f"⚠️ [安全警告] 网页管理端监听非回环地址 ({host}) 且未启用密码或 Token 鉴权！", is_error=True)
 
+    bound_port = server.server_address[1]
+    engine_suffix = f" | 引擎: {engine_label}" if engine_label else ""
     try:
         if host in ("0.0.0.0", "::"):
             log_all(
-                f"🌐 网页管理端已启动: 绑定 {host}:{server.server_address[1]} "
-                f"（本地访问可用 http://127.0.0.1:{server.server_address[1]}/，远端按部署主机 IP 访问 | {hint}）"
+                f"🌐 网页管理端已启动: 绑定 {host}:{bound_port} "
+                f"（本地访问可用 http://127.0.0.1:{bound_port}/，远端按部署主机 IP 访问 | {hint}{engine_suffix}）"
             )
         else:
-            log_all(f"🌐 网页管理端已启动: http://{host}:{server.server_address[1]}/ （{hint}）")
+            log_all(f"🌐 网页管理端已启动: http://{host}:{bound_port}/ （{hint}{engine_suffix}）")
     except Exception:
-        log_all(f"WebUI started: http://{host}:{server.server_address[1]}/")
+        log_all(f"WebUI started: http://{host}:{bound_port}/ ({engine_label})")
+
+
+def _resolve_server_mode() -> str:
+    raw = os.getenv("WEBUI_SERVER", "legacy").strip().lower()
+    if raw in ("legacy", "fastapi"):
+        return raw
+    if raw:
+        from src.logger import log_all
+        log_all(f"⚠️ 无效的 WEBUI_SERVER={raw!r}，已安全回退为 legacy", is_warning=True)
+    return "legacy"
+
+
+def start_webui(
+    host: str | None = None,
+    port: int | None = None,
+    on_reload=None,
+    on_restart=None,
+    on_poll=None,
+    on_test_push=None,
+    on_openid=None,
+    prewarm_home: bool = False,
+):
+    """启动网页管理端（默认 legacy 后台守护线程；``WEBUI_SERVER=fastapi`` 时启动同步兼容 Uvicorn 句柄）。"""
+    host, port = _prepare_webui_runtime(
+        host,
+        port,
+        on_reload=on_reload,
+        on_restart=on_restart,
+        on_poll=on_poll,
+        on_test_push=on_test_push,
+        on_openid=on_openid,
+    )
+
+    if _resolve_server_mode() == "fastapi":
+        try:
+            from src.webui_modules.asgi_app import start_fastapi_server_sync
+        except ImportError as e:
+            from src.logger import log_all
+            log_all(
+                f"⚠️ 未安装 FastAPI/Uvicorn 依赖（{e}），已自动回退 legacy 引擎；"
+                "如需启用 FastAPI 请执行 pip install -r requirements.txt",
+                is_warning=True,
+            )
+        else:
+            try:
+                server = start_fastapi_server_sync(host, port)
+            except OSError as e:
+                from src.logger import log_all
+                log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
+                return None
+            _finalize_webui_startup(server, host, prewarm_home=prewarm_home, engine_label="fastapi")
+            return server
+
+    try:
+        _ThreadingHTTPServer.request_queue_size = 128
+        server = _ThreadingHTTPServer((host, port), _Handler)
+        server.daemon_threads = True
+    except OSError as e:
+        from src.logger import log_all
+        log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
+        return None
+
+    thread = threading.Thread(target=server.serve_forever, name="webui", daemon=True)
+    thread.start()
+    _finalize_webui_startup(server, host, prewarm_home=prewarm_home, engine_label="legacy")
+    return server
+
+
+async def start_webui_async(
+    host: str | None = None,
+    port: int | None = None,
+    on_reload=None,
+    on_restart=None,
+    on_poll=None,
+    on_test_push=None,
+    on_openid=None,
+    prewarm_home: bool = False,
+):
+    """在运行中的 asyncio 主循环内启动网页管理端（``WEBUI_SERVER=fastapi`` 嵌入式运行，否则回退 legacy）。"""
+    if _resolve_server_mode() != "fastapi":
+        return start_webui(
+            host=host,
+            port=port,
+            on_reload=on_reload,
+            on_restart=on_restart,
+            on_poll=on_poll,
+            on_test_push=on_test_push,
+            on_openid=on_openid,
+            prewarm_home=prewarm_home,
+        )
+
+    try:
+        from src.webui_modules.asgi_app import start_fastapi_server_async
+    except ImportError as e:
+        from src.logger import log_all
+        log_all(
+            f"⚠️ 未安装 FastAPI/Uvicorn 依赖（{e}），已自动回退 legacy 引擎；"
+            "如需启用 FastAPI 请执行 pip install -r requirements.txt",
+            is_warning=True,
+        )
+        return start_webui(
+            host=host,
+            port=port,
+            on_reload=on_reload,
+            on_restart=on_restart,
+            on_poll=on_poll,
+            on_test_push=on_test_push,
+            on_openid=on_openid,
+            prewarm_home=prewarm_home,
+        )
+
+    host, port = _prepare_webui_runtime(
+        host,
+        port,
+        on_reload=on_reload,
+        on_restart=on_restart,
+        on_poll=on_poll,
+        on_test_push=on_test_push,
+        on_openid=on_openid,
+    )
+    try:
+        server = await start_fastapi_server_async(host, port)
+    except OSError as e:
+        from src.logger import log_all
+        log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
+        return None
+    _finalize_webui_startup(server, host, prewarm_home=prewarm_home, engine_label="fastapi-embedded")
     return server
 
 
