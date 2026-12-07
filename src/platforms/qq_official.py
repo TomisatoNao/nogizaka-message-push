@@ -300,13 +300,18 @@ class QQOfficialBot(QQOfficialClient):
 # ──────────────────────────────────────────────
 _bots: list[QQOfficialBot] = []
 _client: httpx.AsyncClient | None = None   # 媒体下载用（与各 Bot 共享同一实例）
+_client_loop: asyncio.AbstractEventLoop | None = None
 
 
 def initialize(client: httpx.AsyncClient) -> None:
     """初始化所有配置的官方 Bot 实例。"""
-    global _bots, _client
+    global _bots, _client, _client_loop
     _client = client
-    qq_official_media.initialize(client)
+    try:
+        _client_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _client_loop = None
+    qq_official_media.initialize(client, loop=_client_loop)
     _bots = []
     for i, bot_cfg in enumerate(cfg.QQ_OFFICIAL_BOTS):
         if not bot_cfg.get("app_id"):
@@ -330,7 +335,7 @@ def initialize(client: httpx.AsyncClient) -> None:
             push_alert=bool(bot_cfg.get("push_alert", False)),
             blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
         )
-        bot.initialize(client)
+        bot.initialize(client, loop=_client_loop)
         _bots.append(bot)
         display_name = f"{bot.name} ({bot.remark})" if bot.remark else bot.name
         log_all(f"📝 注册官方 QQ Bot: {display_name}")
@@ -363,7 +368,7 @@ def reload() -> None:
             push_alert=bool(bot_cfg.get("push_alert", False)),
             blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
         )
-        bot.initialize(_client)
+        bot.initialize(_client, loop=_client_loop)
         if bot.app_id in old_bots:
             old = old_bots[bot.app_id]
             bot._access_token = old._access_token
