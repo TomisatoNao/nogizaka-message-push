@@ -12,6 +12,8 @@ import os
 import re
 import sys
 import threading
+import time
+import traceback
 
 import src.config.config as cfg
 from src.http_diagnostics import classify_http_error
@@ -44,6 +46,8 @@ _recent_issues: deque[dict] = deque(maxlen=_RECENT_ISSUES_MAX)
 _recent_lock = threading.Lock()
 _recent_seq = 0
 _level_counts: dict[str, int] = {"DEBUG": 0, "INFO": 0, "WARN": 0, "ERROR": 0}
+_ISSUE_DEDUP_WINDOW_SECONDS = 60.0
+_last_issue_mono: float = 0.0
 
 # ---- 实时日志订阅器（供 FastAPI SSE 推流使用，线程安全、背压有界）----
 _subscribers_lock = threading.Lock()
@@ -112,22 +116,36 @@ def _broadcast_entry(entry: dict) -> None:
 
 
 def _push_recent(level: str, ts: str, ts_iso: str, text: str) -> dict:
-    global _recent_seq
+    global _recent_seq, _last_issue_mono
     norm_level = level.strip().upper()
+    clipped = text[:4000]
+    now_mono = time.monotonic()
     with _recent_lock:
         _recent_seq += 1
-        entry = {
+        entry: dict = {
             "seq": _recent_seq,
             "ts": ts,
             "ts_iso": ts_iso,
             "level": norm_level,
-            "text": text[:4000],
+            "text": clipped,
         }
         _recent.append(entry)
         if norm_level in _level_counts:
             _level_counts[norm_level] += 1
         if norm_level in ("WARN", "ERROR"):
-            _recent_issues.append(entry)
+            if (
+                _recent_issues
+                and _recent_issues[-1]["level"] == norm_level
+                and _recent_issues[-1]["text"] == clipped
+                and (now_mono - _last_issue_mono) <= _ISSUE_DEDUP_WINDOW_SECONDS
+            ):
+                prev_count = int(_recent_issues[-1].get("count", 1))
+                folded = {**entry, "count": prev_count + 1}
+                _recent_issues[-1] = folded
+                entry = folded
+            else:
+                _recent_issues.append(entry)
+            _last_issue_mono = now_mono
     _broadcast_entry(entry)
     return entry
 
@@ -150,6 +168,7 @@ def get_log_stats() -> dict[str, int]:
     """返回运行期间各级别日志累计计数与缓冲深度。"""
     with _recent_lock:
         return {
+            "total": _recent_seq,
             "debug": _level_counts["DEBUG"],
             "info": _level_counts["INFO"],
             "warn": _level_counts["WARN"],
@@ -160,21 +179,72 @@ def get_log_stats() -> dict[str, int]:
         }
 
 
+def _short_logger_name(name: str) -> str:
+    cleaned = str(name or "").strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("src.webui_modules."):
+        return cleaned[len("src.webui_modules."):]
+    if cleaned.startswith("src.social.fetchers."):
+        return "social." + cleaned[len("src.social.fetchers."):]
+    if cleaned.startswith("src."):
+        return cleaned[len("src."):]
+    return cleaned
+
+
+def _extract_exc_details(exc: BaseException | bool | None) -> tuple[str, str]:
+    """从异常中提取精简源码定位（``at file.py:line in func``）与脱敏完整堆栈。"""
+    if not exc:
+        return "", ""
+    if exc is True:
+        exc_type, exc_val, exc_tb = sys.exc_info()
+        if exc_val is None:
+            return "", ""
+    elif isinstance(exc, BaseException):
+        exc_type, exc_val, exc_tb = type(exc), exc, exc.__traceback__
+    else:
+        return "", ""
+
+    origin = ""
+    if exc_tb is not None:
+        frames = traceback.extract_tb(exc_tb)
+        if frames:
+            chosen = frames[-1]
+            for frame in reversed(frames):
+                norm_fn = frame.filename.replace("\\", "/")
+                if "/src/" in norm_fn or norm_fn.startswith("src/"):
+                    chosen = frame
+                    break
+            norm_path = chosen.filename.replace("\\", "/")
+            idx = norm_path.rfind("/src/")
+            short_path = norm_path[idx + 5:] if idx != -1 else os.path.basename(norm_path)
+            origin = f"at {short_path}:{chosen.lineno} in {chosen.name}"
+
+    tb_text = "".join(traceback.format_exception(exc_type, exc_val, exc_tb)).rstrip()
+    if len(tb_text) > 6000:
+        tb_text = tb_text[:6000] + "\n...[TRACEBACK TRUNCATED]"
+    return origin, redact_sensitive(tb_text) if tb_text else ""
+
+
 class _StdlibLogBridge(logging.Handler):
     """将项目内标准 logging 模块（src.* / collink / social.*）统一桥接至 log_all。"""
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            msg = self.format(record)
+            msg = record.getMessage()
+            mod = _short_logger_name(record.name)
+            exc_obj: BaseException | bool = False
+            if record.exc_info and record.exc_info[1] is not None:
+                exc_obj = record.exc_info[1]
             if record.levelno >= logging.ERROR:
-                log_all(msg, is_error=True)
+                log_all(msg, is_error=True, exc=exc_obj, module=mod)
             elif record.levelno >= logging.WARNING:
                 prefix = "" if msg.startswith("⚠️") else "⚠️ "
-                log_all(f"{prefix}{msg}", is_warning=True)
+                log_all(f"{prefix}{msg}", is_warning=True, exc=exc_obj, module=mod)
             elif record.levelno >= logging.INFO:
-                log_all(msg)
+                log_all(msg, module=mod)
             else:
-                log_all(msg, is_debug=True)
+                log_all(msg, is_debug=True, module=mod)
         except Exception:  # nosec B110
             pass
 
@@ -255,12 +325,16 @@ def log_all(
     is_error: bool = False,
     is_debug: bool = False,
     is_warning: bool = False,
+    exc: BaseException | bool = False,
+    module: str = "",
 ) -> None:
     """统一输出一条日志。
 
     ``is_warning`` 用于“配置尚未完成/可稍后重试”的可恢复状态；这类状态
-    不应污染错误日志或触发故障告警。为兼容历史调用，仍保留两个布尔参数，
-    并按 ``ERROR > WARNING > DEBUG > INFO`` 的顺序处理同时传入的标记。
+    不应污染错误日志或触发故障告警。
+    ``exc`` 传入异常实例或 ``True`` 时，会在单行摘要追加 ``at file.py:line in func``
+    定位信息，并将完整脱敏堆栈写入滚动日志文件（控制台与实时环保持简洁单行）。
+    ``module`` 可选提供子系统标签（如 ``webui`` / ``napcat``），若内容未带方括号前缀则自动补齐。
     """
     now = datetime.now()
     ts = now.strftime("%H:%M:%S")
@@ -274,7 +348,16 @@ def log_all(
     else:
         tag, color = "INFO ", "\033[32m"
 
-    safe_content = redact_sensitive(content)
+    text_body = str(content)
+    mod_tag = str(module or "").strip()
+    if mod_tag and not text_body.lstrip().startswith(f"[{mod_tag}]"):
+        text_body = f"[{mod_tag}] {text_body}"
+
+    exc_origin, exc_tb_text = _extract_exc_details(exc)
+    if exc_origin and exc_origin not in text_body:
+        text_body = f"{text_body} | {exc_origin}"
+
+    safe_content = redact_sensitive(text_body)
     # 逐行处理与格式化，确保控制台输出每一行都具备规范统一的 [时间戳 级别] 前缀
     lines = [
         line if len(line) <= _MAX_LINE_LENGTH else line[:_MAX_LINE_LENGTH] + "...[TRUNCATED]"
@@ -299,19 +382,38 @@ def log_all(
 
     _push_recent(tag.strip(), ts, ts_iso, safe_content)
 
+    file_content = f"{safe_content}\n{exc_tb_text}" if exc_tb_text else safe_content
+
     # ERROR 同时写入 error.log 与 system_info.log，保证系统日志拥有完整连续时间线
     if is_error:
         if error_logger:
-            error_logger.error(safe_content)
+            error_logger.error(file_content)
         if system_logger:
-            system_logger.error(safe_content)
+            system_logger.error(file_content)
     elif system_logger:
         if is_debug:
             system_logger.debug(safe_content)
         elif is_warning:
-            system_logger.warning(safe_content)
+            system_logger.warning(file_content)
         else:
             system_logger.info(safe_content)
+
+
+def log_exception(
+    content: str,
+    exc: BaseException | None = None,
+    *,
+    is_warning: bool = False,
+    module: str = "",
+) -> None:
+    """记录带源码定位与完整脱敏堆栈的异常日志（``log_all`` 便捷封装）。"""
+    log_all(
+        content,
+        is_error=not is_warning,
+        is_warning=is_warning,
+        exc=exc if exc is not None else True,
+        module=module,
+    )
 
 
 def log_response(content: str) -> None:

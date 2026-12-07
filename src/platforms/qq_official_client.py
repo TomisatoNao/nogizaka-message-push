@@ -514,8 +514,8 @@ class QQOfficialClient:
             f"⚠️ 官方 QQ Bot [{self.name}] URL 媒体上传未返回 file_info "
             f"(HTTP {resp.status_code}, code={data.get('code')})"
             + ("，改用本地上传" if safe_to_fallback else "，结果未知，不重复提交"),
-            is_debug=not safe_to_fallback,
-            is_error=safe_to_fallback,
+            is_debug=safe_to_fallback,
+            is_error=not safe_to_fallback,
         )
         return None, safe_to_fallback
 

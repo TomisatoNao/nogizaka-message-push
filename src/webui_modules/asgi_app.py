@@ -19,6 +19,8 @@ import os
 from pathlib import Path
 import socket
 import threading
+import time
+import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -37,6 +39,23 @@ _STREAM_CHUNK_BYTES = 65536
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _FALLBACK_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 _SERVER_HEADER_VALUE = "SakamichiWebUI/1.0"
+_SLOW_REQUEST_THRESHOLD_MS = 3000.0
+_SLOW_REQUEST_SKIP_PREFIXES = (
+    "/api/logs/stream",
+    "/api/archive/media/",
+    "/api/archive/blogs/card_file",
+    "/api/system/storage",
+    "/api/storage",
+    "/api/poll",
+    "/api/test_push",
+    "/api/members",
+    "/api/archive/backfill",
+    "/api/archive/letters_sync",
+    "/api/archive/blogs/sync",
+    "/api/credentials/smart_parse",
+    "/api/accounts/smart_parse",
+    "/api/proxy/test",
+)
 
 
 def resolve_webui_server_mode() -> str:
@@ -413,8 +432,17 @@ class _SecurityAndLimitsMiddleware:
                     await resp(scope, receive, send)
                     return
 
+        started_at = time.monotonic()
+        req_id = uuid.uuid4().hex[:12]
+        state = scope.setdefault("state", {})
+        state["request_id"] = req_id
+        state["unhandled_logged"] = False
+        response_status = 0
+
         async def _send_with_server_header(message) -> None:
+            nonlocal response_status
             if message.get("type") == "http.response.start":
+                response_status = int(message.get("status", 0) or 0)
                 headers = list(message.get("headers") or ())
                 if not any(k.lower() == b"server" for k, _ in headers):
                     headers.append((b"Server", _SERVER_HEADER_VALUE.encode("latin-1")))
@@ -422,6 +450,26 @@ class _SecurityAndLimitsMiddleware:
             await send(message)
 
         await self.app(scope, receive, _send_with_server_header)
+
+        elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
+        if response_status >= 500 and not state.get("unhandled_logged"):
+            from src.logger import log_all
+            log_all(
+                f"🚨 HTTP {response_status} | {method} {path_part} | elapsed_ms={elapsed_ms} | req={req_id}",
+                is_error=True,
+                module="webui",
+            )
+        elif (
+            path_part.startswith("/api/")
+            and elapsed_ms >= _SLOW_REQUEST_THRESHOLD_MS
+            and not path_part.startswith(_SLOW_REQUEST_SKIP_PREFIXES)
+        ):
+            from src.logger import log_all
+            log_all(
+                f"⚠️ 慢请求 | {method} {path_part} | status={response_status} | elapsed_ms={elapsed_ms} | req={req_id}",
+                is_warning=True,
+                module="webui",
+            )
 
 
 def create_fastapi_app() -> FastAPI:
@@ -465,9 +513,16 @@ def create_fastapi_app() -> FastAPI:
         )
 
     @app.exception_handler(Exception)
-    async def _unhandled_exception_handler(_request: Request, exc: Exception):
+    async def _unhandled_exception_handler(request: Request, exc: Exception):
         from src.logger import log_all
-        log_all(f"🚨 WebUI 请求未处理异常: {type(exc).__name__}: {exc}", is_error=True)
+        req_id = str(request.scope.get("state", {}).get("request_id", "") or "-")
+        request.scope.setdefault("state", {})["unhandled_logged"] = True
+        log_all(
+            f"🚨 请求未处理异常 | {request.method} {request.url.path} | req={req_id} | {type(exc).__name__}: {exc}",
+            is_error=True,
+            exc=exc,
+            module="webui",
+        )
         return JSONResponse(
             {"ok": False, "errors": ["服务器内部错误"]},
             status_code=500,

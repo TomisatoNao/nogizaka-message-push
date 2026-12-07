@@ -502,7 +502,7 @@ def build_message_chain(
                     media_data[key] = value
             chain.append({"type": media_type, "data": media_data})
         else:
-            log_all(f"⚠️ 未知媒体类型 '{msg.get('type')}'，跳过媒体段")
+            log_all(f"⚠️ 未知媒体类型 '{msg.get('type')}'，跳过媒体段", is_warning=True)
 
     if translated_text:
         # 方案 A：纯空行直出译文（无横线隔断与模型名），保留内部角色与模型元数据供下游识别
