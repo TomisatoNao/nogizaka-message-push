@@ -499,6 +499,12 @@ def create_fastapi_app() -> FastAPI:
     from src.webui_modules.asgi_routes_management import router as management_router
     app.include_router(management_router)
 
+    from src.webui_modules.asgi_routes_archive import router as archive_router
+    app.include_router(archive_router)
+
+    from src.webui_modules.asgi_routes_static import router as static_router
+    app.include_router(static_router)
+
     @app.exception_handler(RequestValidationError)
     async def _validation_error_handler(_request: Request, exc: RequestValidationError):
         errors: list[str] = []
