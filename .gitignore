@@ -38,6 +38,7 @@ backups/
 
 # 设计、审计与过程文档（仅保留在本地，不推送到版本库）
 docs/
+experiments/
 scratch/
 # 长期有效的前端设计规范例外纳入版本库，供后续 agent 读取
 !docs/
