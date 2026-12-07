@@ -505,11 +505,10 @@ def build_message_chain(
             log_all(f"⚠️ 未知媒体类型 '{msg.get('type')}'，跳过媒体段")
 
     if translated_text:
-        sep = f"\n\n─── 🌐 译文 ({model_name}) ───\n\n" if model_name else "\n\n─── 🌐 译文 ───\n\n"
-        # 打上角色标记，供下游通道识别翻译段（发送前会被剥离）
+        # 方案 A：纯空行直出译文（无横线隔断与模型名），保留内部角色与模型元数据供下游识别
         chain.append({
             "type": "text",
-            "data": {"text": f"{sep}{translated_text}"},
+            "data": {"text": f"\n\n{translated_text}"},
             ROLE_KEY: ROLE_TRANSLATION,
             "_model_name": model_name,
         })

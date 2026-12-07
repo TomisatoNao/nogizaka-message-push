@@ -164,7 +164,7 @@ def build_post_message(post: Post, translated: str | None = None,
     与 Message 推送和 Blog 推送风格保持一致：
     1. 顶部 Header：平台图标 + 平台名 + 账号/成员名 + 时间戳
     2. 正文原文直接输出（无冗余字段标签）
-    3. 译文段以统一分割线分隔（与 Message 保持一致）
+    3. 译文段以纯空行紧随原文输出（与 Message 保持一致，无横线隔断）
     4. 底部输出精简链接
     """
     kind = post.extra.get("kind", "")
@@ -197,10 +197,10 @@ def build_post_message(post: Post, translated: str | None = None,
     if orig_text:
         sections.append(orig_text)
 
-        # 译文段（仅在译文存在且与原文不完全相同时展示）
+        # 译文段（仅在译文存在且与原文不完全相同时展示，纯空行直出）
         trans_text = (translated or "").strip()
         if trans_text and trans_text != orig_text:
-            sections.append(f"─── 🌐 译文 ───\n\n{trans_text}")
+            sections.append(trans_text)
 
     # 图片无障碍描述 (alt)
     alts = collect_alts(post)
