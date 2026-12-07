@@ -284,21 +284,64 @@ html[data-skin="sakamichi"] .sk-ov-row:last-child {
 }
 
 html[data-skin="sakamichi"] .sk-ov-log-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 8px 11px;
   border-radius: 10px;
   background: var(--skin-surface-2);
+  border-left: 3px solid transparent;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
   line-height: 1.5;
-  color: #e11d48;
-  word-break: break-all;
+  color: var(--skin-text);
+  word-break: break-word;
   margin-bottom: 6px;
 }
-html[data-skin="sakamichi"][data-theme="dark"] .sk-ov-log-line {
-  color: #fda4af;
+html[data-skin="sakamichi"] .sk-ov-log-line.is-error {
+  border-left-color: #e11d48;
+}
+html[data-skin="sakamichi"] .sk-ov-log-line.is-warn {
+  border-left-color: #d97706;
 }
 html[data-skin="sakamichi"] .sk-ov-log-line:last-child {
   margin-bottom: 0;
+}
+html[data-skin="sakamichi"] .sk-ov-log-ts {
+  flex-shrink: 0;
+  color: var(--skin-muted);
+  font-variant-numeric: tabular-nums;
+}
+html[data-skin="sakamichi"] .sk-ov-log-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.65;
+}
+html[data-skin="sakamichi"] .sk-ov-log-badge.is-error {
+  background: rgba(225, 29, 72, 0.12);
+  color: #be123c;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .sk-ov-log-badge.is-error {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+}
+html[data-skin="sakamichi"] .sk-ov-log-badge.is-warn {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .sk-ov-log-badge.is-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+html[data-skin="sakamichi"] .sk-ov-log-msg {
+  min-width: 0;
+  flex: 1;
 }
 
 /* Mobile adaptation aligned 1:1 with SPA (<= 768px) */
