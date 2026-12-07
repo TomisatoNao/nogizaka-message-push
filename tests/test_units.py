@@ -42,7 +42,7 @@ def test_log_truncation() -> None:
     print("=== log_all 逐行截断 ===")
     from src import logger
 
-    long_line = "x" * 200
+    long_line = "x" * (logger._MAX_LINE_LENGTH + 40)
     short_lines = "\n".join(["a" * 50] * 5)
 
     import builtins
