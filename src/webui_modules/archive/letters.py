@@ -25,6 +25,40 @@ def _letter_actor(handler) -> str:
     return ""
 
 
+async def sync_letters_payload_async(raw_m: str) -> tuple[dict, int]:
+    """原生异步同步单成员粉丝信件（供 FastAPI 直接 await，零临时 asyncio.run）。"""
+    clean_m = str(raw_m or "").strip()
+    if not clean_m:
+        return {"ok": False, "errors": ["缺少成员参数 member"]}, 400
+    member = _archive.member_dir_name(clean_m)
+    target_mem = None
+    norm_raw = clean_m.replace(" ", "").replace("　", "").replace("_", "").lower()
+    for m in getattr(cfg, "MONITOR_LIST", []):
+        m_name = m.get("m_name") or m.get("name", "")
+        norm_m = m_name.replace(" ", "").replace("　", "").replace("_", "").lower()
+        if norm_m == norm_raw or _archive.member_dir_name(m_name) == member:
+            target_mem = m
+            break
+    if not target_mem:
+        target_mem = {"name": clean_m, "m_name": clean_m}
+
+    import tools.archive_letters as _al
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            tot, nw, media_failed = await _al.sync_letters_for_member(target_mem, client)
+        return {
+            "ok": True,
+            "member": member,
+            "total": tot,
+            "new": nw,
+            "count": tot,
+            "media_failed": media_failed,
+        }, 200
+    except Exception as e:
+        return {"ok": False, "errors": [f"同步信件异常: {e}"]}, 500
+
+
 def handle_letters(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     """处理粉丝信件子路由，处理则返回 True，未命中返回 False。"""
     qs = parse_qs(handler.path.partition("?")[2])
