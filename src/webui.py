@@ -1471,13 +1471,22 @@ def start_webui(
     if _resolve_server_mode() == "fastapi":
         try:
             from src.webui_modules.asgi_app import start_fastapi_server_sync
-            server = start_fastapi_server_sync(host, port)
-        except OSError as e:
+        except ImportError as e:
             from src.logger import log_all
-            log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
-            return None
-        _finalize_webui_startup(server, host, prewarm_home=prewarm_home, engine_label="fastapi")
-        return server
+            log_all(
+                f"⚠️ 未安装 FastAPI/Uvicorn 依赖（{e}），已自动回退 legacy 引擎；"
+                "如需启用 FastAPI 请执行 pip install -r requirements.txt",
+                is_warning=True,
+            )
+        else:
+            try:
+                server = start_fastapi_server_sync(host, port)
+            except OSError as e:
+                from src.logger import log_all
+                log_all(f"🚨 网页管理端启动失败（{host}:{port}）: {e}", is_error=True)
+                return None
+            _finalize_webui_startup(server, host, prewarm_home=prewarm_home, engine_label="fastapi")
+            return server
 
     try:
         _ThreadingHTTPServer.request_queue_size = 128
@@ -1517,6 +1526,26 @@ async def start_webui_async(
             prewarm_home=prewarm_home,
         )
 
+    try:
+        from src.webui_modules.asgi_app import start_fastapi_server_async
+    except ImportError as e:
+        from src.logger import log_all
+        log_all(
+            f"⚠️ 未安装 FastAPI/Uvicorn 依赖（{e}），已自动回退 legacy 引擎；"
+            "如需启用 FastAPI 请执行 pip install -r requirements.txt",
+            is_warning=True,
+        )
+        return start_webui(
+            host=host,
+            port=port,
+            on_reload=on_reload,
+            on_restart=on_restart,
+            on_poll=on_poll,
+            on_test_push=on_test_push,
+            on_openid=on_openid,
+            prewarm_home=prewarm_home,
+        )
+
     host, port = _prepare_webui_runtime(
         host,
         port,
@@ -1527,7 +1556,6 @@ async def start_webui_async(
         on_openid=on_openid,
     )
     try:
-        from src.webui_modules.asgi_app import start_fastapi_server_async
         server = await start_fastapi_server_async(host, port)
     except OSError as e:
         from src.logger import log_all

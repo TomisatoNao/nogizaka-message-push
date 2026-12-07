@@ -409,3 +409,43 @@ def test_fastapi_trusted_proxy_ip_does_not_trust_public_spoofed_xff(monkeypatch)
         body=b"",
     )
     assert auth_handlers.get_client_ip(proxy_adapter) == "198.51.100.77"
+
+
+def test_fastapi_missing_dependency_falls_back_gracefully_to_legacy(monkeypatch):
+    import builtins
+
+    monkeypatch.setenv("WEBUI_SERVER", "fastapi")
+    real_import = builtins.__import__
+
+    def _block_asgi(name, *args, **kwargs):
+        if name == "src.webui_modules.asgi_app" or (
+            name == "src.webui_modules" and args and len(args) >= 3 and "asgi_app" in (args[2] or ())
+        ):
+            raise ModuleNotFoundError("No module named 'fastapi'", name="fastapi")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_asgi)
+    srv_sync = webui.start_webui(host="127.0.0.1", port=0)
+    assert srv_sync is not None
+    assert getattr(srv_sync, "mode", "legacy") == "legacy"
+    try:
+        status, _, raw = _http_request(srv_sync.server_address[1], "GET", "/api/health/live")
+        assert status == 200 and json.loads(raw.decode("utf-8"))["ok"] is True
+    finally:
+        srv_sync.shutdown()
+        srv_sync.server_close()
+
+    async def _try_async():
+        srv = await webui.start_webui_async(host="127.0.0.1", port=0)
+        assert srv is not None
+        assert getattr(srv, "mode", "legacy") == "legacy"
+        try:
+            st, _, body = await asyncio.to_thread(
+                _http_request, srv.server_address[1], "GET", "/api/health/live",
+            )
+            assert st == 200 and json.loads(body.decode("utf-8"))["ok"] is True
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    asyncio.run(_try_async())
