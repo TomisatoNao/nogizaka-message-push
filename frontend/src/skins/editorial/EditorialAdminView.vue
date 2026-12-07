@@ -103,12 +103,7 @@ const tokenRows = computed(() => {
   });
 });
 
-const recentErrorLogs = computed(() =>
-  store.recentLogs
-    .filter((line) => /ERROR|FAIL|✗|❌/i.test(line))
-    .slice(-6)
-    .reverse(),
-);
+const recentIssueEntries = computed(() => store.recentIssues.slice(-6).reverse());
 
 const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
 
@@ -313,13 +308,33 @@ onMounted(() => {
 
         <div class="pt-2 border-t border-[var(--skin-border)] space-y-1.5">
           <div class="flex items-center justify-between text-[11px] text-[var(--skin-muted)]">
-            <span>近期错误日志（{{ recentErrorLogs.length }}）</span>
-            <button type="button" class="underline hover:text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'logs' } })">查看完整日志</button>
+            <span>近期异常与告警（{{ recentIssueEntries.length }}）</span>
+            <button
+              type="button"
+              class="underline hover:text-[var(--skin-text)]"
+              @click="router.replace({ query: recentIssueEntries.length ? { tab: 'logs', logSource: 'issues' } : { tab: 'logs' } })"
+            >
+              查看完整日志
+            </button>
           </div>
-          <div v-if="recentErrorLogs.length" class="space-y-1 max-h-28 overflow-y-auto font-mono text-[10px] text-rose-500">
-            <div v-for="(line, i) in recentErrorLogs" :key="i" class="truncate">{{ line }}</div>
+          <div v-if="recentIssueEntries.length" class="space-y-1 max-h-32 overflow-y-auto font-mono text-[10px]">
+            <div
+              v-for="entry in recentIssueEntries"
+              :key="entry.key"
+              class="flex items-baseline gap-1.5 min-w-0"
+              :class="entry.level === 'ERROR' ? 'text-rose-500' : 'text-amber-600 dark:text-amber-400'"
+            >
+              <span v-if="entry.ts" class="shrink-0 text-[var(--skin-muted)] tabular-nums">{{ entry.ts }}</span>
+              <span
+                class="shrink-0 px-1 rounded text-[9px] font-bold"
+                :class="entry.level === 'ERROR' ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'"
+              >
+                {{ entry.level }}
+              </span>
+              <span class="truncate">{{ entry.text }}</span>
+            </div>
           </div>
-          <div v-else class="text-[11px] text-emerald-500">✓ 近期运行日志无异常报错</div>
+          <div v-else class="text-[11px] text-emerald-500">✓ 近期运行日志无异常告警</div>
         </div>
       </section>
     </div>

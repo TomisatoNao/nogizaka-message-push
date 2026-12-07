@@ -1,6 +1,14 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { ApiError, apiRequest } from "@/core/api/client";
+import {
+  formatLogEntryPlain,
+  normalizeMemoryLogEntry,
+  parseFileLogLine,
+  type LogEntry,
+  type LogStats,
+  type RawMemoryLogEntry,
+} from "@/core/utils/logFormat";
 
 export const SUBSCRIPTION_KEYS = [
   { key: "push_message", label: "成员消息", defaultVal: true },
@@ -146,6 +154,8 @@ export const useAdminStore = defineStore("admin", () => {
   const canPoll = ref(false);
   const canTestPush = ref(false);
   const recentLogs = ref<string[]>([]);
+  const recentIssues = ref<LogEntry[]>([]);
+  const logStats = ref<LogStats | null>(null);
   const storageHuman = ref<string>("");
   const storageLoading = ref(false);
   const loading = ref(false);
@@ -386,6 +396,25 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function fetchOverviewIssues(): Promise<{
+    entries?: RawMemoryLogEntry[];
+    lines?: string[];
+    stats?: LogStats;
+  } | null> {
+    type LogsApiRes = {
+      ok: boolean;
+      entries?: RawMemoryLogEntry[];
+      lines?: string[];
+      stats?: LogStats;
+    };
+    try {
+      return await apiRequest<LogsApiRes>("/api/logs?source=issues&tail=30");
+    } catch {
+      // Fallback for older backends without source=issues support.
+      return await apiRequest<LogsApiRes>("/api/logs?source=live&after=0").catch(() => null);
+    }
+  }
+
   async function loadOverview(): Promise<void> {
     loading.value = true;
     error.value = null;
@@ -395,9 +424,7 @@ export const useAdminStore = defineStore("admin", () => {
         apiRequest<HealthSnapshot>("/api/health"),
         apiRequest<StatusSnapshot>("/api/status").catch(() => null),
         apiRequest<AdminConfigResponse>("/api/config").catch(() => null),
-        apiRequest<{ ok: boolean; entries?: Array<{ ts?: string; level?: string; text?: string }>; lines?: string[] }>(
-          "/api/logs?source=live&after=0",
-        ).catch(() => null),
+        fetchOverviewIssues(),
       ]);
       health.value = h;
       if (st) statusSnapshot.value = st;
@@ -412,13 +439,19 @@ export const useAdminStore = defineStore("admin", () => {
         canPoll.value = Boolean(cfg.can_poll);
         canTestPush.value = Boolean(cfg.can_test_push);
       }
-      if (Array.isArray(logsRes?.entries) && logsRes.entries.length) {
-        recentLogs.value = logsRes.entries.slice(-30).map((e) => {
-          const prefix = e.ts ? `[${e.ts}] ` : "";
-          return `${prefix}${e.text ?? ""}`;
-        });
+      logStats.value = logsRes?.stats ?? null;
+      if (Array.isArray(logsRes?.entries)) {
+        const normalized = logsRes.entries.map((e, idx) => normalizeMemoryLogEntry(e, idx));
+        const issueEntries = normalized.filter((e) => e.level === "ERROR" || e.level === "WARN");
+        recentIssues.value = issueEntries.slice(-30);
+        recentLogs.value = normalized.slice(-30).map((e) => formatLogEntryPlain(e));
       } else if (Array.isArray(logsRes?.lines)) {
+        const parsed = logsRes.lines.slice(-30).map((ln, idx) => parseFileLogLine(ln, "error", idx));
+        recentIssues.value = parsed.filter((e) => e.level === "ERROR" || e.level === "WARN");
         recentLogs.value = logsRes.lines.slice(-30);
+      } else {
+        recentIssues.value = [];
+        recentLogs.value = [];
       }
       saveFeedback.value = null;
     } catch (err) {
@@ -441,6 +474,8 @@ export const useAdminStore = defineStore("admin", () => {
     canTestPush,
     channels,
     recentLogs,
+    recentIssues,
+    logStats,
     storageHuman,
     storageLoading,
     loadStorageSummary,

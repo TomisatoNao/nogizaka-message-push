@@ -107,12 +107,19 @@ const tokenRows = computed(() => {
 
 const healthyTokenCount = computed(() => tokenRows.value.filter((r) => r.tone === "ok").length);
 
-const recentErrorLogs = computed(() =>
-  store.recentLogs
-    .filter((line) => /ERROR|FAIL|✗|❌/i.test(line))
-    .slice(-6)
-    .reverse(),
-);
+const recentIssueEntries = computed(() => store.recentIssues.slice(-6).reverse());
+
+const issueCountSummary = computed(() => {
+  const errCount = store.logStats?.error ?? store.recentIssues.filter((e) => e.level === "ERROR").length;
+  const warnCount = store.logStats?.warn ?? store.recentIssues.filter((e) => e.level === "WARN").length;
+  return { errCount, warnCount };
+});
+
+function openLogsTab(preferIssues = false) {
+  router.replace({
+    query: preferIssues ? { tab: "ops", logSource: "issues" } : { tab: "ops" },
+  });
+}
 
 const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
 
@@ -128,11 +135,18 @@ const igMonitorStatus = computed(() => {
 async function loadExtraStats() {
   try {
     const d = await apiRequest<{
+      diagnostics?: Array<Record<string, unknown>>;
       routes?: Array<{ health_state?: string }>;
       summary?: { total?: number; issues?: number };
     }>("/api/route-diagnostics");
     if (d?.summary && typeof d.summary.total === "number") {
       diagSummary.value = { total: d.summary.total, issues: d.summary.issues ?? 0 };
+    } else if (Array.isArray(d?.diagnostics)) {
+      const issues = d.diagnostics.filter((r) => {
+        const rs = r.route_summary as Record<string, unknown> | undefined;
+        return rs?.status === "no_applicable_route" || Boolean(r.has_issue);
+      }).length;
+      diagSummary.value = { total: d.diagnostics.length, issues };
     } else if (Array.isArray(d?.routes)) {
       const issues = d.routes.filter((r) => r.health_state && r.health_state !== "healthy").length;
       diagSummary.value = { total: d.routes.length, issues };
@@ -142,10 +156,16 @@ async function loadExtraStats() {
   }
 
   try {
-    const s = await apiRequest<{ total_human?: string; archive_human?: string }>("/api/system/storage");
-    storageHuman.value = s?.total_human || s?.archive_human || "—";
+    const s = await apiRequest<{
+      storage?: { app_total?: { human?: string } };
+      app_total?: { human?: string };
+      total_human?: string;
+      archive_human?: string;
+    }>("/api/system/storage");
+    storageHuman.value =
+      s?.storage?.app_total?.human || s?.app_total?.human || s?.total_human || s?.archive_human || store.storageHuman || "—";
   } catch {
-    storageHuman.value = "—";
+    storageHuman.value = store.storageHuman || "—";
   }
 }
 
@@ -217,7 +237,7 @@ onMounted(() => {
 
         <div class="stat-cell">
           <div class="stat-label"><span class="dot" style="background:#5bb4e5;" />归档存储</div>
-          <div class="stat-val">{{ storageHuman }}</div>
+          <div class="stat-val">{{ store.storageHuman || storageHuman }}</div>
           <div class="stat-sub">消息、博客数据库与高清媒体</div>
         </div>
 
@@ -277,18 +297,45 @@ onMounted(() => {
 
       <div class="sk-ov-card">
         <div class="sk-ov-card-hd">
-          <h2 class="sk-ov-card-title">最近异常日志速览</h2>
-          <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'ops' } })">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="sk-ov-card-title">最近异常日志速览</h2>
+            <span
+              v-if="issueCountSummary.errCount > 0"
+              class="sk-ov-log-badge is-error"
+            >
+              {{ issueCountSummary.errCount }} 错误
+            </span>
+            <span
+              v-if="issueCountSummary.warnCount > 0"
+              class="sk-ov-log-badge is-warn"
+            >
+              {{ issueCountSummary.warnCount }} 警告
+            </span>
+          </div>
+          <button
+            type="button"
+            class="sk-ov-card-link"
+            @click="openLogsTab(recentIssueEntries.length > 0)"
+          >
             完整日志 →
           </button>
         </div>
 
-        <div v-if="!recentErrorLogs.length" class="text-xs text-[var(--skin-muted)] py-8 text-center">
-          运行平稳，最近暂无异常日志
+        <div v-if="!recentIssueEntries.length" class="text-xs text-[var(--skin-muted)] py-8 text-center">
+          运行平稳，最近暂无异常或告警日志
         </div>
         <div v-else>
-          <div v-for="(line, i) in recentErrorLogs" :key="i" class="sk-ov-log-line">
-            {{ line }}
+          <div
+            v-for="entry in recentIssueEntries"
+            :key="entry.key"
+            class="sk-ov-log-line"
+            :class="entry.level === 'ERROR' ? 'is-error' : 'is-warn'"
+          >
+            <span v-if="entry.ts" class="sk-ov-log-ts">{{ entry.ts }}</span>
+            <span class="sk-ov-log-badge" :class="entry.level === 'ERROR' ? 'is-error' : 'is-warn'">
+              {{ entry.level }}
+            </span>
+            <span class="sk-ov-log-msg">{{ entry.text }}</span>
           </div>
         </div>
       </div>
