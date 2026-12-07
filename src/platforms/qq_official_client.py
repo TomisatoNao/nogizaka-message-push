@@ -73,14 +73,27 @@ class QQOfficialClient:
 
         # 实例级状态
         self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
         self._send_limiter = RateLimiter(lambda: getattr(cfg, "QQ_SEND_INTERVAL", 1.5))
         self._access_token: str = ""
         self._token_expire_at: float = 0.0
         self._last_send_ts: float = 0.0
 
-    def initialize(self, client: httpx.AsyncClient) -> None:
-        """注入共享的 AsyncClient 实例。"""
+    def initialize(
+        self,
+        client: httpx.AsyncClient | None,
+        *,
+        loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
+        """注入共享的 AsyncClient 实例并记录所属事件循环，严禁跨 loop 复用污染连接池。"""
         self._client = client
+        if loop is not None:
+            self._client_loop = loop
+        else:
+            try:
+                self._client_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                self._client_loop = None
 
     def is_configured(self) -> bool:
         """凭证完整即可（target_openid 允许为空——群推送专用 Bot 不需要单聊目标）。"""
@@ -93,7 +106,14 @@ class QQOfficialClient:
         except RuntimeError:
             curr_loop = None
 
-        if self._client is not None and not getattr(self._client, "is_closed", False) and curr_loop is not None and curr_loop.is_running():
+        same_loop = self._client_loop is None or self._client_loop is curr_loop
+        if (
+            self._client is not None
+            and not getattr(self._client, "is_closed", False)
+            and curr_loop is not None
+            and curr_loop.is_running()
+            and same_loop
+        ):
             try:
                 return await self._client.post(url, json=json_body, headers=headers, timeout=t)
             except RuntimeError as ex:

@@ -22,7 +22,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from src.logger import get_recent, redact_for_export
+from src.logger import get_log_stats, get_recent, get_recent_issues, redact_for_export
 from src.utils import format_bytes, get_storage_breakdown, clean_storage_category
 from src.webui_modules.static_handler import send_json
 
@@ -157,24 +157,63 @@ def handle_status(handler, on_poll_cb=None) -> None:
     send_json(handler, snap)
 
 
-def handle_logs(handler) -> None:
-    """GET /api/logs 查看日志（内存环增量或文件尾部）。"""
-    qs = parse_qs(handler.path.partition("?")[2])
-
-    def qs_int(key: str, default: int) -> int:
-        try:
-            return int((qs.get(key) or [str(default)])[0])
-        except ValueError:
-            return default
-
-    source = (qs.get("source") or ["live"])[0]
-    redact_pii = bool((qs.get("redact_pii") or qs.get("export") or ["0"])[0] in ("1", "true"))
-    if source == "live":
-        entries, seq = get_recent(qs_int("after", 0))
+def _filter_log_entries(
+    entries: list[dict],
+    *,
+    level: str = "",
+    keyword: str = "",
+    redact_pii: bool = False,
+) -> list[dict]:
+    norm_level = level.strip().upper()
+    if norm_level == "WARNING":
+        norm_level = "WARN"
+    kw = keyword.strip().lower()
+    out: list[dict] = []
+    for entry in entries:
+        if norm_level and norm_level != "ALL":
+            if str(entry.get("level", "")).upper() != norm_level:
+                continue
+        text = str(entry.get("text", ""))
+        if kw and kw not in text.lower():
+            continue
         if redact_pii:
-            entries = [{**e, "text": redact_for_export(e.get("text", ""))} for e in entries]
-        send_json(handler, {"ok": True, "source": "live", "entries": entries, "seq": seq})
-        return
+            out.append({**entry, "text": redact_for_export(text)})
+        else:
+            out.append(entry)
+    return out
+
+
+def build_logs_payload(
+    *,
+    source: str = "live",
+    after: int = 0,
+    tail: int = 200,
+    level: str = "",
+    keyword: str = "",
+    redact_pii: bool = False,
+) -> tuple[dict, int]:
+    """构建 /api/logs 响应体，供 legacy 与 FastAPI 原生路由共用。"""
+    if source == "live":
+        entries, seq = get_recent(after)
+        filtered = _filter_log_entries(entries, level=level, keyword=keyword, redact_pii=redact_pii)
+        return {
+            "ok": True,
+            "source": "live",
+            "entries": filtered,
+            "seq": seq,
+            "stats": get_log_stats(),
+        }, 200
+
+    if source == "issues":
+        entries, seq = get_recent_issues(after, limit=max(1, min(tail, 200)))
+        filtered = _filter_log_entries(entries, level=level, keyword=keyword, redact_pii=redact_pii)
+        return {
+            "ok": True,
+            "source": "issues",
+            "entries": filtered,
+            "seq": seq,
+            "stats": get_log_stats(),
+        }, 200
 
     if source in ("error", "response", "system", "audit"):
         import src.config.config as cfg
@@ -187,18 +226,48 @@ def handle_logs(handler) -> None:
         else:
             fp = Path(cfg.RESPONSE_LOG_FILE)
 
-        tail = max(1, min(qs_int("tail", 200), 1000))
+        clamped_tail = max(1, min(tail, 1000))
         try:
-            lines = tail_file(fp, tail)
+            lines = tail_file(fp, clamped_tail)
         except OSError as e:
-            send_json(handler, {"ok": False, "errors": [f"读取日志文件失败: {e}"]}, 500)
-            return
+            return {"ok": False, "errors": [f"读取日志文件失败: {e}"]}, 500
+        norm_level = level.strip().upper()
+        kw = keyword.strip().lower()
+        if norm_level and norm_level != "ALL":
+            tokens = ("[WARN]", "[WARNING]", "⚠️") if norm_level in ("WARN", "WARNING") else (f"[{norm_level}]",)
+            lines = [ln for ln in lines if any(tok in ln.upper() or tok in ln for tok in tokens)]
+        if kw:
+            lines = [ln for ln in lines if kw in ln.lower()]
         if redact_pii:
             lines = [redact_for_export(line) for line in lines]
-        send_json(handler, {"ok": True, "source": source, "lines": lines, "file": str(fp)})
-        return
+        return {"ok": True, "source": source, "lines": lines, "file": str(fp)}, 200
 
-    send_json(handler, {"ok": False, "errors": [f"未知日志源: {source!r}"]}, 400)
+    return {"ok": False, "errors": [f"未知日志源: {source!r}"]}, 400
+
+
+def handle_logs(handler) -> None:
+    """GET /api/logs 查看日志（内存环增量、异常环或文件尾部）。"""
+    qs = parse_qs(handler.path.partition("?")[2])
+
+    def qs_int(key: str, default: int) -> int:
+        try:
+            return int((qs.get(key) or [str(default)])[0])
+        except ValueError:
+            return default
+
+    source = (qs.get("source") or ["live"])[0]
+    redact_pii = bool((qs.get("redact_pii") or qs.get("export") or ["0"])[0] in ("1", "true"))
+    level = (qs.get("level") or [""])[0]
+    keyword = (qs.get("q") or [""])[0]
+    payload, status = build_logs_payload(
+        source=source,
+        after=qs_int("after", 0),
+        tail=qs_int("tail", 200),
+        level=level,
+        keyword=keyword,
+        redact_pii=redact_pii,
+    )
+    send_json(handler, payload, status)
 
 
 def handle_storage(handler) -> None:

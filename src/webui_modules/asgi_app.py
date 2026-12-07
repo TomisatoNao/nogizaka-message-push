@@ -425,7 +425,7 @@ class _SecurityAndLimitsMiddleware:
 
 
 def create_fastapi_app() -> FastAPI:
-    """构建带全局安全中间件、统一错误信封与兼容兜底路由的 FastAPI 应用。"""
+    """构建带全局安全中间件、统一错误信封、原生路由与兼容兜底路由的 FastAPI 应用。"""
     app = FastAPI(
         title="Sakamichi WebUI",
         docs_url=None,
@@ -433,6 +433,9 @@ def create_fastapi_app() -> FastAPI:
         openapi_url="/api/openapi.json",
     )
     app.add_middleware(_SecurityAndLimitsMiddleware)
+
+    from src.webui_modules.asgi_routes_core import router as core_router
+    app.include_router(core_router)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error_handler(_request: Request, exc: RequestValidationError):

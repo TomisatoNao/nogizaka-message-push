@@ -506,24 +506,43 @@ def _cache_compressed_media(key: tuple[str, str, int], content: bytes) -> None:
 
 
 _client: httpx.AsyncClient | None = None
+_client_loop: asyncio.AbstractEventLoop | None = None
 
 
-def initialize(client: httpx.AsyncClient) -> None:
-    """注入共享的 AsyncClient 实例供媒体下载复用。"""
-    global _client
+def initialize(
+    client: httpx.AsyncClient | None,
+    *,
+    loop: asyncio.AbstractEventLoop | None = None,
+) -> None:
+    """注入共享的 AsyncClient 实例供媒体下载复用，并记录所属事件循环。"""
+    global _client, _client_loop
     _client = client
+    if loop is not None:
+        _client_loop = loop
+    else:
+        try:
+            _client_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            _client_loop = None
+
+
+def _is_shared_client_usable() -> bool:
+    """仅当共享客户端与当前运行事件循环一致时才允许复用。"""
+    try:
+        curr_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return (
+        _client is not None
+        and not getattr(_client, "is_closed", False)
+        and curr_loop.is_running()
+        and (_client_loop is None or _client_loop is curr_loop)
+    )
 
 
 async def _download_media(file_url: str, source_headers: dict[str, str]) -> bytes | None:
     """下载 message 私有媒体资源。用独立的媒体超时 —— 25MB 视频跑不进 API 的 15s。"""
-    try:
-        curr_loop = asyncio.get_running_loop()
-    except RuntimeError:
-        curr_loop = None
-
-    client_to_use = None
-    if _client is not None and not getattr(_client, "is_closed", False) and curr_loop is not None and curr_loop.is_running():
-        client_to_use = _client
+    client_to_use = _client if _is_shared_client_usable() else None
 
     from urllib.parse import urljoin, urlparse
 

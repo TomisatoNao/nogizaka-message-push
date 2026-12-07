@@ -37,10 +37,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
-# 安装 Python 依赖与 Playwright Chromium 无头浏览器（利用 Docker 缓存层加速构建）
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && \
+# 先独立安装 Playwright 与 Chromium 浏览器层，使后续增删 requirements.txt 依赖时不击穿 200MB 浏览器缓存层
+RUN pip install --no-cache-dir "playwright>=1.40.0,<2.0.0" && \
     playwright install --with-deps chromium
+
+# 安装其余 Python 依赖（与浏览器层解耦，依赖微调可秒级复用上层 Chromium 缓存）
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
 # 注入版本与构建元数据（放在依赖安装之后，确保基础环境与浏览器层 100% 缓存命中，日常代码更新仅拉取 1~2MB 源码层）
 ARG APP_VERSION=dev
