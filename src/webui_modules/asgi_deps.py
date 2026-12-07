@@ -102,7 +102,7 @@ async def read_json_body(
     request: Request,
     *,
     max_bytes: int = DEFAULT_MAX_BODY_BYTES,
-    allow_empty: bool = False,
+    allow_empty: bool = True,
 ) -> tuple[dict | None, Response | None]:
     """带硬上限读取并解析 JSON/JSON5 请求体，失败时返回统一 400/413 错误信封。"""
     from src.webui_modules.asgi_app import _read_bounded_body
