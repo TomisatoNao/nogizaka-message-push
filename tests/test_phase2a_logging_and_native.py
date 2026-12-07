@@ -253,31 +253,56 @@ def test_fastapi_native_routes_health_diagnostics_logs_and_sse_stream(monkeypatc
     assert "stats" in body_live
 
     # 4. Native SSE /api/logs/stream real-time delivery + clean unsubscribe
-    sse_marker = f"realtime-sse-{time.time_ns()}"
-    before_subs = app_logger.subscriber_count()
+    # Use a real embedded Uvicorn server rather than TestClient.stream():
+    # Starlette < 1.0 (installed on Python 3.10) buffers StreamingResponse until EOF
+    # inside TestClient, which would deadlock any infinite SSE generator.
+    monkeypatch.setenv("WEBUI_SERVER", "fastapi")
+    srv = webui.start_webui(host="127.0.0.1", port=0)
+    assert srv is not None
+    try:
+        port = srv.server_address[1]
+        sse_marker = f"realtime-sse-{time.time_ns()}"
+        before_subs = app_logger.subscriber_count()
+        stop_emit = threading.Event()
 
-    def _emit_soon():
-        time.sleep(0.15)
-        app_logger.log_all(sse_marker, is_error=True)
+        def _emit_after_subscribed():
+            deadline = time.monotonic() + 4.0
+            while not stop_emit.is_set() and time.monotonic() < deadline:
+                if app_logger.subscriber_count() > before_subs:
+                    app_logger.log_all(sse_marker, is_error=True)
+                    return
+                time.sleep(0.02)
 
-    emitter = threading.Thread(target=_emit_soon, daemon=True)
-    emitter.start()
+        emitter = threading.Thread(target=_emit_after_subscribed, daemon=True)
+        emitter.start()
 
-    received: list[dict] = []
-    with client.stream("GET", f"/api/logs/stream?level=ERROR&q={sse_marker}") as resp:
-        assert resp.status_code == 200
-        assert "text/event-stream" in resp.headers.get("content-type", "")
-        for line in resp.iter_lines():
-            if line.startswith("data: "):
-                payload = json.loads(line[len("data: "):])
-                received.append(payload)
-                if sse_marker in payload.get("text", ""):
-                    break
-    emitter.join(timeout=2)
-    assert any(sse_marker in item.get("text", "") for item in received)
-    # Give ASGI cleanup a brief moment and confirm zero leaked subscribers
-    time.sleep(0.05)
-    assert app_logger.subscriber_count() == before_subs
+        received: list[dict] = []
+        with httpx.Client(timeout=5.0) as http_client:
+            with http_client.stream(
+                "GET",
+                f"http://127.0.0.1:{port}/api/logs/stream?level=ERROR&q={sse_marker}",
+            ) as resp:
+                assert resp.status_code == 200
+                assert "text/event-stream" in resp.headers.get("content-type", "")
+                for line in resp.iter_lines():
+                    if line.startswith("data: "):
+                        payload = json.loads(line[len("data: "):])
+                        received.append(payload)
+                        if sse_marker in payload.get("text", ""):
+                            break
+
+        stop_emit.set()
+        emitter.join(timeout=2)
+        assert any(sse_marker in item.get("text", "") for item in received)
+
+        # Wait briefly for Uvicorn disconnect cleanup and confirm zero leaked subscribers
+        cleanup_deadline = time.monotonic() + 2.0
+        while app_logger.subscriber_count() > before_subs and time.monotonic() < cleanup_deadline:
+            time.sleep(0.02)
+        assert app_logger.subscriber_count() == before_subs
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_dockerfile_separates_playwright_install_from_full_requirements():
