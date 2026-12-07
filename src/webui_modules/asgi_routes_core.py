@@ -25,60 +25,27 @@ from src.logger import (
     unsubscribe_logs,
 )
 from src.route_diagnostics import diagnose_monitored_members
-from src.webui_modules import auth_handlers
+from src.webui_modules.asgi_deps import (
+    SERVER_HEADER_VALUE as _SERVER_HEADER_VALUE,
+)
+from src.webui_modules.asgi_deps import (
+    guard_or_reject as _guard_or_reject,
+)
+from src.webui_modules.asgi_deps import (
+    head_json_response as _head_json_response,
+)
+from src.webui_modules.asgi_deps import (
+    json_response as _json_response,
+)
+from src.webui_modules.asgi_deps import (
+    make_request_adapter as _make_request_adapter,
+)
 from src.webui_modules.health_handlers import handle_health_probe
 from src.webui_modules.system_handlers import build_logs_payload
 
-_SERVER_HEADER_VALUE = "SakamichiWebUI/1.0"
 _SSE_HEARTBEAT_SECONDS = 15.0
 
 router = APIRouter()
-
-
-def _make_request_adapter(request: Request):
-    from src.webui_modules.asgi_app import (
-        ASGIHandlerAdapter,
-        _client_address_from_request,
-        _raw_path_with_query,
-    )
-
-    return ASGIHandlerAdapter(
-        method=request.method,
-        raw_path=_raw_path_with_query(request),
-        headers=request.headers.raw,
-        client_address=_client_address_from_request(request),
-        body=b"",
-    )
-
-
-def _guard_or_reject(
-    request: Request,
-    *,
-    need_admin: bool = True,
-    is_page: bool = False,
-    capability: str | None = None,
-) -> Response | None:
-    """执行与旧版 100% 等价的路由守卫；通过返回 None，否则返回已构造的拒绝响应。"""
-    adapter = _make_request_adapter(request)
-    if auth_handlers.guard(adapter, need_admin=need_admin, is_page=is_page, capability=capability):
-        return None
-    return adapter.to_starlette_response()
-
-
-def _json_response(payload: dict, status_code: int = 200, *, extra_headers: dict[str, str] | None = None) -> Response:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    raw_headers: list[tuple[bytes, bytes]] = [
-        (b"Content-Type", b"application/json; charset=utf-8"),
-        (b"Content-Length", str(len(body)).encode("latin-1")),
-        (b"Cache-Control", b"no-store"),
-        (b"Server", _SERVER_HEADER_VALUE.encode("latin-1")),
-    ]
-    if extra_headers:
-        for k, v in extra_headers.items():
-            raw_headers.append((k.encode("latin-1"), str(v).encode("latin-1")))
-    resp = Response(content=body, status_code=status_code)
-    resp.raw_headers = raw_headers
-    return resp
 
 
 # ── 1. 健康与就绪探针（普通 def，自动入线程池不阻塞主循环）──────────────────
@@ -184,17 +151,7 @@ def _serve_logs(
         redact_pii=should_redact,
     )
     if request.method.upper() == "HEAD":
-        body_len = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-        return Response(
-            content=b"",
-            status_code=status,
-            headers={
-                "Content-Type": "application/json; charset=utf-8",
-                "Content-Length": str(body_len),
-                "Cache-Control": "no-store",
-                "Server": _SERVER_HEADER_VALUE,
-            },
-        )
+        return _head_json_response(payload, status)
     return _json_response(payload, status)
 
 

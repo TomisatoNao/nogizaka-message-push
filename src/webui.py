@@ -191,6 +191,8 @@ _on_restart_cb = None
 _on_poll_cb = None
 _on_test_push_cb = None
 _on_openid_cb = None
+_on_test_push_async_cb = None
+_on_openid_async_cb = None
 _mutation_lock = threading.Lock()
 _enforce_host_check = False
 _RUNTIME_METADATA = runtime_metadata()
@@ -1366,15 +1368,20 @@ def _prepare_webui_runtime(
     on_poll=None,
     on_test_push=None,
     on_openid=None,
+    on_test_push_async=None,
+    on_openid_async=None,
 ) -> tuple[str, int]:
     """初始化回调与监听地址，供 legacy 与 fastapi 两种启动路径共用。"""
-    global _on_reload_cb, _on_restart_cb, _on_poll_cb, _on_test_push_cb, _on_openid_cb, _enforce_host_check
+    global _on_reload_cb, _on_restart_cb, _on_poll_cb, _on_test_push_cb, _on_openid_cb
+    global _on_test_push_async_cb, _on_openid_async_cb, _enforce_host_check
     _on_reload_cb = on_reload
     set_on_reload_callback(on_reload)
     _on_restart_cb = on_restart
     _on_poll_cb = on_poll
     _on_test_push_cb = on_test_push
     _on_openid_cb = on_openid
+    _on_test_push_async_cb = on_test_push_async
+    _on_openid_async_cb = on_openid_async
 
     if host is None or port is None:
         import src.config.config as cfg
@@ -1455,6 +1462,8 @@ def start_webui(
     on_poll=None,
     on_test_push=None,
     on_openid=None,
+    on_test_push_async=None,
+    on_openid_async=None,
     prewarm_home: bool = False,
 ):
     """启动网页管理端（默认 legacy 后台守护线程；``WEBUI_SERVER=fastapi`` 时启动同步兼容 Uvicorn 句柄）。"""
@@ -1466,6 +1475,8 @@ def start_webui(
         on_poll=on_poll,
         on_test_push=on_test_push,
         on_openid=on_openid,
+        on_test_push_async=on_test_push_async,
+        on_openid_async=on_openid_async,
     )
 
     if _resolve_server_mode() == "fastapi":
@@ -1511,6 +1522,8 @@ async def start_webui_async(
     on_poll=None,
     on_test_push=None,
     on_openid=None,
+    on_test_push_async=None,
+    on_openid_async=None,
     prewarm_home: bool = False,
 ):
     """在运行中的 asyncio 主循环内启动网页管理端（``WEBUI_SERVER=fastapi`` 嵌入式运行，否则回退 legacy）。"""
@@ -1523,6 +1536,8 @@ async def start_webui_async(
             on_poll=on_poll,
             on_test_push=on_test_push,
             on_openid=on_openid,
+            on_test_push_async=on_test_push_async,
+            on_openid_async=on_openid_async,
             prewarm_home=prewarm_home,
         )
 
@@ -1554,6 +1569,8 @@ async def start_webui_async(
         on_poll=on_poll,
         on_test_push=on_test_push,
         on_openid=on_openid,
+        on_test_push_async=on_test_push_async,
+        on_openid_async=on_openid_async,
     )
     try:
         server = await start_fastapi_server_async(host, port)

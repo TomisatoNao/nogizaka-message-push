@@ -82,36 +82,39 @@ def handle_subscriptions(handler) -> None:
     send_json(handler, {"ok": True, "subscriptions": get_all_subscriptions()})
 
 
-def handle_subscriptions_sync(handler) -> bool:
-    """POST /api/subscriptions/sync：向官方服务同步订阅状态。"""
+async def sync_subscriptions_payload_async() -> tuple[dict, int]:
+    """原生异步同步官方成员订阅状态（供 FastAPI 直接 await 与 legacy 复用）。"""
     try:
         from src.member_directory import get_all_subscriptions, sync_all_accounts_subscriptions
 
-        stats, failures = asyncio.run(sync_all_accounts_subscriptions(include_errors=True))
+        stats, failures = await sync_all_accounts_subscriptions(include_errors=True)
         if failures and not stats:
-            send_json(handler, {
+            return {
                 "ok": False,
                 "errors": [f"{account}: {reason}" for account, reason in failures.items()],
                 "failure_details": failures,
                 "stats": stats,
-            }, 502)
-            return False
-        send_json(handler, {
+            }, 502
+        return {
             "ok": True,
             "partial": bool(failures),
             "warnings": failures,
             "stats": stats,
             "subscriptions": get_all_subscriptions(),
-        })
-        return True
+        }, 200
     except (OSError, sqlite3.Error, RuntimeError) as exc:
-        log_all(f"🚨 WebUI 订阅同步失败: {type(exc).__name__}: {exc}", is_error=True)
-        send_json(handler, {"ok": False, "errors": [f"同步订阅状态失败: {type(exc).__name__}"]}, 500)
-        return False
-    except Exception as exc:  # 最后兜底：请求线程不崩溃，但错误必须可追踪。
-        log_all(f"🚨 WebUI 订阅同步未处理异常: {type(exc).__name__}: {exc}", is_error=True)
-        send_json(handler, {"ok": False, "errors": ["同步订阅状态发生内部错误，请查看系统日志"]}, 500)
-        return False
+        log_all(f"🚨 WebUI 订阅同步失败: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
+        return {"ok": False, "errors": [f"同步订阅状态失败: {type(exc).__name__}"]}, 500
+    except Exception as exc:  # 最后兜底：请求不崩溃，且错误带完整堆栈可追踪。
+        log_all(f"🚨 WebUI 订阅同步未处理异常: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
+        return {"ok": False, "errors": ["同步订阅状态发生内部错误，请查看系统日志"]}, 500
+
+
+def handle_subscriptions_sync(handler) -> bool:
+    """POST /api/subscriptions/sync：向官方服务同步订阅状态。"""
+    payload, status = asyncio.run(sync_subscriptions_payload_async())
+    send_json(handler, payload, status)
+    return status == 200 and bool(payload.get("ok"))
 
 
 def handle_ig_session_status(handler) -> None:

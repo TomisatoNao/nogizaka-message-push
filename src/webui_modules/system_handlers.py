@@ -103,14 +103,13 @@ def handle_route_diagnostics(handler) -> None:
     send_json(handler, {"ok": True, "diagnostics": diagnose_monitored_members()})
 
 
-def handle_status(handler, on_poll_cb=None) -> None:
-    """GET /api/status 运行状态快照。"""
+def build_status_payload(reload_id: str | None = None, on_poll_cb=None) -> dict:
+    """构建 /api/status 运行状态快照（供 legacy 与 FastAPI 共用）。"""
     from src.health import get_tracker
     from src.webui_modules.reload_status import get_reload_report
 
-    reload_ids = parse_qs(handler.path.partition("?")[2]).get("reload_id", [])
     snap = get_tracker().snapshot()
-    snap["config_application"] = get_reload_report(reload_ids[0] if reload_ids else None)
+    snap["config_application"] = get_reload_report(reload_id)
     try:
         from src.social.manager import get_instagram_monitor_status, get_x_monitor_status
         snap["instagram_monitor"] = get_instagram_monitor_status()
@@ -154,6 +153,13 @@ def handle_status(handler, on_poll_cb=None) -> None:
     snap["ok"] = True
     snap["now_epoch"] = time.time()
     snap["embedded"] = on_poll_cb is not None
+    return snap
+
+
+def handle_status(handler, on_poll_cb=None) -> None:
+    """GET /api/status 运行状态快照。"""
+    reload_ids = parse_qs(handler.path.partition("?")[2]).get("reload_id", [])
+    snap = build_status_payload(reload_ids[0] if reload_ids else None, on_poll_cb=on_poll_cb)
     send_json(handler, snap)
 
 
@@ -270,22 +276,24 @@ def handle_logs(handler) -> None:
     send_json(handler, payload, status)
 
 
+def build_storage_payload(*, force: bool = False) -> dict:
+    data = get_storage_breakdown(force_refresh=force)
+    return {"ok": True, "storage": data, **data}
+
+
 def handle_storage(handler) -> None:
     """GET /api/storage 返回磁盘空间与分项统计。"""
     qs = parse_qs(handler.path.partition("?")[2])
     force = bool((qs.get("refresh") or [""])[0])
-    data = get_storage_breakdown(force_refresh=force)
-    send_json(handler, {"ok": True, "storage": data, **data})
+    send_json(handler, build_storage_payload(force=force))
 
 
-def handle_storage_clean(handler, body: dict) -> None:
-    """POST /api/storage/clean 触发指定分类的磁盘清理。"""
+def build_storage_clean_payload(body: dict) -> tuple[dict, int]:
     category = str(body.get("category", "")).strip()
     if not category:
-        send_json(handler, {"ok": False, "errors": ["缺少清理分类参数 category"]}, 400)
-        return
+        return {"ok": False, "errors": ["缺少清理分类参数 category"]}, 400
     ok, msg, freed_b = clean_storage_category(category)
-    send_json(handler, {
+    return {
         "ok": ok,
         "category": category,
         "msg": msg,
@@ -294,13 +302,18 @@ def handle_storage_clean(handler, body: dict) -> None:
         "freed_formatted": format_bytes(freed_b),
         "deleted_bytes": freed_b,
         "deleted_formatted": format_bytes(freed_b),
-    })
+    }, 200
 
 
+def handle_storage_clean(handler, body: dict) -> None:
+    """POST /api/storage/clean 触发指定分类的磁盘清理。"""
+    payload, status = build_storage_clean_payload(body)
+    send_json(handler, payload, status)
 
-def handle_proxy_test(handler, body: dict) -> None:
-    """POST /api/proxy/test 测试网络代理连通性。"""
-    proxy_url = str(body.get("proxy", "")).strip()
+
+async def probe_proxy_targets_async(proxy_url: str) -> dict:
+    """原生异步探测网络代理对各上游目标的连通性（供 FastAPI 直接 await 与 legacy 复用）。"""
+    clean_proxy = str(proxy_url or "").strip()
     targets = [
         # 根路径固定返回 404；使用真实 API 路径。无 API Key 返回 4xx 仍代表
         # 代理、DNS、TLS 与目标服务均可达。
@@ -310,10 +323,10 @@ def handle_proxy_test(handler, body: dict) -> None:
         ("Instagram", "https://www.instagram.com"),
     ]
 
-    async def _probe(name, url):
+    async def _probe(name: str, url: str) -> dict:
         t0 = time.time()
         try:
-            async with httpx.AsyncClient(proxy=proxy_url or None, timeout=8.0, follow_redirects=True) as client:
+            async with httpx.AsyncClient(proxy=clean_proxy or None, timeout=8.0, follow_redirects=True) as client:
                 r = await client.head(url)
                 latency = round((time.time() - t0) * 1000)
                 reachable = r.status_code < 500
@@ -335,83 +348,70 @@ def handle_proxy_test(handler, body: dict) -> None:
                     "error": f"网络请求失败: {type(exc).__name__}", "latency_ms": None}
         except Exception as exc:  # 最终边界：避免单个探测异常终止整批结果。
             from src.logger import log_all
-            log_all(f"🚨 代理探测 {name} 未处理异常: {type(exc).__name__}: {exc}", is_error=True)
+            log_all(f"🚨 代理探测 {name} 未处理异常: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
             return {"name": name, "target": name, "ok": False, "error_code": "internal_error",
                     "error": "探测发生内部错误，请查看系统日志", "latency_ms": None}
 
-    async def _run_all():
-        tasks = [_probe(name, url) for name, url in targets]
-        return await asyncio.gather(*tasks)
-
-    results = asyncio.run(_run_all())
+    results = await asyncio.gather(*(_probe(name, url) for name, url in targets))
     success_count = sum(1 for result in results if result["ok"])
-    send_json(handler, {
+    return {
         "ok": True,
-        "proxy": proxy_url or "(直连)",
-        "results": results,
+        "proxy": clean_proxy or "(直连)",
+        "results": list(results),
         "all_ok": success_count == len(results),
         "any_ok": success_count > 0,
         "success_count": success_count,
         "total_count": len(results),
-    })
+    }
 
 
-def handle_members(handler, load_raw_config_fn) -> None:
-    """拉取成员花名册（从官方 API 或本地缓存）。query: ?account=..."""
-    qs = parse_qs(handler.path.partition("?")[2])
-    account = (qs.get("account") or [""])[0]
+def handle_proxy_test(handler, body: dict) -> None:
+    """POST /api/proxy/test 测试网络代理连通性。"""
+    proxy_url = str(body.get("proxy", "")).strip()
+    send_json(handler, asyncio.run(probe_proxy_targets_async(proxy_url)))
+
+
+async def fetch_members_payload_async(account: str, load_raw_config_fn) -> tuple[dict, int]:
+    """原生异步拉取成员花名册（供 FastAPI 直接 await，零临时 asyncio.run）。"""
     if not account:
-        send_json(handler, {"ok": False, "errors": ["缺少 account 参数"]}, 400)
-        return
+        return {"ok": False, "errors": ["缺少 account 参数"]}, 400
     try:
         raw = load_raw_config_fn()
     except Exception as e:
-        send_json(handler, {"ok": False, "errors": [f"读取 config.json 失败: {e}"]}, 500)
-        return
+        return {"ok": False, "errors": [f"读取 config.json 失败: {e}"]}, 500
     if account not in raw.get("accounts", {}):
-        send_json(handler, {"ok": False, "errors": [f"未知账号: {account!r}"]}, 400)
-        return
+        return {"ok": False, "errors": [f"未知账号: {account!r}"]}, 400
     account_config = raw.get("accounts", {}).get(account) or {}
     group = str(account_config.get("group") or account_config.get("group_type") or "").strip().lower()
     if group not in _SUPPORTED_MEMBER_GROUPS:
-        send_json(handler, {
+        return {
             "ok": False,
             "errors": [
                 f"账号 {account!r} 不支持成员目录拉取：请使用乃木坂46、日向坂46、樱坂46或 yodel 账号"
             ],
-        }, 400)
-        return
+        }, 400
 
     try:
-        # 管理端运行在 HTTP 线程中，不能复用主事件循环中的 AsyncClient。
-        # 使用与 tools/list_members.py 相同的当前目录 API，并在本次请求结束后
-        # 关闭临时客户端，避免旧版 get_member_directory_async 重构后失效。
         from src.config.credentials import (
             is_account_fetch_available,
             load_all_accounts,
             validate_account_cred,
         )
-        load_all_accounts()  # 幂等加载独立运行时也需要的凭证
+        load_all_accounts()
         available, reason = is_account_fetch_available(account)
         if not available:
-            send_json(handler, {"ok": False, "errors": [f"账号暂不可抓取: {reason}"]}, 400)
-            return
+            return {"ok": False, "errors": [f"账号暂不可抓取: {reason}"]}, 400
         valid, reason = validate_account_cred(account)
         if not valid:
-            send_json(handler, {"ok": False, "errors": [f"账号凭证不可用: {reason}"]}, 400)
-            return
+            return {"ok": False, "errors": [f"账号凭证不可用: {reason}"]}, 400
 
-        from src.member_directory import fetch_member_directory
+        from src.member_directory import fetch_member_directory, is_subscription_active
 
-        async def _run():
-            async with httpx.AsyncClient(timeout=20) as client:
-                return await fetch_member_directory(client, account)
-
-        members, err = asyncio.run(_run())
+        async with httpx.AsyncClient(timeout=20) as client:
+            members, err = await fetch_member_directory(client, account)
         if err:
-            send_json(handler, {"ok": False, "errors": [err]}, 502)
-            return
-        # 只返回成员选择器需要的字段，同时保留订阅状态/时间，供前端筛选。
+            return {"ok": False, "errors": [err]}, 502
+
         slim = []
         for member in members or []:
             if not isinstance(member, dict):
@@ -429,14 +429,14 @@ def handle_members(handler, load_raw_config_fn) -> None:
                 sub_type = str(subscription.get("type") or "")
                 auto_renewing = bool(subscription.get("auto_renewing", False))
 
-            from src.member_directory import is_subscription_active
-
             is_subscribed = is_subscription_active({
                 "state": sub_state,
                 "end_at": sub_end,
                 "auto_renewing": auto_renewing,
             })
-            is_past_subscribed = not is_subscribed and (sub_state in ("expired", "cancelled", "canceled") or bool(sub_state))
+            is_past_subscribed = not is_subscribed and (
+                sub_state in ("expired", "cancelled", "canceled") or bool(sub_state)
+            )
             slim.append({
                 "id": str(member.get("id", "")),
                 "name": member.get("name") or "(无名)",
@@ -455,7 +455,7 @@ def handle_members(handler, load_raw_config_fn) -> None:
         subscribed_count = sum(1 for item in slim if item["is_subscribed"])
         past_subscribed_count = sum(1 for item in slim if item["is_past_subscribed"])
         open_count = sum(1 for item in slim if item["state"] == "open")
-        send_json(handler, {
+        return {
             "ok": True,
             "account": account,
             "group": group,
@@ -464,35 +464,38 @@ def handle_members(handler, load_raw_config_fn) -> None:
             "past_subscribed_count": past_subscribed_count,
             "open_count": open_count,
             "members": slim,
-        })
+        }, 200
     except Exception as e:
-        send_json(handler, {"ok": False, "errors": [f"拉取花名册失败: {type(e).__name__}: {e}"]}, 500)
+        return {"ok": False, "errors": [f"拉取花名册失败: {type(e).__name__}: {e}"]}, 500
 
 
-def handle_test_push(handler, body: dict, on_test_push_cb) -> None:
-    """POST /api/test_push 测试向各渠道发送测试消息。"""
-    if on_test_push_cb is None:
-        send_json(handler, {"ok": False, "errors": ["独立运行模式不支持测试推送"]}, 400)
-        return
+def handle_members(handler, load_raw_config_fn) -> None:
+    """拉取成员花名册（从官方 API 或本地缓存）。query: ?account=..."""
+    qs = parse_qs(handler.path.partition("?")[2])
+    account = (qs.get("account") or [""])[0]
+    payload, status = asyncio.run(fetch_members_payload_async(account, load_raw_config_fn))
+    send_json(handler, payload, status)
+
+
+def validate_test_push_request(body: dict) -> tuple[tuple[str, str, str] | None, tuple[dict, int] | None]:
     channel = str(body.get("channel", "")).strip().lower()
-    # ``official`` 是旧版前端使用的名称；内部统一采用配置中的 qq_official。
     channel = {"official": "qq_official"}.get(channel, channel)
     target = str(body.get("target", "")).strip()
     text = str(body.get("text", "这是来自 Sakamichi WebUI 的测试推送。")).strip()
     if channel not in ("tg", "napcat", "qq_official"):
-        send_json(handler, {"ok": False, "errors": [f"不支持的通道: {channel!r}"]}, 400)
-        return
+        return None, ({"ok": False, "errors": [f"不支持的通道: {channel!r}"]}, 400)
     if not target:
-        send_json(handler, {"ok": False, "errors": ["缺少推送目标 target"]}, 400)
-        return
+        return None, ({"ok": False, "errors": ["缺少推送目标 target"]}, 400)
     if channel == "napcat" and not target.isdigit():
-        send_json(handler, {"ok": False, "errors": ["NapCat 目标群号必须是数字"]}, 400)
-        return
-    ok, err = on_test_push_cb(channel, target, text)
+        return None, ({"ok": False, "errors": ["NapCat 目标群号必须是数字"]}, 400)
+    return (channel, target, text), None
+
+
+def format_test_push_result(ok: bool, err: str, channel: str, target: str) -> tuple[dict, int]:
     if not ok:
         safe_error = str(err or "delivery_failed")[:240]
         error_code = safe_error.split("（", 1)[0].strip() or "delivery_failed"
-        send_json(handler, {
+        return {
             "ok": False,
             "errors": [f"推送失败: {safe_error}"],
             "error_code": error_code,
@@ -503,39 +506,52 @@ def handle_test_push(handler, body: dict, on_test_push_cb) -> None:
                 if channel == "napcat"
                 else "检查目标配置、凭证和上游服务日志"
             ),
-        }, 502)
-        return
-    send_json(handler, {
+        }, 502
+    return {
         "ok": True,
         "message": "测试推送成功发送",
         "channel": channel,
         "target": target,
-    })
+    }, 200
+
+
+def handle_test_push(handler, body: dict, on_test_push_cb) -> None:
+    """POST /api/test_push 测试向各渠道发送测试消息。"""
+    if on_test_push_cb is None:
+        send_json(handler, {"ok": False, "errors": ["独立运行模式不支持测试推送"]}, 400)
+        return
+    parsed, err_resp = validate_test_push_request(body)
+    if err_resp is not None or parsed is None:
+        send_json(handler, err_resp[0], err_resp[1])
+        return
+    channel, target, text = parsed
+    ok, err = on_test_push_cb(channel, target, text)
+    payload, status = format_test_push_result(ok, err, channel, target)
+    send_json(handler, payload, status)
+
+
+def build_openid_status_payload(on_openid_cb) -> dict:
+    from src import qq_openid
+    snap = qq_openid.get_state()
+    snap["available"] = on_openid_cb is not None
+    return {"ok": True, **snap}
 
 
 def handle_openid_status(handler, on_openid_cb) -> None:
     """GET /api/qq_openid/status 返回 OpenID 监听状态。"""
-    from src import qq_openid
-    snap = qq_openid.get_state()
-    snap["available"] = on_openid_cb is not None
-    send_json(handler, {"ok": True, **snap})
+    send_json(handler, build_openid_status_payload(on_openid_cb))
 
 
-def handle_openid_action(handler, action: str, body: dict, on_openid_cb) -> None:
-    """POST /api/qq_openid/start 或 /api/qq_openid/stop 控制 OpenID 监听器。"""
-    if on_openid_cb is None:
-        send_json(handler, {"ok": False, "errors": ["独立模式下不可用，请通过主程序启动"]}, 400)
-        return
+def validate_openid_action_request(
+    action: str, body: dict,
+) -> tuple[tuple[str, str, str, str] | None, tuple[dict, int] | None]:
     if action == "stop":
-        ok, msg = on_openid_cb("stop", "", "")
-        send_json(handler, {"ok": ok, "message": msg})
-        return
+        return ("stop", "", "", "user"), None
     app_id = str(body.get("app_id", "")).strip()
     secret = str(body.get("client_secret", "")).strip()
     bot_name = str(body.get("bot_name", "")).strip()
     if not app_id:
-        send_json(handler, {"ok": False, "errors": ["缺少 App ID"]}, 400)
-        return
+        return None, ({"ok": False, "errors": ["缺少 App ID"]}, 400)
     if not secret:
         if bot_name:
             sec_key = f"{bot_name.upper()}_CLIENT_SECRET"
@@ -543,11 +559,26 @@ def handle_openid_action(handler, action: str, body: dict, on_openid_cb) -> None
         if not secret:
             secret = os.getenv("QQ_BOT_CLIENT_SECRET", "").strip() or os.getenv("QQ_OFFICIAL_BOT_CLIENT_SECRET", "").strip()
     if not secret:
-        send_json(handler, {"ok": False, "errors": ["缺少 Client Secret 且 .env 中未找到"]}, 400)
-        return
+        return None, ({"ok": False, "errors": ["缺少 Client Secret 且 .env 中未找到"]}, 400)
     mode = str(body.get("mode", "user")).strip().lower() or "user"
     if mode not in {"user", "group"}:
-        send_json(handler, {"ok": False, "errors": ["mode 只能是 user 或 group"]}, 400)
+        return None, ({"ok": False, "errors": ["mode 只能是 user 或 group"]}, 400)
+    return ("start", app_id, secret, mode), None
+
+
+def handle_openid_action(handler, action: str, body: dict, on_openid_cb) -> None:
+    """POST /api/qq_openid/start 或 /api/qq_openid/stop 控制 OpenID 监听器。"""
+    if on_openid_cb is None:
+        send_json(handler, {"ok": False, "errors": ["独立模式下不可用，请通过主程序启动"]}, 400)
+        return
+    parsed, err_resp = validate_openid_action_request(action, body)
+    if err_resp is not None or parsed is None:
+        send_json(handler, err_resp[0], err_resp[1])
+        return
+    act, app_id, secret, mode = parsed
+    if act == "stop":
+        ok, msg = on_openid_cb("stop", "", "")
+        send_json(handler, {"ok": ok, "message": msg})
         return
     ok, msg = on_openid_cb("start", app_id, secret, mode)
     if not ok:
