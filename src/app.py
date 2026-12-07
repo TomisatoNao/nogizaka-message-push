@@ -73,7 +73,7 @@ from src.social.manager import (
     start_social_service,
     stop_social_service,
 )
-from src.webui import start_webui
+from src.webui import start_webui, start_webui_async  # noqa: F401
 
 # ---- 博客状态 ----
 _blog_db: object = None
@@ -1172,9 +1172,14 @@ async def main() -> None:
             return handle_openid_action(action, app_id, secret, mode, loop)
 
         webui_server = (
-            start_webui(on_reload=_on_config_reload, on_restart=_request_restart,
-                        on_poll=_request_poll, on_test_push=_request_test_push,
-                        on_openid=_openid_action, prewarm_home=True)
+            await start_webui_async(
+                on_reload=_on_config_reload,
+                on_restart=_request_restart,
+                on_poll=_request_poll,
+                on_test_push=_request_test_push,
+                on_openid=_openid_action,
+                prewarm_home=True,
+            )
             if cfg.WEB_ADMIN_ENABLED else None
         )
 
@@ -1211,6 +1216,15 @@ async def main() -> None:
     except KeyboardInterrupt:
         log_all("🛑 安全退出中...")
     finally:
+        if webui_server is not None:
+            try:
+                if hasattr(webui_server, "ashutdown"):
+                    await webui_server.ashutdown()
+                else:
+                    webui_server.shutdown()
+                    webui_server.server_close()
+            except Exception:
+                pass
         if general_rebind_callback is not None:
             try:
                 http_pool.unregister_general_client_rebind(general_rebind_callback)
@@ -1239,12 +1253,6 @@ async def main() -> None:
             task.cancel()
         if listener_tasks:
             await asyncio.gather(*listener_tasks, return_exceptions=True)
-        if webui_server is not None:
-            try:
-                webui_server.shutdown()
-                webui_server.server_close()
-            except Exception:
-                pass
         if observer is not None:
             try:
                 observer.stop()

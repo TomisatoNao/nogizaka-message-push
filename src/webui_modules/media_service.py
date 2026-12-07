@@ -71,15 +71,30 @@ def serve_file_range(
             handler.end_headers()
             return
         status = 206
-    handler.send_response(status)
-    handler.send_header("Content-Type", content_type)
-    handler.send_header("Accept-Ranges", "bytes")
-    handler.send_header("Content-Length", str(end - start + 1))
+    resp_headers: list[tuple[str, str]] = [
+        ("Content-Type", content_type),
+        ("Accept-Ranges", "bytes"),
+        ("Content-Length", str(end - start + 1)),
+    ]
     if status == 206:
-        handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-    handler.send_header("ETag", etag)
-    handler.send_header("Last-Modified", last_modified)
-    handler.send_header("Cache-Control", cache_control)
+        resp_headers.append(("Content-Range", f"bytes {start}-{end}/{size}"))
+    resp_headers.extend([
+        ("ETag", etag),
+        ("Last-Modified", last_modified),
+        ("Cache-Control", cache_control),
+    ])
+    if getattr(handler, "command", "").upper() != "HEAD" and getattr(handler, "_supports_file_stream", False) is True:
+        handler._send_file_stream(
+            path,
+            status=status,
+            headers=resp_headers,
+            start=start,
+            length=end - start + 1,
+        )
+        return
+    handler.send_response(status)
+    for k, v in resp_headers:
+        handler.send_header(k, v)
     handler.end_headers()
     if getattr(handler, "command", "").upper() == "HEAD":
         return
