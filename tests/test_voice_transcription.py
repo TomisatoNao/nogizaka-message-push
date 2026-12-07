@@ -187,8 +187,8 @@ def test_build_message_chain_and_split_for_voice_transcript():
     assert chain[1]["type"] == "record"
     assert chain[1]["data"]["file"] == "https://example.com/voice.m4a"
     assert chain[2]["type"] == "text"
-    assert "早安～" in chain[2]["data"]["text"]
-    assert "gemini-4-neon" in chain[2]["data"]["text"]
+    assert chain[2]["data"]["text"] == "\n\n早安～"
+    assert chain[2].get("_model_name") == "gemini-4-neon"
 
     # NapCat 拆分后：第一批合并文本（含日语原文+中文译文），第二批发送原语音 record
     batches = _split_video_record_chain(chain)
