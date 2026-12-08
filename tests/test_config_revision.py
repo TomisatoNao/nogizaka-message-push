@@ -540,16 +540,25 @@ def test_manual_reload_waits_for_config_and_env_commit(config_server, monkeypatc
         report_called.set()
         return {"reloaded": True, "reload": {"config": "loaded", "components": "pending"}}
 
+    from src.webui_modules import auth_handlers
+
     original_auth = webui._Handler._check_auth
+    original_guard = auth_handlers.guard
 
     def observe_reload_auth(handler):
         if handler.path.split("?", 1)[0] == "/api/reload":
             reload_handler_started.set()
         return original_auth(handler)
 
+    def observe_reload_guard(handler, *args, **kwargs):
+        if handler.path.split("?", 1)[0] == "/api/reload":
+            reload_handler_started.set()
+        return original_guard(handler, *args, **kwargs)
+
     monkeypatch.setattr(webui, "commit_config_and_secrets", paused_commit)
     monkeypatch.setattr(webui, "_trigger_reload_report", report_reload)
     monkeypatch.setattr(webui._Handler, "_check_auth", observe_reload_auth)
+    monkeypatch.setattr(auth_handlers, "guard", observe_reload_guard)
     monkeypatch.delenv("HINATA_SHARED_TOKEN", raising=False)
 
     revision = _read_state(base_url)["revision"]
