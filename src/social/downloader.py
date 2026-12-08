@@ -370,7 +370,7 @@ class MediaDownloader:
             if classify_media(path) != "video":
                 continue
             codec = self._video_codec(path, ffprobe)
-            if codec not in {"hevc", "h265", "hvc1", "hev1"}:
+            if codec not in {"hevc", "h265", "hvc1", "hev1", "vp9", "vp09", "av1", "av01"}:
                 continue
             self._transcode_h264_in_place(path, ffmpeg)
         return files
@@ -554,8 +554,8 @@ class MediaDownloader:
             "logger": _YdlLogger(),   # yt-dlp 输出统一降级到 debug 日志
             "ignoreerrors": False,
             "noplaylist": False,
-            # 最高画质视频 + 最佳音轨，回退到单一最佳流
-            "format": "bv*+ba/best[ext=mp4]/best",
+            # 优先原生 H.264 + AAC 避免二次转码，其次最高画质视频 + 最佳音轨，最后单一最佳流
+            "format": "bv*[vcodec^=avc]+ba[ext=m4a]/bv*+ba/best[ext=mp4]/best",
             "merge_output_format": "mp4",
             "socket_timeout": int(cfg.get("ytdlp_socket_timeout", 30)),
             "retries": self.retry_times,

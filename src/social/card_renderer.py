@@ -139,17 +139,22 @@ def build_social_card_html(
 
     author_raw = (post.author or "").strip()
     member_name = str(post.extra.get("member_name") or "").strip()
+    extra_username = str(post.extra.get("username") or "").strip().lstrip("@")
     handle = author_raw.lstrip("@")
     if member_name:
         display_name = member_name
-        sub_handle = f"@{handle}" if handle and handle.lower() != member_name.lower() else ""
+        sub_h = extra_username or handle
+        sub_handle = f"@{sub_h}" if sub_h and sub_h.lower() != member_name.lower() else ""
+    elif author_raw and not author_raw.startswith("@") and extra_username and extra_username.lower() != author_raw.lower():
+        display_name = author_raw
+        sub_handle = f"@{extra_username}"
     elif handle:
         display_name = f"@{handle}"
         sub_handle = ""
     else:
         display_name = theme["name"]
         sub_handle = ""
-    avatar_source = (member_name or handle or theme["name"]).lstrip("@")
+    avatar_source = (member_name or (display_name if not display_name.startswith("@") else handle) or theme["name"]).lstrip("@_.")
     avatar_char = html_lib.escape((avatar_source or "坂")[0].upper())
 
     ts_str = (post.timestamp or "").strip() or fmt_ts(time.time())

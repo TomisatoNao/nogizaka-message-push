@@ -273,10 +273,24 @@ class SocialUrlParser:
 
             # 公开帖子、Reel 和图片优先走匿名 Embed；它不读取本程序的
             # cookies，避免因私有 API 403 而误判公开内容不可用。
+            embed_post: Post | None = None
             try:
                 post = self._parse_instagram_embed(url)
                 if post and post.media:
-                    return post
+                    expects_video = bool(
+                        re.search(r"/(?:reel|tv)/", url, re.IGNORECASE)
+                        or post.extra.get("is_video")
+                    )
+                    has_video = any(m.type == "video" for m in post.media)
+                    if not expects_video or has_video:
+                        return post
+                    # Instagram 匿名 Embed 对 Reel / 单视频帖常只暴露封面图而隐藏 video_url，
+                    # 此时保留 Embed 元数据作兜底，优先转由 yt-dlp 提取真实视频流。
+                    embed_post = post
+                    log.info(
+                        "[single_fetcher] Instagram Reel/视频公开 Embed 仅返回封面图 (%s)，改用 yt-dlp 提取真实视频",
+                        shortcode,
+                    )
             except InstagramEmbedUnavailable as ex:
                 log.debug(
                     "[single_fetcher] Instagram 公开 Embed 不可用 (%s): %s，转 yt-dlp",
@@ -289,6 +303,31 @@ class SocialUrlParser:
                     shortcode,
                     type(ex).__name__,
                 )
+
+            try:
+                yt_post = self._extract_with_ytdlp(url, platform="instagram", post_id=shortcode or "ig_post")
+                if yt_post and yt_post.media:
+                    if embed_post is not None:
+                        if not yt_post.text and embed_post.text:
+                            yt_post.text = embed_post.text
+                        if not yt_post.timestamp and embed_post.timestamp:
+                            yt_post.timestamp = embed_post.timestamp
+                        if not yt_post.extra.get("username") and embed_post.extra.get("username"):
+                            yt_post.extra["username"] = embed_post.extra["username"]
+                        if not yt_post.extra.get("avatar_url") and embed_post.extra.get("avatar_url"):
+                            yt_post.extra["avatar_url"] = embed_post.extra["avatar_url"]
+                        if not yt_post.extra.get("kind") and embed_post.extra.get("kind"):
+                            yt_post.extra["kind"] = embed_post.extra["kind"]
+                    return yt_post
+            except Exception as yt_err:
+                if embed_post is not None:
+                    log.warning(
+                        "[single_fetcher] Instagram yt-dlp 视频补全失败 (%s)，回退公开 Embed 封面图: %s",
+                        shortcode,
+                        str(yt_err)[:160],
+                    )
+                    return embed_post
+                raise
 
         return self._extract_with_ytdlp(url, platform="instagram", post_id=shortcode or "ig_post")
 
@@ -792,9 +831,18 @@ class SocialUrlParser:
             # 单视频或单图
             v_url = info.get("url") or ""
             vcodec = info.get("vcodec") or ""
+            acodec = info.get("acodec") or ""
             ext = (info.get("ext") or "").lower()
+            formats = info.get("formats") or []
+            has_separate_audio = any(
+                isinstance(f, dict) and f.get("acodec") not in (None, "", "none")
+                for f in formats
+            )
             is_video = (vcodec and vcodec != "none") or ext in ("mp4", "webm", "m4v", "mov") or (".mp4" in v_url.lower())
-            if v_url and is_video:
+            if is_video and (not v_url or (acodec == "none" and has_separate_audio)):
+                # DASH 音视频分离流：置空直链交由 downloader.download_via_ytdlp (bv*+ba) 合并音视频，避免发出无声视频
+                media_items.append(MediaItem(type="video", url=""))
+            elif v_url and is_video:
                 media_items.append(MediaItem(type="video", url=v_url))
             elif v_url:
                 media_items.append(MediaItem(type="image", url=v_url))
@@ -806,6 +854,18 @@ class SocialUrlParser:
 
         log.info("[single_fetcher] %s 解析完成，获得 %d 条媒体", platform, len(media_items))
 
+        extra_data: dict[str, Any] = {
+            "url": url,
+            "source_url": url,
+            "uploader_id": info.get("uploader_id", ""),
+            "webpage_url": info.get("webpage_url", url),
+        }
+        channel = str(info.get("channel") or "").strip().lstrip("@")
+        if channel:
+            extra_data["username"] = channel
+        if platform == "instagram" and "/reel/" in url.lower():
+            extra_data["kind"] = "reel"
+
         return Post(
             platform=platform,
             post_id=post_id,
@@ -813,11 +873,7 @@ class SocialUrlParser:
             text=text,
             media=media_items,
             timestamp=timestamp,
-            extra={
-                "url": url,
-                "uploader_id": info.get("uploader_id", ""),
-                "webpage_url": info.get("webpage_url", url),
-            },
+            extra=extra_data,
         )
 
 

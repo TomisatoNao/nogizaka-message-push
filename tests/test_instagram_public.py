@@ -494,3 +494,79 @@ def test_clean_social_url_strips_rotating_instagram_tracking_params():
         clean_social_url("https://www.instagram.com/p/DgsKxPcoEas/?img_index=3&dmpr=xyz")
         == "https://www.instagram.com/p/DgsKxPcoEas/?img_index=3"
     )
+
+
+def test_instagram_reel_embed_cover_only_upgrades_to_ytdlp_video(monkeypatch):
+    """Reel 公开 Embed 仅返回封面图时，自动转由 yt-dlp 提取真实视频并合并元数据。"""
+    from src.social.models import MediaItem, Post
+
+    parser = SocialUrlParser({})
+    monkeypatch.setattr(parser, "_instagram_cookies", lambda: {})
+
+    cover_post = Post(
+        platform="instagram",
+        post_id="DgsJNfyJh5A",
+        author="@_minamiii_26",
+        text="🎄💫",
+        media=[MediaItem(type="image", url="https://scontent.cdninstagram.com/cover.jpg")],
+        timestamp="2026-12-08 22:46:23 JST",
+        extra={"url": "https://www.instagram.com/reel/DgsJNfyJh5A/", "username": "_minamiii_26", "kind": "reel", "is_video": True},
+    )
+    video_post = Post(
+        platform="instagram",
+        post_id="DgsJNfyJh5A",
+        author="星野みなみ",
+        text="",
+        media=[MediaItem(type="video", url="https://scontent.cdninstagram.com/video.mp4")],
+        timestamp="2026-12-08 22:47:59 JST",
+        extra={"url": "https://www.instagram.com/reel/DgsJNfyJh5A/", "username": "_minamiii_26", "kind": "reel"},
+    )
+    monkeypatch.setattr(parser, "_parse_instagram_embed", lambda _url: cover_post)
+    monkeypatch.setattr(parser, "_extract_with_ytdlp", lambda *_args, **_kw: video_post)
+
+    result = parser.parse("https://www.instagram.com/reel/DgsJNfyJh5A/")
+    assert len(result.media) == 1
+    assert result.media[0].type == "video"
+    assert result.author == "星野みなみ"
+    assert result.text == "🎄💫"  # 从 Embed 合并补齐
+
+    # 当 yt-dlp 异常时优雅回退到 Embed 封面图
+    monkeypatch.setattr(
+        parser,
+        "_extract_with_ytdlp",
+        lambda *_args, **_kw: (_ for _ in ()).throw(RuntimeError("yt-dlp blocked")),
+    )
+    fallback = parser.parse("https://www.instagram.com/reel/DgsJNfyJh5A/")
+    assert len(fallback.media) == 1
+    assert fallback.media[0].type == "image"
+
+
+def test_card_renderer_display_name_and_underscore_avatar_initial():
+    from src.social.card_renderer import build_social_card_html
+    from src.social.models import MediaItem, Post
+
+    p1 = Post(
+        platform="instagram",
+        post_id="DgsJNfyJh5A",
+        author="星野みなみ",
+        text="🎄💫",
+        media=[MediaItem(type="video", url="https://cdn/v.mp4")],
+        timestamp="2026-12-08 22:47:59 JST",
+        extra={"username": "_minamiii_26", "kind": "reel", "url": "https://www.instagram.com/reel/DgsJNfyJh5A/"},
+    )
+    html1 = build_social_card_html(p1)
+    assert '<span class="display-name">星野みなみ</span>' in html1
+    assert '<span class="handle">@_minamiii_26</span>' in html1
+    assert '<div class="avatar">星</div>' in html1
+
+    p2 = Post(
+        platform="instagram",
+        post_id="DgsJNfyJh5A",
+        author="@_minamiii_26",
+        text="🎄💫",
+        media=[MediaItem(type="video", url="https://cdn/v.mp4")],
+        timestamp="2026-12-08 22:47:59 JST",
+        extra={"url": "https://www.instagram.com/reel/DgsJNfyJh5A/"},
+    )
+    html2 = build_social_card_html(p2)
+    assert '<div class="avatar">M</div>' in html2

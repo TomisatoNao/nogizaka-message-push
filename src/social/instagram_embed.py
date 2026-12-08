@@ -211,6 +211,8 @@ def _extract_context_gql(scripts: list[str]) -> dict[str, str]:
         media_id = str(media.get("id") or "").strip()
         if media_id:
             meta["id"] = media_id
+        if media.get("is_video") is True or str(media.get("__typename") or "") == "GraphVideo":
+            meta["is_video"] = "1"
 
         taken_at = media.get("taken_at_timestamp") or media.get("taken_at")
         if taken_at:
@@ -534,8 +536,11 @@ def _extract_page_data(
             author = gql_meta["author"]
         elif (not author or author == "Instagram 用户") and username:
             author = f"@{username}"
-        if extra_meta is not None and gql_meta.get("avatar_url"):
-            extra_meta["avatar_url"] = gql_meta["avatar_url"]
+        if extra_meta is not None:
+            if gql_meta.get("avatar_url"):
+                extra_meta["avatar_url"] = gql_meta["avatar_url"]
+            if gql_meta.get("is_video") == "1":
+                extra_meta["is_video"] = "1"
 
     published = ""
     for selector in (
@@ -663,6 +668,7 @@ def _fetch_public_post_sync(url: str, *, proxy: str, timeout: float, max_media: 
         "username": username,
         "author": author,
         "kind": "reel" if kind == "reel" else "post",
+        "is_video": bool(kind in ("reel", "tv") or extra_meta.get("is_video") == "1"),
         "source": "public_embed",
         "auth": "anonymous",
         "embed_url": embed_url,
