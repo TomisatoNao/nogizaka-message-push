@@ -81,6 +81,7 @@ pytest -m "not browser" -n auto
 
 # 2. 浏览器交互与视觉回归测试
 pytest -m browser
+# （安装 pytest-xdist 时可按模块并行加速：pytest -m browser -n 2 --dist loadfile）
 # （Linux / 跨平台比对 Windows 基线时可加 ADMIN_VISUAL_MAX_RATIO=0.60）
 
 # 3. 仅验证测试规范守卫契约
