@@ -1,5 +1,7 @@
 /* eslint-disable */
 // 1:1 Vue 3 Skin Engine ported verbatim from sakamichi-time-spa v1.7.12
+import { buildBlogImgMapper } from "../../core/utils/blogMedia";
+
 export function mountSakamichiEngine(assets = {}, options = {}) {
   const lifecycleAC = new AbortController();
   const _origWinAdd = window.addEventListener.bind(window);
@@ -1439,93 +1441,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     }
     return out.join(";");
-  }
-
-  function buildBlogImgMapper(b, imgs, totalImgSlots) {
-    const parseJsonList = (raw) => {
-      if (Array.isArray(raw)) return raw;
-      if (typeof raw === "string" && raw.trim()) {
-        try {
-          const arr = JSON.parse(raw);
-          return Array.isArray(arr) ? arr : [];
-        } catch {}
-      }
-      return [];
-    };
-    const remoteList = parseJsonList(b.images_json).map((u) => String(u || "").trim());
-    const localList = parseJsonList(b.image_paths_json).map((p) => String(p || "").trim()).filter(Boolean);
-    const exactMap = new Map();
-    const maxLen = Math.max(remoteList.length, localList.length);
-    for (let i = 0; i < maxLen; i += 1) {
-      const rem = remoteList[i] || "";
-      const loc = localList[i] ? resolveBlogImg(localList[i]) : "";
-      const target = loc || (/^https?:\/\//i.test(rem) ? rem : "");
-      if (rem && target) {
-        exactMap.set(rem, target);
-        try {
-          const u = new URL(rem, "https://dummy.local");
-          exactMap.set(u.pathname + u.search, target);
-        } catch {}
-      }
-    }
-
-    const bySlot = new Map();
-    for (const p of localList) {
-      const base = p.replace(/\\/g, "/").split("/").pop() || "";
-      const m = base.match(/^0*(\d+)(?:_hq)?\.[a-z0-9]+$/i);
-      if (m) {
-        const slot = Number(m[1]) - 1;
-        const resolved = resolveBlogImg(p);
-        if (slot >= 0 && resolved && !bySlot.has(slot)) {
-          bySlot.set(slot, resolved);
-        }
-      }
-    }
-    const isSparseNumbered = Boolean(
-      imgs.length > 0 &&
-      imgs.length < totalImgSlots &&
-      localList.length === imgs.length &&
-      bySlot.size === localList.length &&
-      Array.from(bySlot.keys()).every((k) => k >= 0 && k < totalImgSlots)
-    );
-    const placed = new Set();
-
-    const resolveSlot = (slotIdx, rawSrc) => {
-      const raw = String(rawSrc || "").trim();
-      if (raw) {
-        if (exactMap.has(raw)) {
-          const url = exactMap.get(raw);
-          placed.add(url);
-          return url;
-        }
-        try {
-          const u = new URL(raw, "https://dummy.local");
-          const key = u.pathname + u.search;
-          if (exactMap.has(key)) {
-            const url = exactMap.get(key);
-            placed.add(url);
-            return url;
-          }
-        } catch {}
-      }
-      if (isSparseNumbered) {
-        if (bySlot.has(slotIdx)) {
-          const url = bySlot.get(slotIdx);
-          placed.add(url);
-          return url;
-        }
-        return /^(https?:\/\/|\/api\/)/i.test(raw) ? raw : "";
-      }
-      if (slotIdx >= 0 && slotIdx < imgs.length && imgs[slotIdx]) {
-        placed.add(imgs[slotIdx]);
-        return imgs[slotIdx];
-      }
-      if (/^(https?:\/\/|\/api\/)/i.test(raw)) return raw;
-      return "";
-    };
-
-    const getUnplacedImgs = () => imgs.filter((u) => u && !placed.has(u));
-    return { resolveSlot, getUnplacedImgs };
   }
 
   function buildBlogImgTagHtml(src) {
