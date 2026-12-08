@@ -10,7 +10,8 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
-import requests
+import httpx
+from urllib.parse import quote
 
 from src.social import ig_session
 from src.logger import redact_sensitive
@@ -119,10 +120,11 @@ class SocialUrlParser:
     def __init__(self, config: dict | None = None):
         self.config = config or {}
         self.proxy = _get_proxy(self.config)
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": _UA})
-        if self.proxy:
-            self.session.proxies.update({"http": self.proxy, "https": self.proxy})
+        self.session = httpx.Client(
+            headers={"User-Agent": _UA},
+            proxy=self.proxy or None,
+            follow_redirects=True,
+        )
 
     def parse(self, url: str) -> Post:
         url = (url or "").strip()
@@ -334,19 +336,20 @@ class SocialUrlParser:
             raise InstagramAuthRequired(
                 "Instagram Story 需要有效登录 Cookies；公开匿名访问不支持 Story"
             )
-        session = requests.Session()
-        if self.proxy:
-            session.proxies.update({"http": self.proxy, "https": self.proxy})
-        if cookies:
-            session.cookies.update(cookies)
-        session.headers.update({
+        session_headers = {
             "User-Agent": _UA,
             "X-IG-App-ID": "936619743392459",
             "Accept": "*/*",
             "Accept-Language": "ja,en;q=0.8",
-        })
+        }
         if cookies.get("csrftoken"):
-            session.headers["X-CSRFToken"] = cookies["csrftoken"]
+            session_headers["X-CSRFToken"] = cookies["csrftoken"]
+        session = httpx.Client(
+            proxy=self.proxy or None,
+            cookies=cookies or None,
+            headers=session_headers,
+            follow_redirects=True,
+        )
 
         items = []
         author = username or "Instagram 用户"
@@ -493,23 +496,24 @@ class SocialUrlParser:
     def _parse_instagram_api(self, shortcode: str, url: str) -> Post:
         media_id = _shortcode_to_media_id(shortcode)
         cookies = self._instagram_cookies()
-        session = requests.Session()
-        if self.proxy:
-            session.proxies.update({"http": self.proxy, "https": self.proxy})
-        if cookies:
-            session.cookies.update(cookies)
         app_ua = "Instagram 278.0.0.19.115 Android (33/13; 420dpi; 1080x2400; samsung; SM-G991B; o1s; exynos2100; en_US; 458212170)"
-        session.headers.update({
+        api_headers = {
             "User-Agent": app_ua,
             "X-IG-App-ID": "936619743392459",
             "Accept": "*/*",
             "Accept-Language": "ja,en;q=0.8",
-        })
+        }
         if cookies.get("csrftoken"):
-            session.headers["X-CSRFToken"] = cookies["csrftoken"]
+            api_headers["X-CSRFToken"] = cookies["csrftoken"]
 
         api_url = f"https://i.instagram.com/api/v1/media/{media_id}/info/"
-        resp = session.get(api_url, timeout=15)
+        with httpx.Client(
+            proxy=self.proxy or None,
+            cookies=cookies or None,
+            headers=api_headers,
+            follow_redirects=True,
+        ) as session:
+            resp = session.get(api_url, timeout=15)
         if resp.status_code in (401, 403):
             raise InstagramAuthRequired(
                 f"Instagram 私有 media/info HTTP {resp.status_code}（登录态被拒）"
@@ -582,8 +586,8 @@ class SocialUrlParser:
         raw_url = url
         if any(x in url for x in ("vt.tiktok.com", "vm.tiktok.com", "v.douyin.com", "/t/")):
             try:
-                r = self.session.head(url, allow_redirects=True, timeout=10)
-                url = r.url
+                r = self.session.head(url, follow_redirects=True, timeout=10)
+                url = str(r.url)
             except Exception:  # nosec B110
                 pass
 
@@ -597,7 +601,7 @@ class SocialUrlParser:
 
         # 策略 1：使用专用免登录 TikWM / Web API（支持无水印高清视频、完整图文多图、作者头像与文案）
         try:
-            tikwm_api = f"https://www.tikwm.com/api/?url={requests.utils.quote(clean_url or raw_url)}"
+            tikwm_api = f"https://www.tikwm.com/api/?url={quote(clean_url or raw_url)}"
             resp = self.session.get(tikwm_api, timeout=15)
             if resp.status_code == 200:
                 res_data = resp.json()
@@ -660,7 +664,7 @@ class SocialUrlParser:
 
         # 策略 3：TikTok 官方 oEmbed API 兜底（至少提取到作者、文案与封面）
         try:
-            oembed_url = f"https://www.tiktok.com/oembed?url={requests.utils.quote(clean_url or raw_url)}"
+            oembed_url = f"https://www.tiktok.com/oembed?url={quote(clean_url or raw_url)}"
             oresp = self.session.get(oembed_url, timeout=12)
             if oresp.status_code == 200:
                 odata = oresp.json()

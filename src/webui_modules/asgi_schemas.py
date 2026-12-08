@@ -84,6 +84,19 @@ class SocialMonitorSnapshot(_FlexibleModel):
     accounts: dict[str, Any] | None = None
 
 
+class TranslatorCooldownModelItem(_FlexibleModel):
+    name: str
+    remaining_seconds: int = 0
+    reason: str = ""
+
+
+class TranslatorCooldownSnapshot(_FlexibleModel):
+    primary_key_cooling: bool = False
+    primary_key_remaining_seconds: int = 0
+    primary_key_reason: str = ""
+    models: list[TranslatorCooldownModelItem] = Field(default_factory=list)
+
+
 class StatusResponse(_FlexibleModel):
     ok: bool | None = None
     uptime: float | None = None
@@ -93,6 +106,7 @@ class StatusResponse(_FlexibleModel):
     tokens: dict[str, TokenHealthItem] | None = None
     instagram_monitor: SocialMonitorSnapshot | None = None
     x_monitor: SocialMonitorSnapshot | None = None
+    translator_cooldowns: TranslatorCooldownSnapshot | None = None
     channels: dict[str, Any] | None = None
     config_application: dict[str, Any] | None = None
 
@@ -166,4 +180,6 @@ __all__ = [
     "StorageSizeItem",
     "StorageSummaryResponse",
     "TokenHealthItem",
+    "TranslatorCooldownModelItem",
+    "TranslatorCooldownSnapshot",
 ]

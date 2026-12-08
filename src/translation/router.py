@@ -48,13 +48,17 @@ _BLOG_QUALITY_PRIORITY = {
 }
 
 _primary_key_cooldown_until: float = 0.0
+_primary_key_cooldown_reason: str = ""
+_MODEL_404_COOLDOWN_SECONDS: float = 1800.0
+
 
 def mark_primary_key_cooldown(seconds: float = 600.0, reason: str = "") -> None:
     """主用付费 Gemini Key 鉴权/配额失效时置入冷却，自动回退至原 Key 与原模型序列。"""
-    global _primary_key_cooldown_until
+    global _primary_key_cooldown_until, _primary_key_cooldown_reason
     _primary_key_cooldown_until = max(_primary_key_cooldown_until, time.monotonic() + max(1.0, float(seconds)))
+    _primary_key_cooldown_reason = (reason or "鉴权或配额异常").strip()
     log_all(
-        f"⚠️ 主用付费 Gemini Key 失效（{reason or '鉴权或配额异常'}），暂停 {int(seconds)}s 并自动回退至原 Gemini Key 及原模型优先级序列",
+        f"⚠️ 主用付费 Gemini Key 失效（{_primary_key_cooldown_reason}），暂停 {int(seconds)}s 并自动回退至原 Gemini Key 及原模型优先级序列",
         is_warning=True,
     )
 
@@ -68,13 +72,15 @@ def primary_key_cooldown_remaining() -> float:
 
 
 def clear_primary_key_cooldown() -> None:
-    global _primary_key_cooldown_until
+    global _primary_key_cooldown_until, _primary_key_cooldown_reason
     _primary_key_cooldown_until = 0.0
+    _primary_key_cooldown_reason = ""
 
 
 def clear_all_model_cooldowns() -> None:
     """清空全部模型的临时冷却缓存（供热重载配置/更换 Key 时调用）。"""
     _model_cooldowns.clear()
+    _model_cooldown_reasons.clear()
 
 def _is_primary_key_invalid_response(status_code: int, body_text: str = "") -> bool:
     if status_code in (401, 403):
@@ -173,26 +179,64 @@ def get_chat_candidate_models() -> list[dict]:
     return candidates
 
 _model_cooldowns: dict[str, float] = {}  # model_name -> cooldown_until_monotonic
+_model_cooldown_reasons: dict[str, str] = {}  # model_name -> human-readable reason
+
 
 def mark_model_cooldown(model_name: str, seconds: float = 60.0, reason: str = "") -> None:
-    """将暂时异常（如 HTTP 429 限流、503 过载或超时）的模型置入短时冷却期。"""
+    """将暂时异常（如 HTTP 429 限流、503 过载、404 模型不可用或超时）的模型置入冷却期。"""
     if not model_name:
         return
+    effective_seconds = max(1.0, float(seconds))
+    reason_text = (reason or "请求受阻").strip()
+    if "404" in reason_text and effective_seconds <= 120.0:
+        effective_seconds = _MODEL_404_COOLDOWN_SECONDS
     now = time.monotonic()
-    _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + seconds)
+    _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + effective_seconds)
+    _model_cooldown_reasons[model_name] = reason_text
     log_all(
-        f"⏳ 翻译模型 {model_name} 进入临时冷却 ({int(seconds)}s，原因: {reason or '请求受阻'})，期间优先调用健康模型",
+        f"⏳ 翻译模型 {model_name} 进入临时冷却 ({int(effective_seconds)}s，原因: {reason_text})，期间优先调用健康模型",
         is_debug=True,
     )
+
 
 def is_model_cooling(model_name: str) -> bool:
     """检查模型是否在冷却保护中。"""
     until = _model_cooldowns.get(model_name, 0.0)
     return time.monotonic() < until
 
+
 def clear_model_cooldown(model_name: str) -> None:
     """模型调用成功时清除冷却标记。"""
     _model_cooldowns.pop(model_name, None)
+    _model_cooldown_reasons.pop(model_name, None)
+
+
+def get_translator_cooldown_snapshot() -> dict:
+    """返回翻译主 Key 与各模型的当前冷却状态快照（只读、自动剔除已过期项）。"""
+    now = time.monotonic()
+    primary_rem = max(0.0, _primary_key_cooldown_until - now)
+    models: list[dict] = []
+    expired: list[str] = []
+    for name, until in list(_model_cooldowns.items()):
+        rem = until - now
+        if rem <= 0.0:
+            expired.append(name)
+            continue
+        models.append({
+            "name": name,
+            "remaining_seconds": int(rem + 0.999),
+            "reason": _model_cooldown_reasons.get(name, "") or "请求受阻",
+        })
+    for name in expired:
+        _model_cooldowns.pop(name, None)
+        _model_cooldown_reasons.pop(name, None)
+    models.sort(key=lambda item: (-item["remaining_seconds"], item["name"]))
+    return {
+        "primary_key_cooling": primary_rem > 0.0,
+        "primary_key_remaining_seconds": int(primary_rem + 0.999) if primary_rem > 0.0 else 0,
+        "primary_key_reason": _primary_key_cooldown_reason if primary_rem > 0.0 else "",
+        "models": models,
+    }
 
 def _get_ordered_models(scenario: str = "default") -> list[dict]:
     """按「场景诉求（质量优先/速度优先）+ 优先级梯队 + 健康状态 + 动态冷却熔断」选择本次请求的模型尝试序列。

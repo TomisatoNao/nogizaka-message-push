@@ -2051,6 +2051,7 @@ export interface components {
             tokens?: {
                 [key: string]: components["schemas"]["TokenHealthItem"];
             } | null;
+            translator_cooldowns?: components["schemas"]["TranslatorCooldownSnapshot"] | null;
             /** Uptime */
             uptime?: number | null;
             x_monitor?: components["schemas"]["SocialMonitorSnapshot"] | null;
@@ -2099,6 +2100,45 @@ export interface components {
             remaining?: number | null;
             /** Status */
             status?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TranslatorCooldownModelItem */
+        TranslatorCooldownModelItem: {
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Remaining Seconds
+             * @default 0
+             */
+            remaining_seconds: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TranslatorCooldownSnapshot */
+        TranslatorCooldownSnapshot: {
+            /** Models */
+            models?: components["schemas"]["TranslatorCooldownModelItem"][];
+            /**
+             * Primary Key Cooling
+             * @default false
+             */
+            primary_key_cooling: boolean;
+            /**
+             * Primary Key Reason
+             * @default
+             */
+            primary_key_reason: string;
+            /**
+             * Primary Key Remaining Seconds
+             * @default 0
+             */
+            primary_key_remaining_seconds: number;
         } & {
             [key: string]: unknown;
         };

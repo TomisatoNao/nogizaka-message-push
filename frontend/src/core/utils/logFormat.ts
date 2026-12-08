@@ -8,6 +8,7 @@ export interface RawMemoryLogEntry {
   ts_iso?: string;
   level?: string;
   text?: string;
+  count?: number;
 }
 
 export interface LogStats {
@@ -27,6 +28,7 @@ export interface LogEntry {
   tsIso?: string;
   level: LogLevel;
   text: string;
+  count?: number;
   raw?: string;
 }
 
@@ -96,6 +98,10 @@ export function normalizeMemoryLogEntry(raw: RawMemoryLogEntry, fallbackIndex = 
   const ts = String(raw.ts ?? "").trim();
   const level = normalizeLogLevel(raw.level) ?? inferLogLevel(text);
   const seq = typeof raw.seq === "number" && Number.isFinite(raw.seq) ? raw.seq : undefined;
+  const count =
+    typeof raw.count === "number" && Number.isFinite(raw.count) && raw.count > 1
+      ? Math.floor(raw.count)
+      : undefined;
   return {
     key: seq !== undefined ? `seq-${seq}` : `mem-${fallbackIndex}-${ts}`,
     seq,
@@ -103,6 +109,7 @@ export function normalizeMemoryLogEntry(raw: RawMemoryLogEntry, fallbackIndex = 
     tsIso: typeof raw.ts_iso === "string" ? raw.ts_iso : undefined,
     level,
     text,
+    ...(count !== undefined ? { count } : {}),
   };
 }
 
@@ -219,5 +226,6 @@ export function countEntriesByLevel(entries: ReadonlyArray<LogEntry>): Record<Lo
 
 export function formatLogEntryPlain(entry: LogEntry): string {
   const tsPart = entry.ts ? `[${entry.ts}] ` : "";
-  return `${tsPart}[${entry.level}] ${entry.text}`;
+  const countPart = entry.count && entry.count > 1 ? ` (×${entry.count})` : "";
+  return `${tsPart}[${entry.level}] ${entry.text}${countPart}`;
 }

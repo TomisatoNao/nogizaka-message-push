@@ -30,7 +30,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 
-import requests
+import httpx
 
 from src.social.fetchers.social_base import SocialFetcher
 from src.social.models import Post
@@ -80,7 +80,6 @@ class InstagramFetcher(SocialFetcher):
         super().__init__(config, store, downloader)
         # 登录态失效时的告警回调（由 SyncManager 注入，用于推送 QQ）
         self._on_session_lost = on_session_lost
-        self._session = requests.Session()
         try:
             import src.config.config as cfg
         except Exception:
@@ -94,14 +93,17 @@ class InstagramFetcher(SocialFetcher):
             or os.environ.get("ALL_PROXY")
             or ""
         )
-        if proxy:
-            self._session.proxies.update({"http": proxy, "https": proxy})
-        self._session.headers.update({
-            "User-Agent": _UA,
-            "X-IG-App-ID": _IG_APP_ID,
-            "Accept": "*/*",
-            "Accept-Language": "ja,en;q=0.8",
-        })
+        self._proxy = str(proxy or "")
+        self._session = httpx.Client(
+            headers={
+                "User-Agent": _UA,
+                "X-IG-App-ID": _IG_APP_ID,
+                "Accept": "*/*",
+                "Accept-Language": "ja,en;q=0.8",
+            },
+            proxy=self._proxy or None,
+            follow_redirects=True,
+        )
         self._warmed = False
         self._session_fingerprint: tuple | None = None
         self._session_lock = threading.RLock()
@@ -687,7 +689,7 @@ class InstagramFetcher(SocialFetcher):
                 from src.social.instagram_embed import fetch_public_post
                 public_embed_post = fetch_public_post(
                     url,
-                    proxy=str(self._session.proxies.get("https") or ""),
+                    proxy=self._proxy,
                     timeout=self.cfg.get("public_embed_timeout_seconds", 25),
                     max_media=self.cfg.get("public_embed_max_media", 20),
                 )

@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SkinSlot from "@/skins/SkinSlot.vue";
-import SubFilterModal from "@/components/shared/SubFilterModal.vue";
-import AdminChannelDialog from "@/components/shared/AdminChannelDialog.vue";
-import AdminChannelsManager from "@/components/shared/AdminChannelsManager.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
-import ThemeManagerPanel from "@/components/shared/ThemeManagerPanel.vue";
-import AdminAccountsPanel from "@/components/shared/AdminAccountsPanel.vue";
-import AdminScheduleAiPanel from "@/components/shared/AdminScheduleAiPanel.vue";
-import AdminSystemSettingsPanel from "@/components/shared/AdminSystemSettingsPanel.vue";
-import AdminToolsPanel from "@/components/shared/AdminToolsPanel.vue";
-import AdminLogsSystemPanel from "@/components/shared/AdminLogsSystemPanel.vue";
-import AdminTasksDiagnosticsPanel from "@/components/shared/AdminTasksDiagnosticsPanel.vue";
-import AdminUsersPanel from "@/components/shared/AdminUsersPanel.vue";
-import AdminBotAdvancedPanel from "@/components/shared/AdminBotAdvancedPanel.vue";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
+
+const SubFilterModal = defineAsyncComponent(() => import("@/components/shared/SubFilterModal.vue"));
+const AdminChannelDialog = defineAsyncComponent(() => import("@/components/shared/AdminChannelDialog.vue"));
+const AdminChannelsManager = defineAsyncComponent(() => import("@/components/shared/AdminChannelsManager.vue"));
+const ThemeManagerPanel = defineAsyncComponent(() => import("@/components/shared/ThemeManagerPanel.vue"));
+const AdminAccountsPanel = defineAsyncComponent(() => import("@/components/shared/AdminAccountsPanel.vue"));
+const AdminScheduleAiPanel = defineAsyncComponent(() => import("@/components/shared/AdminScheduleAiPanel.vue"));
+const AdminSystemSettingsPanel = defineAsyncComponent(() => import("@/components/shared/AdminSystemSettingsPanel.vue"));
+const AdminToolsPanel = defineAsyncComponent(() => import("@/components/shared/AdminToolsPanel.vue"));
+const AdminLogsSystemPanel = defineAsyncComponent(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
+const AdminTasksDiagnosticsPanel = defineAsyncComponent(() => import("@/components/shared/AdminTasksDiagnosticsPanel.vue"));
+const AdminUsersPanel = defineAsyncComponent(() => import("@/components/shared/AdminUsersPanel.vue"));
+const AdminBotAdvancedPanel = defineAsyncComponent(() => import("@/components/shared/AdminBotAdvancedPanel.vue"));
 
 type AdminTab =
   | "overview"

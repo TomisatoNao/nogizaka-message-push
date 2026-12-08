@@ -30,7 +30,7 @@ except ImportError:
     import xml.etree.ElementTree as ET  # nosec B405
 from datetime import datetime, timezone, timedelta
 
-import requests
+import httpx
 
 from src.social.fetchers.social_base import SocialFetcher
 from src.social.models import Post
@@ -220,7 +220,6 @@ class XFetcher(SocialFetcher):
 
     def __init__(self, config: dict, store=None, downloader=None):
         super().__init__(config, store, downloader)
-        self._session = requests.Session()
         try:
             import src.config.config as cfg
         except Exception:
@@ -234,10 +233,14 @@ class XFetcher(SocialFetcher):
             or os.environ.get("ALL_PROXY")
             or ""
         )
-        if proxy:
-            self._session.proxies.update({"http": proxy, "https": proxy})
-        self._session.headers.update({"User-Agent": _UA,
-                                      "Accept-Language": "ja,en;q=0.8"})
+        self._session = httpx.Client(
+            headers={
+                "User-Agent": _UA,
+                "Accept-Language": "ja,en;q=0.8",
+            },
+            proxy=proxy or None,
+            follow_redirects=True,
+        )
         self._uid_cache: dict[str, str] = {}
         self._last_backend_fail_warn: dict[str, float] = {}
         self._last_backend: dict[str, str] = {}

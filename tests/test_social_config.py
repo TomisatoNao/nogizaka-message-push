@@ -177,13 +177,13 @@ def test_ig_session_check_session_fallback_proxy(monkeypatch):
     called_proxies = []
 
     def fake_get(url, **kwargs):
-        called_proxies.append(kwargs.get("proxies"))
+        called_proxies.append(kwargs.get("proxy"))
         return SimpleNamespace(
             status_code=200,
             json=lambda: {"form_data": {"username": "test_user"}}
         )
 
-    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("httpx.get", fake_get)
     import sys
     monkeypatch.setitem(sys.modules, "curl_cffi", None)
     monkeypatch.setitem(sys.modules, "curl_cffi.requests", None)
@@ -191,7 +191,7 @@ def test_ig_session_check_session_fallback_proxy(monkeypatch):
     res = ig_session.check_session({"sessionid": "mock_id"}, proxy="")
     assert res["valid"] is True
     assert res["username"] == "test_user"
-    assert called_proxies and called_proxies[0]["http"] == "http://127.0.0.1:9999"
+    assert called_proxies and called_proxies[0] == "http://127.0.0.1:9999"
 
 
 def test_x_fetcher_failure_warning_rate_limiting(monkeypatch, caplog):

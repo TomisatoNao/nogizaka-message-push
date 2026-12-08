@@ -29,7 +29,7 @@ import json
 import logging
 import time
 
-import requests
+import httpx
 
 log = logging.getLogger("collink")
 
@@ -68,15 +68,16 @@ class TikTokLiveApi:
 
     def __init__(self, timeout: int = 15, proxy: str = ""):
         self._timeout = timeout
-        self._session = requests.Session()
-        self._session.headers.update({
-            "User-Agent": _UA,
-            "Referer": "https://www.tiktok.com/",
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "ja,en;q=0.8",
-        })
-        if proxy:
-            self._session.proxies.update({"http": proxy, "https": proxy})
+        self._session = httpx.Client(
+            headers={
+                "User-Agent": _UA,
+                "Referer": "https://www.tiktok.com/",
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "ja,en;q=0.8",
+            },
+            proxy=proxy or None,
+            follow_redirects=True,
+        )
 
     # ── 开播探测 ─────────────────────────────────────────
 

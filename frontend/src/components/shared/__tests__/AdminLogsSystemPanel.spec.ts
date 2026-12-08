@@ -140,4 +140,72 @@ describe("AdminLogsSystemPanel", () => {
     expect(wrapper.text()).toContain("轮询降级");
     wrapper.unmount();
   });
+
+  it("renders folded ×N badge and auto-reconnects SSE with incremental backfill after disconnect", async () => {
+    vi.useFakeTimers();
+    let logsFetchCount = 0;
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/api/logs?")) {
+          logsFetchCount += 1;
+          if (logsFetchCount === 1) {
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                source: "live",
+                seq: 20,
+                entries: [
+                  { seq: 20, ts: "02:00:00", level: "WARN", text: "folded timeout", count: 6 },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              source: "live",
+              seq: 21,
+              entries: [
+                { seq: 21, ts: "02:00:05", level: "INFO", text: "backfilled after reconnect" },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true, categories: [] }), { status: 200 });
+      });
+
+      const wrapper = mount(AdminLogsSystemPanel);
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("folded timeout");
+      expect(wrapper.text()).toContain("×6");
+
+      const firstEs = FakeEventSource.instances[0];
+      firstEs.emitOpen();
+      await flushPromises();
+      expect(wrapper.text()).toContain("SSE 实时");
+
+      // Simulate server graceful restart dropping the live SSE connection
+      firstEs.emitError();
+      await flushPromises();
+      expect(firstEs.closed).toBe(true);
+      expect(wrapper.text()).toContain("重连中");
+
+      // Advance backoff delay (2000ms) -> new EventSource created
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(FakeEventSource.instances).toHaveLength(2);
+      const secondEs = FakeEventSource.instances[1];
+      secondEs.emitOpen();
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("SSE 实时");
+      expect(wrapper.text()).toContain("backfilled after reconnect");
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

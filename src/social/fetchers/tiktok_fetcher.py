@@ -32,7 +32,7 @@ import re
 import time
 from datetime import datetime, timezone, timedelta
 
-import requests
+import httpx
 
 from src.social.fetchers.social_base import SocialFetcher
 from src.social.models import Post
@@ -65,7 +65,6 @@ class TikTokFetcher(SocialFetcher):
 
     def __init__(self, config: dict, store=None, downloader=None):
         super().__init__(config, store, downloader)
-        self._session = requests.Session()
         try:
             import src.config.config as cfg
         except Exception:
@@ -79,13 +78,15 @@ class TikTokFetcher(SocialFetcher):
             or os.environ.get("ALL_PROXY")
             or ""
         )
-        if proxy:
-            self._session.proxies.update({"http": proxy, "https": proxy})
-        self._session.headers.update({
-            "User-Agent": _UA,
-            "Referer": "https://www.tiktok.com/",
-            "Accept-Language": "ja,en;q=0.8",
-        })
+        self._session = httpx.Client(
+            headers={
+                "User-Agent": _UA,
+                "Referer": "https://www.tiktok.com/",
+                "Accept-Language": "ja,en;q=0.8",
+            },
+            proxy=proxy or None,
+            follow_redirects=True,
+        )
         self._sec_uid_cache: dict[str, str] = {}
         # {account: {item_id: playAddr}} —— 每轮 fetch 开始时清空
         self._play_addr_cache: dict[str, dict[str, str]] = {}

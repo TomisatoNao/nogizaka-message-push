@@ -26,7 +26,6 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 import uvicorn
@@ -37,9 +36,9 @@ from src.webui_modules.static_handler import NOT_FOUND_HTML_PATH
 
 DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024
 THEME_UPLOAD_MAX_BODY_BYTES = 15 * 1024 * 1024
+DEFAULT_THREADPOOL_TOKENS = 16
 _STREAM_CHUNK_BYTES = 65536
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_FALLBACK_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 _SERVER_HEADER_VALUE = "SakamichiWebUI/1.0"
 _SLOW_REQUEST_THRESHOLD_MS = 3000.0
 _SLOW_REQUEST_SKIP_PREFIXES = (
@@ -345,27 +344,44 @@ async def _read_bounded_body(request: Request, max_bytes: int) -> tuple[bytes | 
     return bytes(buf), None
 
 
-def _dispatch_legacy_sync(adapter: ASGIHandlerAdapter) -> Response:
-    method = adapter.command
-    if method == "GET":
-        adapter.do_GET()
-    elif method == "HEAD":
-        adapter.do_HEAD()
-    elif method == "POST":
-        adapter.do_POST()
-    elif method == "PUT":
-        adapter.do_PUT()
-    elif method == "DELETE":
-        adapter.do_DELETE()
-    else:
-        adapter._send_json({"ok": False, "errors": [f"不支持的 HTTP 方法: {method}"]}, 405)
-    return adapter.to_starlette_response()
+def _resolve_threadpool_tokens() -> int:
+    """解析 AnyIO 工作线程池上限（默认 16，防止每线程 SQLite 连接无界膨胀）。"""
+    raw = os.getenv("WEBUI_THREADPOOL_TOKENS", "").strip()
+    if not raw:
+        return DEFAULT_THREADPOOL_TOKENS
+    try:
+        val = int(raw)
+    except ValueError:
+        return DEFAULT_THREADPOOL_TOKENS
+    return max(4, min(64, val))
+
+
+@contextlib.asynccontextmanager
+async def _fastapi_lifespan(_app: FastAPI):
+    try:
+        from anyio import to_thread
+
+        limiter = to_thread.current_default_thread_limiter()
+        limiter.total_tokens = _resolve_threadpool_tokens()
+    except Exception:
+        pass
+    yield
 
 
 def _render_404_response(request: Request, message: str = "未知路径") -> Response:
     accept = request.headers.get("accept", "")
     path = request.url.path
     if not path.startswith("/api/") and ("text/html" in accept or "*/*" in accept or not accept):
+        if request.method.upper() in ("GET", "HEAD") and webui._prefer_v2_frontend() and not path.startswith("/v2"):
+            return Response(
+                content=b"",
+                status_code=302,
+                headers={
+                    "Location": "/v2/404",
+                    "Cache-Control": "no-store",
+                    "Server": _SERVER_HEADER_VALUE,
+                },
+            )
         if NOT_FOUND_HTML_PATH.is_file():
             return Response(
                 content=NOT_FOUND_HTML_PATH.read_bytes(),
@@ -522,12 +538,13 @@ class _ConditionalGZipMiddleware:
 
 
 def create_fastapi_app() -> FastAPI:
-    """构建带全局安全中间件、条件 GZip、统一错误信封、原生路由与兼容兜底路由的 FastAPI 应用。"""
+    """构建带全局安全中间件、条件 GZip、统一错误信封与全量原生路由的 FastAPI 应用。"""
     app = FastAPI(
         title="Sakamichi WebUI",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=_fastapi_lifespan,
     )
     # Starlette 中间件后注册的在外层：外层先做安全检查/计时/X-Request-Id，内层按条件 GZip
     app.add_middleware(_ConditionalGZipMiddleware, minimum_size=1024)
@@ -594,25 +611,6 @@ def create_fastapi_app() -> FastAPI:
             status_code=500,
             headers={"Server": _SERVER_HEADER_VALUE},
         )
-
-    @app.api_route("/{full_path:path}", methods=_FALLBACK_METHODS, include_in_schema=False)
-    async def _legacy_fallback_bridge(request: Request, full_path: str = "") -> Response:  # noqa: ARG001
-        max_bytes = _max_body_bytes_for_path(request.url.path)
-        body = b""
-        if request.method.upper() in _MUTATING_METHODS:
-            read_body, err_resp = await _read_bounded_body(request, max_bytes)
-            if err_resp is not None:
-                return err_resp
-            body = read_body or b""
-
-        adapter = ASGIHandlerAdapter(
-            method=request.method,
-            raw_path=_raw_path_with_query(request),
-            headers=request.headers.raw,
-            client_address=_client_address_from_request(request),
-            body=body,
-        )
-        return await run_in_threadpool(_dispatch_legacy_sync, adapter)
 
     return app
 

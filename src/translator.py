@@ -49,6 +49,7 @@ from src.translation.router import (  # noqa: F401
     clear_model_cooldown,
     clear_primary_key_cooldown,
     get_chat_candidate_models,
+    get_translator_cooldown_snapshot,
     is_model_cooling,
     is_primary_key_cooling,
     mark_model_cooldown,

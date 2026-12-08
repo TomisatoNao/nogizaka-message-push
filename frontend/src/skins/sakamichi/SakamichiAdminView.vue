@@ -109,6 +109,23 @@ const healthyTokenCount = computed(() => tokenRows.value.filter((r) => r.tone ==
 
 const recentIssueEntries = computed(() => store.recentIssues.slice(-6).reverse());
 
+const translatorCooldown = computed(() => {
+  const snap = store.statusSnapshot?.translator_cooldowns;
+  const models = Array.isArray(snap?.models) ? snap.models : [];
+  const primaryCooling = Boolean(snap?.primary_key_cooling);
+  return {
+    active: primaryCooling || models.length > 0,
+    primaryCooling,
+    primaryRemaining: formatRemaining(snap?.primary_key_remaining_seconds),
+    primaryReason: snap?.primary_key_reason || "鉴权或配额异常",
+    models: models.map((m) => ({
+      name: m.name,
+      reason: m.reason || "请求受阻",
+      remainingText: formatRemaining(m.remaining_seconds),
+    })),
+  };
+});
+
 const issueCountSummary = computed(() => {
   const errCount = store.logStats?.error ?? store.recentIssues.filter((e) => e.level === "ERROR").length;
   const warnCount = store.logStats?.warn ?? store.recentIssues.filter((e) => e.level === "WARN").length;
@@ -253,6 +270,47 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- Progressive-disclosure Translator Cooldown Alert (only visible when cooling) -->
+    <section
+      v-if="translatorCooldown.active"
+      class="sk-ov-card border border-amber-500/35 bg-amber-500/8"
+      aria-label="AI 翻译模型冷却状态"
+    >
+      <div class="sk-ov-card-hd">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="sk-ov-card-title text-amber-700 dark:text-amber-300">AI 翻译冷却保护中</h2>
+          <span class="sk-ov-log-badge is-warn">自动跳过受限节点</span>
+        </div>
+        <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'settings' } })">
+          模型配置 →
+        </button>
+      </div>
+      <div class="space-y-2 text-[12px]">
+        <div
+          v-if="translatorCooldown.primaryCooling"
+          class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--skin-surface)] border border-amber-500/25"
+        >
+          <span class="font-medium">
+            主用付费 Gemini Key 已暂停 · <span class="text-[var(--skin-muted)]">{{ translatorCooldown.primaryReason }}</span>
+          </span>
+          <span class="font-mono text-[11px] tabular-nums text-amber-700 dark:text-amber-300">
+            剩余 {{ translatorCooldown.primaryRemaining }}
+          </span>
+        </div>
+        <div v-if="translatorCooldown.models.length" class="flex flex-wrap gap-2">
+          <span
+            v-for="m in translatorCooldown.models"
+            :key="m.name"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-[var(--skin-surface)] border border-[var(--skin-border)] font-mono"
+          >
+            <span class="font-semibold">{{ m.name }}</span>
+            <span class="text-[var(--skin-muted)]">{{ m.reason }}</span>
+            <span class="tabular-nums text-amber-700 dark:text-amber-300">{{ m.remainingText }}</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
     <!-- Dual-Column Status & Recent Errors (1:1 Archive Home dual-grid) -->
     <section class="dual-grid">
       <div class="sk-ov-card">
@@ -335,6 +393,11 @@ onMounted(() => {
             <span class="sk-ov-log-badge" :class="entry.level === 'ERROR' ? 'is-error' : 'is-warn'">
               {{ entry.level }}
             </span>
+            <span
+              v-if="entry.count && entry.count > 1"
+              class="shrink-0 inline-flex items-center px-1.5 rounded text-[10px] font-mono font-semibold tabular-nums bg-[var(--skin-surface-2)] border border-[var(--skin-border)] text-[var(--skin-muted)]"
+              :title="`相同日志已折叠 ${entry.count} 次`"
+            >×{{ entry.count }}</span>
             <span class="sk-ov-log-msg">{{ entry.text }}</span>
           </div>
         </div>
