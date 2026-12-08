@@ -10,6 +10,8 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import pytest
 
+pytestmark = pytest.mark.browser
+
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_ROOT = ROOT / "src" / "webui_static"
@@ -58,12 +60,11 @@ def _message(message_id: str, date: str) -> dict:
     }
 
 
-def test_message_upload_badge_shows_facts_only_for_media(archive_static_server):
+def test_message_upload_badge_shows_facts_only_for_media(archive_static_server, chromium_browser):
     """发布时间秒数不能给纯文本贴定时标签；媒体只展示上传时间和间隔。"""
-    playwright = pytest.importorskip("playwright.sync_api")
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+    context = chromium_browser.new_context()
+    try:
+        page = context.new_page()
         page.route(
             "**/api/**",
             lambda route: route.fulfill(
@@ -127,15 +128,15 @@ def test_message_upload_badge_shows_facts_only_for_media(archive_static_server):
                 assert metrics["right"] <= metrics["viewport"], (
                     f"upload badge clipped in {theme} theme at {width}px: {metrics}"
                 )
-        browser.close()
+    finally:
+        context.close()
 
 
-def test_lightbox_has_no_download_action_and_keeps_source_action_responsive(archive_static_server):
+def test_lightbox_has_no_download_action_and_keeps_source_action_responsive(archive_static_server, chromium_browser):
     """桌面/手机与浅/深主题下，灯箱保留来源跳转和关闭，不再提供下载按钮。"""
-    playwright = pytest.importorskip("playwright.sync_api")
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": 1280, "height": 900})
+    context = chromium_browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
+        page = context.new_page()
         page.route(
             "**/api/**",
             lambda route: route.fulfill(
@@ -174,11 +175,11 @@ def test_lightbox_has_no_download_action_and_keeps_source_action_responsive(arch
                 assert actions["right"] <= actions["viewport"], (
                     f"lightbox controls overflow in {theme} at {width}px: {actions}"
                 )
-        browser.close()
+    finally:
+        context.close()
 
 
-def test_message_day_jump_avoids_reloading_loaded_days_and_stops_at_target_page(archive_static_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_message_day_jump_avoids_reloading_loaded_days_and_stops_at_target_page(archive_static_server, chromium_browser):
     requests: list[dict[str, int]] = []
 
     def handle_api(route):
@@ -232,9 +233,8 @@ def test_message_day_jump_avoids_reloading_loaded_days_and_stops_at_target_page(
             payload = {"ok": True, "members": [], "groups": [], "months": [], "days": {}}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
 
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+    context = chromium_browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
         page = context.new_page()
         page.route("**/api/**", handle_api)
         url = archive_static_server + "/archive.html#member=" + quote("示例成员") + "&y=2026&m=9"
@@ -250,13 +250,12 @@ def test_message_day_jump_avoids_reloading_loaded_days_and_stops_at_target_page(
         page.evaluate("jumpToDay('2026-09-19')")
         page.wait_for_selector('.day-sep[data-date="2026-09-19"]', timeout=10000)
         assert [item["page"] for item in requests] == [2]
+    finally:
+        context.close()
 
-        browser.close()
 
-
-def test_message_day_jump_batches_missing_pages_using_calendar_index(archive_static_server):
+def test_message_day_jump_batches_missing_pages_using_calendar_index(archive_static_server, chromium_browser):
     """远日期跳转应按日历索引并行补齐缺页，而不是逐页串行等待。"""
-    playwright = pytest.importorskip("playwright.sync_api")
     requests: list[int] = []
     dates = [f"2026-09-{day:02d}" for day in range(20, 15, -1)]
 
@@ -305,9 +304,8 @@ def test_message_day_jump_batches_missing_pages_using_calendar_index(archive_sta
             payload = {"ok": True, "members": [], "groups": [], "months": [], "days": {}}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
 
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+    context = chromium_browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
         page = context.new_page()
         page.route("**/api/**", handle_api)
         url = archive_static_server + "/archive.html#member=" + quote("示例成员") + "&y=2026&m=9"
@@ -324,80 +322,79 @@ def test_message_day_jump_batches_missing_pages_using_calendar_index(archive_sta
         assert sorted(requests) == [2, 3, 4, 5]
         assert elapsed_ms < 1000
         assert page.locator('.day-sep[data-date="2026-09-16"]').count() == 1
-        browser.close()
+    finally:
+        context.close()
 
 
-def test_unfavorite_in_filtered_timeline_preserves_sparse_pages_and_reading_anchor(archive_static_server):
+def test_unfavorite_in_filtered_timeline_preserves_sparse_pages_and_reading_anchor(archive_static_server, chromium_browser):
     """取消收藏后只同步已加载页，保持锚点并让下一次翻页从原游标继续。"""
-    playwright = pytest.importorskip("playwright.sync_api")
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        for width, theme in ((1280, "light"), (390, "dark"), (1280, "dark"), (390, "light")):
-            state = {"removed": False, "message_requests": []}
-            all_ids = [f"m{index:03d}" for index in range(1, 51)]
+    for width, theme in ((1280, "light"), (390, "dark"), (1280, "dark"), (390, "light")):
+        state = {"removed": False, "message_requests": []}
+        all_ids = [f"m{index:03d}" for index in range(1, 51)]
 
-            def handle_api(route):
-                request = route.request
-                parsed = urlsplit(request.url)
-                query = parse_qs(parsed.query)
-                path = parsed.path
-                if path == "/api/archive/messages":
-                    requested_page = int(query.get("page", ["1"])[0])
-                    state["message_requests"].append(requested_page)
-                    ids = [message_id for message_id in all_ids if not (state["removed"] and message_id == "m003")]
-                    start = (requested_page - 1) * 10
-                    page_ids = ids[start : start + 10]
-                    messages = []
-                    for message_id in page_ids:
-                        message = _message(message_id, "2026-09-20")
-                        message["text"] = ("测试消息 " + message_id + "\n长文本用于验证收藏同步不会移动阅读位置。\n") * 2
-                        message["is_favorite"] = message_id != "m003" or not state["removed"]
-                        messages.append(message)
-                    payload = {
-                        "ok": True,
-                        "member": "示例成员",
+        def handle_api(route):
+            request = route.request
+            parsed = urlsplit(request.url)
+            query = parse_qs(parsed.query)
+            path = parsed.path
+            if path == "/api/archive/messages":
+                requested_page = int(query.get("page", ["1"])[0])
+                state["message_requests"].append(requested_page)
+                ids = [message_id for message_id in all_ids if not (state["removed"] and message_id == "m003")]
+                start = (requested_page - 1) * 10
+                page_ids = ids[start : start + 10]
+                messages = []
+                for message_id in page_ids:
+                    message = _message(message_id, "2026-09-20")
+                    message["text"] = ("测试消息 " + message_id + "\n长文本用于验证收藏同步不会移动阅读位置。\n") * 2
+                    message["is_favorite"] = message_id != "m003" or not state["removed"]
+                    messages.append(message)
+                payload = {
+                    "ok": True,
+                    "member": "示例成员",
+                    "group": "nogizaka",
+                    "year": 2026,
+                    "month": 9,
+                    "total": len(ids),
+                    "page": requested_page,
+                    "total_pages": max(1, (len(ids) + 9) // 10),
+                    "order": "desc",
+                    "messages": messages,
+                }
+            elif path == "/api/archive/message/interaction":
+                body = json.loads(request.post_data or "{}")
+                if body.get("message_id") == "m003" and body.get("action") == "favorite" and body.get("value") is False:
+                    state["removed"] = True
+                payload = {"ok": True, "is_favorite": False}
+            elif path == "/api/auth/me":
+                payload = {"ok": True, "auth_enabled": False}
+            elif path == "/api/archive/members":
+                payload = {
+                    "ok": True,
+                    "members": [{
+                        "name": "示例成员",
+                        "display": "示例成员",
                         "group": "nogizaka",
-                        "year": 2026,
-                        "month": 9,
-                        "total": len(ids),
-                        "page": requested_page,
-                        "total_pages": max(1, (len(ids) + 9) // 10),
-                        "order": "desc",
-                        "messages": messages,
-                    }
-                elif path == "/api/archive/message/interaction":
-                    body = json.loads(request.post_data or "{}")
-                    if body.get("message_id") == "m003" and body.get("action") == "favorite" and body.get("value") is False:
-                        state["removed"] = True
-                    payload = {"ok": True, "is_favorite": False}
-                elif path == "/api/auth/me":
-                    payload = {"ok": True, "auth_enabled": False}
-                elif path == "/api/archive/members":
-                    payload = {
-                        "ok": True,
-                        "members": [{
-                            "name": "示例成员",
-                            "display": "示例成员",
-                            "group": "nogizaka",
-                            "total": 50,
-                            "stats": {"total": 50, "months": 1},
-                        }],
-                        "monitor_members": [],
-                    }
-                elif path == "/api/archive/months":
-                    payload = {"ok": True, "months": [{"year": 2026, "month": 9, "count": 50}]}
-                elif path == "/api/archive/calendar":
-                    payload = {"ok": True, "days": {"2026-09-20": 50}}
-                elif path == "/api/archive/blog_groups":
-                    payload = {"ok": True, "groups": []}
-                else:
-                    payload = {"ok": True, "members": [], "groups": [], "months": [], "days": {}}
-                route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
+                        "total": 50,
+                        "stats": {"total": 50, "months": 1},
+                    }],
+                    "monitor_members": [],
+                }
+            elif path == "/api/archive/months":
+                payload = {"ok": True, "months": [{"year": 2026, "month": 9, "count": 50}]}
+            elif path == "/api/archive/calendar":
+                payload = {"ok": True, "days": {"2026-09-20": 50}}
+            elif path == "/api/archive/blog_groups":
+                payload = {"ok": True, "groups": []}
+            else:
+                payload = {"ok": True, "members": [], "groups": [], "months": [], "days": {}}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
 
-            context = browser.new_context(
-                viewport={"width": width, "height": 760},
-                service_workers="block",
-            )
+        context = chromium_browser.new_context(
+            viewport={"width": width, "height": 760},
+            service_workers="block",
+        )
+        try:
             context.route("**/api/**", handle_api)
             page = context.new_page()
             url = archive_static_server + "/archive.html#member=" + quote("示例成员") + "&y=2026&m=9&fav=1"
@@ -500,6 +497,5 @@ def test_unfavorite_in_filtered_timeline_preserves_sparse_pages_and_reading_anch
             expected_ids.extend(f"m{index:03d}" for index in range(32, 51))
             assert visible_ids == expected_ids, f"loaded page content shifted at {width}px/{theme}"
             assert "m003" not in visible_ids
+        finally:
             context.close()
-
-        browser.close()

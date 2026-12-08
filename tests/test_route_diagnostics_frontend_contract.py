@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "webui_static"
@@ -55,14 +57,12 @@ def test_route_diagnostics_does_not_render_targets_bot_names_or_raw_config():
         assert safe_label in script
 
 
-def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(tmp_path):
+@pytest.mark.browser
+def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(tmp_path, chromium_browser):
     import json
     import threading
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import urlsplit
-    import pytest
-
-    playwright = pytest.importorskip("playwright.sync_api")
 
     class _AdminStaticHandler(SimpleHTTPRequestHandler):
         def translate_path(self, path):
@@ -81,52 +81,50 @@ def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(t
     t.start()
     port = server.server_address[1]
 
+    def mock_api(route):
+        url = route.request.url
+        if "/api/auth/me" in url:
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"ok": True, "auth_enabled": True, "user": {"username": "admin", "role": "admin"}}),
+            )
+        elif "/api/status" in url:
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"ok": True, "now_epoch": 1789000000, "startup": {"state": "READY", "reasons": []}, "channels": {}, "delivery_backlog": {"routes": 0, "messages": 0, "members": 0}, "errors": []}),
+            )
+        elif "/api/route-diagnostics" in url:
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "ok": True,
+                    "diagnostics": [
+                        {
+                            "member_id": str(i), "member_name": name,
+                            "fetch_account": {"status": "configured", "account_id": "hinatazaka_main"},
+                            "subscription": {"state": "active"},
+                            "routes": [{"channel": "qq_official", "status": "applicable", "label": "Official bot 1 group"}],
+                            "channels": [{"channel": "qq_official", "applicable_route_count": 3}],
+                        }
+                        for i, name in enumerate(("金村 美玖", "小坂 菜緒", "五百城 茉央", "長い名前のメンバー表示確認"))
+                    ],
+                }),
+            )
+        else:
+            route.fulfill(status=200, content_type="application/json", body="{}")
+
     try:
-        with playwright.sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            for width in (320, 360, 390, 402, 430, 768, 1024, 1280, 1440):
-                for theme in ("dark", "light"):
-                    ctx = browser.new_context(
-                        viewport={"width": width, "height": 844},
-                        color_scheme=theme,
-                    )
+        for width in (320, 360, 390, 402, 430, 768, 1024, 1280, 1440):
+            for theme in ("dark", "light"):
+                ctx = chromium_browser.new_context(
+                    viewport={"width": width, "height": 844},
+                    color_scheme=theme,
+                )
+                try:
                     page = ctx.new_page()
-
-                    def mock_api(route):
-                        url = route.request.url
-                        if "/api/auth/me" in url:
-                            route.fulfill(
-                                status=200,
-                                content_type="application/json",
-                                body=json.dumps({"ok": True, "auth_enabled": True, "user": {"username": "admin", "role": "admin"}}),
-                            )
-                        elif "/api/status" in url:
-                            route.fulfill(
-                                status=200,
-                                content_type="application/json",
-                                body=json.dumps({"ok": True, "now_epoch": 1789000000, "startup": {"state": "READY", "reasons": []}, "channels": {}, "delivery_backlog": {"routes": 0, "messages": 0, "members": 0}, "errors": []}),
-                            )
-                        elif "/api/route-diagnostics" in url:
-                            route.fulfill(
-                                status=200,
-                                content_type="application/json",
-                                body=json.dumps({
-                                    "ok": True,
-                                    "diagnostics": [
-                                        {
-                                            "member_id": str(i), "member_name": name,
-                                            "fetch_account": {"status": "configured", "account_id": "hinatazaka_main"},
-                                            "subscription": {"state": "active"},
-                                            "routes": [{"channel": "qq_official", "status": "applicable", "label": "Official bot 1 group"}],
-                                            "channels": [{"channel": "qq_official", "applicable_route_count": 3}],
-                                        }
-                                        for i, name in enumerate(("金村 美玖", "小坂 菜緒", "五百城 茉央", "長い名前のメンバー表示確認"))
-                                    ],
-                                }),
-                            )
-                        else:
-                            route.fulfill(status=200, content_type="application/json", body="{}")
-
                     page.route("**/api/**", mock_api)
                     page.goto(f"http://127.0.0.1:{port}/#tab=status")
                     page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
@@ -158,10 +156,12 @@ def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(t
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     if width in (390, 1280) and theme == "dark":
                         page.locator("#routeDiagnosticsPanel").screenshot(path=str(tmp_path / f"member-badges-{width}.png"))
+                finally:
                     ctx.close()
 
-            # 6. 验证桌面端（1440px）保持横排弹性伸缩
-            ctx_desktop = browser.new_context(viewport={"width": 1440, "height": 900})
+        # 6. 验证桌面端（1440px）保持横排弹性伸缩
+        ctx_desktop = chromium_browser.new_context(viewport={"width": 1440, "height": 900})
+        try:
             page_d = ctx_desktop.new_page()
             page_d.route("**/api/**", mock_api)
             page_d.goto(f"http://127.0.0.1:{port}/#tab=status")
@@ -172,8 +172,8 @@ def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(t
             assert d_toolbar["height"] <= 60, f"Desktop toolbar should be single row (<=60px), got {d_toolbar['height']}"
             assert abs(d_wrap["y"] - d_filter["y"]) < 10, "Desktop search and filter should be in the same row"
             assert page_d.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        finally:
             ctx_desktop.close()
-            browser.close()
     finally:
         server.shutdown()
         server.server_close()

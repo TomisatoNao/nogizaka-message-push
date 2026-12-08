@@ -16,8 +16,13 @@ from src.config import config as cfg  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def cleanup_cooldowns():
-    """每次测试前清空冷却记录与翻译缓存。"""
+def cleanup_cooldowns(monkeypatch):
+    """每次测试前清空冷却记录与翻译缓存，并禁用真实限流/退避休眠。"""
+    async def _no_sleep(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(cfg, "GEMINI_MIN_INTERVAL", 0.0, raising=False)
+    monkeypatch.setattr(translator.asyncio, "sleep", _no_sleep)
     translator._model_cooldowns.clear()
     translator._trans_cache.clear()
     yield

@@ -260,6 +260,7 @@ def test_card_file_route_streams_only_ready_jpeg(tmp_path):
     assert handler.wfile.getvalue() == b"\xff\xd8\xff\xd9"
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_single_jpeg_renderer_preserves_bottom_content(tmp_path, image_root):
     if not is_playwright_available():
@@ -287,9 +288,9 @@ async def test_single_jpeg_renderer_preserves_bottom_content(tmp_path, image_roo
         assert all(channel > 2 for channel in bottom)
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize("viewport", [(1440, 900), (768, 900), (390, 844)])
-def test_reader_download_button_layout_and_single_download(viewport, tmp_path):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_reader_download_button_layout_and_single_download(viewport, tmp_path, chromium_browser):
     static_root = Path(__file__).resolve().parents[1] / "src" / "webui_static"
 
     class StaticHandler(SimpleHTTPRequestHandler):
@@ -306,64 +307,61 @@ def test_reader_download_button_layout_and_single_download(viewport, tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with playwright.sync_playwright() as p:
-            try:
-                browser = p.chromium.launch(headless=True)
-            except Exception as exc:
-                if "Executable doesn't exist" in str(exc):
-                    pytest.skip("Chromium unavailable")
-                raise
-            try:
-                page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]}, accept_downloads=True)
+        context = chromium_browser.new_context(
+            viewport={"width": viewport[0], "height": viewport[1]},
+            accept_downloads=True,
+        )
+        try:
+            page = context.new_page()
 
-                def mock_api(route):
-                    url = route.request.url
-                    if "/api/archive/blogs/card_file" in url:
-                        route.fulfill(status=200, content_type="image/jpeg", body=b"\xff\xd8\xff\xd9")
-                        return
-                    if "/api/auth/me" in url:
-                        payload = {"ok": True, "auth_enabled": True, "user": {"username": "reader", "role": "user"}}
-                    elif "/api/archive/blogs/card_status" in url:
-                        payload = {"ok": True, "status": "ready", "job_id": "a" * 32}
-                    elif "/api/archive/blogs/card" in url:
-                        payload = {"ok": True, "status": "queued", "job_id": "a" * 32}
-                    else:
-                        payload = {"ok": True, "groups": [], "members": [], "posts": []}
-                    route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+            def mock_api(route):
+                url = route.request.url
+                if "/api/archive/blogs/card_file" in url:
+                    route.fulfill(status=200, content_type="image/jpeg", body=b"\xff\xd8\xff\xd9")
+                    return
+                if "/api/auth/me" in url:
+                    payload = {"ok": True, "auth_enabled": True, "user": {"username": "reader", "role": "user"}}
+                elif "/api/archive/blogs/card_status" in url:
+                    payload = {"ok": True, "status": "ready", "job_id": "a" * 32}
+                elif "/api/archive/blogs/card" in url:
+                    payload = {"ok": True, "status": "queued", "job_id": "a" * 32}
+                else:
+                    payload = {"ok": True, "groups": [], "members": [], "posts": []}
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
 
-                page.route("**/api/**", mock_api)
-                page.goto(f"http://127.0.0.1:{server.server_address[1]}/archive.html")
-                page.wait_for_function("window._canDownloadBlogCard === true")
-                page.evaluate("""() => openBlogReader({
-                  id: 17, group_key: 'hinatazaka', author: '成员', title: '标题',
-                  date: '2026-10-01', url: 'https://example.invalid/blog',
-                  body_html: '<p>正文</p>', images_json: '[]', image_paths_json: '[]'
-                })""")
-                button = page.locator("#brDownloadCard")
-                assert button.is_visible()
-                for theme in ("dark", "light"):
-                    page.evaluate("value => document.documentElement.setAttribute('data-theme', value)", theme)
-                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                    page.screenshot(path=str(tmp_path / f"reader-{viewport[0]}-{theme}.png"))
-                with page.expect_download(timeout=10_000) as info:
-                    button.click()
-                assert info.value.suggested_filename == "blog-card-17.jpg"
-                page.evaluate("""() => {
-                  window._isArchiveAdmin = true;
-                  openBlogReader({
-                    id: 18, group_key: 'hinatazaka', author: '成员', title: '有译文的博客',
-                    date: '2026-10-01', url: 'https://example.invalid/blog/18',
-                    body_html: '<p>正文</p>', images_json: '[]', image_paths_json: '[]',
-                    content_json: '[{"type":"text","jp":"原文","zh":"译文"}]',
-                    translation_status: 'succeeded'
-                  });
-                }""")
-                assert page.locator("#brModeSelector").is_visible()
+            page.route("**/api/**", mock_api)
+            page.goto(f"http://127.0.0.1:{server.server_address[1]}/archive.html")
+            page.wait_for_function("window._canDownloadBlogCard === true")
+            page.evaluate("""() => openBlogReader({
+              id: 17, group_key: 'hinatazaka', author: '成员', title: '标题',
+              date: '2026-10-01', url: 'https://example.invalid/blog',
+              body_html: '<p>正文</p>', images_json: '[]', image_paths_json: '[]'
+            })""")
+            button = page.locator("#brDownloadCard")
+            assert button.is_visible()
+            for theme in ("dark", "light"):
+                page.evaluate("value => document.documentElement.setAttribute('data-theme', value)", theme)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                assert page.evaluate("document.querySelector('.br-header').getBoundingClientRect().height <= 112")
-                page.screenshot(path=str(tmp_path / f"reader-{viewport[0]}-translated.png"))
-            finally:
-                browser.close()
+                page.screenshot(path=str(tmp_path / f"reader-{viewport[0]}-{theme}.png"))
+            with page.expect_download(timeout=10_000) as info:
+                button.click()
+            assert info.value.suggested_filename == "blog-card-17.jpg"
+            page.evaluate("""() => {
+              window._isArchiveAdmin = true;
+              openBlogReader({
+                id: 18, group_key: 'hinatazaka', author: '成员', title: '有译文的博客',
+                date: '2026-10-01', url: 'https://example.invalid/blog/18',
+                body_html: '<p>正文</p>', images_json: '[]', image_paths_json: '[]',
+                content_json: '[{"type":"text","jp":"原文","zh":"译文"}]',
+                translation_status: 'succeeded'
+              });
+            }""")
+            assert page.locator("#brModeSelector").is_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("document.querySelector('.br-header').getBoundingClientRect().height <= 112")
+            page.screenshot(path=str(tmp_path / f"reader-{viewport[0]}-translated.png"))
+        finally:
+            context.close()
     finally:
         server.shutdown()
         thread.join(timeout=3)

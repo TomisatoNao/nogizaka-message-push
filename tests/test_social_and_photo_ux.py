@@ -266,6 +266,7 @@ def test_napcat_photo_command_formats_jst_badge_source_and_reply(
     assert chain[2]["data"]["file"].startswith("base64://")
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_playwright_social_card_png_smoke_if_available():
     post = Post(
