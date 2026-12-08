@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Clock, Cpu, Globe, Plus, ArrowUp, ArrowDown, Trash2 } from "lucide-vue-next";
+import { Clock, Cpu, Globe } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import AiProviderManager from "@/components/shared/AiProviderManager.vue";
+import AiScenarioRouter from "@/components/shared/AiScenarioRouter.vue";
 
 const store = useAdminStore();
 
@@ -169,11 +171,18 @@ function fmtH(h: number): string {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
-// Translation switches & Gemini model arrays
+// Global AI capability switches (translate, voice transcription, image tagging)
 const translateEnabled = computed({
   get: () => store.config?.translate !== false,
   set: (v: boolean) => {
     if (store.config) store.config.translate = v;
+  },
+});
+
+const voiceTranscriptionEnabled = computed({
+  get: () => store.config?.enable_voice_transcription !== false,
+  set: (v: boolean) => {
+    if (store.config) store.config.enable_voice_transcription = v;
   },
 });
 
@@ -183,78 +192,6 @@ const imageTaggingEnabled = computed({
     if (store.config) store.config.image_tagging = v;
   },
 });
-
-type ModelListKey =
-  | "gemini_primary_models"
-  | "gemini_models"
-  | "gemini_primary_blog_models"
-  | "gemini_blog_models"
-  | "gemini_tag_models";
-
-const MODEL_TIERS: Array<{ key: ModelListKey; label: string }> = [
-  { key: "gemini_primary_models", label: "消息首选" },
-  { key: "gemini_models", label: "消息备用" },
-  { key: "gemini_primary_blog_models", label: "博客首选" },
-  { key: "gemini_blog_models", label: "博客备用" },
-  { key: "gemini_tag_models", label: "图片打标" },
-];
-
-const activeModelTier = ref<ModelListKey>("gemini_primary_models");
-const newModelName = ref("");
-
-function extractModelName(entry: unknown): string {
-  if (typeof entry === "string") return entry.trim();
-  if (entry && typeof entry === "object") {
-    const obj = entry as Record<string, unknown>;
-    return String(obj.name || obj.model || obj.id || "").trim();
-  }
-  return "";
-}
-
-const currentModels = computed<string[]>(() => {
-  const arr = store.config?.[activeModelTier.value];
-  return Array.isArray(arr) ? arr.map(extractModelName).filter(Boolean) : [];
-});
-
-function ensureModelArray(): unknown[] {
-  if (!store.config) return [];
-  if (!Array.isArray(store.config[activeModelTier.value])) {
-    store.config[activeModelTier.value] = [];
-  }
-  return store.config[activeModelTier.value] as unknown[];
-}
-
-function addModel() {
-  const name = newModelName.value.trim();
-  if (!name) return;
-  const list = ensureModelArray();
-  const exists = list.some((item) => extractModelName(item) === name);
-  if (!exists) {
-    const usesObjects = list.some((item) => item && typeof item === "object");
-    list.push(
-      usesObjects || activeModelTier.value !== "gemini_tag_models"
-        ? {
-            name,
-            url: `https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`,
-          }
-        : name,
-    );
-  }
-  newModelName.value = "";
-}
-
-function moveModel(idx: number, dir: -1 | 1) {
-  const list = ensureModelArray();
-  const target = idx + dir;
-  if (target < 0 || target >= list.length) return;
-  const [item] = list.splice(idx, 1);
-  list.splice(target, 0, item);
-}
-
-function deleteModel(idx: number) {
-  const list = ensureModelArray();
-  list.splice(idx, 1);
-}
 
 // Blog Monitor Details & System Misc Settings
 const blogMonitorObj = computed(() => (store.config?.blog_monitor as Record<string, unknown>) ?? {});
@@ -321,12 +258,11 @@ async function testProxy() {
 
 <template>
   <div class="space-y-5 text-xs">
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Monitor Switches + Global Schedule (JST) -->
-      <div
-        class="lg:col-span-7 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
-        style="border-radius: var(--skin-radius);"
-      >
+    <!-- Monitor Switches + Global Schedule (JST) + Proxy -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
+      style="border-radius: var(--skin-radius);"
+    >
         <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
           <h3 class="text-sm font-semibold flex items-center gap-1.5">
             <Clock class="w-4 h-4 shrink-0" />
@@ -478,86 +414,40 @@ async function testProxy() {
             {{ proxyResult }}
           </div>
         </div>
+    </div>
+
+    <!-- Unified Multi-AI Provider Base & 5-Scenario Router -->
+    <div
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
+      style="border-radius: var(--skin-radius);"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--skin-border)] pb-3">
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Cpu class="w-4 h-4 shrink-0" />
+          <span>AI 多渠道仓库与场景接力路由</span>
+        </h3>
+        <div class="flex flex-wrap items-center gap-3 text-[11px]">
+          <label class="inline-flex items-center gap-1 cursor-pointer">
+            <input v-model="translateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
+            <span>自动翻译</span>
+          </label>
+          <label class="inline-flex items-center gap-1 cursor-pointer">
+            <input v-model="voiceTranscriptionEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
+            <span>语音转写</span>
+          </label>
+          <label class="inline-flex items-center gap-1 cursor-pointer">
+            <input v-model="imageTaggingEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
+            <span>图片打标</span>
+          </label>
+        </div>
       </div>
 
-      <!-- AI Model Priority Matrix -->
-      <div
-        class="lg:col-span-5 p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-        style="border-radius: var(--skin-radius);"
-      >
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold flex items-center gap-1.5">
-            <Cpu class="w-4 h-4" />
-            AI 翻译与模型梯队
-          </h3>
-          <div class="flex items-center gap-3 text-[11px]">
-            <label class="inline-flex items-center gap-1 cursor-pointer">
-              <input v-model="translateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
-              <span>自动翻译</span>
-            </label>
-            <label class="inline-flex items-center gap-1 cursor-pointer">
-              <input v-model="imageTaggingEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
-              <span>图片打标</span>
-            </label>
-          </div>
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div class="xl:col-span-7">
+          <AiProviderManager />
         </div>
-
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            v-for="tier in MODEL_TIERS"
-            :key="tier.key"
-            type="button"
-            class="px-2 py-1 border text-[11px]"
-            style="border-radius: var(--skin-radius-sm);"
-            :class="activeModelTier === tier.key ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
-            @click="activeModelTier = tier.key"
-          >
-            {{ tier.label }}
-          </button>
-        </div>
-
-        <div class="space-y-2">
-          <div
-            v-for="(m, idx) in currentModels"
-            :key="`${m}-${idx}`"
-            class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
-            style="border-radius: var(--skin-radius-sm);"
-          >
-            <div class="font-mono font-semibold truncate">{{ idx + 1 }}. {{ m }}</div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" class="p-1 border border-[var(--skin-border)]" :disabled="idx === 0" @click="moveModel(idx, -1)">
-                <ArrowUp class="w-3 h-3" />
-              </button>
-              <button type="button" class="p-1 border border-[var(--skin-border)]" :disabled="idx === currentModels.length - 1" @click="moveModel(idx, 1)">
-                <ArrowDown class="w-3 h-3" />
-              </button>
-              <button type="button" class="p-1 border border-rose-500/30 text-rose-500" @click="deleteModel(idx)">
-                <Trash2 class="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-          <div v-if="!currentModels.length" class="text-[var(--skin-muted)] py-3 text-center">
-            使用系统内置默认模型顺序
-          </div>
-        </div>
-
-        <div class="pt-2 border-t border-[var(--skin-border)] flex gap-1.5">
-          <input
-            v-model="newModelName"
-            type="text"
-            placeholder="模型名，如 gemini-2.5-flash"
-            class="flex-1 min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-3 py-1.5 text-white shrink-0"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            @click="addModel"
-          >
-            <Plus class="w-3.5 h-3.5" />
-            <span>添加</span>
-          </button>
+        <div class="xl:col-span-5 xl:border-l xl:border-[var(--skin-border)] xl:pl-5 pt-4 xl:pt-0 border-t xl:border-t-0 border-[var(--skin-border)]">
+          <AiScenarioRouter />
         </div>
       </div>
     </div>

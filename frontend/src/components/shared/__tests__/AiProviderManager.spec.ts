@@ -1,0 +1,584 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { flushPromises, mount } from "@vue/test-utils";
+import AiProviderManager from "@/components/shared/AiProviderManager.vue";
+import AiScenarioRouter from "@/components/shared/AiScenarioRouter.vue";
+import AdminScheduleAiPanel from "@/components/shared/AdminScheduleAiPanel.vue";
+import { useAdminStore } from "@/core/stores/admin";
+
+const MOCK_PRESETS = [
+  {
+    id: "openai",
+    name: "OpenAI",
+    default_protocol: "openai_responses",
+    default_base_url: "https://api.openai.com",
+    default_chat_path: "/v1/responses",
+    default_models_path: "/v1/models",
+    supports_vision: true,
+    supports_audio: false,
+    description: "OpenAI 官方 API",
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    default_protocol: "anthropic_messages",
+    default_base_url: "https://api.deepseek.com",
+    default_chat_path: "/anthropic/v1/messages",
+    default_models_path: "/models",
+    supports_vision: false,
+    supports_audio: false,
+    description: "DeepSeek 官方 Anthropic 兼容端点",
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    default_protocol: "gemini",
+    default_base_url: "https://generativelanguage.googleapis.com",
+    default_chat_path: "/v1beta/models/{model}:generateContent",
+    default_models_path: "/v1beta/models?pageSize=1000",
+    supports_vision: true,
+    supports_audio: true,
+    description: "Google Gemini 原生 API",
+  },
+  {
+    id: "custom",
+    name: "自定义兼容渠道 (CPA / OneAPI / OpenRouter / Ollama)",
+    default_protocol: "openai_chat",
+    default_base_url: "",
+    default_chat_path: "",
+    default_models_path: "/v1/models",
+    supports_vision: true,
+    supports_audio: false,
+    description: "自定义中转网关或本地模型服务",
+  },
+];
+
+function mockFetchHandler(
+  overrides?: (url: string, init?: RequestInit) => Response | Promise<Response> | null,
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (overrides) {
+      const custom = await overrides(url, init);
+      if (custom) return custom;
+    }
+    if (url.includes("/api/ai/presets")) {
+      return new Response(JSON.stringify({ ok: true, presets: MOCK_PRESETS }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/ai/providers/models")) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          models: [
+            { id: "gpt-4o", display_name: "GPT-4o" },
+            { id: "gpt-5-mini", display_name: "GPT-5 Mini" },
+          ],
+          total_raw: 2,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url.includes("/api/ai/providers/test")) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          latency_ms: 128,
+          model: "gpt-4o",
+          message: "连接成功",
+          error_code: "",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+}
+
+describe("AiProviderManager", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.restoreAllMocks();
+  });
+
+  it("renders configured, keyless ('免密钥'), unconfigured, and cooling badges on provider cards", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "openai_main",
+          name: "OpenAI 主渠道",
+          preset: "openai",
+          protocol: "openai_responses",
+          base_url: "https://api.openai.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "local_ollama",
+          name: "本地 Ollama",
+          preset: "custom",
+          protocol: "openai_chat",
+          base_url: "http://127.0.0.1:11434",
+          auth_mode: "none",
+          api_key_env: "",
+          enabled: true,
+        },
+        {
+          id: "deepseek_unconf",
+          name: "DeepSeek 备用",
+          preset: "deepseek",
+          protocol: "anthropic_messages",
+          base_url: "https://api.deepseek.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_DEEPSEEK_UNCONF_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {},
+    };
+    store.envStatus = {
+      ai_providers: {
+        openai_main: {
+          env_key: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          auth_mode: "api_key",
+          configured: true,
+          cooling_remaining: 45,
+        },
+        local_ollama: {
+          env_key: "",
+          auth_mode: "none",
+          configured: true,
+          cooling_remaining: 0,
+        },
+        deepseek_unconf: {
+          env_key: "AI_PROVIDER_DEEPSEEK_UNCONF_API_KEY",
+          auth_mode: "api_key",
+          configured: false,
+          cooling_remaining: 0,
+        },
+      },
+    };
+
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const text = wrapper.text();
+    expect(text).toContain("OpenAI 主渠道");
+    expect(text).toContain("✓ 已配置");
+    expect(text).toContain("45s");
+
+    expect(text).toContain("本地 Ollama");
+    expect(text).toContain("免密钥");
+
+    expect(text).toContain("DeepSeek 备用");
+    expect(text).toContain("✗ 未配置");
+  });
+
+  it("opens create modal with presets (OpenAI, DeepSeek, Custom), toggles auth_mode='none' on Custom, and commits secrets atomically", async () => {
+    const store = useAdminStore();
+    store.revision = "rev-10";
+    store.config = {
+      ai_providers: [],
+      ai_routes: {},
+    };
+    store.envStatus = { ai_providers: {} };
+
+    const commitPayloads: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/config/commit") && init?.method === "PUT") {
+          commitPayloads.push(JSON.parse(String(init.body || "{}")));
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              revision: "rev-11",
+              env_status: {
+                ai_providers: {
+                  local_cpa: {
+                    env_key: "",
+                    auth_mode: "none",
+                    configured: true,
+                    cooling_remaining: 0,
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const addBtn = wrapper.findAll("button").find((b) => b.text().includes("新增渠道"));
+    expect(addBtn).toBeTruthy();
+    await addBtn!.trigger("click");
+    await flushPromises();
+
+    const modalText = wrapper.text();
+    expect(modalText).toContain("OpenAI");
+    expect(modalText).toContain("DeepSeek");
+    expect(modalText).toContain("自定义兼容渠道");
+
+    // Select Custom preset
+    const customPresetBtn = wrapper.findAll("button").find((b) => b.text().includes("自定义兼容渠道"));
+    expect(customPresetBtn).toBeTruthy();
+    await customPresetBtn!.trigger("click");
+    await flushPromises();
+
+    // Custom preset shows keyless toggle ("免密钥（如本地 Ollama）")
+    const keylessCheckbox = wrapper.find("input[data-testid='ai-keyless-toggle']");
+    expect(keylessCheckbox.exists()).toBe(true);
+    await keylessCheckbox.setValue(true);
+
+    // Fill id, name, base_url
+    await wrapper.find("input[data-testid='ai-provider-id']").setValue("local_cpa");
+    await wrapper.find("input[data-testid='ai-provider-name']").setValue("本地 Ollama");
+    await wrapper.find("input[data-testid='ai-provider-base-url']").setValue("http://127.0.0.1:11434");
+
+    const saveBtn = wrapper.find("button[data-testid='ai-provider-save']");
+    expect(saveBtn.exists()).toBe(true);
+    await saveBtn.trigger("click");
+    await flushPromises();
+
+    const providers = store.config.ai_providers as Array<Record<string, unknown>>;
+    expect(providers).toHaveLength(1);
+    expect(providers[0].id).toBe("local_cpa");
+    expect(providers[0].preset).toBe("custom");
+    expect(providers[0].auth_mode).toBe("none");
+    expect(providers[0].api_key).toBeUndefined();
+    expect(commitPayloads).toHaveLength(1);
+    expect((store.envStatus.ai_providers as Record<string, Record<string, unknown>>).local_cpa?.auth_mode).toBe("none");
+  });
+
+  it("shows legacy compatibility notice when ai_providers is empty and migrates legacy keys in one click", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [],
+      ai_routes: {},
+      gemini_primary_models: [{ name: "gemini-2.5-flash", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" }],
+      gemini_models: [{ name: "gemini-2.5-flash-lite", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent" }],
+    };
+    store.envStatus = {
+      GEMINI_PRIMARY_API_KEY: true,
+      GEMINI_API_KEY: true,
+      ZHIPU_API_KEY: false,
+      ai_providers: {},
+    };
+
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("GEMINI_PRIMARY_API_KEY");
+    expect(wrapper.text()).toContain("GEMINI_API_KEY");
+
+    const migrateBtn = wrapper.findAll("button").find((b) => b.text().includes("转为新版多渠道管理"));
+    expect(migrateBtn).toBeTruthy();
+    await migrateBtn!.trigger("click");
+    await flushPromises();
+
+    const providers = store.config.ai_providers as Array<Record<string, unknown>>;
+    expect(providers.length).toBeGreaterThanOrEqual(2);
+    expect(providers.some((p) => p.api_key_env === "GEMINI_PRIMARY_API_KEY")).toBe(true);
+    expect(providers.some((p) => p.api_key_env === "GEMINI_API_KEY")).toBe(true);
+
+    const routes = store.config.ai_routes as Record<string, Array<Record<string, unknown>>>;
+    expect(Array.isArray(routes.message)).toBe(true);
+    expect(routes.message.length).toBeGreaterThan(0);
+  });
+
+  it("offers optional .env key removal when deleting a provider with AI_PROVIDER_* api_key_env", async () => {
+    const store = useAdminStore();
+    store.revision = "rev-20";
+    store.config = {
+      ai_providers: [
+        {
+          id: "openai_main",
+          name: "OpenAI 主渠道",
+          preset: "openai",
+          protocol: "openai_responses",
+          base_url: "https://api.openai.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [{ provider_id: "openai_main", model: "gpt-4o", thinking: "auto", enabled: true }],
+      },
+    };
+    store.envStatus = {
+      ai_providers: {
+        openai_main: {
+          env_key: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          auth_mode: "api_key",
+          configured: true,
+          cooling_remaining: 0,
+        },
+      },
+    };
+
+    const secretDeletePayloads: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/secrets") && init?.method === "POST") {
+          secretDeletePayloads.push(JSON.parse(String(init.body || "{}")));
+          return new Response(
+            JSON.stringify({ ok: true, revision: "rev-21", removed: ["AI_PROVIDER_OPENAI_MAIN_API_KEY"], env_status: { ai_providers: {} } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const delBtn = wrapper.find("button[data-testid='ai-provider-delete-openai_main']");
+    expect(delBtn.exists()).toBe(true);
+    await delBtn.trigger("click");
+    await flushPromises();
+
+    const removeEnvCheckbox = wrapper.find("input[data-testid='ai-delete-remove-env']");
+    expect(removeEnvCheckbox.exists()).toBe(true);
+    await removeEnvCheckbox.setValue(true);
+
+    const confirmBtn = wrapper.find("button[data-testid='ai-delete-confirm']");
+    await confirmBtn.trigger("click");
+    await flushPromises();
+
+    expect((store.config.ai_providers as unknown[]).length).toBe(0);
+    expect((store.config.ai_routes as Record<string, unknown[]>).message).toHaveLength(0);
+    expect(secretDeletePayloads).toHaveLength(1);
+    expect(secretDeletePayloads[0]).toEqual({
+      remove: ["AI_PROVIDER_OPENAI_MAIN_API_KEY"],
+      expected_revision: "rev-20",
+    });
+  });
+});
+
+describe("AiScenarioRouter", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.restoreAllMocks();
+  });
+
+  it("renders all 5 scenario tabs and lets users add, reorder, edit thinking, and remove entries in store.config.ai_routes", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "openai_main",
+          name: "OpenAI 主渠道",
+          preset: "openai",
+          protocol: "openai_responses",
+          base_url: "https://api.openai.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "deepseek_main",
+          name: "DeepSeek",
+          preset: "deepseek",
+          protocol: "anthropic_messages",
+          base_url: "https://api.deepseek.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_DEEPSEEK_MAIN_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [
+          { provider_id: "openai_main", model: "gpt-4o", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    store.aiDiscoveredModels = {
+      deepseek_main: [{ id: "deepseek-chat", display_name: "DeepSeek Chat" }],
+    };
+
+    const wrapper = mount(AiScenarioRouter);
+    await flushPromises();
+
+    // All 5 tabs present
+    const text = wrapper.text();
+    expect(text).toContain("消息翻译");
+    expect(text).toContain("博客翻译");
+    expect(text).toContain("QQ 群聊");
+    expect(text).toContain("图片打标");
+    expect(text).toContain("语音转写");
+
+    // Existing route entry displayed
+    expect(text).toContain("OpenAI 主渠道");
+    expect(text).toContain("gpt-4o");
+
+    // Add a second model from deepseek_main using custom model input
+    const providerSelect = wrapper.find("select[data-testid='ai-route-provider-select']");
+    await providerSelect.setValue("deepseek_main");
+    await flushPromises();
+
+    const customModelInput = wrapper.find("input[data-testid='ai-route-model-input']");
+    await customModelInput.setValue("deepseek-reasoner");
+
+    const addBtn = wrapper.find("button[data-testid='ai-route-add-btn']");
+    await addBtn.trigger("click");
+    await flushPromises();
+
+    const routes = store.config.ai_routes as Record<string, Array<Record<string, unknown>>>;
+    expect(routes.message).toHaveLength(2);
+    expect(routes.message[1]).toEqual({
+      provider_id: "deepseek_main",
+      model: "deepseek-reasoner",
+      thinking: "auto",
+      enabled: true,
+    });
+
+    // Move second item up -> becomes first
+    const moveUpBtn = wrapper.find("button[data-testid='ai-route-move-up-1']");
+    await moveUpBtn.trigger("click");
+    expect(routes.message[0].model).toBe("deepseek-reasoner");
+    expect(routes.message[1].model).toBe("gpt-4o");
+
+    // Change thinking mode of first item
+    const thinkingSelect = wrapper.find("select[data-testid='ai-route-thinking-0']");
+    await thinkingSelect.setValue("high");
+    expect(routes.message[0].thinking).toBe("high");
+
+    // Remove second item
+    const deleteBtn = wrapper.find("button[data-testid='ai-route-delete-1']");
+    await deleteBtn.trigger("click");
+    expect(routes.message).toHaveLength(1);
+    expect(routes.message[0].model).toBe("deepseek-reasoner");
+  });
+
+  it("commits API key exclusively via secret_updates (never in config.json) and supports pre-save model fetch & test", async () => {
+    const store = useAdminStore();
+    store.revision = "rev-30";
+    store.config = { ai_providers: [], ai_routes: {} };
+    store.envStatus = { ai_providers: {} };
+
+    const commitPayloads: Array<Record<string, unknown>> = [];
+    const probePayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/ai/providers/models") || url.includes("/api/ai/providers/test")) {
+          probePayloads.push({ url, body: JSON.parse(String(init?.body || "{}")) });
+          return null;
+        }
+        if (url.includes("/api/config/commit") && init?.method === "PUT") {
+          commitPayloads.push(JSON.parse(String(init.body || "{}")));
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              revision: "rev-31",
+              env_status: {
+                ai_providers: {
+                  openai: {
+                    env_key: "AI_PROVIDER_OPENAI_API_KEY",
+                    auth_mode: "api_key",
+                    configured: true,
+                    cooling_remaining: 0,
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-add-provider-btn']").trigger("click");
+    await flushPromises();
+
+    await wrapper.find("input[data-testid='ai-provider-api-key']").setValue("sk-secret-key-999");
+
+    // Pre-save probe: fetch models + test connection
+    await wrapper.find("button[data-testid='ai-modal-fetch-models']").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("gpt-4o");
+
+    await wrapper.find("button[data-testid='ai-modal-test-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("128ms");
+    expect(probePayloads).toHaveLength(2);
+    expect(probePayloads[0].body.api_key).toBe("sk-secret-key-999");
+
+    // Save atomically
+    await wrapper.find("button[data-testid='ai-provider-save']").trigger("click");
+    await flushPromises();
+
+    expect(commitPayloads).toHaveLength(1);
+    expect(commitPayloads[0].secret_updates).toEqual({
+      AI_PROVIDER_OPENAI_API_KEY: "sk-secret-key-999",
+    });
+    const savedProviders = (commitPayloads[0].config as Record<string, unknown>).ai_providers as Array<
+      Record<string, unknown>
+    >;
+    expect(savedProviders).toHaveLength(1);
+    expect(savedProviders[0].api_key).toBeUndefined();
+    expect(savedProviders[0].api_key_env).toBe("AI_PROVIDER_OPENAI_API_KEY");
+    expect(wrapper.text()).toContain("✓ 已配置");
+  });
+
+  it("integrates AiProviderManager and AiScenarioRouter into AdminScheduleAiPanel while preserving global AI controls", async () => {
+    const store = useAdminStore();
+    store.config = {
+      translate: true,
+      enable_voice_transcription: true,
+      image_tagging: false,
+      translate_timeout: 60,
+      ai_providers: [],
+      ai_routes: {},
+    };
+    store.envStatus = { ai_providers: {} };
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AdminScheduleAiPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const text = wrapper.text();
+    expect(text).toContain("AI 渠道仓库");
+    expect(text).toContain("各场景模型接力顺序");
+    expect(text).toContain("自动翻译");
+    expect(text).toContain("语音转写");
+    expect(text).toContain("图片打标");
+    expect(text).toContain("翻译超时");
+  });
+});
