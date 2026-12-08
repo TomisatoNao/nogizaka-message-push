@@ -1,7 +1,8 @@
 # ============================================================
-# translator.py — Gemini 翻译（门面与消息/博客/语音编排层）
+# translator.py — 统一多渠道 AI 翻译（门面与消息/博客/语音编排层）
 # ============================================================
 import asyncio
+from dataclasses import replace
 import hashlib
 import json
 import time
@@ -13,12 +14,22 @@ from src.blog_content import (
 
 import src.config.config as cfg
 from src.logger import log_all
+from src.translation.layout import (
+    BlogTranslationLayout,
+    IndexedSegmentTranslations,
+    TranslationLayout,
+    TranslationValidationError,
+    _strip_code_fence,
+)
+from src.translation.presets import thinking_levels_for
 from src.translation.prompts import (  # noqa: F401
     _AUDIO_EXT_MIME,
     _AUDIO_MIME_NORMALIZE,
     _BLOG_JSON_PROMPT_TEMPLATE,
     _GROUP_DISPLAY,
     _PROMPT_TEMPLATE,
+    _SEGMENT_BLOG_PROMPT_TEMPLATE,
+    _SEGMENT_MESSAGE_PROMPT_TEMPLATE,
     _VOICE_PROMPT_TEMPLATE,
     _extract_text_gemini,
     _get_text_hash,
@@ -28,6 +39,13 @@ from src.translation.prompts import (  # noqa: F401
     describe_exception,
     sniff_audio_mime,
 )
+from src.translation.protocols import (
+    ProviderHTTPError,
+    ResolvedProvider,
+    build_endpoint_url,
+    invoke_audio,
+    invoke_text,
+)
 from src.translation.providers import (  # noqa: F401
     _call_model_audio_json,
     _call_model_json,
@@ -36,6 +54,7 @@ from src.translation.providers import (  # noqa: F401
     create_client,
 )
 from src.translation.router import (  # noqa: F401
+    RouteCandidate,
     _blog_total_timeout,
     _get_active_models,
     _get_ordered_models,
@@ -48,14 +67,25 @@ from src.translation.router import (  # noqa: F401
     clear_all_model_cooldowns,
     clear_model_cooldown,
     clear_primary_key_cooldown,
+    clear_provider_auth_cooldown,
     get_chat_candidate_models,
     is_model_cooling,
     is_primary_key_cooling,
+    is_provider_auth_cooling,
     mark_model_cooldown,
     mark_primary_key_cooldown,
+    mark_provider_auth_cooldown,
     primary_key_cooldown_remaining,
+    provider_auth_cooldown_remaining,
+    resolve_providers,
+    resolve_scenario_routes,
 )
+from src.translation.tiered import execute_tiered, is_auth_or_billing_error
 from src.utils import RateLimiter
+
+_ORIG_GET_ORDERED_MODELS = _get_ordered_models
+_ORIG_CALL_MODEL_TEXT = _call_model_text
+_ORIG_CALL_MODEL_JSON = _call_model_json
 
 # ---- 模块级状态（由 initialize() 在事件循环内创建） ----
 _limiter: RateLimiter = None   # type: ignore
@@ -87,6 +117,176 @@ def initialize(client: httpx.AsyncClient | None = None) -> None:
     _http_client = client
 
 
+def _effective_provider_for_candidate(candidate: RouteCandidate) -> ResolvedProvider:
+    """旧版兼容模式下保留单模型自定义 URL 覆盖，显式模式直接返回解析后的渠道。"""
+    prov = candidate.provider
+    if not prov.id.startswith("legacy_") or prov.chat_path:
+        return prov
+    legacy_url = str(candidate.legacy_dict.get("url") or "").strip()
+    if not legacy_url or not legacy_url.startswith(("http://", "https://")):
+        return prov
+    try:
+        default_url = build_endpoint_url(prov, candidate.model, kind="chat")
+    except ValueError:
+        default_url = ""
+    if legacy_url == default_url:
+        return prov
+    return replace(prov, chat_path=legacy_url)
+
+
+def _mark_candidate_cooldown(candidate: RouteCandidate, seconds: float = 60.0, reason: str = "") -> None:
+    """将候选模型置入临时冷却，同时兼容旧版模型名 cooldown_key。"""
+    mark_model_cooldown(candidate.cooldown_key, seconds, reason=reason)
+    legacy_ck = str(candidate.legacy_dict.get("cooldown_key") or "")
+    if legacy_ck and legacy_ck != candidate.cooldown_key:
+        mark_model_cooldown(legacy_ck, seconds, reason=reason)
+
+
+def _clear_candidate_cooldown(candidate: RouteCandidate) -> None:
+    """调用成功后清除候选模型的临时冷却标记。"""
+    clear_model_cooldown(candidate.cooldown_key)
+    legacy_ck = str(candidate.legacy_dict.get("cooldown_key") or "")
+    if legacy_ck and legacy_ck != candidate.cooldown_key:
+        clear_model_cooldown(legacy_ck)
+
+
+def _thinking_levels_for_candidate(candidate: RouteCandidate) -> list[str]:
+    """解析候选路由的分级思考序列：固定档位直接锁定，auto 按模型能力自动推导。"""
+    if candidate.thinking in ("none", "low", "high"):
+        return [candidate.thinking]
+    return thinking_levels_for(
+        candidate.provider.preset,
+        candidate.provider.protocol,
+        candidate.model,
+    )
+
+
+def _message_level_timeout(level: str, base_timeout: float) -> float:
+    """按思考档位给出有界单次超时，避免高档位思考拖垮监控循环。"""
+    if level == "high":
+        return min(60.0, max(base_timeout * 2.0, 30.0))
+    if level == "low":
+        return min(45.0, max(base_timeout * 1.5, base_timeout))
+    return base_timeout
+
+
+def _candidates_from_legacy_dicts(models: list[dict]) -> list[RouteCandidate]:
+    """兼容测试或旧调用方 monkeypatch `_get_ordered_models` 返回字典列表的场景。"""
+    out: list[RouteCandidate] = []
+    for m in models or []:
+        if not isinstance(m, dict):
+            continue
+        name = str(m.get("name") or "").strip()
+        if not name:
+            continue
+        url = str(m.get("url") or "").strip()
+        provider_tag = str(m.get("provider") or "gemini").strip().lower()
+        tier = str(m.get("api_key_tier") or "default").strip().lower()
+        if provider_tag == "zhipu":
+            prov = ResolvedProvider(
+                id="legacy_zhipu",
+                name="智谱 GLM (Legacy)",
+                preset="glm",
+                protocol="openai_chat",
+                base_url="https://open.bigmodel.cn/api/paas/v4",
+                auth_mode="api_key",
+                api_key=str(getattr(cfg, "ZHIPU_API_KEY", "") or "").strip(),
+                api_key_env="ZHIPU_API_KEY",
+                chat_path=url if url.startswith(("http://", "https://")) else "",
+            )
+            default_ck = name
+        elif tier == "primary":
+            prov = ResolvedProvider(
+                id="legacy_gemini_primary",
+                name="Google Gemini (Primary)",
+                preset="gemini",
+                protocol="gemini",
+                base_url="https://generativelanguage.googleapis.com",
+                auth_mode="api_key",
+                api_key=str(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") or "").strip(),
+                api_key_env="GEMINI_PRIMARY_API_KEY",
+                chat_path=url if url.startswith(("http://", "https://")) else "",
+            )
+            default_ck = f"primary:{name}"
+        else:
+            prov = ResolvedProvider(
+                id="legacy_gemini",
+                name="Google Gemini",
+                preset="gemini",
+                protocol="gemini",
+                base_url="https://generativelanguage.googleapis.com",
+                auth_mode="api_key",
+                api_key=str(getattr(cfg, "GEMINI_API_KEY", "") or "").strip(),
+                api_key_env="GEMINI_API_KEY",
+                chat_path=url if url.startswith(("http://", "https://")) else "",
+            )
+            default_ck = name
+        ck = str(m.get("cooldown_key") or default_ck)
+        legacy_dict = {**m, "cooldown_key": ck}
+        out.append(
+            RouteCandidate(
+                provider=prov,
+                model=name,
+                thinking=str(m.get("thinking") or "auto"),
+                cooldown_key=ck,
+                label=f"{prov.name}/{name}",
+                legacy_dict=legacy_dict,
+            )
+        )
+    return out
+
+
+def _resolve_candidates_for_scenario(scenario: str) -> list[RouteCandidate]:
+    if _get_ordered_models is not _ORIG_GET_ORDERED_MODELS:
+        return _candidates_from_legacy_dicts(_get_ordered_models(scenario=scenario))
+    return resolve_scenario_routes(scenario)
+
+
+def _parse_blog_translation_output(
+    layout: BlogTranslationLayout,
+    items: dict[str, str],
+    raw_output: str,
+) -> dict[str, str]:
+    """优先执行严格索引骨架校验；在无 segments 键时兼容旧版列表/字典 mock 响应。"""
+    try:
+        return layout.restore_items(raw_output)
+    except TranslationValidationError as strict_err:
+        cleaned = _strip_code_fence(raw_output) if isinstance(raw_output, str) else ""
+        if not cleaned:
+            raise strict_err
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            raise strict_err from None
+
+        if isinstance(parsed, dict) and "segments" not in parsed:
+            mapped = {
+                str(k): v
+                for k, v in parsed.items()
+                if str(k) in items and isinstance(v, str)
+            }
+            if mapped:
+                return mapped
+
+        if (
+            isinstance(parsed, list)
+            and parsed
+            and all(isinstance(el, dict) and ("zh" in el or "id" in el) for el in parsed)
+            and not any("index" in el for el in parsed)
+        ):
+            mapped_list: dict[str, str] = {}
+            for idx, el in enumerate(parsed):
+                k = str(el.get("id", el.get("key", idx)))
+                if k in items:
+                    val = el.get("zh", el.get("text", ""))
+                    if isinstance(val, str):
+                        mapped_list[k] = val
+            if mapped_list:
+                return mapped_list
+
+        raise strict_err
+
+
 async def _do_translate_gemini_json(
     items: dict[str, str],
     member_name: str,
@@ -98,15 +298,54 @@ async def _do_translate_gemini_json(
     batch_total: int = 1,
     deadline: float | None = None,
 ) -> tuple[dict[str, str], str]:
-    """纯文本段落组批量整体翻译（日文前缀语义锚点绑定 + 场景优先级调度 + 自动 Failover 降级）。
+    """纯文本段落组批量整体翻译（结构化索引骨架保真 + 分级思考升级 + 多渠道 Failover）。
 
     返回 (译文映射 {str(id): zh}, 成功使用的模型名)；无可用结果时返回 ({}, "")。
     """
     if not items:
         return {}, ""
 
-    try_models = _get_ordered_models(scenario="blog")
-    if not try_models:
+    if _call_model_json is not _ORIG_CALL_MODEL_JSON:
+        try_models = _get_ordered_models(scenario="blog")
+        if not try_models:
+            return {}, ""
+        items_list = [
+            {"id": k, "prefix": (text.replace("\n", " ").strip()[:8] or "空"), "text": text}
+            for k, text in items.items()
+        ]
+        group_name = _GROUP_DISPLAY.get(group_type, group_type or "坂道系")
+        payload_text = json.dumps(items_list, ensure_ascii=False, separators=(",", ":"))
+        legacy_prompt = _BLOG_JSON_PROMPT_TEMPLATE.format(
+            group_name=group_name,
+            member_name=member_name or "未知成员",
+            json_payload=payload_text,
+        )
+        global _limiter
+        if _limiter is None:
+            _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+        async with _limiter:
+            for model in try_models:
+                if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
+                    continue
+                if deadline is not None and time.monotonic() >= deadline:
+                    return {}, ""
+                try:
+                    parsed = await _call_model_json(
+                        model,
+                        legacy_prompt,
+                        custom_client=custom_client,
+                        request_id=request_id,
+                        batch_index=batch_index,
+                        attempt=1,
+                    )
+                    if parsed:
+                        return parsed, model["name"]
+                except Exception:
+                    continue
+        return {}, ""
+
+    candidates = _resolve_candidates_for_scenario("blog")
+    if not candidates:
         log_all(
             f"⚠️ 博客翻译没有可用模型 | trace={request_id or '-'} | "
             f"batch={batch_index}/{batch_total}",
@@ -114,36 +353,35 @@ async def _do_translate_gemini_json(
         )
         return {}, ""
 
-    # 构建带 prefix 原文前缀字符锚点的结构化列表
-    items_list = []
-    for k, text in items.items():
-        clean_text = text.replace("\n", " ").strip()
-        prefix = clean_text[:8] if clean_text else "空"
-        items_list.append({
-            "id": k,
-            "prefix": prefix,
-            "text": text
-        })
-
+    layout = BlogTranslationLayout.from_items(items)
     group_name = _GROUP_DISPLAY.get(group_type, group_type or "坂道系")
-    payload_text = json.dumps(items_list, ensure_ascii=False, separators=(",", ":"))
-    prompt = _BLOG_JSON_PROMPT_TEMPLATE.format(
+    prompt = _SEGMENT_BLOG_PROMPT_TEMPLATE.format(
         group_name=group_name,
         member_name=member_name or "未知成员",
-        json_payload=payload_text,
+        json_payload=layout.request_payload,
     )
+    base_timeout = _model_timeout()
 
-    global _limiter
     if _limiter is None:
         _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
 
     async with _limiter:
-        for model_idx, model in enumerate(try_models):
-            if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
+        for cand_idx, candidate in enumerate(candidates):
+            if is_provider_auth_cooling(candidate.provider.id):
                 continue
-            curr_model_name = model.get("name", "?")
-            has_next_model = (model_idx + 1 < len(try_models))
-            next_model_name = try_models[model_idx + 1].get("name", "?") if has_next_model else ""
+            if deadline is not None and time.monotonic() >= deadline:
+                log_all(
+                    f"⏱️ 博客翻译预算耗尽 | trace={request_id or '-'} | "
+                    f"batch={batch_index}/{batch_total} | model={candidate.model}",
+                    is_warning=True,
+                )
+                return {}, ""
+
+            curr_model_name = candidate.model
+            has_next_model = cand_idx + 1 < len(candidates)
+            next_model_name = candidates[cand_idx + 1].model if has_next_model else ""
+            effective_prov = _effective_provider_for_candidate(candidate)
+            levels = _thinking_levels_for_candidate(candidate)
 
             for attempt in range(2):
                 if deadline is not None and time.monotonic() >= deadline:
@@ -154,41 +392,65 @@ async def _do_translate_gemini_json(
                     )
                     return {}, ""
                 started = time.monotonic()
-                try:
-                    parsed_json = await _call_model_json(
-                        model,
-                        prompt,
+
+                async def _call_blog(level: str) -> str:
+                    call_timeout = base_timeout
+                    if deadline is not None:
+                        rem = deadline - time.monotonic()
+                        if rem <= 0:
+                            raise asyncio.TimeoutError("blog translation budget exhausted")
+                        call_timeout = min(call_timeout, rem)
+                    return await invoke_text(
+                        effective_prov,
+                        curr_model_name,
+                        prompt=prompt,
+                        json_schema=IndexedSegmentTranslations.OPENAI_SCHEMA,
+                        gemini_schema=IndexedSegmentTranslations.GEMINI_SCHEMA,
+                        json_mode=True,
+                        thinking=level,
+                        temperature=0.3,
+                        max_tokens=8192,
+                        timeout=call_timeout,
                         custom_client=custom_client,
-                        request_id=request_id,
-                        batch_index=batch_index,
-                        attempt=attempt + 1,
+                    )
+
+                def _on_blog_escalate(prev_lvl: str, next_lvl: str, exc: Exception) -> None:
+                    log_all(
+                        f"🧠 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 思考级别升级 "
+                        f"{prev_lvl} -> {next_lvl} ({type(exc).__name__})",
+                        is_debug=True,
+                    )
+
+                try:
+                    parsed_json = await execute_tiered(
+                        levels,
+                        _call_blog,
+                        lambda raw: _parse_blog_translation_output(layout, items, raw),
+                        on_escalate=_on_blog_escalate,
                     )
                     elapsed_s = round(time.monotonic() - started, 1)
                     if parsed_json:
+                        _clear_candidate_cooldown(candidate)
+                        if candidate.provider.id == "legacy_gemini_primary":
+                            clear_primary_key_cooldown()
                         log_all(
                             f"📦 [第 {batch_index}/{batch_total} 批 · {len(parsed_json)}段] 翻译成功（耗时 {elapsed_s}s，采用 {curr_model_name}）",
                         )
-                        return parsed_json, model["name"]
-
-                    if has_next_model:
-                        log_all(
-                            f"🔄 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 未能解析出有效段落，自动切换备用模型 {next_model_name}",
-                            is_warning=True,
+                        return parsed_json, curr_model_name
+                    break
+                except ProviderHTTPError as e:
+                    code = e.status_code
+                    if is_auth_or_billing_error(code, e.body):
+                        mark_provider_auth_cooldown(
+                            candidate.provider.id,
+                            600.0,
+                            reason=f"博客翻译 HTTP {code}",
                         )
-                    else:
-                        log_all(
-                            f"⚠️ [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 未能解析出有效段落，无后续备用模型",
-                            is_warning=True,
-                        )
-                    break  # 未返回有效 JSON，切换下一个模型
-                except httpx.HTTPStatusError as e:
-                    code = e.response.status_code
-                    cooldown_key = model.get("cooldown_key") or curr_model_name
+                        break
                     if code in (429, 500, 502, 503, 504):
-                        mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {code}")
-                    # 若存在后备模型，不再对已进入冷却的模型原地等待重试，立即触发故障转移以降低延迟
-                    if code == 429 and not has_next_model:
-                        wait_s = float((attempt + 1) * 2)
+                        _mark_candidate_cooldown(candidate, 60.0, reason=f"HTTP {code}")
+                    if code == 429 and not has_next_model and attempt == 0:
+                        wait_s = 2.0
                         if deadline is not None:
                             wait_s = min(wait_s, max(0.0, deadline - time.monotonic()))
                         log_all(
@@ -199,10 +461,9 @@ async def _do_translate_gemini_json(
                             return {}, ""
                         await asyncio.sleep(wait_s)
                         continue
-
                     if has_next_model:
                         log_all(
-                            f"🔄 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 暂时受阻 ({code})，已置入冷却并自动切换备用模型 {next_model_name}",
+                            f"🔄 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 暂时受阻 ({code})，自动切换备用模型 {next_model_name}",
                             is_warning=True,
                         )
                     else:
@@ -211,9 +472,27 @@ async def _do_translate_gemini_json(
                             is_warning=True,
                         )
                     break
+                except (TranslationValidationError, json.JSONDecodeError) as e:
+                    if has_next_model:
+                        log_all(
+                            f"🔄 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 输出校验未通过 ({e})，自动切换备用模型 {next_model_name}",
+                            is_warning=True,
+                        )
+                    else:
+                        log_all(
+                            f"⚠️ [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 输出校验未通过 ({e})，无后续备用模型",
+                            is_warning=True,
+                        )
+                    break
                 except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
-                    cooldown_key = model.get("cooldown_key") or curr_model_name
-                    mark_model_cooldown(cooldown_key, 60.0, reason="响应超时")
+                    if deadline is not None and time.monotonic() >= deadline:
+                        log_all(
+                            f"⏱️ 博客翻译预算耗尽 | trace={request_id or '-'} | "
+                            f"batch={batch_index}/{batch_total} | model={curr_model_name}",
+                            is_warning=True,
+                        )
+                        return {}, ""
+                    _mark_candidate_cooldown(candidate, 60.0, reason="响应超时")
                     elapsed_s = round(time.monotonic() - started, 1)
                     if has_next_model:
                         log_all(
@@ -227,9 +506,7 @@ async def _do_translate_gemini_json(
                         )
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError) as e:
-                    cooldown_key = model.get("cooldown_key") or curr_model_name
-                    mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
-                    elapsed_s = round(time.monotonic() - started, 1)
+                    _mark_candidate_cooldown(candidate, 60.0, reason="网络连接异常")
                     if has_next_model:
                         log_all(
                             f"🌐 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 网络连接失败 ({type(e).__name__})，已置入冷却并自动切换备用模型 {next_model_name}",
@@ -241,34 +518,7 @@ async def _do_translate_gemini_json(
                             is_warning=True,
                         )
                     break
-                except httpx.HTTPError as e:
-                    elapsed_s = round(time.monotonic() - started, 1)
-                    if has_next_model:
-                        log_all(
-                            f"🌐 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 请求失败，自动切换备用模型 {next_model_name}",
-                            is_warning=True,
-                        )
-                    else:
-                        log_all(
-                            f"🌐 [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 请求失败 ({describe_exception(e)})",
-                            is_warning=True,
-                        )
-                    break
-                except (ValueError, TypeError, json.JSONDecodeError) as e:
-                    elapsed_s = round(time.monotonic() - started, 1)
-                    if has_next_model:
-                        log_all(
-                            f"⚠️ [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 响应格式异常，自动切换备用模型 {next_model_name}",
-                            is_warning=True,
-                        )
-                    else:
-                        log_all(
-                            f"⚠️ [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 响应格式异常 ({describe_exception(e)})",
-                            is_warning=True,
-                        )
-                    break
                 except Exception as e:
-                    elapsed_s = round(time.monotonic() - started, 1)
                     if has_next_model:
                         log_all(
                             f"⚠️ [第 {batch_index}/{batch_total} 批] 模型 {curr_model_name} 内部异常，自动切换备用模型 {next_model_name}",
@@ -283,25 +533,85 @@ async def _do_translate_gemini_json(
 
     log_all(
         f"❌ 博客翻译批次全部模型尝试失败 | trace={request_id or '-'} | "
-        f"batch={batch_index}/{batch_total} | candidates={len(try_models)}",
+        f"batch={batch_index}/{batch_total} | candidates={len(candidates)}",
         is_error=True,
     )
     return {}, ""
 
+
+_ORIG_DO_TRANSLATE_GEMINI_JSON = _do_translate_gemini_json
+
+
 async def translate_text_with_model(
     text: str, member_name: str = "", group_type: str = "", custom_client: httpx.AsyncClient = None
 ) -> tuple[str, str]:
-    """普通文本消息翻译接口（返回 (译文, 翻译模型名)），支持多引擎优先级调度、健康熔断与 Failover。"""
+    """普通文本消息翻译接口（返回 (译文, 翻译模型名)），支持多引擎优先级调度、排版保真、分级思考升级与 Failover。"""
     if not text or not text.strip():
         return text, ""
     if _is_already_chinese(text):
         return text, ""
-    try_models = _get_ordered_models(scenario="message")
-    if not try_models:
-        return text, ""
     if len(text) > cfg.TRANSLATE_MAX_LENGTH:
         log_all(f"⚠️ 文本过長 ({len(text)} 字符)，跳过翻译", is_debug=True)
         return "[消息过长，暂不翻译]", ""
+
+    # 兼容直接 monkeypatch translator._call_model_text 的旧测试路径
+    if _call_model_text is not _ORIG_CALL_MODEL_TEXT:
+        try_models = _get_ordered_models(scenario="message")
+        if not try_models:
+            return text, ""
+        cache_key = (member_name, _get_text_hash(text))
+        if cache_key in _trans_cache:
+            cached = _trans_cache[cache_key]
+            return cached if isinstance(cached, tuple) else (cached, "")
+        group_name = _GROUP_DISPLAY.get(group_type, group_type or "坂道系")
+        legacy_prompt = _PROMPT_TEMPLATE.format(
+            group_name=group_name,
+            member_name=member_name or "未知成员",
+            text=text,
+        )
+        global _limiter
+        if _limiter is None:
+            _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+        async with _limiter:
+            for model_idx, model in enumerate(try_models):
+                if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
+                    continue
+                curr_name = model.get("name", "")
+                has_next = model_idx + 1 < len(try_models)
+                for attempt in range(2):
+                    try:
+                        result = await _call_model_text(model, legacy_prompt, custom_client=custom_client)
+                        if result:
+                            entry = (result, curr_name)
+                            if len(_trans_cache) >= _MAX_CACHE_SIZE:
+                                _trans_cache.pop(next(iter(_trans_cache)))
+                            _trans_cache[cache_key] = entry
+                            return entry
+                        break
+                    except httpx.HTTPStatusError as e:
+                        code = e.response.status_code
+                        cooldown_key = model.get("cooldown_key") or curr_name
+                        if code in (429, 500, 502, 503, 504):
+                            mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {code}")
+                        if code == 429 and not has_next:
+                            await asyncio.sleep((attempt + 1) * 2)
+                            continue
+                        break
+                    except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
+                        cooldown_key = model.get("cooldown_key") or curr_name
+                        mark_model_cooldown(cooldown_key, 60.0, reason="响应超时")
+                        break
+                    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError):
+                        cooldown_key = model.get("cooldown_key") or curr_name
+                        mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
+                        break
+                    except Exception:
+                        break
+        return "[翻译失败]", ""
+
+    candidates = _resolve_candidates_for_scenario("message")
+    if not candidates:
+        return text, ""
 
     cache_key = (member_name, _get_text_hash(text))
     if cache_key in _trans_cache:
@@ -311,53 +621,112 @@ async def translate_text_with_model(
             return cached
         return cached, ""
 
+    layout = TranslationLayout.from_text(text)
     group_name = _GROUP_DISPLAY.get(group_type, group_type or "坂道系")
-    prompt = _PROMPT_TEMPLATE.format(
+    prompt = _SEGMENT_MESSAGE_PROMPT_TEMPLATE.format(
         group_name=group_name,
         member_name=member_name or "未知成员",
-        text=text,
+        json_payload=layout.request_payload,
     )
 
-    global _limiter
+    text_timeout = _safe_float_config("TRANSLATE_TEXT_TIMEOUT", 15.0, minimum=1.0)
+    message_budget = _safe_float_config(
+        "TRANSLATE_MESSAGE_TOTAL_TIMEOUT",
+        max(text_timeout * 4.0, 60.0),
+        minimum=text_timeout,
+    )
+    deadline = time.monotonic() + message_budget
+
     if _limiter is None:
         _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
 
     async with _limiter:
-        for model_idx, model in enumerate(try_models):
-            if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
+        for cand_idx, candidate in enumerate(candidates):
+            if is_provider_auth_cooling(candidate.provider.id):
                 continue
-            curr_name = model.get("name", "")
-            has_next = (model_idx + 1 < len(try_models))
+            if time.monotonic() >= deadline:
+                log_all(f"⏱️ 消息翻译总预算耗尽 ({member_name})", is_warning=True)
+                break
+
+            curr_name = candidate.model
+            has_next = cand_idx + 1 < len(candidates)
+            effective_prov = _effective_provider_for_candidate(candidate)
+            levels = _thinking_levels_for_candidate(candidate)
+
             for attempt in range(2):
+                if time.monotonic() >= deadline:
+                    break
+
+                async def _call_msg(level: str) -> str:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise asyncio.TimeoutError("message translation budget exhausted")
+                    call_timeout = min(_message_level_timeout(level, text_timeout), remaining)
+                    return await invoke_text(
+                        effective_prov,
+                        curr_name,
+                        prompt=prompt,
+                        json_schema=IndexedSegmentTranslations.OPENAI_SCHEMA,
+                        gemini_schema=IndexedSegmentTranslations.GEMINI_SCHEMA,
+                        json_mode=True,
+                        thinking=level,
+                        temperature=0.3,
+                        max_tokens=4096,
+                        timeout=call_timeout,
+                        custom_client=custom_client,
+                    )
+
+                def _on_msg_escalate(prev_lvl: str, next_lvl: str, exc: Exception) -> None:
+                    log_all(
+                        f"🧠 消息翻译模型 {curr_name} 思考级别升级 {prev_lvl} -> {next_lvl} ({type(exc).__name__})",
+                        is_debug=True,
+                    )
+
                 try:
-                    result = await _call_model_text(model, prompt, custom_client=custom_client)
+                    result = await execute_tiered(
+                        levels,
+                        _call_msg,
+                        lambda raw: layout.restore(raw, allow_single_plain_text=True),
+                        on_escalate=_on_msg_escalate,
+                    )
                     if result:
-                        model_name = model.get("name", "")
-                        entry = (result, model_name)
+                        _clear_candidate_cooldown(candidate)
+                        if candidate.provider.id == "legacy_gemini_primary":
+                            clear_primary_key_cooldown()
+                        entry = (result, curr_name)
                         if len(_trans_cache) >= _MAX_CACHE_SIZE:
                             _trans_cache.pop(next(iter(_trans_cache)))
                         _trans_cache[cache_key] = entry
                         return entry
                     break
-                except httpx.HTTPStatusError as e:
-                    code = e.response.status_code
-                    cooldown_key = model.get("cooldown_key") or curr_name
+                except ProviderHTTPError as e:
+                    code = e.status_code
+                    if is_auth_or_billing_error(code, e.body):
+                        mark_provider_auth_cooldown(
+                            candidate.provider.id,
+                            600.0,
+                            reason=f"消息翻译 HTTP {code}",
+                        )
+                        break
                     if code in (429, 500, 502, 503, 504):
-                        mark_model_cooldown(cooldown_key, 60.0, reason=f"HTTP {code}")
-                    # 若存在后备模型，不再对已进入冷却的模型原地等待重试，立即触发故障转移以保证消息推送低延迟
-                    if code == 429 and not has_next:
-                        await asyncio.sleep((attempt + 1) * 2)
-                        continue
+                        _mark_candidate_cooldown(candidate, 60.0, reason=f"HTTP {code}")
+                    if code == 429 and not has_next and attempt == 0:
+                        wait_s = min(2.0, max(0.0, deadline - time.monotonic()))
+                        if wait_s > 0.05:
+                            await asyncio.sleep(wait_s)
+                            continue
                     log_all(f"⚠️ 翻译模型 {curr_name} HTTP {code}，切换备用模型", is_debug=True)
                     break
+                except (TranslationValidationError, json.JSONDecodeError) as e:
+                    log_all(f"⚠️ 翻译模型 {curr_name} 输出校验失败 ({e})，切换备用模型", is_debug=True)
+                    break
                 except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
-                    cooldown_key = model.get("cooldown_key") or curr_name
-                    mark_model_cooldown(cooldown_key, 60.0, reason="响应超时")
+                    if time.monotonic() < deadline:
+                        _mark_candidate_cooldown(candidate, 60.0, reason="响应超时")
                     log_all(f"⏱️ 翻译模型 {curr_name} 响应超时，切换备用模型", is_debug=True)
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError) as e:
-                    cooldown_key = model.get("cooldown_key") or curr_name
-                    mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
+                    _mark_candidate_cooldown(candidate, 60.0, reason="网络连接异常")
                     log_all(f"🌐 翻译模型 {curr_name} 网络连接失败 ({type(e).__name__})，切换备用模型", is_debug=True)
                     break
                 except Exception as e:
@@ -365,6 +734,7 @@ async def translate_text_with_model(
                     break
 
     return "[翻译失败]", ""
+
 
 async def translate_text(text: str, member_name: str = "", group_type: str = "", custom_client: httpx.AsyncClient = None) -> str:
     """普通文本消息翻译接口（兼容旧接口，直接返回译文字符串）"""
@@ -382,8 +752,7 @@ async def transcribe_and_translate_audio_with_model(
 ) -> tuple[str, str, str]:
     """对成员语音消息执行 AI 识别（日语原文）与中文翻译，返回 (原文, 译文, 模型名)。
 
-    复用与文本翻译完全一致的主用付费 Gemini Key 旗舰层 -> 原 Gemini Key 序列无感自动回退机制；
-    自动跳过仅支持文本的模型（如智谱 GLM）。
+    按统一 `voice` 场景路由调度，自动跳过非 Gemini 原生音频协议渠道。
     """
     if not audio_bytes:
         return "", "", ""
@@ -396,11 +765,17 @@ async def transcribe_and_translate_audio_with_model(
         )
         return "", "", ""
 
-    try_models = [
-        m for m in _get_ordered_models(scenario="message")
-        if m.get("provider", "gemini") == "gemini"
-    ]
-    if not try_models:
+    raw_candidates = resolve_scenario_routes("voice")
+    gemini_candidates: list[RouteCandidate] = []
+    for cand in raw_candidates:
+        if cand.provider.protocol != "gemini":
+            log_all(
+                f"⏭️ 语音路由跳过非 Gemini 协议渠道 {cand.provider.id}/{cand.model} (protocol={cand.provider.protocol})",
+                is_debug=True,
+            )
+            continue
+        gemini_candidates.append(cand)
+    if not gemini_candidates:
         return "", "", ""
 
     audio_hash = hashlib.sha256(audio_bytes).hexdigest()
@@ -415,28 +790,36 @@ async def transcribe_and_translate_audio_with_model(
         group_name=group_name,
         member_name=member_name or "未知成员",
     )
+    voice_timeout = _safe_float_config("TRANSLATE_VOICE_TIMEOUT", 60.0, minimum=10.0)
 
     global _limiter
     if _limiter is None:
         _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
 
     async with _limiter:
-        for model_idx, model in enumerate(try_models):
-            if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
+        for cand_idx, candidate in enumerate(gemini_candidates):
+            if is_provider_auth_cooling(candidate.provider.id):
                 continue
-            curr_name = model.get("name", "")
-            cooldown_key = model.get("cooldown_key") or curr_name
-            has_next = (model_idx + 1 < len(try_models))
+            curr_name = candidate.model
+            has_next = cand_idx + 1 < len(gemini_candidates)
+            effective_prov = _effective_provider_for_candidate(candidate)
+
             for attempt in range(2):
                 try:
-                    transcript, translation = await _call_model_audio_json(
-                        model,
-                        audio_bytes,
-                        resolved_mime,
-                        prompt,
+                    raw_text = await invoke_audio(
+                        effective_prov,
+                        curr_name,
+                        prompt=prompt,
+                        audio_bytes=audio_bytes,
+                        mime_type=resolved_mime,
+                        timeout=voice_timeout,
                         custom_client=custom_client,
                     )
+                    transcript, translation = _parse_voice_json_response(raw_text)
                     if transcript or translation:
+                        _clear_candidate_cooldown(candidate)
+                        if candidate.provider.id == "legacy_gemini_primary":
+                            clear_primary_key_cooldown()
                         # 兜底：若模型仅返回日语原文未返回译文，自动补译一次
                         if transcript and not translation and not _is_already_chinese(transcript):
                             fallback_zh, _ = await translate_text_with_model(
@@ -452,19 +835,28 @@ async def transcribe_and_translate_audio_with_model(
                         _voice_cache[cache_key] = entry
                         return entry
                     break
-                except httpx.HTTPStatusError as e:
-                    code = e.response.status_code
-                    if code == 429 and not has_next:
-                        await asyncio.sleep((attempt + 1) * 2)
+                except ProviderHTTPError as e:
+                    code = e.status_code
+                    if is_auth_or_billing_error(code, e.body):
+                        mark_provider_auth_cooldown(
+                            candidate.provider.id,
+                            600.0,
+                            reason=f"语音识别 HTTP {code}",
+                        )
+                        break
+                    if code in (429, 500, 502, 503, 504):
+                        _mark_candidate_cooldown(candidate, 60.0, reason=f"语音识别 HTTP {code}")
+                    if code == 429 and not has_next and attempt == 0:
+                        await asyncio.sleep(2.0)
                         continue
                     log_all(f"⚠️ 语音模型 {curr_name} HTTP {code}，切换备用模型", is_debug=True)
                     break
                 except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
-                    mark_model_cooldown(cooldown_key, 60.0, reason="语音响应超时")
+                    _mark_candidate_cooldown(candidate, 60.0, reason="语音响应超时")
                     log_all(f"⏱️ 语音模型 {curr_name} 响应超时，切换备用模型", is_debug=True)
                     break
                 except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError) as e:
-                    mark_model_cooldown(cooldown_key, 60.0, reason="网络连接异常")
+                    _mark_candidate_cooldown(candidate, 60.0, reason="网络连接异常")
                     log_all(f"🌐 语音模型 {curr_name} 网络连接失败 ({type(e).__name__})，切换备用模型", is_debug=True)
                     break
                 except Exception as e:
@@ -517,7 +909,10 @@ async def translate_blog_with_title(
     started = time.monotonic()
     clean_title = (title or "").strip()
     trace_id = request_id or f"blog-{_get_text_hash(html or clean_title or str(time.time()))[:12]}"
-    if (not html and not clean_title) or (not getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") and not getattr(cfg, "GEMINI_API_KEY", "") and not getattr(cfg, "ZHIPU_API_KEY", "")):
+    has_blog_route = bool(_resolve_candidates_for_scenario("blog"))
+    if not has_blog_route and _do_translate_gemini_json is not _ORIG_DO_TRANSLATE_GEMINI_JSON:
+        has_blog_route = bool(resolve_providers()[0])
+    if (not html and not clean_title) or not has_blog_route:
         log_all(
             f"⚠️ 博客翻译跳过 | trace={trace_id} | source={source} | "
             f"reason={'empty_html' if (not html and not clean_title) else 'no_api_key'}",

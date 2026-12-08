@@ -187,63 +187,115 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
     img_b64, mime = _optimize_image_for_gemini(img_data, img_path.suffix)
     prompt = _build_tag_prompt(member_dir, message_text=text)
 
-    base_payload = {
-        "contents": [{
-            "parts": [
-                {"inlineData": {"mimeType": mime, "data": img_b64}},
-                {"text": prompt},
-            ]
-        }],
-    }
+    from src import translator
+    from src.translation.protocols import ProviderHTTPError, ResolvedProvider, invoke_vision
+    from src.translation.router import (
+        RouteCandidate,
+        clear_primary_key_cooldown,
+        is_provider_auth_cooling,
+        mark_provider_auth_cooldown,
+        resolve_providers,
+        resolve_scenario_routes,
+    )
+    from src.translation.tiered import is_auth_or_billing_error
 
-    from src.translation.providers import _post_gemini_payload_with_compat
-    from src.translation.router import clear_model_cooldown, is_model_cooling, mark_model_cooldown
+    candidates = resolve_scenario_routes("tagging")
+    if not candidates:
+        _, is_legacy = resolve_providers()
+        legacy_models = getattr(cfg, "GEMINI_TAG_MODELS", []) or []
+        if is_legacy and legacy_models and not is_provider_auth_cooling("legacy_gemini"):
+            legacy_key = str(getattr(cfg, "GEMINI_API_KEY", "") or "").strip()
+            for m in legacy_models:
+                if not isinstance(m, dict):
+                    continue
+                name = str(m.get("name") or "").strip()
+                url = str(m.get("url") or "").strip()
+                if not name or (not legacy_key and "key=" not in url):
+                    continue
+                prov = ResolvedProvider(
+                    id="legacy_gemini",
+                    name="Google Gemini",
+                    preset="gemini",
+                    protocol="gemini",
+                    base_url="https://generativelanguage.googleapis.com",
+                    auth_mode="api_key",
+                    api_key=legacy_key,
+                    api_key_env="GEMINI_API_KEY",
+                    chat_path=url if url.startswith(("http://", "https://")) else "",
+                )
+                candidates.append(
+                    RouteCandidate(
+                        provider=prov,
+                        model=name,
+                        thinking="none",
+                        cooldown_key=f"legacy_gemini:{name}",
+                        label=f"Google Gemini/{name}",
+                        legacy_dict={**m, "cooldown_key": name},
+                    )
+                )
+
+    if not candidates:
+        return ""
 
     limiter = _get_limiter()
     async with limiter:
-        ordered_models = [
-            m for m in cfg.GEMINI_TAG_MODELS if not is_model_cooling(m.get("name", ""))
-        ] or list(cfg.GEMINI_TAG_MODELS)
-        for model in ordered_models:
-            model_name = model.get("name", "")
-            url = model["url"]
-            headers = {}
-            if "key=" not in url and getattr(cfg, "GEMINI_API_KEY", ""):
-                headers["x-goog-api-key"] = cfg.GEMINI_API_KEY
-            elif "key=" not in url:
-                url = f"{url}?key={cfg.GEMINI_API_KEY}"
-            try:
-                resp = await _post_gemini_payload_with_compat(
-                    url,
-                    base_payload,
-                    model_name,
-                    headers=headers if headers else None,
-                    custom_client=None,
-                    timeout=30.0,
-                    max_output_tokens=128,
-                    temperature=0.2,
-                    json_mode=False,
-                )
+        for candidate in candidates:
+            provider_id = candidate.provider.id
+            model_name = candidate.model
+            if is_provider_auth_cooling(provider_id):
+                continue
 
-                if resp.status_code == 200:
-                    data = resp.json()
-                    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-                    for part in parts:
-                        out_text = part.get("text", "")
-                        if out_text and not part.get("thought"):
-                            tags = _clean_tags_output(out_text)
-                            if tags:
-                                clear_model_cooldown(model_name)
-                                return tags
-                    log_all(f"⚠️ 打标签模型 {model_name} 响应无可用文本，换下一个", is_debug=True)
-                elif resp.status_code in (429, 500, 502, 503, 504):
-                    mark_model_cooldown(model_name, 60.0, reason=f"打标签 HTTP {resp.status_code}")
-                    log_all(f"⚠️ 打标签模型 {model_name} HTTP {resp.status_code}，已置入冷却并切换下一个", is_debug=True)
+            effective_prov = translator._effective_provider_for_candidate(candidate)
+            try:
+                out_text = await invoke_vision(
+                    effective_prov,
+                    model_name,
+                    prompt=prompt,
+                    image_b64=img_b64,
+                    mime_type=mime,
+                    max_tokens=128,
+                    temperature=0.2,
+                    timeout=30.0,
+                    custom_client=None,
+                )
+                tags = _clean_tags_output(out_text)
+                if tags:
+                    translator._clear_candidate_cooldown(candidate)
+                    if provider_id == "legacy_gemini_primary":
+                        clear_primary_key_cooldown()
+                    return tags
+                log_all(f"⚠️ 打标签模型 {provider_id}/{model_name} 响应无可用文本，换下一个", is_debug=True)
+            except ProviderHTTPError as e:
+                code = e.status_code
+                if is_auth_or_billing_error(code, e.body):
+                    mark_provider_auth_cooldown(
+                        provider_id,
+                        600.0,
+                        reason=f"打标签 HTTP {code}",
+                    )
+                    continue
+                if code in (429, 500, 502, 503, 504):
+                    translator._mark_candidate_cooldown(
+                        candidate,
+                        60.0,
+                        reason=f"打标签 HTTP {code}",
+                    )
+                    log_all(
+                        f"⚠️ 打标签模型 {provider_id}/{model_name} HTTP {code}，已置入冷却并切换下一个",
+                        is_debug=True,
+                    )
                 else:
-                    log_all(f"⚠️ 打标签模型 {model_name} HTTP {resp.status_code}，换下一个", is_debug=True)
+                    log_all(
+                        f"⚠️ 打标签模型 {provider_id}/{model_name} HTTP {code}，换下一个",
+                        is_debug=True,
+                    )
             except Exception as e:
-                mark_model_cooldown(model_name, 60.0, reason=f"打标签 {type(e).__name__}")
-                log_all(f"⚠️ 打标签模型 {model_name} 异常: {e}", is_debug=True)
+                translator._mark_candidate_cooldown(
+                    candidate,
+                    60.0,
+                    reason=f"打标签 {type(e).__name__}",
+                )
+                log_all(f"⚠️ 打标签模型 {provider_id}/{model_name} 异常: {e}", is_debug=True)
 
     return ""
 
