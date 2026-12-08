@@ -251,21 +251,78 @@ class DeliveryService:
 
         async def _invoke_adapter() -> bool:
             send_post = getattr(route.adapter, "send_post", None)
-            if callable(send_post):
-                return bool(await self._maybe_await(
-                    send_post(route.target, full_text, media)
-                ))
-            sent = await self._maybe_await(
-                route.adapter.send_text(route.target, full_text)
-            )
-            if sent:
-                for item in media:
-                    sent = await self._maybe_await(
-                        route.adapter.send_media(route.target, item)
+            card_path: str = ""
+            effective_target = route.target
+            if callable(send_post) and post is not None:
+                card_mode = ""
+                runtime_obj = getattr(route.target, "runtime", None)
+                if isinstance(runtime_obj, Mapping):
+                    card_mode = str(runtime_obj.get("social_card_mode") or "").strip().lower()
+                elif isinstance(runtime_obj, OfficialTarget):
+                    card_mode = str(runtime_obj.card_mode or "").strip().lower()
+
+                if card_mode in ("header_card_and_media", "overview_card_and_media"):
+                    from src.social.card_renderer import render_social_card_png_async
+
+                    render_mode = "overview" if card_mode == "overview_card_and_media" else "header"
+                    rendered = await render_social_card_png_async(
+                        post,
+                        translated=post.extra.get("_translated"),
+                        alt_translations=post.extra.get("_alt_translated"),
+                        mode=render_mode,
                     )
-                    if not sent:
-                        break
-            return bool(sent)
+                    if rendered is not None:
+                        card_path = str(rendered)
+                        if isinstance(runtime_obj, Mapping):
+                            updated_rt = dict(runtime_obj)
+                            updated_rt["card_path"] = card_path
+                            author_label = str(post.extra.get("member_name") or post.author or "社媒").strip().lstrip("@")
+                            updated_rt.setdefault("photo_bundle_nickname", f"{author_label} · 无损原图")
+                            updated_rt.setdefault("video_bundle_nickname", f"{author_label} · 原始视频")
+                            effective_target = DeliveryTarget(
+                                channel=route.target.channel,
+                                target_id=route.target.target_id,
+                                scope=route.target.scope,
+                                bot_name=route.target.bot_name,
+                            ).bind_runtime(updated_rt, route_id=route.target.route_id)
+                        elif isinstance(runtime_obj, OfficialTarget):
+                            updated_ot = OfficialTarget(
+                                bot=runtime_obj.bot,
+                                scope=runtime_obj.scope,
+                                target_id=runtime_obj.target_id,
+                                send_private=runtime_obj.send_private,
+                                send_group=runtime_obj.send_group,
+                                allow_missing_media=runtime_obj.allow_missing_media,
+                                card_mode=runtime_obj.card_mode,
+                                card_path=card_path,
+                            )
+                            effective_target = DeliveryTarget(
+                                channel=route.target.channel,
+                                target_id=route.target.target_id,
+                                scope=route.target.scope,
+                                bot_name=route.target.bot_name,
+                            ).bind_runtime(updated_ot, route_id=route.target.route_id)
+            try:
+                if callable(send_post):
+                    return bool(await self._maybe_await(
+                        send_post(effective_target, full_text, media)
+                    ))
+                sent = await self._maybe_await(
+                    route.adapter.send_text(effective_target, full_text)
+                )
+                if sent:
+                    for item in media:
+                        sent = await self._maybe_await(
+                            route.adapter.send_media(effective_target, item)
+                        )
+                        if not sent:
+                            break
+                return bool(sent)
+            finally:
+                if card_path:
+                    from src.social.card_renderer import cleanup_temp_card
+
+                    cleanup_temp_card(card_path)
 
         try:
             timeout = self._route_timeout_seconds(route)

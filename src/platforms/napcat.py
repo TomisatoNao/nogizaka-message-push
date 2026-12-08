@@ -1096,6 +1096,68 @@ async def send_group_forward_message_detailed(
     )
 
 
+async def set_msg_emoji_like(
+    message_id: str | int,
+    emoji_id: str = "76",
+    *,
+    is_set: bool = True,
+    timeout: float = 4.0,
+) -> bool:
+    """调用 NapCat 扩展接口 ``set_msg_emoji_like`` 对原消息贴/取消表情回应。
+
+    属于渐进增强能力：若未配置 NapCat、当前版本不支持或网络波动，
+    一律静默返回 ``False``，绝不阻塞主业务流程。
+    """
+    msg_id_str = str(message_id or "").strip()
+    if not msg_id_str or not getattr(cfg, "QQ_BOT_API", ""):
+        return False
+    try:
+        api_url, req_headers = _resolve_api_action_url(cfg.QQ_BOT_API, "set_msg_emoji_like")
+    except Exception:
+        return False
+    if not api_url:
+        return False
+
+    payload_msg_id: int | str = int(msg_id_str) if msg_id_str.lstrip("-").isdigit() else msg_id_str
+    body = {
+        "message_id": payload_msg_id,
+        "emoji_id": str(emoji_id),
+        "set": bool(is_set),
+    }
+    headers = {"Content-Type": "application/json", **req_headers}
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    use_shared = _client is not None and _client_loop is current_loop
+    temp_client: httpx.AsyncClient | None = None
+    try:
+        if use_shared and _client is not None:
+            client = _client
+        else:
+            temp_client = httpx.AsyncClient(
+                timeout=timeout,
+                transport=httpx.AsyncHTTPTransport(retries=0, http2=False, trust_env=False),
+            )
+            client = temp_client
+        resp = await client.post(api_url, json=body, headers=headers, timeout=timeout)
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        return isinstance(data, Mapping) and (
+            data.get("status") == "ok" or data.get("retcode") == 0
+        )
+    except Exception:
+        return False
+    finally:
+        if temp_client is not None:
+            try:
+                await temp_client.aclose()
+            except Exception:
+                pass
+
+
 __all__ = [
     "NapCatDeliveryProgress",
     "NapCatSendGate",
@@ -1110,6 +1172,7 @@ __all__ = [
     "send_group_forward_message_detailed",
     "send_qq_message",
     "send_qq_message_detailed",
+    "set_msg_emoji_like",
     "set_session_state",
     "strip_internal_keys",
     "track_delivery_progress",

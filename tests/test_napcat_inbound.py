@@ -192,7 +192,10 @@ async def test_processing_uses_shared_service_without_translation_by_default():
     assert target.channel == "napcat"
     assert target.target_id == "123456"
     assert target.scope == "groups"
-    assert target.runtime == {"group_id": 123456, "self_id": "111222"}
+    assert target.runtime["group_id"] == 123456
+    assert target.runtime["self_id"] == "111222"
+    assert target.runtime["reply_message_id"] == "10"
+    assert target.runtime["social_card_mode"] == "header_card_and_media"
 
 
 @pytest.mark.asyncio

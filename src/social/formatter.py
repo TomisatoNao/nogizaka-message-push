@@ -19,8 +19,32 @@ social/formatter.py — 社交平台 QQ 推送格式化
 
 from datetime import datetime, timezone, timedelta
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from src.social.models import Post
+
+_TRACKING_QUERY_KEYS = frozenset({
+    "igsh", "igshid", "s", "t", "si", "ref_src", "ref_url",
+    "is_from_webapp", "sender_device", "sender_web_id",
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+})
+
+
+def clean_social_url(url: str) -> str:
+    """剥离社媒链接中的追踪参数，保留干净规范的短链。"""
+    raw = (url or "").strip()
+    if not raw or "?" not in raw:
+        return raw
+    try:
+        parts = urlsplit(raw)
+        kept = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=False)
+            if k.lower() not in _TRACKING_QUERY_KEYS and not k.lower().startswith("utm_")
+        ]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), ""))
+    except Exception:
+        return raw
 
 _JST = timezone(timedelta(hours=9))
 _CST = timezone(timedelta(hours=8))
@@ -197,10 +221,10 @@ def build_post_message(post: Post, translated: str | None = None,
     if orig_text:
         sections.append(orig_text)
 
-        # 译文段（仅在译文存在且与原文不完全相同时展示，纯空行直出）
+        # 译文段（存在且与原文不同时展示，用轻盈分隔符避免多段原文与译文混连）
         trans_text = (translated or "").strip()
         if trans_text and trans_text != orig_text:
-            sections.append(trans_text)
+            sections.append(f"── 译文 ──\n{trans_text}")
 
     # 图片无障碍描述 (alt)
     alts = collect_alts(post)
@@ -221,10 +245,11 @@ def build_post_message(post: Post, translated: str | None = None,
     if quoted:
         qa = post.extra.get("quoted_author", "")
         q_header = f"🔁 引用推文 (@{qa.lstrip('@')}):" if qa else "🔁 引用推文:"
-        sections.append(f"{q_header}\n{str(quoted).strip()}")
+        quoted_body = "\n".join(f"▎ {line}" for line in str(quoted).strip().splitlines())
+        sections.append(f"{q_header}\n{quoted_body}")
 
-    # 链接
-    url = post.extra.get("url", "")
+    # 净化后的干净链接
+    url = clean_social_url(post.extra.get("url", ""))
     if url:
         sections.append(f"🔗 {url}")
 

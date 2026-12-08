@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import re
 import threading
 import time
@@ -15,6 +15,16 @@ from typing import Callable
 import src.config.config as cfg
 from src import archive as _archive
 from src.logger import log_all
+
+_JST = timezone(timedelta(hours=9))
+_GROUP_BADGES: dict[str, str] = {
+    "nogizaka": "🟣",
+    "nogizaka46": "🟣",
+    "sakurazaka": "🌸",
+    "sakurazaka46": "🌸",
+    "hinatazaka": "☀️",
+    "hinatazaka46": "☀️",
+}
 
 _CMD_REGEX = re.compile(
     r"^(?:/|#)(?:抽张美图|抽美图|随机美图|美图|pic|photo)(?:\s+(.*))?$",
@@ -62,6 +72,7 @@ class NapCatCommandHandler:
         raw_text: str,
         *,
         self_id: str = "",
+        message_id: str = "",
     ) -> tuple[bool, str]:
         """尝试匹配并处理指令。
 
@@ -106,20 +117,85 @@ class NapCatCommandHandler:
             loop = None
 
         if loop and loop.is_running():
-            loop.create_task(self._execute_photo_draw(group_id, user_id, arg))
+            loop.create_task(self._execute_photo_draw(group_id, user_id, arg, message_id=message_id))
         else:
-            asyncio.run(self._execute_photo_draw(group_id, user_id, arg))
+            asyncio.run(self._execute_photo_draw(group_id, user_id, arg, message_id=message_id))
 
         return True, "command_executed"
 
-    async def _execute_photo_draw(self, group_id: str, user_id: str, arg: str) -> None:
+    @staticmethod
+    def _reply_prefix(message_id: str) -> list[dict]:
+        raw = str(message_id or "").strip()
+        if raw and raw.lstrip("-").isdigit():
+            return [{"type": "reply", "data": {"id": raw}}]
+        return []
+
+    @staticmethod
+    def _member_badge(member_name: str, photo: dict) -> str:
+        group_key = str(photo.get("group_key") or photo.get("group") or "").strip().lower()
+        if group_key in _GROUP_BADGES:
+            return _GROUP_BADGES[group_key]
+        norm = re.sub(r"[\s_　]+", "", member_name or "").lower()
+        if norm:
+            try:
+                from src import sakamichi_roster
+
+                for g_key, r_dict in sakamichi_roster.ALL_ROSTERS.items():
+                    for k in r_dict:
+                        if re.sub(r"[\s_　]+", "", k).lower() == norm:
+                            return _GROUP_BADGES.get(g_key, "✨")
+            except Exception:
+                pass
+        return "✨"
+
+    @staticmethod
+    def _format_jst_time(pub_raw: str) -> str:
+        raw = str(pub_raw or "").strip()
+        if not raw:
+            return ""
+        try:
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(_JST)
+            return dt.strftime("%Y-%m-%d %H:%M JST")
+        except Exception:
+            return raw[:16]
+
+    @classmethod
+    def _format_photo_caption(cls, photo: dict, m_name: str) -> str:
+        badge = cls._member_badge(m_name, photo)
+        source_raw = str(photo.get("source") or "").strip().lower()
+        source_label = "📝 Official Blog" if source_raw == "blog" else "💌 Message"
+        lines = [f"{badge} {m_name} · {source_label}"]
+
+        pub_str = cls._format_jst_time(str(photo.get("published_at") or ""))
+        if pub_str:
+            lines.append(f"🕒 {pub_str}")
+
+        quote = (photo.get("translation") or photo.get("text") or "").replace("\n", " ").strip()
+        if quote:
+            if len(quote) > 48:
+                quote = quote[:48] + "…"
+            lines.append(f"「{quote}」")
+
+        return "\n".join(lines)
+
+    async def _execute_photo_draw(
+        self,
+        group_id: str,
+        user_id: str,
+        arg: str,
+        *,
+        message_id: str = "",
+    ) -> None:
         """执行美图抽取并投递到 QQ 群。"""
+        reply_prefix = self._reply_prefix(message_id)
         target_member_dir, is_unmatched_arg = self._resolve_target_member(group_id, arg)
 
         # 如果用户明确指定了小偶像名字，但无法识别该小偶像
         if is_unmatched_arg:
             hint = f"むむ？未能找到小偶像【{arg}】呢～请确认名字是否正确(ˊᵕˋ˶ )"
-            await self._send(group_id, [{"type": "text", "data": {"text": hint}}])
+            await self._send(group_id, [*reply_prefix, {"type": "text", "data": {"text": hint}}])
             return
 
         photo = _archive.get_random_photo(member_dir=target_member_dir)
@@ -127,35 +203,17 @@ class NapCatCommandHandler:
         # 如果明确指定了小偶像，但该小偶像暂无归档照片，明确提示用户，绝不可静默乱发他人照片
         if not photo and target_member_dir:
             hint = f"むむ？本地归档库中暂未找到【{target_member_dir}】的照片呢～（可能暂未归档该成员的消息或博客配图）"
-            await self._send(group_id, [{"type": "text", "data": {"text": hint}}])
+            await self._send(group_id, [*reply_prefix, {"type": "text", "data": {"text": hint}}])
             return
 
         # 若未指定小偶像且全员库也为空
         if not photo:
             hint = "むむ？本地归档库里暂未找到美图呢～请确认已有消息归档(ˊᵕˋ˶ )"
-            await self._send(group_id, [{"type": "text", "data": {"text": hint}}])
+            await self._send(group_id, [*reply_prefix, {"type": "text", "data": {"text": hint}}])
             return
 
-        # 格式化日期与展示文案
-        pub_str = ""
-        pub_raw = photo.get("published_at") or ""
-        if pub_raw:
-            try:
-                dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
-                pub_str = dt.strftime("%Y-%m-%d %H:%M")
-            except Exception:
-                pub_str = str(pub_raw)[:16]
-
         m_name = photo.get("member_name") or target_member_dir or "小偶像"
-        caption = f"✨ 随机抽到的【{m_name}】美图来啦～"
-        if pub_str:
-            caption += f"\n📅 发送时间: {pub_str}"
-
-        caption_text = (photo.get("text") or "").replace("\n", " ").strip()
-        if caption_text:
-            if len(caption_text) > 40:
-                caption_text = caption_text[:40] + "…"
-            caption += f"\n💬 {caption_text}"
+        caption = self._format_photo_caption(photo, m_name)
 
         file_path = photo.get("abs_path")
         file_uri = ""
@@ -186,10 +244,11 @@ class NapCatCommandHandler:
 
         if not file_uri:
             hint = f"⚠️ 读取【{m_name}】的照片失败，请稍后重试"
-            await self._send(group_id, [{"type": "text", "data": {"text": hint}}])
+            await self._send(group_id, [*reply_prefix, {"type": "text", "data": {"text": hint}}])
             return
 
         chain = [
+            *reply_prefix,
             {"type": "text", "data": {"text": caption}},
             {"type": "image", "data": {"file": file_uri}},
         ]
