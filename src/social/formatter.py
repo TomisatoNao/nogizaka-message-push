@@ -38,11 +38,23 @@ def clean_social_url(url: str) -> str:
         return raw
     try:
         parts = urlsplit(raw)
-        kept = [
-            (k, v)
-            for k, v in parse_qsl(parts.query, keep_blank_values=False)
-            if k.lower() not in _TRACKING_QUERY_KEYS and not k.lower().startswith("utm_")
-        ]
+        host = (parts.hostname or "").lower()
+        # Instagram 帖子/Reel/TV 分享链接频繁轮换随机 4 字母追踪参数（igsh/bqrl/dmpr 等），
+        # 仅保留 img_index 即可还原完整语义。
+        if host in {"instagram.com", "www.instagram.com"} and any(
+            seg in parts.path.lower() for seg in ("/p/", "/reel/", "/tv/")
+        ):
+            kept = [
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=False)
+                if k.lower() == "img_index"
+            ]
+        else:
+            kept = [
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=False)
+                if k.lower() not in _TRACKING_QUERY_KEYS and not k.lower().startswith("utm_")
+            ]
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), ""))
     except Exception:
         return raw

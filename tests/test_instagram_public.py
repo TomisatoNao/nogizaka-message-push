@@ -416,3 +416,81 @@ def test_feed_status_reason_never_exposes_proxy_credentials():
     error = RuntimeError("Proxy failed at https://user:secret@proxy.example/")
     assert _safe_feed_reason(error) == "RuntimeError"
     assert _safe_feed_reason(RuntimeError("feed/username HTTP 429")) == "Feed 接口 HTTP 429"
+
+
+def test_instagram_embed_decodes_snowflake_timestamp_and_context_gql_caption():
+    """匿名 Embed 缺少 taken_at_timestamp 与 og:description 时，自动从 contextJSON 与 Snowflake ID 还原真实文案与发帖时间。"""
+    import json
+    from src.social.instagram_embed import _timestamp_from_shortcode, _timestamp_from_media_id
+
+    # 已知实测帖子：DfUB_I_Nr93 真实发帖时间 2026-11-04 17:30:06 JST（Snowflake 解码误差 <1s）
+    assert _timestamp_from_shortcode("DfUB_I_Nr93") == "2026-11-04 17:30:05 JST"
+    assert _timestamp_from_media_id("4047657529405097644") == "2026-12-08 23:00:00 JST"
+    assert _timestamp_from_shortcode("DgsKxPcoEas") == "2026-12-08 23:00:00 JST"
+    # 超长自定义/私密码不误解码
+    assert _timestamp_from_shortcode("too_long_custom_shortcode_1234") == ""
+
+    gql_payload = {
+        "gql_data": {
+            "shortcode_media": {
+                "id": "4047657529405097644",
+                "shortcode": "DgsKxPcoEas",
+                "display_url": "https://scontent.cdninstagram.com/v/p1.jpg",
+                "edge_media_to_caption": {
+                    "edges": [{"node": {"text": "デジタル写真集『春待ち交差点』オフショット🌸"}}]
+                },
+                "owner": {
+                    "username": "chiharu_okr",
+                    "full_name": "千春 Chiharu",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/v/avatar.jpg",
+                },
+            }
+        }
+    }
+    encoded_ctx = json.dumps(json.dumps(gql_payload, ensure_ascii=False))
+    script_text = f'window.__data = {{"contextJSON":{encoded_ctx}}};'
+
+    class _EmbedContextPage:
+        def __init__(self):
+            self.locators = {
+                "img": _FakeLocator([]),
+                "video": _FakeLocator([]),
+                "a": _FakeLocator([]),
+                "script": _FakeLocator([script_text]),
+                'meta[property="og:image"]': _FakeLocator([], {"content": ""}),
+                'meta[name="twitter:image"]': _FakeLocator([], {"content": ""}),
+                'meta[property="og:description"]': _FakeLocator([], {"content": ""}),
+                'meta[name="description"]': _FakeLocator([], {"content": ""}),
+                "time[datetime]": _FakeLocator([], {"datetime": ""}),
+                'meta[property="article:published_time"]': _FakeLocator([], {"content": ""}),
+                'meta[itemprop="datePublished"]': _FakeLocator([], {"content": ""}),
+                'meta[property="og:updated_time"]': _FakeLocator([], {"content": ""}),
+                'meta[name="twitter:timestamp"]': _FakeLocator([], {"content": ""}),
+            }
+
+        def locator(self, selector):
+            return self.locators[selector]
+
+    extra_meta: dict[str, str] = {}
+    media, author, username, caption, timestamp = _extract_page_data(
+        _EmbedContextPage(), max_media=20, shortcode="DgsKxPcoEas", extra_meta=extra_meta
+    )
+    assert len(media) == 1
+    assert author == "千春 Chiharu"
+    assert username == "chiharu_okr"
+    assert caption == "デジタル写真集『春待ち交差点』オフショット🌸"
+    assert timestamp == "2026-12-08 23:00:00 JST"
+    assert extra_meta["avatar_url"] == "https://scontent.cdninstagram.com/v/avatar.jpg"
+
+
+def test_clean_social_url_strips_rotating_instagram_tracking_params():
+    from src.social.formatter import clean_social_url
+
+    assert (
+        clean_social_url("https://www.instagram.com/p/DgsKxPcoEas/?dmpr=NTc4MTIwNjQ2YQ%3D%3D&utm_source=ig")
+        == "https://www.instagram.com/p/DgsKxPcoEas/"
+    )
+    assert (
+        clean_social_url("https://www.instagram.com/p/DgsKxPcoEas/?img_index=3&dmpr=xyz")
+        == "https://www.instagram.com/p/DgsKxPcoEas/?img_index=3"
+    )
