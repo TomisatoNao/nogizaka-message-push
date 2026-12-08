@@ -114,3 +114,41 @@ def test_conditional_gzip_compresses_large_json_and_skips_range_and_media(monkey
         assert range_resp.headers.get("content-encoding") != "gzip"
         assert not range_resp.content.startswith(b"\x1f\x8b")
         assert gzip.compress(b"ok").startswith(b"\x1f\x8b")
+
+
+def test_real_uvicorn_h11_gzip_static_v2_assets_no_conflicting_content_length(monkeypatch):
+    """回归：真实 Uvicorn+h11 TCP 连接下带 gzip 请求流式 V2 JS/CSS 资产不得出现 conflicting Content-Length。"""
+    from pathlib import Path
+    import httpx
+
+    monkeypatch.delenv("WEBUI_SERVER", raising=False)
+    monkeypatch.setattr(cfg, "AUTH_ENABLED", False)
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+
+    dist_assets = Path(__file__).resolve().parents[1] / "src" / "webui_static" / "dist" / "assets"
+    js_file = next(dist_assets.glob("index-*.js"))
+    css_file = next(dist_assets.glob("index-*.css"))
+
+    server = webui.start_webui(host="127.0.0.1", port=0)
+    assert server is not None
+    try:
+        port = server.server_address[1]
+        base = f"http://127.0.0.1:{port}"
+        with httpx.Client(timeout=10.0, trust_env=False) as client:
+            for path, expected_bytes in (
+                (f"/v2/assets/{js_file.name}", js_file.read_bytes()),
+                (f"/v2/assets/{css_file.name}", css_file.read_bytes()),
+            ):
+                resp = client.get(base + path, headers={"Accept-Encoding": "gzip"})
+                assert resp.status_code == 200, f"failed on {path}: {resp.status_code}"
+                assert resp.headers.get("content-encoding") == "gzip"
+                assert resp.content == expected_bytes
+                assert re.fullmatch(r"[0-9a-f]{12}", resp.headers.get("x-request-id", ""))
+
+            admin_resp = client.get(base + "/v2/admin", headers={"Accept-Encoding": "gzip"})
+            assert admin_resp.status_code == 200
+            assert js_file.name in admin_resp.text
+            assert css_file.name in admin_resp.text
+    finally:
+        server.shutdown()
+        server.server_close()

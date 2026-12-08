@@ -81,6 +81,13 @@ def resolve_webui_server_mode() -> str:
     return "fastapi"
 
 
+_GZIP_MUTATED_HEADERS = frozenset({"content-length", "content-encoding", "vary"})
+
+
+def _asgi_header_key(key: str) -> bytes:
+    """对 GZipMiddleware 会删除/改写的传输头强制全小写，其余保留规范大小写兼容旧测试。"""
+    kl = key.lower()
+    return (kl if kl in _GZIP_MUTATED_HEADERS else key).encode("latin-1")
 def _max_body_bytes_for_path(path: str) -> int:
     clean = path.split("?", 1)[0]
     if clean == "/api/themes/upload":
@@ -241,9 +248,9 @@ class ASGIHandlerAdapter(webui._Handler):
                 has_server = True
             elif kl == "content-length":
                 has_content_length = True
-            raw_headers.append((key.encode("latin-1"), str(value).encode("latin-1")))
+            raw_headers.append((_asgi_header_key(key), str(value).encode("latin-1")))
         if not has_content_length and self._status_code not in (204, 304) and self.command != "HEAD":
-            raw_headers.append((b"Content-Length", str(len(body)).encode("latin-1")))
+            raw_headers.append((b"content-length", str(len(body)).encode("latin-1")))
         if not has_server:
             raw_headers.append((b"Server", _SERVER_HEADER_VALUE.encode("latin-1")))
         resp.raw_headers = raw_headers
@@ -273,7 +280,7 @@ def _build_file_streaming_response(spec: _FileStreamSpec) -> StreamingResponse:
         kl = key.lower()
         if kl == "server":
             has_server = True
-        raw_headers.append((key.encode("latin-1"), str(value).encode("latin-1")))
+        raw_headers.append((_asgi_header_key(key), str(value).encode("latin-1")))
     if not has_server:
         raw_headers.append((b"Server", _SERVER_HEADER_VALUE.encode("latin-1")))
     resp.raw_headers = raw_headers
