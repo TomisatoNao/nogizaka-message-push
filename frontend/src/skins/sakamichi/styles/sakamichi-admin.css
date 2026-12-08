@@ -27,6 +27,7 @@ html[data-skin="sakamichi"][data-theme="dark"] {
 /* Admin shell container */
 html[data-skin="sakamichi"] .sk-admin-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background-color: var(--skin-bg);
@@ -39,12 +40,12 @@ html[data-skin="sakamichi"] .sk-admin-main {
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 24px 20px 64px;
+  padding: 24px 20px 32px;
 }
 
 @media (max-width: 768px) {
   html[data-skin="sakamichi"] .sk-admin-main {
-    padding: 16px 14px 72px;
+    padding: 16px 14px 24px;
   }
 }
 

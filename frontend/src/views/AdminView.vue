@@ -103,7 +103,10 @@ onMounted(async () => {
 
 <template>
   <SkinSlot name="AdminShell">
-    <div class="w-full min-w-0 space-y-5 pb-16">
+    <div
+      class="w-full min-w-0 space-y-5"
+      :class="(adminStore.isDirty || adminStore.saveFeedback) ? 'pb-20' : ''"
+    >
       <div v-if="!isSakamichiSkin" class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
         <div
           ref="adminTabBarEl"
