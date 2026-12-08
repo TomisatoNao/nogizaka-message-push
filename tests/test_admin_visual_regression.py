@@ -978,8 +978,12 @@ def test_admin_tabs_visual_regression(admin_static_server, chromium_browser, vie
                 if viewport_name == "desktop":
                     page.locator("#btnSave").click()
                     page.locator("#confirmTitle").wait_for(state="visible")
-                    page.locator("#confirmYes").click()
-                    page.wait_for_timeout(150)
+                    with page.expect_response(
+                        lambda response: urlsplit(response.url).path == "/api/config"
+                        and response.request.method == "PUT",
+                        timeout=10000,
+                    ):
+                        page.locator("#confirmYes").click()
                     assert save_payloads
                     payload = save_payloads[-1]
                     assert payload["expected_revision"] == "a" * 64
