@@ -1,17 +1,17 @@
-"""src/webui_modules/asgi_app.py — FastAPI + Uvicorn 阶段 1 嵌入式底座与兼容桥。
+"""src/webui_modules/asgi_app.py — FastAPI + Uvicorn 嵌入式底座与安全/压缩中间件。
 
 职责：
-  1. 解析 ``WEBUI_SERVER=legacy|fastapi`` 灰度开关（默认 ``legacy``，非法值静默回退）；
-  2. 提供全局安全中间件（Host 防 DNS Rebinding、Origin 防 CSRF、保留真实 TCP peer IP）；
-  3. 统一异常与错误信封（422→400 ``{"ok": False, "errors": [...]}``、404 HTML/JSON 分流、405 Allow 头）；
-  4. 提供 ``ASGIHandlerAdapter`` 兜底桥与零内存缓冲流式文件响应（``_send_file_stream``）；
+  1. 解析 ``WEBUI_SERVER=fastapi|legacy`` 开关（默认 ``fastapi``，非法值安全回退 ``fastapi``）；
+  2. 提供全局安全中间件（Host 防 DNS Rebinding、Origin 防 CSRF、保留真实 TCP peer IP、注入 ``X-Request-Id``）；
+  3. 提供条件 GZip 压缩中间件（大 JSON/文本自动压缩，严格跳过 SSE 与媒体/Range 流）；
+  4. 统一异常与错误信封（422→400 ``{"ok": False, "errors": [...]}``、404 HTML/JSON 分流、405 Allow 头）；
   5. 提供不抢占信号的嵌入式 ``uvicorn.Server``（支持 ``src/app.py`` 异步嵌入与 ``start_webui`` 同步兼容壳）。
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 import contextlib
 from dataclasses import dataclass
 import io
@@ -20,6 +20,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from typing import Any
 import uuid
 
 from fastapi import FastAPI, Request
@@ -27,6 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 import uvicorn
 
 from src import webui
@@ -56,20 +58,27 @@ _SLOW_REQUEST_SKIP_PREFIXES = (
     "/api/accounts/smart_parse",
     "/api/proxy/test",
 )
+_GZIP_SKIP_PREFIXES = (
+    "/api/logs/stream",
+    "/api/archive/media/",
+    "/api/archive/blogs/card_file",
+    "/api/archive/avatar/",
+    "/api/social/media/",
+)
 
 
 def resolve_webui_server_mode() -> str:
-    """读取 ``WEBUI_SERVER`` 灰度开关；默认或非法值均安全回退 ``legacy``。"""
-    raw = os.getenv("WEBUI_SERVER", "legacy").strip().lower()
+    """读取 ``WEBUI_SERVER`` 引擎开关；默认与非法值均安全使用 ``fastapi``，支持显式 ``legacy`` 应急回退。"""
+    raw = os.getenv("WEBUI_SERVER", "fastapi").strip().lower()
     if raw in ("legacy", "fastapi"):
         return raw
     if raw:
         from src.logger import log_all
         log_all(
-            f"⚠️ 无效的 WEBUI_SERVER={raw!r}，已安全回退为 legacy",
+            f"⚠️ 无效的 WEBUI_SERVER={raw!r}，已安全回退为 fastapi",
             is_warning=True,
         )
-    return "legacy"
+    return "fastapi"
 
 
 def _max_body_bytes_for_path(path: str) -> int:
@@ -84,7 +93,7 @@ class _CaseInsensitiveHeaders:
 
     def __init__(
         self,
-        raw_headers: Mapping[str, str] | list[tuple[str, str]] | list[tuple[bytes, bytes]],
+        raw_headers: Mapping[str, str] | Sequence[tuple[str, str]] | Sequence[tuple[bytes, bytes]],
         *,
         body_len: int = 0,
     ) -> None:
@@ -149,7 +158,7 @@ class ASGIHandlerAdapter(webui._Handler):
         *,
         method: str,
         raw_path: str,
-        headers: Mapping[str, str] | list[tuple[str, str]] | list[tuple[bytes, bytes]],
+        headers: Mapping[str, str] | Sequence[tuple[str, str]] | Sequence[tuple[bytes, bytes]],
         client_address: tuple[str, int] = ("", 0),
         body: bytes = b"",
     ) -> None:
@@ -157,10 +166,11 @@ class ASGIHandlerAdapter(webui._Handler):
         self.command = method.upper()
         self.path = raw_path
         self.request_version = "HTTP/1.1"
-        self.headers = _CaseInsensitiveHeaders(headers, body_len=len(body))
+        self.headers: Any = _CaseInsensitiveHeaders(headers, body_len=len(body))
         self.client_address = client_address
         self.rfile = io.BytesIO(body)
-        self.wfile = io.BytesIO()
+        self._body_buf = io.BytesIO()
+        self.wfile = self._body_buf
         self._status_code: int = 200
         self._response_headers: list[tuple[str, str]] = []
         self._headers_sent: bool = False
@@ -220,7 +230,7 @@ class ASGIHandlerAdapter(webui._Handler):
         if self.file_stream is not None:
             return _build_file_streaming_response(self.file_stream)
 
-        body = b"" if self.command == "HEAD" else self.wfile.getvalue()
+        body = b"" if self.command == "HEAD" else self._body_buf.getvalue()
         resp = Response(content=body, status_code=self._status_code)
         raw_headers: list[tuple[bytes, bytes]] = []
         has_server = False
@@ -384,7 +394,7 @@ class _SecurityAndLimitsMiddleware:
         full_path = f"{path_part}?{qs_bytes.decode('latin-1')}" if qs_bytes else path_part
         client = scope.get("client")
         client_addr = (str(client[0] or ""), int(client[1] or 0)) if client else ("", 0)
-        raw_headers = list(scope.get("headers") or ())
+        raw_headers: list[tuple[bytes, bytes]] = list(scope.get("headers") or ())
 
         probe = ASGIHandlerAdapter(
             method=method,
@@ -439,17 +449,19 @@ class _SecurityAndLimitsMiddleware:
         state["unhandled_logged"] = False
         response_status = 0
 
-        async def _send_with_server_header(message) -> None:
+        async def _send_with_standard_headers(message) -> None:
             nonlocal response_status
             if message.get("type") == "http.response.start":
                 response_status = int(message.get("status", 0) or 0)
-                headers = list(message.get("headers") or ())
+                headers: list[tuple[bytes, bytes]] = list(message.get("headers") or ())
                 if not any(k.lower() == b"server" for k, _ in headers):
                     headers.append((b"Server", _SERVER_HEADER_VALUE.encode("latin-1")))
+                if not any(k.lower() == b"x-request-id" for k, _ in headers):
+                    headers.append((b"X-Request-Id", req_id.encode("latin-1")))
                 message = {**message, "headers": headers}
             await send(message)
 
-        await self.app(scope, receive, _send_with_server_header)
+        await self.app(scope, receive, _send_with_standard_headers)
 
         elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
         is_expected_health_503 = response_status == 503 and path_part in (
@@ -477,14 +489,41 @@ class _SecurityAndLimitsMiddleware:
             )
 
 
+class _ConditionalGZipMiddleware:
+    """条件 GZip 压缩中间件：压缩大 JSON/文本响应，严格跳过 SSE 流、二进制媒体流与 Range 请求。"""
+
+    def __init__(self, app, *, minimum_size: int = 1024) -> None:
+        self.app = app
+        self._gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = str(scope.get("path") or "/")
+        if path.startswith(_GZIP_SKIP_PREFIXES):
+            await self.app(scope, receive, send)
+            return
+
+        raw_headers = scope.get("headers") or ()
+        if any(k.lower() == b"range" for k, _ in raw_headers):
+            await self.app(scope, receive, send)
+            return
+
+        await self._gzip(scope, receive, send)
+
+
 def create_fastapi_app() -> FastAPI:
-    """构建带全局安全中间件、统一错误信封、原生路由与兼容兜底路由的 FastAPI 应用。"""
+    """构建带全局安全中间件、条件 GZip、统一错误信封、原生路由与兼容兜底路由的 FastAPI 应用。"""
     app = FastAPI(
         title="Sakamichi WebUI",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url=None,
     )
+    # Starlette 中间件后注册的在外层：外层先做安全检查/计时/X-Request-Id，内层按条件 GZip
+    app.add_middleware(_ConditionalGZipMiddleware, minimum_size=1024)
     app.add_middleware(_SecurityAndLimitsMiddleware)
 
     from src.webui_modules.asgi_routes_core import router as core_router
@@ -577,9 +616,10 @@ def _bind_listen_socket(host: str, port: int, *, backlog: int = 128) -> socket.s
     sock = socket.socket(family, socket.SOCK_STREAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        if hasattr(socket, "SO_REUSEPORT"):
+        reuse_port = getattr(socket, "SO_REUSEPORT", None)
+        if reuse_port is not None:
             with contextlib.suppress(OSError):
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                sock.setsockopt(socket.SOL_SOCKET, reuse_port, 1)
         sock.bind((host, port))
         sock.listen(backlog)
         sock.setblocking(False)

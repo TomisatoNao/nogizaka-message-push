@@ -1,0 +1,26 @@
+[project]
+name = "nogizaka-message-push"
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[tool.pyright]
+pythonVersion = "3.10"
+typeCheckingMode = "basic"
+include = [
+    "src/webui_modules/asgi_app.py",
+    "src/webui_modules/asgi_deps.py",
+    "src/webui_modules/asgi_routes_core.py",
+    "src/webui_modules/asgi_routes_admin.py",
+    "src/webui_modules/asgi_routes_auth.py",
+    "src/webui_modules/asgi_routes_management.py",
+    "src/webui_modules/asgi_routes_archive.py",
+    "src/webui_modules/asgi_routes_static.py",
+]
+exclude = [
+    "**/__pycache__",
+    "frontend",
+    "data",
+    "logs",
+]
+reportMissingImports = "warning"
+reportMissingModuleSource = "none"

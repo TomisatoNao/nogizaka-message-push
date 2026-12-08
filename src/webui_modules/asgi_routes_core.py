@@ -82,6 +82,15 @@ def route_health_head(request: Request) -> Response:
     return _serve_health(request)
 
 
+# ── 1.5 受管理员保护的 OpenAPI Schema（避免公网匿名暴露全量后台 API 清单）────
+@router.get("/api/openapi.json", include_in_schema=False)
+def route_openapi_schema(request: Request) -> Response:
+    rejected = _guard_or_reject(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    return _json_response(request.app.openapi(), 200)
+
+
 # ── 2. 路由诊断（GET 只读 + 显式 405 Allow: GET）────────────────────────────
 def _serve_route_diagnostics(request: Request) -> Response:
     rejected = _guard_or_reject(request, need_admin=True)

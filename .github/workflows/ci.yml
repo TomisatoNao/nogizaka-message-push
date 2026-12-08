@@ -45,13 +45,16 @@ jobs:
           echo 'Acquire::https::Timeout "20";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
           echo 'Acquire::Retries "3";' | sudo tee -a /etc/apt/apt.conf.d/99custom-timeout
           pip install -r requirements.txt
-          pip install ruff pytest pytest-asyncio pytest-cov
+          pip install ruff pytest pytest-asyncio pytest-cov pyright
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk fonts-noto-color-emoji
           playwright install --with-deps chromium
 
       - name: Lint (ruff)
         run: ruff check .
+
+      - name: Typecheck (pyright)
+        run: pyright
 
       - name: Compile check
         run: python -m compileall -q src config tools tests main.py

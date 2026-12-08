@@ -1445,13 +1445,13 @@ def _finalize_webui_startup(server: Any, host: str, *, prewarm_home: bool, engin
 
 
 def _resolve_server_mode() -> str:
-    raw = os.getenv("WEBUI_SERVER", "legacy").strip().lower()
+    raw = os.getenv("WEBUI_SERVER", "fastapi").strip().lower()
     if raw in ("legacy", "fastapi"):
         return raw
     if raw:
         from src.logger import log_all
-        log_all(f"⚠️ 无效的 WEBUI_SERVER={raw!r}，已安全回退为 legacy", is_warning=True)
-    return "legacy"
+        log_all(f"⚠️ 无效的 WEBUI_SERVER={raw!r}，已安全回退为 fastapi", is_warning=True)
+    return "fastapi"
 
 
 def start_webui(
@@ -1466,7 +1466,7 @@ def start_webui(
     on_openid_async=None,
     prewarm_home: bool = False,
 ):
-    """启动网页管理端（默认 legacy 后台守护线程；``WEBUI_SERVER=fastapi`` 时启动同步兼容 Uvicorn 句柄）。"""
+    """启动网页管理端（默认 fastapi 同步兼容 Uvicorn 句柄；``WEBUI_SERVER=legacy`` 时应急回退旧线程服务）。"""
     host, port = _prepare_webui_runtime(
         host,
         port,
@@ -1526,7 +1526,7 @@ async def start_webui_async(
     on_openid_async=None,
     prewarm_home: bool = False,
 ):
-    """在运行中的 asyncio 主循环内启动网页管理端（``WEBUI_SERVER=fastapi`` 嵌入式运行，否则回退 legacy）。"""
+    """在运行中的 asyncio 主循环内启动网页管理端（默认 fastapi 嵌入式运行；``WEBUI_SERVER=legacy`` 时应急回退旧线程服务）。"""
     if _resolve_server_mode() != "fastapi":
         return start_webui(
             host=host,
