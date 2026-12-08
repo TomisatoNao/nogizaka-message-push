@@ -10,13 +10,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import time
 from typing import Any
-from urllib.parse import quote, urlsplit
-
-from starlette.concurrency import run_in_threadpool
+from urllib.parse import quote
 
 from src import webui
 from src.translation.presets import PROVIDER_PRESETS, list_presets_payload
@@ -37,7 +36,6 @@ from src.webui_modules.config_service import (
 
 _SYNTHETIC_PROBE_ID = "unsaved_probe"
 _VALID_PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
-_EXTRA_FORBIDDEN_HEADERS = frozenset({"proxy-authorization"})
 
 
 def _collect_secrets(*raw_values: Any) -> list[str]:
@@ -152,31 +150,6 @@ def _find_saved_provider(provider_id: str, raw_config: dict[str, Any]) -> Resolv
             extra_headers=extra_headers,
             chat_path=chat_path,
         )
-    return None
-
-
-def _validate_optional_endpoint_override(value: Any, field_name: str, label: str) -> str | None:
-    """校验可选的 ``models_endpoint`` / ``chat_path`` 覆盖值（允许相对路径或安全 http(s) URL）。"""
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        return f"AI 渠道 {label} 的 {field_name} 必须是字符串"
-    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in value):
-        return f"AI 渠道 {label} 的 {field_name} 不能包含空白或控制字符"
-    if value.startswith("//"):
-        return f"AI 渠道 {label} 的 {field_name} 不允许使用协议相对 URL"
-    try:
-        parsed = urlsplit(value)
-        _ = parsed.port
-    except ValueError as exc:
-        return f"AI 渠道 {label} 的 {field_name} 无效: {exc}"
-    if parsed.scheme:
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return f"AI 渠道 {label} 的 {field_name} 必须是有效的 http(s) 地址或相对路径"
-        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
-            return f"AI 渠道 {label} 的 {field_name} 不能内嵌账号密码凭据"
-    elif parsed.netloc:
-        return f"AI 渠道 {label} 的 {field_name} 格式无效"
     return None
 
 
@@ -328,24 +301,14 @@ def _resolve_provider_from_body(
         "preset": preset,
         "protocol": protocol,
         "base_url": base_url,
+        "models_endpoint": models_endpoint,
+        "chat_path": chat_path,
         "auth_mode": auth_mode,
         "api_key_env": candidate_api_key_env,
         "use_proxy": use_proxy,
         "extra_headers": extra_headers,
     }
     errors.extend(validate_ai_config({"ai_providers": [candidate]}))
-
-    if isinstance(extra_headers, dict):
-        for h_name in extra_headers:
-            if isinstance(h_name, str) and h_name.strip().lower() in _EXTRA_FORBIDDEN_HEADERS:
-                errors.append(f"AI 渠道 {label} 的 extra_headers 禁止配置鉴权头: {h_name!r}")
-
-    models_ep_err = _validate_optional_endpoint_override(models_endpoint, "models_endpoint", label)
-    if models_ep_err:
-        errors.append(models_ep_err)
-    chat_path_err = _validate_optional_endpoint_override(chat_path, "chat_path", label)
-    if chat_path_err:
-        errors.append(chat_path_err)
 
     if auth_mode == "api_key" and not effective_api_key and (
         raw_api_key is None
@@ -392,7 +355,7 @@ def handle_ai_presets() -> tuple[dict[str, Any], int]:
 
 async def handle_ai_providers_models(body: dict[str, Any]) -> tuple[dict[str, Any], int]:
     """POST /api/ai/providers/models — 拉取指定已保存渠道或未保存表单的可用模型列表。"""
-    provider, errors, secrets = await run_in_threadpool(_resolve_provider_from_body, body)
+    provider, errors, secrets = await asyncio.to_thread(_resolve_provider_from_body, body)
     if errors or provider is None:
         return {"ok": False, "errors": errors or ["AI 渠道参数无效"]}, 400
 
@@ -444,7 +407,7 @@ async def handle_ai_providers_test(body: dict[str, Any]) -> tuple[dict[str, Any]
         }, 400
     model = (raw_model or "").strip()
 
-    provider, errors, secrets = await run_in_threadpool(_resolve_provider_from_body, body)
+    provider, errors, secrets = await asyncio.to_thread(_resolve_provider_from_body, body)
     if errors or provider is None:
         safe_errors = errors or ["AI 渠道参数无效"]
         return {

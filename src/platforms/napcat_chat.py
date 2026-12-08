@@ -608,8 +608,13 @@ class NapCatChatService:
             try:
                 from src import translator
                 from src.platforms.napcat_chat_memory import build_persona_memory_prompt
+                from src.translation.router import resolve_providers, resolve_scenario_routes
 
-                use_compact = not bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "")) or translator.is_primary_key_cooling()
+                _active_providers, _is_legacy = resolve_providers()
+                if not _is_legacy:
+                    use_compact = not bool(resolve_scenario_routes("chat"))
+                else:
+                    use_compact = not bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "")) or translator.is_primary_key_cooling()
                 memory_prompt = await asyncio.to_thread(build_persona_memory_prompt, user_query, compact=use_compact)
             except Exception as exc:
                 self._log(f"⚠️ 加载归档记忆上下文失败，平滑降级静态人设 ({type(exc).__name__})", is_debug=True)

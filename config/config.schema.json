@@ -808,6 +808,9 @@
           "models_endpoint": {
             "type": "string"
           },
+          "chat_path": {
+            "type": "string"
+          },
           "auth_mode": {
             "type": "string",
             "enum": [
@@ -825,11 +828,18 @@
             "default": true
           },
           "use_proxy": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "true",
-              "false"
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "true",
+                  "false"
+                ]
+              },
+              {
+                "type": "boolean"
+              }
             ],
             "default": "auto"
           },

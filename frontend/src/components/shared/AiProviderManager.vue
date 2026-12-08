@@ -225,9 +225,13 @@ function migrateLegacyToMultiProvider() {
 
   const mapLegacyModelToRoute = (list: AiRouteEntry[], model: string, preferDefaultGemini: boolean) => {
     const isGlm = model.toLowerCase().startsWith("glm");
-    if (isGlm && hasZhipu) {
-      pushUnique(list, "zhipu_glm", model);
-    } else if (preferDefaultGemini && newProviders.some((p) => p.id === "gemini_default")) {
+    if (isGlm) {
+      if (hasZhipu) {
+        pushUnique(list, "zhipu_glm", model);
+      }
+      return;
+    }
+    if (preferDefaultGemini && newProviders.some((p) => p.id === "gemini_default")) {
       pushUnique(list, "gemini_default", model);
     } else if (hasPrimary) {
       pushUnique(list, "gemini_primary", model);
@@ -354,6 +358,7 @@ const form = reactive({
   protocol: "openai_responses",
   base_url: "https://api.openai.com",
   models_endpoint: "/v1/models",
+  chat_path: "",
   auth_mode: "api_key" as "api_key" | "none",
   api_key_env: "AI_PROVIDER_OPENAI_API_KEY",
   api_key_input: "",
@@ -372,6 +377,7 @@ function selectPreset(preset: AiPresetInfo) {
     form.auth_mode = "api_key";
   }
   if (modalMode.value === "create") {
+    form.chat_path = "";
     if (!idManuallyEdited.value) {
       form.id = makeUniqueProviderId(preset.id === "custom" ? "custom_gateway" : preset.id);
     }
@@ -417,6 +423,7 @@ function openCreateModal() {
   modalTestResult.value = null;
   modalModelsFeedback.value = "";
   form.api_key_input = "";
+  form.chat_path = "";
   form.enabled = true;
   form.use_proxy = "auto";
   form.extra_headers = [];
@@ -444,6 +451,7 @@ function openEditModal(p: AiProviderConfig) {
   form.protocol = p.protocol || "openai_chat";
   form.base_url = p.base_url || "";
   form.models_endpoint = p.models_endpoint || "";
+  form.chat_path = p.chat_path || "";
   form.auth_mode = p.auth_mode === "none" ? "none" : "api_key";
   form.api_key_env = p.api_key_env || defaultEnvKeyForId(p.id);
   form.api_key_input = "";
@@ -488,6 +496,9 @@ function buildProbePayload(): Record<string, unknown> {
     use_proxy: form.use_proxy,
     extra_headers: collectExtraHeaders(),
   };
+  if (form.chat_path.trim()) {
+    payload.chat_path = form.chat_path.trim();
+  }
   if (modalMode.value === "edit" && editingOriginalId.value) {
     payload.provider_id = editingOriginalId.value;
   } else if (form.id.trim()) {
@@ -573,6 +584,9 @@ async function handleSaveProvider() {
   if (form.models_endpoint.trim()) {
     nextProvider.models_endpoint = form.models_endpoint.trim();
   }
+  if (form.chat_path.trim()) {
+    nextProvider.chat_path = form.chat_path.trim();
+  }
   if (Object.keys(extraHeaders).length > 0) {
     nextProvider.extra_headers = extraHeaders;
   }
@@ -624,15 +638,18 @@ async function handleSaveProvider() {
 const deletingProvider = ref<AiProviderConfig | null>(null);
 const deleteRemoveEnv = ref(false);
 const deleteBusy = ref(false);
+const deleteError = ref("");
 
 function openDeleteModal(p: AiProviderConfig) {
   deletingProvider.value = p;
   deleteRemoveEnv.value = false;
+  deleteError.value = "";
 }
 
 function closeDeleteModal() {
   deletingProvider.value = null;
   deleteRemoveEnv.value = false;
+  deleteError.value = "";
 }
 
 const canRemoveEnvOnDelete = computed(() => {
@@ -643,8 +660,17 @@ const canRemoveEnvOnDelete = computed(() => {
 async function confirmDeleteProvider() {
   const target = deletingProvider.value;
   if (!target || !store.config) return;
+  deleteError.value = "";
   deleteBusy.value = true;
   try {
+    if (deleteRemoveEnv.value && canRemoveEnvOnDelete.value && target.api_key_env) {
+      const ok = await store.removeSecretKeys([target.api_key_env]);
+      if (!ok) {
+        deleteError.value = store.saveFeedback?.text || "删除密钥失败，请重试";
+        return;
+      }
+    }
+
     if (Array.isArray(store.config.ai_providers)) {
       store.config.ai_providers = (store.config.ai_providers as AiProviderConfig[]).filter(
         (p) => p.id !== target.id,
@@ -660,9 +686,6 @@ async function confirmDeleteProvider() {
       }
     }
 
-    if (deleteRemoveEnv.value && canRemoveEnvOnDelete.value && target.api_key_env) {
-      await store.removeSecretKeys([target.api_key_env]);
-    }
     store.showToast(`已移除渠道 ${target.name || target.id}（请点击底部保存以持久化 config.json）`);
     closeDeleteModal();
   } finally {
@@ -1256,6 +1279,14 @@ async function confirmDeleteProvider() {
               <code class="font-mono text-[var(--skin-text)]">{{ deletingProvider.api_key_env }}</code>
             </span>
           </label>
+          <div
+            v-if="deleteError"
+            data-testid="ai-delete-error"
+            class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            {{ deleteError }}
+          </div>
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--skin-border)]">
             <button
               type="button"

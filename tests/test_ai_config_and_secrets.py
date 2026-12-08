@@ -248,3 +248,59 @@ def test_serialize_and_example_config_support_ai_fields():
     }
     serialized = config_service.serialize_config(sample)
     assert json5.loads(serialized) == sample
+
+
+def test_validate_ai_config_chat_path_use_proxy_and_extra_forbidden_headers():
+    valid = json.loads(json.dumps(BASE_VALID_CONFIG))
+    valid["ai_providers"] = [
+        {
+            "id": "custom_gw",
+            "name": "Custom GW",
+            "preset": "custom",
+            "protocol": "openai_chat",
+            "base_url": "http://127.0.0.1:8317",
+            "chat_path": "/custom/v1/chat/completions",
+            "models_endpoint": "/custom/v1/models",
+            "auth_mode": "none",
+            "api_key_env": "",
+            "use_proxy": False,
+        },
+    ]
+    assert config_service.validate_config(valid) == []
+
+    # Case-insensitive string & boolean use_proxy accepted by validate_ai_config
+    for proxy_val in ("AUTO", "True", "FALSE", True, False):
+        cfg_item = {
+            "ai_providers": [{
+                "id": "p_proxy",
+                "preset": "custom",
+                "protocol": "openai_chat",
+                "base_url": "http://127.0.0.1:11434",
+                "auth_mode": "none",
+                "use_proxy": proxy_val,
+            }]
+        }
+        assert config_service.validate_ai_config(cfg_item) == []
+
+    # Invalid chat_path & newly aligned forbidden headers rejected
+    bad = {
+        "ai_providers": [{
+            "id": "p_bad",
+            "preset": "custom",
+            "protocol": "openai_chat",
+            "base_url": "http://127.0.0.1:11434",
+            "chat_path": "ftp://evil.example/chat",
+            "models_endpoint": "//evil.example/models",
+            "auth_mode": "none",
+            "extra_headers": {
+                "Proxy-Authorization": "Basic 123",
+                "Set-Cookie": "a=b",
+                "Host": "evil.example",
+                "Content-Length": "42",
+                "Transfer-Encoding": "chunked",
+            },
+        }]
+    }
+    errs = config_service.validate_ai_config(bad)
+    assert len(errs) >= 7
+

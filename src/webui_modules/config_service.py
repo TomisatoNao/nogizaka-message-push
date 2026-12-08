@@ -409,7 +409,16 @@ _AI_PROVIDER_PROXY_MODES = frozenset({"auto", "true", "false"})
 _AI_ROUTE_SCENARIOS = frozenset({"message", "blog", "chat", "tagging", "voice"})
 _AI_ROUTE_THINKING_MODES = frozenset({"auto", "none", "low", "high"})
 _FORBIDDEN_AI_EXTRA_HEADERS = frozenset({
-    "authorization", "x-api-key", "x-goog-api-key", "api-key", "cookie",
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "x-goog-api-key",
+    "api-key",
+    "cookie",
+    "set-cookie",
+    "host",
+    "content-length",
+    "transfer-encoding",
 })
 
 
@@ -435,6 +444,31 @@ def _validate_ai_base_url(base_url: object, label: str) -> str | None:
         return f"AI 渠道 {label} 的 base_url 必须是有效的 http(s) 地址"
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
         return f"AI 渠道 {label} 的 base_url 不能内嵌账号密码凭据"
+    return None
+
+
+def _validate_ai_endpoint_override(value: object, field_name: str, label: str) -> str | None:
+    """校验可选的 ``models_endpoint`` / ``chat_path`` 覆盖值（允许相对路径或安全 http(s) URL）。"""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return f"AI 渠道 {label} 的 {field_name} 必须是字符串"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in value):
+        return f"AI 渠道 {label} 的 {field_name} 不能包含空白或控制字符"
+    if value.startswith("//"):
+        return f"AI 渠道 {label} 的 {field_name} 不允许使用协议相对 URL"
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError as exc:
+        return f"AI 渠道 {label} 的 {field_name} 无效: {exc}"
+    if parsed.scheme:
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return f"AI 渠道 {label} 的 {field_name} 必须是有效的 http(s) 地址或相对路径"
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            return f"AI 渠道 {label} 的 {field_name} 不能内嵌账号密码凭据"
+    elif parsed.netloc:
+        return f"AI 渠道 {label} 的 {field_name} 格式无效"
     return None
 
 
@@ -480,6 +514,18 @@ def validate_ai_config(raw: dict) -> list[str]:
                 if url_err:
                     errors.append(url_err)
 
+                models_ep_err = _validate_ai_endpoint_override(
+                    item.get("models_endpoint"), "models_endpoint", label
+                )
+                if models_ep_err:
+                    errors.append(models_ep_err)
+
+                chat_path_err = _validate_ai_endpoint_override(
+                    item.get("chat_path"), "chat_path", label
+                )
+                if chat_path_err:
+                    errors.append(chat_path_err)
+
                 auth_mode = str(item.get("auth_mode") or "api_key").strip()
                 if auth_mode not in _AI_PROVIDER_AUTH_MODES:
                     errors.append(f"AI 渠道 {label} 的 auth_mode 无效: {auth_mode!r}")
@@ -501,7 +547,13 @@ def validate_ai_config(raw: dict) -> list[str]:
                         )
 
                 if "use_proxy" in item and item["use_proxy"] is not None:
-                    use_proxy = str(item["use_proxy"]).strip()
+                    raw_proxy = item["use_proxy"]
+                    if isinstance(raw_proxy, bool):
+                        use_proxy: str | None = "true" if raw_proxy else "false"
+                    elif isinstance(raw_proxy, str):
+                        use_proxy = raw_proxy.strip().lower()
+                    else:
+                        use_proxy = None
                     if use_proxy not in _AI_PROVIDER_PROXY_MODES:
                         errors.append(f"AI 渠道 {label} 的 use_proxy 无效: {item['use_proxy']!r}")
 
@@ -520,7 +572,7 @@ def validate_ai_config(raw: dict) -> list[str]:
                                 continue
                             if normalized_header in _FORBIDDEN_AI_EXTRA_HEADERS:
                                 errors.append(
-                                    f"AI 渠道 {label} 的 extra_headers 禁止配置鉴权头: {h_name!r}"
+                                    f"AI 渠道 {label} 的 extra_headers 禁止配置受限请求头: {h_name!r}"
                                 )
                             if any(c in h_name or c in h_val for c in "\r\n\x00"):
                                 errors.append(

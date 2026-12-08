@@ -208,6 +208,33 @@ def test_translation_layout_single_segment_plain_text_vs_multi_segment_strict():
             '{"segments": [{"index": 0, "text": "截断',
             allow_single_plain_text=True,
         )
+    # Truncated fenced JSON (no closing ```) must NOT leak through as plain text
+    with pytest.raises(TranslationValidationError):
+        single_layout.restore(
+            '```json\n{"segments":[{"index":0,"text":"截断',
+            allow_single_plain_text=True,
+        )
+    with pytest.raises(TranslationValidationError):
+        single_layout.restore(
+            '```\n{"segments":[{"index":0,"text":"截断',
+            allow_single_plain_text=True,
+        )
+    # Truncated un-fenced JSON object prefix (even before "segments" completes) must raise
+    with pytest.raises(TranslationValidationError):
+        single_layout.restore(
+            '{"seg',
+            allow_single_plain_text=True,
+        )
+    with pytest.raises(TranslationValidationError):
+        single_layout.restore(
+            '[{"index": 0, "text": "截断',
+            allow_single_plain_text=True,
+        )
+    # Valid fenced JSON missing only the closing ``` still parses cleanly
+    assert single_layout.restore(
+        '```json\n{"segments":[{"index":0,"text":"%%% 早上好！"}]}',
+        allow_single_plain_text=True,
+    ) == "\r\n  \t%%% 早上好！  \r\n\r\n"
     # Bracketed plain text that is not JSON still works cleanly
     assert single_layout.restore("[通知] %%% 早上好！", allow_single_plain_text=True) == (
         "\r\n  \t[通知] %%% 早上好！  \r\n\r\n"

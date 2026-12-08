@@ -499,3 +499,101 @@ def test_ai_endpoints_present_in_openapi_schema(monkeypatch: pytest.MonkeyPatch)
     assert "/api/ai/providers/models" in paths and "post" in paths["/api/ai/providers/models"]
     assert "/api/ai/providers/test" in paths and "post" in paths["/api/ai/providers/test"]
 
+
+def test_legacy_webui_handler_ai_endpoints_parity(monkeypatch: pytest.MonkeyPatch):
+    import threading
+    import httpx
+    from src.webui_modules import ai_handlers
+
+    monkeypatch.setattr(webui, "_enforce_host_check", False)
+    monkeypatch.setattr(cfg, "AUTH_ENABLED", False)
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "legacy-admin-secret")
+    monkeypatch.setattr(webui, "_load_raw_config", lambda: {"ai_providers": []})
+
+    async def _fake_fetch_models(provider: ResolvedProvider, **_kwargs: Any):
+        return ([{"id": "gpt-5", "display_name": "GPT-5"}], 3)
+
+    leaked_secret = "sk-legacy-probe-secret+123/abc"
+
+    async def _fake_test_conn(provider: ResolvedProvider, *, model: str = "", **_kwargs: Any):
+        return {
+            "ok": False,
+            "latency_ms": 55,
+            "model": model,
+            "message": f"HTTP 401: bad key={leaked_secret} encoded={quote(leaked_secret, safe='')}",
+            "error_code": "http_401",
+        }
+
+    monkeypatch.setattr(ai_handlers, "fetch_provider_models", _fake_fetch_models)
+    monkeypatch.setattr(ai_handlers, "test_provider_connection", _fake_test_conn)
+
+    server = webui._ThreadingHTTPServer(("127.0.0.1", 0), webui._Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{port}"
+    headers = {"X-Auth-Token": "legacy-admin-secret", "Origin": base_url}
+
+    try:
+        with httpx.Client(base_url=base_url, timeout=10.0) as client:
+            # 1. Admin auth rejection (401) without token
+            assert client.get("/api/ai/presets").status_code == 401
+            assert client.post("/api/ai/providers/models", json={"provider_id": "p1"}, headers={"Origin": base_url}).status_code == 401
+            assert client.post("/api/ai/providers/test", json={"provider_id": "p1"}, headers={"Origin": base_url}).status_code == 401
+
+            # 2. GET /api/ai/presets -> 200 with all 12 presets
+            r_presets = client.get("/api/ai/presets", headers=headers)
+            assert r_presets.status_code == 200
+            presets_data = r_presets.json()
+            assert presets_data["ok"] is True
+            assert {item["id"] for item in presets_data["presets"]} == _EXPECTED_PRESET_IDS
+
+            # 3. POST /api/ai/providers/models -> 200
+            r_models = client.post(
+                "/api/ai/providers/models",
+                json={
+                    "preset": "custom",
+                    "protocol": "openai_chat",
+                    "base_url": "http://127.0.0.1:11434/v1",
+                    "auth_mode": "none",
+                },
+                headers=headers,
+            )
+            assert r_models.status_code == 200
+            assert r_models.json() == {
+                "ok": True,
+                "models": [{"id": "gpt-5", "display_name": "GPT-5"}],
+                "total_raw": 3,
+            }
+
+            # 4. POST /api/ai/providers/test -> 200 with strict secret redaction
+            r_test = client.post(
+                "/api/ai/providers/test",
+                json={
+                    "preset": "openai",
+                    "protocol": "openai_responses",
+                    "base_url": "https://api.openai.com",
+                    "auth_mode": "api_key",
+                    "api_key": f"  {leaked_secret}  ",
+                    "model": "gpt-5",
+                },
+                headers=headers,
+            )
+            assert r_test.status_code == 200
+            test_data = r_test.json()
+            assert test_data["ok"] is False
+            assert test_data["latency_ms"] == 55
+            assert test_data["model"] == "gpt-5"
+            assert leaked_secret not in r_test.text
+            assert quote(leaked_secret, safe="") not in r_test.text
+            assert "[REDACTED]" in test_data["message"]
+
+            # 5. Non-dict JSON body -> 400
+            r_list = client.post("/api/ai/providers/models", json=["bad"], headers=headers)
+            assert r_list.status_code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+

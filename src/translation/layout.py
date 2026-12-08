@@ -9,6 +9,7 @@ from typing import Any
 
 _LINE_BREAK_RE = re.compile(r"(\r\n|\n|\r)")
 _FENCE_OPEN_RE = re.compile(r"^```(?:[A-Za-z0-9_-]+)?[ \t]*(?:\r?\n)?")
+_JSON_FENCE_OPEN_RE = re.compile(r"^```json\b", re.IGNORECASE)
 
 
 class TranslationValidationError(ValueError):
@@ -17,7 +18,7 @@ class TranslationValidationError(ValueError):
 
 def _strip_code_fence(raw_output: str) -> str:
     text = (raw_output or "").strip()
-    if text.startswith("```") and text.endswith("```") and len(text) >= 6:
+    if text.startswith("```"):
         match = _FENCE_OPEN_RE.match(text)
         if match:
             text = text[match.end() :]
@@ -241,17 +242,21 @@ class TranslationLayout:
                 translated = IndexedSegmentTranslations.parse(raw_output, 1)
                 return self._assemble(translated)
             except TranslationValidationError as val_err:
+                raw_stripped = raw_output.strip() if isinstance(raw_output, str) else ""
                 cleaned = _strip_code_fence(raw_output) if isinstance(raw_output, str) else ""
-                if cleaned and cleaned[0] in ("{", "["):
-                    try:
-                        parsed_any = json.loads(cleaned)
-                    except json.JSONDecodeError:
-                        if '"segments"' in cleaned:
-                            raise val_err from None
-                        parsed_any = None
-                    if isinstance(parsed_any, (dict, list)):
+                if _JSON_FENCE_OPEN_RE.match(raw_stripped):
+                    raise val_err from None
+                if cleaned:
+                    if cleaned[0] == "{" or '"segments"' in cleaned or '"index"' in cleaned:
                         raise val_err from None
-                plain = raw_output.strip() if isinstance(raw_output, str) else ""
+                    if cleaned[0] == "[":
+                        try:
+                            parsed_any = json.loads(cleaned)
+                        except json.JSONDecodeError:
+                            parsed_any = None
+                        if isinstance(parsed_any, (dict, list)):
+                            raise val_err from None
+                plain = raw_stripped
                 if not plain:
                     raise TranslationValidationError("Empty translation output") from None
                 return self._assemble([plain])

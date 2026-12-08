@@ -380,6 +380,158 @@ describe("AiProviderManager", () => {
       expected_revision: "rev-20",
     });
   });
+
+  it("keeps provider and routes intact and shows inline error when secret removal fails on delete", async () => {
+    const store = useAdminStore();
+    store.revision = "rev-22";
+    store.config = {
+      ai_providers: [
+        {
+          id: "openai_main",
+          name: "OpenAI 主渠道",
+          preset: "openai",
+          protocol: "openai_responses",
+          base_url: "https://api.openai.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [{ provider_id: "openai_main", model: "gpt-4o", thinking: "auto", enabled: true }],
+      },
+    };
+    store.envStatus = {
+      ai_providers: {
+        openai_main: {
+          env_key: "AI_PROVIDER_OPENAI_MAIN_API_KEY",
+          auth_mode: "api_key",
+          configured: true,
+          cooling_remaining: 0,
+        },
+      },
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/secrets") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({ ok: false, errors: ["配置版本冲突，请刷新后重试"] }),
+            { status: 409, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-provider-delete-openai_main']").trigger("click");
+    await flushPromises();
+    await wrapper.find("input[data-testid='ai-delete-remove-env']").setValue(true);
+    await wrapper.find("button[data-testid='ai-delete-confirm']").trigger("click");
+    await flushPromises();
+
+    // Config and routes must NOT be mutated when secret removal failed
+    expect((store.config.ai_providers as unknown[]).length).toBe(1);
+    expect((store.config.ai_routes as Record<string, unknown[]>).message).toHaveLength(1);
+    // Delete modal stays open and renders inline error
+    const errBox = wrapper.find("[data-testid='ai-delete-error']");
+    expect(errBox.exists()).toBe(true);
+    expect(errBox.text()).toContain("配置版本冲突");
+  });
+
+  it("skips GLM models during legacy migration when ZHIPU_API_KEY is absent", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [],
+      ai_routes: {},
+      gemini_primary_models: [{ name: "gemini-2.5-flash", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" }],
+      gemini_models: [
+        { name: "gemini-2.5-flash-lite", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent" },
+        { name: "glm-4-flash", url: "https://open.bigmodel.cn/api/paas/v4/chat/completions" },
+      ],
+    };
+    store.envStatus = {
+      GEMINI_PRIMARY_API_KEY: true,
+      GEMINI_API_KEY: true,
+      ZHIPU_API_KEY: false,
+      ai_providers: {},
+    };
+
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-migrate-legacy-btn']").trigger("click");
+    await flushPromises();
+
+    const routes = store.config.ai_routes as Record<string, Array<{ provider_id: string; model: string }>>;
+    const allRouteEntries = [
+      ...(routes.message ?? []),
+      ...(routes.blog ?? []),
+      ...(routes.chat ?? []),
+    ];
+    expect(allRouteEntries.some((r) => r.model.toLowerCase().startsWith("glm"))).toBe(false);
+    expect(routes.message.some((r) => r.provider_id === "gemini_default" && r.model === "gemini-2.5-flash-lite")).toBe(true);
+  });
+
+  it("preserves existing chat_path when editing a provider", async () => {
+    const store = useAdminStore();
+    store.revision = "rev-25";
+    store.config = {
+      ai_providers: [
+        {
+          id: "custom_gw",
+          name: "Custom GW",
+          preset: "custom",
+          protocol: "openai_chat",
+          base_url: "http://127.0.0.1:8317",
+          chat_path: "/custom/chat",
+          auth_mode: "none",
+          api_key_env: "",
+          enabled: true,
+        },
+      ],
+      ai_routes: {},
+    };
+    store.envStatus = { ai_providers: {} };
+
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/config/commit") && init?.method === "PUT") {
+          return new Response(JSON.stringify({ ok: true, revision: "rev-26" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-provider-edit-custom_gw']").trigger("click");
+    await flushPromises();
+    await wrapper.find("input[data-testid='ai-provider-name']").setValue("Custom GW Renamed");
+    await wrapper.find("button[data-testid='ai-provider-save']").trigger("click");
+    await flushPromises();
+
+    const providers = store.config.ai_providers as Array<Record<string, unknown>>;
+    expect(providers[0].name).toBe("Custom GW Renamed");
+    expect(providers[0].chat_path).toBe("/custom/chat");
+  });
 });
 
 describe("AiScenarioRouter", () => {

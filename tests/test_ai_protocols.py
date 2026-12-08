@@ -794,3 +794,59 @@ async def test_fetch_models_error_and_probe_network_error_redact_api_key():
         assert probe["error_code"] == "connect_error"
         assert "sk-secret-net" not in probe["message"]
 
+
+@pytest.mark.asyncio
+async def test_redact_secret_strips_whitespace_trimmed_and_url_encoded_variants(monkeypatch):
+    from urllib.parse import quote
+
+    raw_padded = "  sk-pad+key/123=  "
+    trimmed = raw_padded.strip()
+    encoded = quote(trimmed, safe="")
+
+    # Direct helper redacts raw, trimmed, and URL-encoded forms
+    sample = f"raw={raw_padded} trimmed={trimmed} url={encoded}"
+    redacted = protocols._redact_secret(sample, raw_padded)
+    assert raw_padded not in redacted
+    assert trimmed not in redacted
+    assert encoded not in redacted
+    assert redacted.count("[REDACTED]") == 3
+
+    # End-to-end invoke_text with whitespace-padded api_key redacts trimmed & encoded echoes
+    async def fail_401(url, payload, headers=None, custom_client=None, timeout=None):
+        req = httpx.Request("POST", url)
+        return httpx.Response(
+            401,
+            text=f"Auth failed for {trimmed} and ?key={encoded}",
+            request=req,
+        )
+
+    monkeypatch.setattr("src.translator._post_json", fail_401)
+    p = _provider("openai_chat", "https://api.openai.com", api_key=raw_padded)
+    with pytest.raises(ProviderHTTPError) as exc_info:
+        await protocols.invoke_text(p, "gpt-4o", prompt="hi")
+    assert trimmed not in exc_info.value.body
+    assert encoded not in exc_info.value.body
+    assert trimmed not in str(exc_info.value)
+
+
+def test_build_auth_headers_blocks_auth_and_cookie_extra_headers():
+    p = _provider(
+        "openai_chat",
+        "https://api.openai.com",
+        preset="openai",
+        api_key="sk-real",
+        extra_headers={
+            "Authorization": "Bearer spoofed",
+            "Proxy-Authorization": "Basic spoofed",
+            "x-api-key": "spoofed",
+            "X-Goog-Api-Key": "spoofed",
+            "api-key": "spoofed",
+            "Cookie": "sid=evil",
+            "Set-Cookie": "sid=evil",
+            "X-Safe-Header": "allowed",
+        },
+    )
+    h = protocols.build_auth_headers(p)
+    assert h == {"Authorization": "Bearer sk-real", "X-Safe-Header": "allowed"}
+
+

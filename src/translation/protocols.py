@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import re
 import time
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlunparse
 import weakref
 
 import httpx
@@ -37,6 +37,13 @@ _GEMINI_GENERATE_RE = re.compile(r"/models/[^/]+:(?:stream)?generateContent$", r
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$")
 _FORBIDDEN_EXTRA_HEADERS = frozenset(
     {
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "x-goog-api-key",
+        "api-key",
+        "cookie",
+        "set-cookie",
         "host",
         "content-length",
         "transfer-encoding",
@@ -46,7 +53,6 @@ _FORBIDDEN_EXTRA_HEADERS = frozenset(
         "te",
         "trailer",
         "proxy-connection",
-        "proxy-authorization",
     }
 )
 
@@ -119,8 +125,18 @@ def _redact_secret(text: str, secret: str) -> str:
     if not text:
         return ""
     out = str(text)
-    if secret:
-        out = out.replace(secret, "[REDACTED]")
+    if not isinstance(secret, str) or not secret:
+        return out
+    variants: set[str] = {secret}
+    stripped = secret.strip()
+    if stripped:
+        variants.add(stripped)
+        encoded = quote(stripped, safe="")
+        if encoded:
+            variants.add(encoded)
+    for candidate in sorted((s for s in variants if s), key=len, reverse=True):
+        if candidate in out:
+            out = out.replace(candidate, "[REDACTED]")
     return out
 
 

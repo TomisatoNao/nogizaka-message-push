@@ -730,6 +730,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "history": list_config_history(CONFIG_PATH)})
             return
 
+        if path == "/api/ai/presets":
+            if not self._check_auth():
+                return
+            from src.webui_modules import ai_handlers
+            payload, status = ai_handlers.handle_ai_presets()
+            self._send_json(payload, status)
+            return
+
         # 5. 归档与媒体
         if path.startswith("/api/archive/"):
             sub = path[len("/api/archive/"):]
@@ -981,6 +989,24 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         # 3. 运维诊断与工具
+        if path in ("/api/ai/providers/models", "/api/ai/providers/test"):
+            if not self._check_auth():
+                return
+            body = self._read_body_json()
+            if body is None:
+                return
+            if not isinstance(body, dict):
+                self._send_json({"ok": False, "errors": ["请求体必须是 JSON 对象"]}, 400)
+                return
+            import asyncio
+            from src.webui_modules import ai_handlers
+            if path == "/api/ai/providers/models":
+                payload, status = asyncio.run(ai_handlers.handle_ai_providers_models(body))
+            else:
+                payload, status = asyncio.run(ai_handlers.handle_ai_providers_test(body))
+            self._send_json(payload, status)
+            return
+
         if path in ("/api/proxy/test", "/api/system/proxy/test"):
             if not self._check_auth():
                 return
