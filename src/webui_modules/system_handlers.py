@@ -63,8 +63,10 @@ def env_status(raw_config: dict | None = None) -> dict:
     }
 
     # 主用付费 Gemini Key 当前冷却状态（只读状态，不暴露任何密钥明文）
+    import math
+
+    _translator = None
     try:
-        import math
         from src import translator as _translator
         remaining = float(_translator.primary_key_cooldown_remaining())
         status["gemini_primary_cooling"] = remaining > 0.0
@@ -72,6 +74,41 @@ def env_status(raw_config: dict | None = None) -> dict:
     except Exception:
         status["gemini_primary_cooling"] = False
         status["gemini_primary_cooldown_remaining"] = 0
+
+    # 多 AI 渠道密钥配置状态与鉴权冷却（只报布尔/秒数，不暴露明文）
+    from src.webui_modules.config_service import default_provider_api_key_env
+
+    ai_provider_status: dict[str, dict[str, object]] = {}
+    declared_providers = raw_config.get("ai_providers", []) if isinstance(raw_config, dict) else []
+    cooldown_fn = getattr(_translator, "provider_auth_cooldown_remaining", None) if _translator is not None else None
+    if isinstance(declared_providers, list):
+        for provider in declared_providers:
+            if not isinstance(provider, dict):
+                continue
+            pid = str(provider.get("id", "")).strip()
+            if not pid:
+                continue
+            auth_mode = str(provider.get("auth_mode") or "api_key").strip() or "api_key"
+            if auth_mode == "none":
+                env_key = ""
+                configured = True
+            else:
+                env_key = str(provider.get("api_key_env") or "").strip() or default_provider_api_key_env(pid)
+                configured = bool(env_key and os.getenv(env_key, "").strip())
+            cooling_remaining = 0
+            if callable(cooldown_fn):
+                try:
+                    rem = float(cooldown_fn(pid))
+                    cooling_remaining = int(math.ceil(rem)) if rem > 0.0 else 0
+                except Exception:
+                    cooling_remaining = 0
+            ai_provider_status[pid] = {
+                "env_key": env_key,
+                "auth_mode": auth_mode,
+                "configured": configured,
+                "cooling_remaining": cooling_remaining,
+            }
+    status["ai_providers"] = ai_provider_status
 
     # 延迟导入，避免 WebUI 模块导入阶段改变配置加载顺序。
     from src.config.config import tg_token_env_key

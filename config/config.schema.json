@@ -754,6 +754,108 @@
     "translate": {
       "type": "boolean"
     },
+    "ai_providers": {
+      "type": "array",
+      "description": "统一多 AI 渠道仓库（API Key 仅存于 .env，通过 api_key_env 引用）",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "preset",
+          "protocol",
+          "base_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "claude",
+              "gemini",
+              "deepseek",
+              "glm",
+              "qwen",
+              "kimi",
+              "grok",
+              "minimax",
+              "mimo",
+              "hunyuan",
+              "custom"
+            ]
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "openai_chat",
+              "openai_responses",
+              "anthropic_messages",
+              "gemini"
+            ]
+          },
+          "base_url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "models_endpoint": {
+            "type": "string"
+          },
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "none"
+            ],
+            "default": "api_key"
+          },
+          "api_key_env": {
+            "type": "string",
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "use_proxy": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "true",
+              "false"
+            ],
+            "default": "auto"
+          },
+          "extra_headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {}
+          }
+        }
+      }
+    },
+    "ai_routes": {
+      "type": "object",
+      "description": "全站 5 类 AI 场景的有序模型接力路由",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "message": { "$ref": "#/$defs/ai_route_list" },
+        "blog": { "$ref": "#/$defs/ai_route_list" },
+        "chat": { "$ref": "#/$defs/ai_route_list" },
+        "tagging": { "$ref": "#/$defs/ai_route_list" },
+        "voice": { "$ref": "#/$defs/ai_route_list" }
+      }
+    },
     "gemini_models": {
       "type": "array",
       "items": {
@@ -1011,6 +1113,42 @@
       "type": "string",
       "default": "",
       "description": "全局 HTTP / SOCKS5 代理地址（如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080）"
+    }
+  },
+  "$defs": {
+    "ai_route_list": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "provider_id",
+          "model"
+        ],
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "thinking": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "none",
+              "low",
+              "high"
+            ],
+            "default": "auto"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      }
     }
   }
 }
