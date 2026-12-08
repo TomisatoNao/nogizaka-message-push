@@ -324,8 +324,6 @@ def filter_discovered_models(
 
 def _normalize_model_id(model: str) -> str:
     raw = (model or "").strip().lower()
-    if raw.startswith("models/"):
-        raw = raw[len("models/") :]
     if "/" in raw:
         raw = raw.rsplit("/", 1)[-1]
     return raw
@@ -367,12 +365,12 @@ def gemini_thinking_config(model: str, level: str) -> dict[str, Any] | None:
 
 
 _CLAUDE_ADAPTIVE_RE = re.compile(
-    r"^claude-(?:(?:opus|sonnet|haiku)-)?(?:4[.-](?:[6-9]|\d{2,})|[5-9](?:[.-]|$))"
+    r"^claude-(?:(?:opus|sonnet|haiku)-)?(?:4[.-](?:[6-9]|[1-9]\d)(?:[.-]|$)|[5-9](?:[.-]|$))"
 )
 _CLAUDE_EXTENDED_RE = re.compile(
     r"^claude-(?:3[.-]7|(?:opus|sonnet|haiku)-4(?:[.-]|$)|4(?:[.-]|$))"
 )
-_GLM_HYBRID_RE = re.compile(r"^glm-(?:4[.-][5-9]|[5-9])(?:[.-]|$)")
+_GLM_HYBRID_RE = re.compile(r"^glm-(?:4[.-][5-9]|[5-9])v?(?:[.-]|$)")
 _QWEN_ALWAYS_THINK_RE = re.compile(r"^(?:qwq|qvq)|-thinking(?:$|-)")
 _QWEN_HYBRID_RE = re.compile(r"^(?:qwen[3-9]|qwen-(?:plus|turbo|flash))(?:[.-]|$)")
 _KIMI_HYBRID_RE = re.compile(r"^kimi-(?:k2[.-]5|k[3-9])(?:[.-]|$)")

@@ -270,7 +270,15 @@ def test_anthropic_thinking_control_across_providers():
     }
     assert presets.thinking_levels_for("claude", "anthropic_messages", "claude-sonnet-4-5") == ["none", "low", "high"]
 
-    # Claude 4.6 adaptive thinking
+    # Dated Claude 4.0 IDs must use budget_tokens (not adaptive)
+    assert presets.anthropic_thinking_control("claude", "claude-sonnet-4-20250514", "low") == {
+        "thinking": {"type": "enabled", "budget_tokens": 1024}
+    }
+    assert presets.anthropic_thinking_control("claude", "claude-opus-4-20250514", "high") == {
+        "thinking": {"type": "enabled", "budget_tokens": 8192}
+    }
+
+    # Claude 4.6 adaptive thinking (bare and dated)
     assert presets.anthropic_thinking_control("claude", "claude-opus-4-6", "none") == {"thinking": {"type": "disabled"}}
     assert presets.anthropic_thinking_control("claude", "claude-opus-4-6", "low") == {
         "thinking": {"type": "adaptive"},
@@ -279,6 +287,10 @@ def test_anthropic_thinking_control_across_providers():
     assert presets.anthropic_thinking_control("claude", "claude-opus-4-6", "high") == {
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "high"},
+    }
+    assert presets.anthropic_thinking_control("claude", "claude-opus-4-6-20260205", "low") == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "low"},
     }
     assert presets.thinking_levels_for("claude", "anthropic_messages", "claude-opus-4-6") == ["none", "low", "high"]
 
@@ -297,6 +309,10 @@ def test_anthropic_thinking_control_across_providers():
         "thinking": {"type": "enabled", "budget_tokens": 1024}
     }
     assert presets.thinking_levels_for("glm", "anthropic_messages", "glm-4.5") == ["none", "low", "high"]
+    assert presets.anthropic_thinking_control("glm", "glm-4.5v", "low") == {
+        "thinking": {"type": "enabled", "budget_tokens": 1024}
+    }
+    assert presets.thinking_levels_for("glm", "anthropic_messages", "glm-4.6v") == ["none", "low", "high"]
     assert presets.thinking_levels_for("glm", "anthropic_messages", "glm-z1-air") == ["low", "high"]
     assert presets.thinking_levels_for("glm", "anthropic_messages", "glm-4-flash") == ["none"]
 
