@@ -23,6 +23,7 @@ from src.webui_modules.asgi_deps import (
     read_json_body,
     require_guard,
 )
+from src.webui_modules.asgi_schemas import ConfigGetResponse
 from src.webui_modules.secrets_handlers import handle_secrets_write
 from src.webui_modules.social_media_service import serve_signed_social_media
 from src.webui_modules.theme_handlers import (
@@ -65,7 +66,7 @@ def _build_config_get_payload() -> tuple[dict, int]:
     }, 200
 
 
-@router.get("/api/config", operation_id="get_config")
+@router.get("/api/config", operation_id="get_config", response_model=ConfigGetResponse)
 def route_config_get(request: Request) -> Response:
     _, rejected = require_guard(request, need_admin=True)
     if rejected is not None:

@@ -91,7 +91,7 @@ const tokenRows = computed(() => {
   const ids = Array.from(new Set([...Object.keys(accounts), ...Object.keys(tokens)]));
   return ids.map((id) => {
     const t = tokens[id];
-    const st = resolveTokenRowState(t?.status, t?.remaining);
+    const st = resolveTokenRowState(t?.status ?? undefined, t?.remaining);
     return {
       id,
       group: String(accounts[id]?.group || accounts[id]?.type || "—"),

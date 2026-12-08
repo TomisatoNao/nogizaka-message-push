@@ -23,6 +23,10 @@ from src.webui_modules.asgi_deps import (
     read_json_body,
     require_guard,
 )
+from src.webui_modules.asgi_schemas import (
+    StatusResponse,
+    StorageSummaryResponse,
+)
 from src.webui_modules.social_handlers import (
     handle_subscriptions_sync as _default_handle_subscriptions_sync,
 )
@@ -72,7 +76,7 @@ def _serve_status(request: Request, reload_id: str | None) -> Response:
     return json_response(payload, 200)
 
 
-@router.get("/api/status", operation_id="get_status")
+@router.get("/api/status", operation_id="get_status", response_model=StatusResponse)
 def route_status_get(request: Request, reload_id: str | None = None) -> Response:
     return _serve_status(request, reload_id)
 
@@ -92,12 +96,12 @@ def _serve_storage(request: Request, refresh: str) -> Response:
     return json_response(payload, 200)
 
 
-@router.get("/api/storage", operation_id="get_storage")
+@router.get("/api/storage", operation_id="get_storage", response_model=StorageSummaryResponse)
 def route_storage_get(request: Request, refresh: str = "") -> Response:
     return _serve_storage(request, refresh)
 
 
-@router.get("/api/system/storage", operation_id="get_system_storage")
+@router.get("/api/system/storage", operation_id="get_system_storage", response_model=StorageSummaryResponse)
 def route_system_storage_get(request: Request, refresh: str = "") -> Response:
     return _serve_storage(request, refresh)
 

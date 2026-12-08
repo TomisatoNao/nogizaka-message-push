@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { ApiError, apiRequest } from "@/core/api/client";
+import type { components as ApiComponents } from "@/core/api/openapi.generated";
 import {
   formatLogEntryPlain,
   normalizeMemoryLogEntry,
@@ -24,37 +25,13 @@ export type SubscriptionKey = (typeof SUBSCRIPTION_KEYS)[number]["key"];
 
 export type ChannelSectionKey = "qq_official_bots" | "napcat_routes" | "tg_bots";
 
-export interface HealthSnapshot {
-  ok: boolean;
-  status: string;
-  startup_state?: string;
-  ready?: boolean;
-  monitor_healthy?: boolean;
-  version?: string;
-  git_sha?: string;
-}
+type ApiSchemas = ApiComponents["schemas"];
 
-export interface StatusSnapshot {
-  ok?: boolean;
-  uptime?: number;
-  now_epoch?: number;
-  embedded?: boolean;
-  delivery_backlog?: {
-    routes: number;
-    messages: number;
-    members: number;
-    suspended_routes: number;
-    suspended_messages: number;
-    suspended_members: number;
-    available?: boolean;
-  };
-  tokens?: Record<string, { status?: string; remaining?: number | null; message?: string }>;
-  instagram_monitor?: { running?: boolean; accounts?: Record<string, unknown> };
-  x_monitor?: { running?: boolean; accounts?: Record<string, unknown> };
-  channels?: Record<string, unknown>;
-  config_application?: Record<string, unknown>;
-  [key: string]: unknown;
-}
+export type HealthSnapshot = ApiSchemas["HealthStatusResponse"];
+export type StatusSnapshot = ApiSchemas["StatusResponse"];
+export type RouteDiagnosticsPayload = ApiSchemas["RouteDiagnosticsResponse"];
+export type StorageSummaryPayload = ApiSchemas["StorageSummaryResponse"];
+export type LogsQueryPayload = ApiSchemas["LogsQueryResponse"];
 
 export interface ChannelSummary {
   id: string;
@@ -70,17 +47,7 @@ export interface ChannelSummary {
   raw: Record<string, unknown>;
 }
 
-export interface AdminConfigResponse {
-  ok: boolean;
-  revision?: string;
-  config?: Record<string, unknown>;
-  cred_status?: Record<string, unknown>;
-  qq_bot_status?: Record<string, unknown>;
-  env_status?: Record<string, unknown>;
-  can_restart?: boolean;
-  can_poll?: boolean;
-  can_test_push?: boolean;
-}
+export type AdminConfigResponse = ApiSchemas["ConfigGetResponse"];
 
 function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
   const flags = {} as Record<SubscriptionKey, boolean>;
@@ -148,7 +115,7 @@ export const useAdminStore = defineStore("admin", () => {
   const savedSnapshotJson = ref<string>("");
   const revision = ref<string>("");
   const credStatus = ref<Record<string, unknown>>({});
-  const qqBotStatus = ref<Record<string, unknown>>({});
+  const qqBotStatus = ref<Record<string, unknown> | Record<string, unknown>[]>({});
   const envStatus = ref<Record<string, unknown>>({});
   const canRestart = ref(false);
   const canPoll = ref(false);

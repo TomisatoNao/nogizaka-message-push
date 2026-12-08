@@ -40,6 +40,11 @@ from src.webui_modules.asgi_deps import (
 from src.webui_modules.asgi_deps import (
     make_request_adapter as _make_request_adapter,
 )
+from src.webui_modules.asgi_schemas import (
+    HealthStatusResponse,
+    LogsQueryResponse,
+    RouteDiagnosticsResponse,
+)
 from src.webui_modules.health_handlers import handle_health_probe
 from src.webui_modules.system_handlers import build_logs_payload
 
@@ -60,17 +65,17 @@ def _serve_health(request: Request) -> Response:
     return adapter.to_starlette_response()
 
 
-@router.get("/api/health", operation_id="get_health")
+@router.get("/api/health", operation_id="get_health", response_model=HealthStatusResponse)
 def route_health(request: Request) -> Response:
     return _serve_health(request)
 
 
-@router.get("/api/health/status", operation_id="get_health_status")
+@router.get("/api/health/status", operation_id="get_health_status", response_model=HealthStatusResponse)
 def route_health_status(request: Request) -> Response:
     return _serve_health(request)
 
 
-@router.get("/api/health/live", operation_id="get_health_live")
+@router.get("/api/health/live", operation_id="get_health_live", response_model=HealthStatusResponse)
 def route_health_live(request: Request) -> Response:
     return _serve_health(request)
 
@@ -109,7 +114,7 @@ def _serve_route_diagnostics(request: Request) -> Response:
     return _json_response({"ok": True, "diagnostics": diagnose_monitored_members()}, 200)
 
 
-@router.get("/api/route-diagnostics", operation_id="get_route_diagnostics")
+@router.get("/api/route-diagnostics", operation_id="get_route_diagnostics", response_model=RouteDiagnosticsResponse)
 def route_diagnostics_get(request: Request) -> Response:
     return _serve_route_diagnostics(request)
 
@@ -164,7 +169,7 @@ def _serve_logs(
     return _json_response(payload, status)
 
 
-@router.get("/api/logs", operation_id="get_logs")
+@router.get("/api/logs", operation_id="get_logs", response_model=LogsQueryResponse)
 def route_logs_get(
     request: Request,
     source: str = "live",

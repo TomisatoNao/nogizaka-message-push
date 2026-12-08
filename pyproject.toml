@@ -9,6 +9,7 @@ typeCheckingMode = "basic"
 include = [
     "src/webui_modules/asgi_app.py",
     "src/webui_modules/asgi_deps.py",
+    "src/webui_modules/asgi_schemas.py",
     "src/webui_modules/asgi_routes_core.py",
     "src/webui_modules/asgi_routes_admin.py",
     "src/webui_modules/asgi_routes_auth.py",

@@ -8,6 +8,7 @@
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "gen:api": "python ../tools/export_openapi.py -o .openapi.tmp.json && openapi-typescript .openapi.tmp.json -o src/core/api/openapi.generated.ts && node -e \"require('fs').rmSync('.openapi.tmp.json',{force:true})\"",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@vue/test-utils": "^2.4.6",
     "autoprefixer": "^10.4.20",
     "happy-dom": "^16.7.2",
+    "openapi-typescript": "^7.13.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",

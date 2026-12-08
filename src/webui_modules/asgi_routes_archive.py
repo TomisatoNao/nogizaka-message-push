@@ -23,7 +23,17 @@ from src.webui_modules.asgi_deps import (
     require_guard,
 )
 
+from src.webui_modules.asgi_schemas import (
+    ArchiveHomeResponse,
+    ArchiveTasksResponse,
+)
+
 router = APIRouter()
+
+_ARCHIVE_GET_RESPONSE_MODELS: dict[str, type] = {
+    "home": ArchiveHomeResponse,
+    "tasks": ArchiveTasksResponse,
+}
 
 _ARCHIVE_GET_READ_SUBS: tuple[tuple[str, str], ...] = (
     ("home", "get_archive_home"),
@@ -100,7 +110,13 @@ def _register_archive_get_route(sub: str, op_id: str) -> None:
     async def _wrong_method_endpoint(request: Request) -> Response:
         return await _dispatch_archive_native(request, sub, read_body=False)
 
-    router.add_api_route(path, _get_endpoint, methods=["GET"], operation_id=op_id)
+    router.add_api_route(
+        path,
+        _get_endpoint,
+        methods=["GET"],
+        operation_id=op_id,
+        response_model=_ARCHIVE_GET_RESPONSE_MODELS.get(sub),
+    )
     router.add_api_route(path, _get_endpoint, methods=["HEAD"], include_in_schema=False)
     router.add_api_route(path, _wrong_method_endpoint, methods=_NON_GET_METHODS, include_in_schema=False)
 
