@@ -12,7 +12,7 @@ services:
       # NAPCAT_EVENT_BIND 为 NAS 局域网 IP，并由防火墙限制来源。
       - "${NAPCAT_EVENT_BIND:-127.0.0.1}:46047:46047"
     environment:
-      - TZ=Asia/Tokyo
+      - TZ=${TZ:-Asia/Shanghai}
       # 可直接在此处注入密钥（或写入挂载的 .env 文件）：
       # - WEB_ADMIN_TOKEN=your_admin_token
       # - GEMINI_API_KEY=AIzaSy...
