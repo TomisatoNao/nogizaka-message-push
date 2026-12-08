@@ -24,7 +24,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from src.social.models import Post
 
 _TRACKING_QUERY_KEYS = frozenset({
-    "igsh", "igshid", "s", "t", "si", "ref_src", "ref_url",
+    "igsh", "igshid", "bqrl", "ig_mid", "ig_rid", "ig_cache_key",
+    "s", "t", "si", "ref_src", "ref_url",
     "is_from_webapp", "sender_device", "sender_web_id",
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
 })

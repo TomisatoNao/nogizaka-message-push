@@ -227,7 +227,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
             raw_cfg.get("qq_commands_social_card_mode")
             or getattr(cfg, "QQ_COMMANDS_SOCIAL_CARD_MODE", "")
             or raw_cfg.get("social_card_mode")
-            or "header_card_and_media"
+            or "overview_card_and_media"
         ).strip().lower()
         target = DeliveryTarget(
             channel="qq_official",

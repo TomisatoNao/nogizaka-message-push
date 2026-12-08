@@ -957,7 +957,7 @@ class NapCatInboundListener:
         card_mode = str(
             self._settings_snapshot.get("social_card_mode")
             or config.get("social_card_mode")
-            or "header_card_and_media"
+            or "overview_card_and_media"
         ).strip().lower()
         target_runtime: dict[str, object] = {
             "group_id": int(job.group_id),

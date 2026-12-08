@@ -74,11 +74,29 @@ def _detect_member_group(post: Post) -> tuple[str, str, str] | None:
     return None
 
 
-def _file_data_uri(path: str, *, max_bytes: int = 4 * 1024 * 1024) -> str | None:
+def _file_data_uri(path: str, *, max_dim: int = 760) -> str | None:
+    """读取本地图片并轻量缩略为预览 JPEG data URI（无论原图多大均 100% 正常上卡）。"""
     if not path or not os.path.isfile(path):
         return None
     try:
-        if os.path.getsize(path) > max_bytes:
+        import io
+        from PIL import Image, ImageOps
+
+        with Image.open(path) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            elif img.mode == "L":
+                img = img.convert("RGB")
+            if max(img.size) > max_dim:
+                img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=84, optimize=True)
+            return f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+    except Exception:
+        pass
+    try:
+        if os.path.getsize(path) > 6 * 1024 * 1024:
             return None
         raw = Path(path).read_bytes()
         if not raw:
@@ -122,9 +140,17 @@ def build_social_card_html(
     author_raw = (post.author or "").strip()
     member_name = str(post.extra.get("member_name") or "").strip()
     handle = author_raw.lstrip("@")
-    display_name = member_name or author_raw or theme["name"]
-    sub_handle = f"@{handle}" if handle and handle != display_name else ""
-    avatar_char = html_lib.escape((display_name or "坂")[0])
+    if member_name:
+        display_name = member_name
+        sub_handle = f"@{handle}" if handle and handle.lower() != member_name.lower() else ""
+    elif handle:
+        display_name = f"@{handle}"
+        sub_handle = ""
+    else:
+        display_name = theme["name"]
+        sub_handle = ""
+    avatar_source = (member_name or handle or theme["name"]).lstrip("@")
+    avatar_char = html_lib.escape((avatar_source or "坂")[0].upper())
 
     ts_str = (post.timestamp or "").strip() or fmt_ts(time.time())
     if not (ts_str.endswith("JST") or ts_str.endswith("CST") or ts_str.endswith("UTC")):
@@ -180,25 +206,31 @@ def build_social_card_html(
         media_badges.append(f"🎬 {len(videos)} 段原视频")
     media_summary = " · ".join(media_badges)
 
-    # overview 模式下附带最多 6 格缩略网格预览（仍不替代下方无损原图/视频）
+    # overview 模式下附带最多 6 格精致缩略网格预览（仍不替代下方无损原图/视频）
     grid_html = ""
     if mode == "overview" and (images or videos):
+        total_media = len(images) + len(videos)
         tiles: list[str] = []
-        for idx, item in enumerate(images[:6]):
+        max_tiles = 6
+        for idx, item in enumerate(images[:max_tiles]):
             uri = _file_data_uri(item.local_path)
             if uri:
+                extra_overlay = ""
+                if idx == max_tiles - 1 and total_media > max_tiles:
+                    extra_overlay = f'<div class="tile-more">+{total_media - max_tiles}</div>'
                 tiles.append(
                     f'<div class="tile"><img src="{uri}" alt="" />'
-                    f'<span class="tile-tag">#{idx + 1}</span></div>'
+                    f'<span class="tile-tag">#{idx + 1}</span>{extra_overlay}</div>'
                 )
-        for v_idx, _v in enumerate(videos[: max(0, 6 - len(tiles))]):
+        for v_idx, _v in enumerate(videos[: max(0, max_tiles - len(tiles))]):
             tiles.append(
                 f'<div class="tile tile-video"><div class="play-icon">▶</div>'
                 f'<span class="tile-tag">视频 #{v_idx + 1}</span></div>'
             )
         if tiles:
             cols = 1 if len(tiles) == 1 else (2 if len(tiles) in (2, 4) else 3)
-            grid_html = f'<div class="media-grid cols-{cols}">{"".join(tiles)}</div>'
+            grid_cls = f"media-grid cols-{cols}" + (" grid-five" if len(tiles) == 5 else "")
+            grid_html = f'<div class="{grid_cls}">{"".join(tiles)}</div>'
 
     clean_url = clean_social_url(str(post.extra.get("url") or ""))
     url_display = clean_url.replace("https://", "").replace("http://", "")
@@ -224,10 +256,14 @@ def build_social_card_html(
   body {{
     width: 680px;
     background: #f5f5f7;
-    padding: 20px;
     font-family: "Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Microsoft YaHei", sans-serif;
     color: #18181b;
     -webkit-font-smoothing: antialiased;
+  }}
+  .frame {{
+    width: 680px;
+    padding: 18px;
+    background: #f5f5f7;
   }}
   .card {{
     background: #ffffff;
@@ -360,12 +396,27 @@ def build_social_card_html(
   .media-grid.cols-1 {{ grid-template-columns: 1fr; }}
   .media-grid.cols-2 {{ grid-template-columns: repeat(2, 1fr); }}
   .media-grid.cols-3 {{ grid-template-columns: repeat(3, 1fr); }}
+  .media-grid.grid-five {{ grid-template-columns: repeat(6, 1fr); }}
+  .media-grid.grid-five .tile:nth-child(1),
+  .media-grid.grid-five .tile:nth-child(2) {{ grid-column: span 3; aspect-ratio: 4 / 3; }}
+  .media-grid.grid-five .tile:nth-child(n+3) {{ grid-column: span 2; aspect-ratio: 1 / 1; }}
   .tile {{
     position: relative;
     border-radius: 12px;
     overflow: hidden;
     background: #e4e4e7;
     aspect-ratio: 1 / 1;
+  }}
+  .tile-more {{
+    position: absolute;
+    inset: 0;
+    background: rgba(9, 9, 11, 0.52);
+    color: #ffffff;
+    font-size: 24px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }}
   .media-grid.cols-1 .tile {{ aspect-ratio: 16 / 10; }}
   .tile img {{
@@ -429,6 +480,7 @@ def build_social_card_html(
 </style>
 </head>
 <body>
+  <div class="frame">
   <div class="card">
     <div class="accent-bar"></div>
     <div class="inner">
@@ -455,6 +507,7 @@ def build_social_card_html(
         {f'<span class="media-pill">{html_lib.escape(media_summary)}</span>' if media_summary else ''}
       </div>
     </div>
+  </div>
   </div>
 </body>
 </html>
@@ -493,11 +546,11 @@ async def render_social_card_png_async(
             )
             try:
                 page = await browser.new_page(
-                    viewport={"width": 680, "height": 400},
+                    viewport={"width": 680, "height": 200},
                     device_scale_factor=2,
                 )
                 await page.set_content(html_content, wait_until="load", timeout=10000)
-                await page.screenshot(path=str(out_path), full_page=True, type="png")
+                await page.locator(".frame").screenshot(path=str(out_path), type="png")
             finally:
                 await browser.close()
         if out_path.is_file() and out_path.stat().st_size > 200:

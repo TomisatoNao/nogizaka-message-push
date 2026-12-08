@@ -77,7 +77,7 @@ def test_social_card_html_builds_bilingual_header_and_media_badges():
         ],
         extra={
             "member_name": "冨里奈央",
-            "url": "https://www.instagram.com/p/DDx8Nao/?igsh=abc",
+            "url": "https://www.instagram.com/p/DDx8Nao/?igsh=abc&bqrl=NTc4MTIwNjQ2YQ==",
         },
     )
     html = build_social_card_html(
@@ -90,6 +90,22 @@ def test_social_card_html_builds_bilingual_header_and_media_badges():
     assert "非常感谢今天的演唱会💜" in html
     assert "📷 2 张原图 · 🎬 1 段原视频" in html
     assert "igsh=" not in html
+    assert "bqrl=" not in html
+
+    # 无 member_name 时不应出现重复的 @handle 或头像 '@'
+    no_member_post = Post(
+        platform="instagram",
+        post_id="ins_card_2",
+        author="@riko.endo_official",
+        text="",
+        timestamp="2026-12-08 18:40:58 JST",
+        media=[],
+        extra={"url": "https://www.instagram.com/p/DgpE13wkskr/?bqrl=NTc4"},
+    )
+    html2 = build_social_card_html(no_member_post, mode="overview")
+    assert html2.count("@riko.endo_official") == 1
+    assert '<div class="avatar">R</div>' in html2
+    assert "bqrl=" not in html2
 
 
 @pytest.mark.asyncio
