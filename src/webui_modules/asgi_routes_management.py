@@ -501,6 +501,20 @@ async def route_social_manual_push(request: Request) -> Response:
     return adapter.to_starlette_response()
 
 
+@router.get("/api/social/preview_media/{token}", operation_id="get_social_preview_media")
+async def route_social_preview_media(request: Request, token: str) -> Response:
+    adapter, rejected = require_guard(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    await run_in_threadpool(
+        webui._social_tool_handle_preview_media,
+        adapter,
+        token,
+        load_raw_config=webui._load_raw_config,
+    )
+    return adapter.to_starlette_response()
+
+
 @router.get("/api/social/media/{token:path}", operation_id="get_social_signed_media")
 def route_social_signed_media(request: Request, token: str) -> Response:  # noqa: ARG001
     adapter = make_request_adapter(request)

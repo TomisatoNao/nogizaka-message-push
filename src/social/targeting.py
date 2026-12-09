@@ -14,8 +14,8 @@ from src.social.contracts import DeliveryTarget
 
 
 _TARGET_RE = re.compile(
-    r"^(?:tg(?::[-A-Za-z0-9_.]{1,128})?|napcat(?::\d{1,32})?|"
-    r"qq_official|official:[A-Za-z0-9_.-]{1,128}(?::(?:private|group))?)$"
+    r"^(?:tg(?::[^:\r\n\t\x00-\x1f\x7f]{1,128})?|napcat(?::\d{1,32})?|"
+    r"qq_official|official:[^:\r\n\t\x00-\x1f\x7f]{1,128}(?::(?:private|group))?)$"
 )
 
 
@@ -34,10 +34,12 @@ def from_legacy_target(value: str) -> DeliveryTarget:
     if raw == "tg":
         return DeliveryTarget(channel="tg", target_id="")
     if raw.startswith("tg:"):
-        value = raw[3:]
-        if value.startswith("-") or value.isdigit():
-            return DeliveryTarget(channel="tg", target_id=value)
-        return DeliveryTarget(channel="tg", target_id="", bot_name=value)
+        target_val = raw[3:].strip()
+        if not target_val:
+            raise DeliveryTargetInputError("不支持的推送目标标识: tg:")
+        if target_val.startswith(("-", "@")) or target_val.isdigit():
+            return DeliveryTarget(channel="tg", target_id=target_val)
+        return DeliveryTarget(channel="tg", target_id="", bot_name=target_val)
     if raw == "napcat":
         return DeliveryTarget(channel="napcat", target_id="")
     if raw.startswith("napcat:"):
@@ -50,6 +52,9 @@ def from_legacy_target(value: str) -> DeliveryTarget:
         return DeliveryTarget(channel="qq_official", target_id="")
 
     _, bot_name, *scope = raw.split(":")
+    bot_name = bot_name.strip()
+    if not bot_name:
+        raise DeliveryTargetInputError(f"不支持的推送目标标识: {raw}")
     return DeliveryTarget(
         channel="qq_official",
         target_id="",

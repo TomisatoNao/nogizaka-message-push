@@ -8,8 +8,16 @@ and gives both actions the same validation/error contract.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import os
+import re
+import secrets
+import threading
+import time
+from urllib.parse import urlsplit
 from uuid import uuid4
+
+import httpx
 
 from src.logger import log_all
 from src.social.url_utils import (
@@ -23,6 +31,52 @@ _MAX_URL_LENGTH = 4096
 _MAX_CHANNELS = 64
 # 兼容旧版插件/单测读取的内部常量；实际校验统一由 url_utils 执行。
 _SOCIAL_HOSTS = SOCIAL_HOSTS
+
+_PREVIEW_MEDIA_LOCK = threading.Lock()
+_PREVIEW_MEDIA_CACHE: OrderedDict[str, tuple[str, str, float]] = OrderedDict()
+_PREVIEW_MEDIA_MAX_ITEMS = 256
+_PREVIEW_MEDIA_TTL_SECONDS = 600.0
+_PREVIEW_MEDIA_MAX_BYTES = 15 * 1024 * 1024
+_PREVIEW_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_PREVIEW_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+
+def register_preview_media(url: str, platform: str = "") -> str:
+    """为解析出的外链图片生成短时效本站预览路径，避免前端直连受限 CDN 失败。"""
+    clean_url = str(url or "").strip()
+    parsed = urlsplit(clean_url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        return ""
+    now = time.monotonic()
+    token = secrets.token_urlsafe(24)
+    norm_platform = str(platform or "").strip().lower()
+    with _PREVIEW_MEDIA_LOCK:
+        expired = [k for k, (_u, _p, exp) in _PREVIEW_MEDIA_CACHE.items() if exp <= now]
+        for k in expired:
+            _PREVIEW_MEDIA_CACHE.pop(k, None)
+        while len(_PREVIEW_MEDIA_CACHE) >= _PREVIEW_MEDIA_MAX_ITEMS:
+            _PREVIEW_MEDIA_CACHE.popitem(last=False)
+        _PREVIEW_MEDIA_CACHE[token] = (clean_url, norm_platform, now + _PREVIEW_MEDIA_TTL_SECONDS)
+    return f"/api/social/preview_media/{token}"
+
+
+def _lookup_preview_media(token: str) -> tuple[str, str] | None:
+    if not _PREVIEW_TOKEN_RE.fullmatch(str(token or "")):
+        return None
+    now = time.monotonic()
+    with _PREVIEW_MEDIA_LOCK:
+        entry = _PREVIEW_MEDIA_CACHE.get(token)
+        if not entry:
+            return None
+        url, platform, exp = entry
+        if exp <= now:
+            _PREVIEW_MEDIA_CACHE.pop(token, None)
+            return None
+        _PREVIEW_MEDIA_CACHE.move_to_end(token)
+        return url, platform
 
 
 class SocialToolRequestError(ValueError):
@@ -95,13 +149,21 @@ def _as_bool(value, default: bool = True) -> bool:
 
 
 def _public_media(post) -> list[dict[str, str]]:
+    platform = str(getattr(post, "platform", "") or "").strip().lower()
     media = []
     for item in getattr(post, "media", []) or []:
-        media.append({
-            "type": str(getattr(item, "type", "image") or "image"),
-            "url": str(getattr(item, "url", "") or ""),
+        mtype = str(getattr(item, "type", "image") or "image")
+        url = str(getattr(item, "url", "") or "")
+        entry = {
+            "type": mtype,
+            "url": url,
             "local_path": os.path.basename(str(getattr(item, "local_path", "") or "")),
-        })
+        }
+        if mtype == "image" and url:
+            preview_url = register_preview_media(url, platform)
+            if preview_url:
+                entry["preview_url"] = preview_url
+        media.append(entry)
     return media
 
 
@@ -231,6 +293,59 @@ def handle_parse_post(handler, body, *, load_raw_config) -> bool:
         return _handle_exception(handler, request_id, "parse_post", exc)
 
 
+def handle_preview_media(handler, token: str, *, load_raw_config) -> bool:
+    """GET /api/social/preview_media/{token}：以管理员权限通过服务端代理输出已解析图片的预览流。"""
+    entry = _lookup_preview_media(token)
+    if entry is None:
+        handler.send_error(404, "Preview media not found or expired")
+        return False
+    url, platform = entry
+    raw_config = load_raw_config() or {}
+    from src.social.single_fetcher import _get_proxy
+
+    proxy = _get_proxy(raw_config if isinstance(raw_config, dict) else {})
+    headers = {
+        "User-Agent": _PREVIEW_UA,
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    if platform == "instagram":
+        headers["Referer"] = "https://www.instagram.com/"
+    try:
+        with httpx.Client(proxy=proxy or None, follow_redirects=True, timeout=15.0) as client:
+            with client.stream("GET", url, headers=headers) as resp:
+                if resp.status_code != 200:
+                    handler.send_error(502, "Upstream media unavailable")
+                    return False
+                content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                if not content_type.startswith("image/"):
+                    handler.send_error(502, "Invalid media content type")
+                    return False
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    if not chunk:
+                        continue
+                    buf.extend(chunk)
+                    if len(buf) > _PREVIEW_MEDIA_MAX_BYTES:
+                        handler.send_error(502, "Preview media exceeds size limit")
+                        return False
+                payload = bytes(buf)
+        handler.send_response(200)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.send_header("Cache-Control", "private, max-age=300")
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        handler.end_headers()
+        if getattr(handler, "command", "GET") != "HEAD":
+            handler.wfile.write(payload)
+        return True
+    except (httpx.TimeoutException, TimeoutError):
+        handler.send_error(504, "Preview media upstream timeout")
+        return False
+    except (httpx.HTTPError, OSError):
+        handler.send_error(502, "Preview media fetch failed")
+        return False
+
+
 def handle_manual_push(handler, body, *, load_raw_config) -> bool:
     """POST /api/social/manual_push：解析、下载、定向推送并按需归档。"""
     request_id = _request_id()
@@ -238,7 +353,10 @@ def handle_manual_push(handler, body, *, load_raw_config) -> bool:
         if not isinstance(body, dict):
             raise SocialToolRequestError("请求体必须是 JSON 对象")
         url = _validate_url(body.get("url"))
-        targets = _validate_channels(body.get("channels"))
+        raw_channels = body.get("channels")
+        if "channels" not in body and "targets" in body:
+            raw_channels = body.get("targets")
+        targets = _validate_channels(raw_channels)
         raw_config = load_raw_config()
         if not isinstance(raw_config, dict):
             raise RuntimeError("配置不是对象")
@@ -267,6 +385,19 @@ def handle_manual_push(handler, body, *, load_raw_config) -> bool:
             raise RuntimeError("推送器返回格式无效")
         result = dict(result)
         result["request_id"] = request_id
+        media_list = result.get("media")
+        if isinstance(media_list, list):
+            plat = str(result.get("platform") or "").strip().lower()
+            for item in media_list:
+                if (
+                    isinstance(item, dict)
+                    and item.get("type") == "image"
+                    and item.get("url")
+                    and not item.get("preview_url")
+                ):
+                    preview_url = register_preview_media(str(item["url"]), plat)
+                    if preview_url:
+                        item["preview_url"] = preview_url
         delivery = _delivery_payload(result)
         if delivery:
             outcome = str(delivery.get("outcome") or "")
@@ -291,4 +422,9 @@ def handle_manual_push(handler, body, *, load_raw_config) -> bool:
         return _handle_exception(handler, request_id, "manual_push", exc)
 
 
-__all__ = ["handle_parse_post", "handle_manual_push"]
+__all__ = [
+    "handle_manual_push",
+    "handle_parse_post",
+    "handle_preview_media",
+    "register_preview_media",
+]

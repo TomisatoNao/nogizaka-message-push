@@ -61,6 +61,7 @@ class _ResponseHandler:
         self.headers = {}
         self.wfile = BytesIO()
         self.sent = None
+        self.error_message = None
 
     def send_response(self, code):
         self.sent = code
@@ -70,6 +71,10 @@ class _ResponseHandler:
 
     def end_headers(self):
         pass
+
+    def send_error(self, code, message=None):
+        self.sent = code
+        self.error_message = message
 
 
 def _payload(handler):
@@ -284,3 +289,155 @@ def test_webui_dispatches_social_tool_routes_instead_of_404(monkeypatch):
         server.server_close()
 
     assert [kind for kind, _body in calls] == ["parse", "push"]
+
+
+def test_parse_post_handler_includes_preview_url_for_images(monkeypatch):
+    post = Post(
+        platform="instagram",
+        post_id="DgubC1sjj97",
+        author="nao.tomisato_official",
+        text="紅葉観に行ってきた",
+        media=[
+            MediaItem(type="image", url="https://scontent.cdninstagram.com/pic1.jpg"),
+            MediaItem(type="video", url="https://scontent.cdninstagram.com/vid1.mp4"),
+        ],
+    )
+
+    class _Parser:
+        def __init__(self, _config):
+            pass
+
+        def parse(self, _url):
+            return post
+
+    monkeypatch.setattr("src.social.single_fetcher.SocialUrlParser", _Parser)
+    handler = _ResponseHandler()
+
+    assert social_tool_handlers.handle_parse_post(
+        handler,
+        {"url": "https://www.instagram.com/p/DgubC1sjj97/?img_index=1"},
+        load_raw_config=lambda: {},
+    )
+    payload = _payload(handler)
+    assert handler.sent == 200
+    assert payload["media_count"] == 2
+    img_item, vid_item = payload["media"]
+    assert img_item["preview_url"].startswith("/api/social/preview_media/")
+    assert "preview_url" not in vid_item
+
+
+def test_preview_media_handler_streams_image_and_enforces_validation(monkeypatch):
+    token_url = social_tool_handlers.register_preview_media(
+        "https://scontent.cdninstagram.com/pic-preview.jpg",
+        "instagram",
+    )
+    token = token_url.rsplit("/", 1)[-1]
+    seen_requests: list[tuple[str, dict, str | None]] = []
+
+    class _FakeStreamResp:
+        def __init__(self, status_code: int, content_type: str, chunks: list[bytes]):
+            self.status_code = status_code
+            self.headers = {"content-type": content_type}
+            self._chunks = chunks
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def iter_bytes(self):
+            return iter(self._chunks)
+
+    class _FakeClient:
+        def __init__(self, *, proxy=None, **_kwargs):
+            self._proxy = proxy
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def stream(self, _method, url, headers=None):
+            seen_requests.append((url, dict(headers or {}), self._proxy))
+            if "not-an-image" in url:
+                return _FakeStreamResp(200, "text/html; charset=utf-8", [b"<html>"])
+            return _FakeStreamResp(200, "image/jpeg", [b"\xff\xd8\xff", b"demo"])
+
+    monkeypatch.setattr(social_tool_handlers.httpx, "Client", _FakeClient)
+
+    handler = _ResponseHandler()
+    assert social_tool_handlers.handle_preview_media(
+        handler,
+        token,
+        load_raw_config=lambda: {"proxy": "http://127.0.0.1:7890"},
+    )
+    assert handler.sent == 200
+    assert handler.wfile.getvalue() == b"\xff\xd8\xffdemo"
+    assert seen_requests[0][0] == "https://scontent.cdninstagram.com/pic-preview.jpg"
+    assert seen_requests[0][1]["Referer"] == "https://www.instagram.com/"
+    assert seen_requests[0][2] == "http://127.0.0.1:7890"
+
+    # Unknown token returns 404
+    missing_handler = _ResponseHandler()
+    assert not social_tool_handlers.handle_preview_media(
+        missing_handler,
+        "unknown-missing-token-12345",
+        load_raw_config=lambda: {},
+    )
+    assert missing_handler.sent == 404
+
+    # Non-image upstream content-type is rejected with 502
+    bad_url = social_tool_handlers.register_preview_media(
+        "https://scontent.cdninstagram.com/not-an-image",
+        "instagram",
+    )
+    bad_handler = _ResponseHandler()
+    assert not social_tool_handlers.handle_preview_media(
+        bad_handler,
+        bad_url.rsplit("/", 1)[-1],
+        load_raw_config=lambda: {},
+    )
+    assert bad_handler.sent == 502
+
+
+def test_manual_push_handler_supports_unicode_bot_names_and_rejects_legacy_targets_field(monkeypatch):
+    from src.social.targeting import normalize_delivery_targets
+
+    parsed_targets = normalize_delivery_targets(
+        [
+            "official:个人bot:private",
+            "official:何巧可Blog bot:group",
+            "napcat:533072575",
+            "tg:@my_channel",
+        ],
+        allow_legacy=True,
+    )
+    assert parsed_targets is not None and len(parsed_targets) == 4
+    assert parsed_targets[0].bot_name == "个人bot" and parsed_targets[0].scope == "users"
+    assert parsed_targets[1].bot_name == "何巧可Blog bot" and parsed_targets[1].scope == "groups"
+    assert parsed_targets[2].channel == "napcat" and parsed_targets[2].target_id == "533072575"
+    assert parsed_targets[3].channel == "tg" and parsed_targets[3].target_id == "@my_channel"
+
+    # Stale clients sending `targets: ["napcat-0"]` instead of `channels` must be rejected (400),
+    # never silently interpreted as `channels=None` (broadcast-all).
+    called = []
+
+    def fake_push(*_args, **_kwargs):
+        called.append(True)
+        return {"ok": True}
+
+    monkeypatch.setattr("src.social.single_fetcher.manual_push_social_url", fake_push)
+    handler = _ResponseHandler()
+    assert not social_tool_handlers.handle_manual_push(
+        handler,
+        {
+            "url": "https://www.instagram.com/p/DgubC1sjj97/",
+            "targets": ["napcat-0"],
+        },
+        load_raw_config=lambda: {},
+    )
+    assert handler.sent == 400
+    assert _payload(handler)["error_code"] == "invalid_request"
+    assert not called

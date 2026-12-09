@@ -1576,7 +1576,8 @@ function renderSocialToolResult(data) {
     data.media.forEach(m => {
       if (m.type === "image") {
         const img = document.createElement("img");
-        img.src = m.url;
+        img.referrerPolicy = "no-referrer";
+        img.src = m.preview_url || m.url;
         img.className = "admin-social-result-image";
         mediaDiv.appendChild(img);
       } else if (m.type === "video") {
