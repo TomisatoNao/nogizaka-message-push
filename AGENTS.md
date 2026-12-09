@@ -51,7 +51,7 @@ When releasing changes to production on the Synology NAS, always follow this 4-s
    - Pass `ruff check .`, `pyright`, `python -m compileall -q src config tools tests main.py`, `pytest -m "not browser"`, and (when frontend changed) `vue-tsc` + Vitest + Vite build with fresh `src/webui_static/dist/` committed.
 2. **PR & GitHub Actions CI → immutable `sha-xxxxxxx` image**:
    - Push the branch and confirm all 4 CI jobs (`lint-typecheck`, `test` 3.10/3.12, `browser-tests`, `frontend`) are green before merging into `main`.
-   - After merging to `main`, wait for `build-and-push` to publish the verified immutable image `ghcr.io/tomisatonao/nogizaka-message-push:sha-<7-char-sha>`.
+   - After merging to `main` (and deleting the merged remote feature branch so PR events cannot cancel the `main` push concurrency group), wait for `build-and-push` to publish the verified immutable image `ghcr.io/tomisatonao/nogizaka-message-push:sha-<7-char-sha>`.
 3. **Pre-deploy lightweight NAS backup + atomic rollout via `tools/deploy_release.py`**:
    - Before replacing the container on `/volume1/docker/nogizaka-push`, back up only the small stateful files (`config/config.json`, `.env`, `data/*.db`, plus the currently running image tag/digest) into `deploy-backups/pre-<tag>-<timestamp>/` — never copy large media directories.
    - Deploy strictly with `python tools/deploy_release.py --host <NAS_HOST> --user <NAS_USER> --remote-dir /volume1/docker/nogizaka-push --docker-bin /usr/local/bin/docker --tag sha-<7-char-sha>` (passwordless SSH key only; handles `.deploy-lock`, `docker-compose.yml` pinning, `/api/health/status` verification, `.deploy-state`, and automatic rollback on failure).
