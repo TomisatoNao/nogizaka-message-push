@@ -97,10 +97,6 @@ function handleSecuritySubTabUpdate(next: SecuritySubTab) {
   navigateTo("security", next);
 }
 
-function handleAiSubTabUpdate(next: AiSubTab) {
-  navigateTo("ai", next);
-}
-
 onMounted(async () => {
   scrollActiveAdminTabIntoView();
   const urlSkin = new URLSearchParams(window.location.search).get("skin");
@@ -205,7 +201,6 @@ onMounted(async () => {
       <AdminAiPanel
         v-else-if="activeTab === 'ai'"
         :sub-tab="(activeSub as AiSubTab)"
-        @update:sub-tab="handleAiSubTabUpdate"
         @open-bot-chat="navigateTo('channels', 'bot')"
       />
 

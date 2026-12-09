@@ -17,7 +17,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  (e: "update:subTab", val: AiSubTab): void;
   (e: "open-bot-chat"): void;
 }>();
 
@@ -32,11 +31,6 @@ watch(
     }
   },
 );
-
-function selectSubTab(next: AiSubTab) {
-  localSubTab.value = next;
-  emit("update:subTab", next);
-}
 
 const translateEnabled = computed({
   get: () => store.config?.translate !== false,
@@ -128,43 +122,24 @@ function setNum(key: string, raw: string) {
       </div>
     </section>
 
-    <!-- Providers / Scenario Routes View -->
+    <!-- Providers / Scenario Routes View (switched by top AdminView subtabs) -->
     <section
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
       style="border-radius: var(--skin-radius);"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--skin-border)] pb-3">
-        <div class="flex items-center gap-2">
+      <AiProviderManager v-if="localSubTab === 'providers'" />
+      <div v-else class="space-y-3">
+        <div class="flex justify-end">
           <button
             type="button"
-            class="px-3 py-1.5 border transition"
-            style="border-radius: var(--skin-radius-sm);"
-            :class="localSubTab === 'providers' ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
-            @click="selectSubTab('providers')"
+            class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] underline"
+            @click="emit('open-bot-chat')"
           >
-            渠道仓库
-          </button>
-          <button
-            type="button"
-            class="px-3 py-1.5 border transition"
-            style="border-radius: var(--skin-radius-sm);"
-            :class="localSubTab === 'routes' ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'"
-            @click="selectSubTab('routes')"
-          >
-            场景路由
+            QQ 群聊人设提示词请前往「推送 → Bot 互动 → AI 拟人群聊」编辑 →
           </button>
         </div>
-        <button
-          type="button"
-          class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-accent)] underline"
-          @click="emit('open-bot-chat')"
-        >
-          QQ 群聊人设提示词请前往「推送 → Bot 互动 → AI 拟人群聊」编辑 →
-        </button>
+        <AiScenarioRouter />
       </div>
-
-      <AiProviderManager v-if="localSubTab === 'providers'" />
-      <AiScenarioRouter v-else />
     </section>
   </div>
 </template>

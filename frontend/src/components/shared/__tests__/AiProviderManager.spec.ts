@@ -731,10 +731,10 @@ describe("AiScenarioRouter", () => {
     expect(text).toContain("语音自动转写");
     expect(text).toContain("图片自动打标");
     expect(text).toContain("翻译超时");
+    expect(wrapper.findAll("button").filter((b) => b.text().trim() === "渠道仓库")).toHaveLength(0);
+    expect(wrapper.findAll("button").filter((b) => b.text().trim() === "场景路由")).toHaveLength(0);
 
-    const routesBtn = wrapper.findAll("button").find((b) => b.text().trim() === "场景路由");
-    expect(routesBtn).toBeTruthy();
-    await routesBtn!.trigger("click");
+    await wrapper.setProps({ subTab: "routes" });
     await flushPromises();
     expect(wrapper.text()).toContain("各场景模型接力顺序");
   });
