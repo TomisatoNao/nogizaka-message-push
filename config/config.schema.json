@@ -467,6 +467,10 @@
             "type": "boolean",
             "default": false
           },
+          "push_security_alert": {
+            "type": "boolean",
+            "default": false
+          },
           "member_filter": {
             "type": "array",
             "items": {
@@ -1006,6 +1010,159 @@
     },
     "media": {
       "type": "object"
+    },
+    "security": {
+      "type": "object",
+      "description": "访客 IP 安全防护与访问分析配置",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "analytics_enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "ip_resolution": {
+          "type": "object",
+          "properties": {
+            "header_mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "x_forwarded_for",
+                "x_real_ip",
+                "cf_connecting_ip"
+              ],
+              "default": "auto"
+            },
+            "trusted_proxies": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [
+                "127.0.0.0/8",
+                "::1/128",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+              ]
+            },
+            "trusted_hops": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "proxy_secret_header": {
+              "type": "string",
+              "minLength": 1,
+              "default": "X-Proxy-Secret"
+            },
+            "trust_cf_header": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "rate_limit": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "api_per_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 240
+            },
+            "auth_per_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 20
+            }
+          }
+        },
+        "auto_ban": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "scan_window_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 120
+            },
+            "scan_threshold": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 30
+            },
+            "probe_window_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 300
+            },
+            "probe_threshold": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 5
+            },
+            "ban_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1800
+            }
+          }
+        },
+        "retention": {
+          "type": "object",
+          "properties": {
+            "detail_days": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 30
+            },
+            "max_detail_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 500000
+            }
+          }
+        },
+        "alerts": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "on_auto_ban": {
+              "type": "boolean",
+              "default": true
+            },
+            "on_admin_new_ip": {
+              "type": "boolean",
+              "default": true
+            },
+            "cooldown_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 1800
+            }
+          }
+        },
+        "daily_summary_stats": {
+          "type": "boolean",
+          "default": true
+        }
+      }
     },
     "proxy": {
       "type": "string",

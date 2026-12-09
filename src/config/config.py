@@ -233,6 +233,50 @@ _DEFAULTS: dict = {
     },
     "napcat_media_base_url":    "",
     "napcat_media_signing_secret": "",
+    # 访客 IP 安全与访问分析（config.json 的 security 可覆盖）
+    "security": {
+        "enabled": True,
+        "analytics_enabled": True,
+        "ip_resolution": {
+            "header_mode": "auto",
+            "trusted_proxies": [
+                "127.0.0.0/8",
+                "::1/128",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "fc00::/7",
+                "fe80::/10",
+            ],
+            "trusted_hops": 1,
+            "proxy_secret_header": "X-Proxy-Secret",
+            "trust_cf_header": False,
+        },
+        "rate_limit": {
+            "enabled": True,
+            "api_per_minute": 240,
+            "auth_per_minute": 20,
+        },
+        "auto_ban": {
+            "enabled": True,
+            "scan_window_seconds": 120,
+            "scan_threshold": 30,
+            "probe_window_seconds": 300,
+            "probe_threshold": 5,
+            "ban_seconds": 1800,
+        },
+        "retention": {
+            "detail_days": 30,
+            "max_detail_rows": 500000,
+        },
+        "alerts": {
+            "enabled": True,
+            "on_auto_ban": True,
+            "on_admin_new_ip": True,
+            "cooldown_seconds": 1800,
+        },
+        "daily_summary_stats": True,
+    },
     "proxy":                    "",
 }
 
@@ -741,6 +785,7 @@ _KEY_TO_VAR: dict[str, str] = {
     "auth_archive_public":          "AUTH_ARCHIVE_PUBLIC",
     "auth_session_hours":           "AUTH_SESSION_HOURS",
     "auth_cookie_secure":           "AUTH_COOKIE_SECURE",
+    "security":                     "SECURITY",
     "http_semaphore_limit":         "HTTP_SEMAPHORE_LIMIT",
     "member_fetch_timeout_seconds": "MEMBER_FETCH_TIMEOUT_SECONDS",
     "token_refresh_timeout_seconds": "TOKEN_REFRESH_TIMEOUT_SECONDS",
@@ -804,7 +849,7 @@ _CONTAINER_KEYS = frozenset({
     "skip_publish_types", "media_type_map",
     "platforms", "blog_monitor", "blog_records",
     "media", "social", "napcat_routes", "napcat_inbound", "tg_bots",
-    "monitor_schedule",
+    "monitor_schedule", "security",
 })
 
 # 需要特殊类型转换的 key（JSON 类型 → Python 类型）
@@ -1260,6 +1305,14 @@ def reload() -> bool:
                         _translator.clear_primary_key_cooldown()
                     if hasattr(_translator, "clear_all_model_cooldowns"):
                         _translator.clear_all_model_cooldowns()
+            except Exception:  # nosec B110
+                pass
+
+            # 同步刷新访客 IP 安全与访问分析运行时配置（避免循环 import）
+            try:
+                _security = _sys.modules.get("src.security")
+                if _security is not None and hasattr(_security, "reload_security_config"):
+                    _security.reload_security_config()
             except Exception:  # nosec B110
                 pass
 

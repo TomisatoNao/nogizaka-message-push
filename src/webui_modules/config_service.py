@@ -10,6 +10,7 @@ from typing import Any
 import errno
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -391,6 +392,20 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
             )
         tg_env_keys[env_key] = name
 
+    sec_cfg = raw.get("security")
+    if isinstance(sec_cfg, dict):
+        ip_res = sec_cfg.get("ip_resolution")
+        if isinstance(ip_res, dict):
+            trusted_proxies = ip_res.get("trusted_proxies")
+            if isinstance(trusted_proxies, list):
+                for idx, cidr in enumerate(trusted_proxies):
+                    try:
+                        ipaddress.ip_network(str(cidr).strip(), strict=False)
+                    except ValueError:
+                        errors.append(
+                            f"security.ip_resolution.trusted_proxies[{idx}] 不是有效的 IP/CIDR: {cidr!r}"
+                        )
+
     return errors
 
 
@@ -405,6 +420,7 @@ _SECTIONS: list[tuple[str, list[str]]] = [
     ("── 每日摘要 ──",  ["daily_summary"]),
     ("── Bot 指令 ──",  ["qq_commands"]),
     ("── 账号系统 ──",  ["auth"]),
+    ("── 安全与访客 ──", ["security"]),
     ("── 账号池 ──",    ["accounts"]),
     ("── 监控成员 ──",  ["monitor"]),
     ("── 推送节奏 ──",  ["day_interval", "night_interval", "sleep_hours", "alert_cooldown"]),
@@ -427,7 +443,7 @@ def _render_value(key: str, val) -> str:
             and isinstance(val, list) and val:
         rows = [f"    {_dump(item)}" for item in val]
         return "[\n" + ",\n".join(rows) + "\n  ]"
-    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat") \
+    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat") \
             and isinstance(val, dict) and val:
         rows = [f"    {_dump(k)}: {_dump(v)}" for k, v in val.items()]
         return "{\n" + ",\n".join(rows) + "\n  }"
@@ -747,7 +763,7 @@ def _trigger_reload_report() -> dict:
 _SECRET_KEY_RE = re.compile(
     r"^(?:[A-Z][A-Z0-9_]*_(?:TOKEN|COOKIE|REFRESH_TOKEN|CLIENT_SECRET|APP_ID|TARGET_OPENID|SESSIONID|USER_ID)"
     r"|GEMINI_PRIMARY_API_KEY|GEMINI_API_KEY|ZHIPU_API_KEY|INSTAGRAM_SESSIONID|INSTAGRAM_DS_USER_ID|X_AUTH_TOKEN|TIKTOK_SESSIONID"
-    r"|CPA_API_KEY|NAPCAT_EVENT_TOKEN)$"
+    r"|CPA_API_KEY|NAPCAT_EVENT_TOKEN|WEBUI_PROXY_SECRET)$"
 )
 # 管理端令牌不能从网页写入；旧版全局 TG Token 也只保留迁移检测，
 # 防止新配置继续产生“默认 Bot”语义。
