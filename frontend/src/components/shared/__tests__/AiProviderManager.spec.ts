@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { flushPromises, mount } from "@vue/test-utils";
 import AiProviderManager from "@/components/shared/AiProviderManager.vue";
 import AiScenarioRouter from "@/components/shared/AiScenarioRouter.vue";
-import AdminScheduleAiPanel from "@/components/shared/AdminScheduleAiPanel.vue";
+import AdminAiPanel from "@/components/shared/AdminAiPanel.vue";
 import { useAdminStore } from "@/core/stores/admin";
 
 const MOCK_PRESETS = [
@@ -707,31 +707,36 @@ describe("AiScenarioRouter", () => {
     expect(wrapper.text()).toContain("✓ 已配置");
   });
 
-  it("integrates AiProviderManager and AiScenarioRouter into AdminScheduleAiPanel while preserving global AI controls", async () => {
+  it("integrates AiProviderManager and AiScenarioRouter into AdminAiPanel while preserving global AI controls", async () => {
     const store = useAdminStore();
     store.config = {
       translate: true,
       enable_voice_transcription: true,
       image_tagging: false,
-      translate_timeout: 60,
+      translate_timeout: 90,
       ai_providers: [],
       ai_routes: {},
     };
     store.envStatus = { ai_providers: {} };
     vi.stubGlobal("fetch", mockFetchHandler());
 
-    const wrapper = mount(AdminScheduleAiPanel, {
+    const wrapper = mount(AdminAiPanel, {
       global: { stubs: { Teleport: true } },
     });
     await flushPromises();
 
     const text = wrapper.text();
     expect(text).toContain("AI 渠道仓库");
-    expect(text).toContain("各场景模型接力顺序");
     expect(text).toContain("自动翻译");
-    expect(text).toContain("语音转写");
-    expect(text).toContain("图片打标");
+    expect(text).toContain("语音自动转写");
+    expect(text).toContain("图片自动打标");
     expect(text).toContain("翻译超时");
+
+    const routesBtn = wrapper.findAll("button").find((b) => b.text().trim() === "场景路由");
+    expect(routesBtn).toBeTruthy();
+    await routesBtn!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("各场景模型接力顺序");
   });
 
   it("migrates full message model pool to chat scenario without truncating to 2 entries", async () => {

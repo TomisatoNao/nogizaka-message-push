@@ -62,6 +62,23 @@ const allowAnonymous = computed({
   },
 });
 
+const sessionHours = computed({
+  get: () => {
+    const auth = store.config?.auth as Record<string, unknown> | undefined;
+    const raw = Number(auth?.session_hours ?? 12);
+    return Number.isFinite(raw) && raw >= 1 ? raw : 12;
+  },
+  set: (v: number) => {
+    if (!store.config) return;
+    if (!store.config.auth || typeof store.config.auth !== "object" || Array.isArray(store.config.auth)) {
+      store.config.auth = {};
+    }
+    if (Number.isFinite(v) && v >= 1) {
+      (store.config.auth as Record<string, unknown>).session_hours = Math.trunc(v);
+    }
+  },
+});
+
 async function loadUsers() {
   loadingUsers.value = true;
   loadError.value = "";
@@ -211,44 +228,75 @@ onMounted(() => {
 
 <template>
   <div class="space-y-5 text-xs">
-    <!-- Anonymous Archive Switch (full-row clickable switch on mobile & desktop) -->
-    <button
-      type="button"
-      role="switch"
-      :aria-checked="allowAnonymous"
-      class="w-full text-left p-4 min-h-[56px] border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-4 cursor-pointer"
+    <!-- Access & Session Policy (Draft -> AdminSaveBar) -->
+    <section
+      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
-      @click="allowAnonymous = !allowAnonymous"
     >
-      <div class="min-w-0 flex-1">
-        <div class="text-sm font-semibold">归档公开访问（游客免登录）</div>
-        <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
-          {{ allowAnonymous ? "当前已开启：未登录游客可直接浏览归档站（修改后点击底部保存生效）" : "当前已关闭：访客需登录后方可浏览归档站（开启后点击底部保存可开放公开浏览）" }}
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <span class="hidden sm:inline font-medium text-xs">{{ allowAnonymous ? "公开浏览" : "仅登录访问" }}</span>
-        <span
-          class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
-          :style="{ background: allowAnonymous ? 'var(--skin-accent)' : 'var(--skin-border)' }"
-        >
-          <span
-            class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
-            :class="allowAnonymous ? 'translate-x-6' : 'translate-x-1'"
-          />
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold">访问与会话策略</h3>
+        <span class="px-2 py-0.5 text-[10.5px] border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]" style="border-radius: var(--skin-radius-sm);">
+          配置草稿 · 需底部保存生效
         </span>
       </div>
-    </button>
+
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="allowAnonymous"
+        class="w-full text-left p-3.5 min-h-[56px] border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-4 cursor-pointer"
+        style="border-radius: var(--skin-radius-sm);"
+        @click="allowAnonymous = !allowAnonymous"
+      >
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-semibold">归档公开访问（游客免登录）</div>
+          <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+            {{ allowAnonymous ? "当前已开启：未登录游客可直接浏览归档站（修改后点击底部保存生效）" : "当前已关闭：访客需登录后方可浏览归档站（开启后点击底部保存可开放公开浏览）" }}
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="hidden sm:inline font-medium text-xs">{{ allowAnonymous ? "公开浏览" : "仅登录访问" }}</span>
+          <span
+            class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
+            :style="{ background: allowAnonymous ? 'var(--skin-accent)' : 'var(--skin-border)' }"
+          >
+            <span
+              class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
+              :class="allowAnonymous ? 'translate-x-6' : 'translate-x-1'"
+            />
+          </span>
+        </div>
+      </button>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div>
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">登录会话有效期（小时）</label>
+          <input
+            type="number"
+            min="1"
+            :value="sessionHours"
+            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+            @input="sessionHours = Number(($event.target as HTMLInputElement).value)"
+          />
+        </div>
+      </div>
+    </section>
 
     <!-- Add User (single-column full-width stack on < 640px) -->
     <div
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
       style="border-radius: var(--skin-radius);"
     >
-      <h3 class="text-sm font-semibold flex items-center gap-1.5">
-        <UserPlus class="w-4 h-4" />
-        新增用户
-      </h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <UserPlus class="w-4 h-4" />
+          新增用户
+        </h3>
+        <span class="px-2 py-0.5 text-[10.5px] border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" style="border-radius: var(--skin-radius-sm);">
+          下方用户操作实时生效
+        </span>
+      </div>
       <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-2">
         <input
           v-model="newUsername"

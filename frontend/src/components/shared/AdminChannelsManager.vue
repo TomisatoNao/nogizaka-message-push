@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Plus, Pencil, Trash2, SlidersHorizontal, Radio } from "lucide-vue-next";
+import { computed, ref } from "vue";
+import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell } from "lucide-vue-next";
+import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
 const store = useAdminStore();
@@ -22,6 +23,127 @@ function toggleGlobalChannel(key: string) {
   }
   const ch = store.config.channels as Record<string, unknown>;
   ch[key] = ch[key] === false;
+}
+
+function getTopStr(key: string): string {
+  const v = store.config?.[key];
+  return v === undefined || v === null ? "" : String(v);
+}
+
+function setTopStr(key: string, val: string) {
+  if (!store.config) return;
+  store.config[key] = val;
+}
+
+function getTopNum(key: string, fallback: number): number {
+  const v = store.config?.[key];
+  return typeof v === "number" ? v : Number(v ?? fallback) || fallback;
+}
+
+function setTopNum(key: string, raw: string) {
+  if (!store.config) return;
+  const n = Number(raw);
+  if (!Number.isNaN(n)) store.config[key] = n;
+}
+
+// Inline Test Push (/api/test_push) & Manual Social Link Parse/Push
+const testChannel = ref<"napcat" | "qq_official" | "telegram">("napcat");
+const testTarget = ref("");
+const testText = ref("这是来自 Sakamichi WebUI V2 的测试推送。");
+const pushBusy = ref(false);
+const pushMsg = ref("");
+
+function prefillTestTarget() {
+  const first = store.channels.find((c) => {
+    if (testChannel.value === "napcat") return c.sectionKey === "napcat_routes";
+    if (testChannel.value === "qq_official") return c.sectionKey === "qq_official_bots";
+    return c.sectionKey === "tg_bots";
+  });
+  if (!first) return;
+  const r = first.raw;
+  testTarget.value = String(r.group_id || r.group_openid || r.target_openid || r.target_chat || "");
+}
+
+async function sendTestPush() {
+  if (!testTarget.value.trim()) {
+    prefillTestTarget();
+  }
+  if (!testTarget.value.trim()) {
+    pushMsg.value = "请先填写测试推送目标（如群号 / OpenID / Chat ID）";
+    return;
+  }
+  pushBusy.value = true;
+  pushMsg.value = "";
+  try {
+    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/test_push", {
+      method: "POST",
+      body: {
+        channel: testChannel.value,
+        target: testTarget.value.trim(),
+        text: testText.value.trim() || "这是来自 Sakamichi WebUI V2 的测试推送。",
+      },
+    });
+    pushMsg.value = res.message || "测试推送已发送";
+    store.showToast(pushMsg.value);
+  } catch (err) {
+    pushMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    pushBusy.value = false;
+  }
+}
+
+const socialUrl = ref("");
+const parsedPost = ref<Record<string, unknown> | null>(null);
+const parsedPreview = ref("");
+const selectedChannelIds = ref<string[]>([]);
+
+async function parseSocialLink() {
+  if (!socialUrl.value.trim()) return;
+  pushBusy.value = true;
+  parsedPreview.value = "";
+  parsedPost.value = null;
+  try {
+    const res = await apiRequest<Record<string, unknown>>("/api/social/parse_post", {
+      method: "POST",
+      body: { url: socialUrl.value.trim() },
+    });
+    parsedPost.value = res;
+    parsedPreview.value = `${res.author || ""} ${res.title || res.text || "解析成功"}`.trim();
+  } catch (err) {
+    parsedPreview.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    pushBusy.value = false;
+  }
+}
+
+function toggleTargetChannel(id: string) {
+  if (selectedChannelIds.value.includes(id)) {
+    selectedChannelIds.value = selectedChannelIds.value.filter((x) => x !== id);
+  } else {
+    selectedChannelIds.value = [...selectedChannelIds.value, id];
+  }
+}
+
+async function manualPushSocial() {
+  if (!parsedPost.value) return;
+  pushBusy.value = true;
+  pushMsg.value = "";
+  try {
+    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/social/manual_push", {
+      method: "POST",
+      body: {
+        url: socialUrl.value.trim(),
+        post: parsedPost.value,
+        targets: selectedChannelIds.value.length ? selectedChannelIds.value : undefined,
+      },
+    });
+    pushMsg.value = res.message || "社媒内容已手动推送";
+    store.showToast(pushMsg.value);
+  } catch (err) {
+    pushMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    pushBusy.value = false;
+  }
 }
 </script>
 
@@ -151,6 +273,244 @@ function toggleGlobalChannel(key: string) {
         </div>
         <div v-if="!store.channels.length" class="text-[var(--skin-muted)] py-4 text-center">
           暂无推送通道，请点击上方按钮新增
+        </div>
+      </div>
+    </div>
+
+    <!-- Protocol Connection, Throttling & Alert Parameters -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Bot class="w-4 h-4" />
+          OneBot / NapCat 连接与发信参数
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">API Base URL (<code>napcat_api_base</code>)</label>
+            <input
+              type="text"
+              :value="getTopStr('napcat_api_base')"
+              placeholder="http://127.0.0.1:3000"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopStr('napcat_api_base', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">合并转发默认 QQ (<code>napcat_forward_user_id</code>)</label>
+            <input
+              type="text"
+              :value="getTopStr('napcat_forward_user_id')"
+              placeholder="10001"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopStr('napcat_forward_user_id', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">合并转发昵称 (<code>napcat_forward_nickname</code>)</label>
+            <input
+              type="text"
+              :value="getTopStr('napcat_forward_nickname')"
+              placeholder="Sakamichi Bot"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopStr('napcat_forward_nickname', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">QQ 发送节流间隔（秒）</label>
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              :value="getTopNum('qq_send_interval', 1.5)"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopNum('qq_send_interval', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">OneBot 发送超时（秒）</label>
+            <input
+              type="number"
+              min="5"
+              :value="getTopNum('napcat_send_timeout_seconds', 45)"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopNum('napcat_send_timeout_seconds', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Bell class="w-4 h-4" />
+          Telegram 全局与系统告警冷却
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">Telegram API 地址（可选反代）</label>
+            <input
+              type="text"
+              :value="getTopStr('tg_api_base')"
+              placeholder="默认 https://api.telegram.org"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopStr('tg_api_base', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">TG 默认发送超时（秒）</label>
+            <input
+              type="number"
+              min="5"
+              :value="getTopNum('tg_send_timeout', 30)"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopNum('tg_send_timeout', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">异常告警冷却时间（秒）</label>
+            <input
+              type="number"
+              min="60"
+              :value="getTopNum('alert_cooldown', 3600)"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopNum('alert_cooldown', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">TG 独立代理覆盖（留空沿用全局代理）</label>
+            <input
+              type="text"
+              :value="getTopStr('tg_proxy')"
+              placeholder="http://127.0.0.1:7890"
+              class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              @input="setTopStr('tg_proxy', ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- In-Place Test Push & Manual Social Push -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold flex items-center gap-1.5">
+            <Send class="w-4 h-4" />
+            就地测试推送
+          </h3>
+          <span v-if="pushMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ pushMsg }}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <select
+            v-model="testChannel"
+            class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @change="prefillTestTarget"
+          >
+            <option value="napcat">NapCat 群聊</option>
+            <option value="qq_official">QQ 官方 Bot</option>
+            <option value="telegram">Telegram Bot</option>
+          </select>
+          <input
+            v-model="testTarget"
+            type="text"
+            placeholder="目标群号 / OpenID / Chat ID"
+            class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <input
+            v-model="testText"
+            type="text"
+            placeholder="测试推送文案..."
+            class="flex-1 min-w-[160px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
+            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            :disabled="pushBusy"
+            @click="sendTestPush"
+          >
+            <Send class="w-3.5 h-3.5" />
+            <span>发送测试推送</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+        style="border-radius: var(--skin-radius);"
+      >
+        <h3 class="text-sm font-semibold flex items-center gap-1.5">
+          <Link2 class="w-4 h-4" />
+          社媒单链接解析与手动推送
+        </h3>
+        <div class="flex gap-2">
+          <input
+            v-model="socialUrl"
+            type="url"
+            placeholder="输入 X / Instagram / TikTok 链接..."
+            class="flex-1 min-w-0 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+          <button
+            type="button"
+            class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="pushBusy"
+            @click="parseSocialLink"
+          >
+            解析
+          </button>
+        </div>
+        <div v-if="parsedPreview" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2.5" style="border-radius: var(--skin-radius-sm);">
+          <div class="text-[var(--skin-text)]">{{ parsedPreview }}</div>
+          <div v-if="parsedPost && store.channels.length" class="space-y-1.5 pt-2 border-t border-[var(--skin-border)]">
+            <div class="text-[11px] text-[var(--skin-muted)]">选择推送通道（不选则默认全部已启用通道）：</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="ch in store.channels"
+                :key="ch.id"
+                type="button"
+                class="px-2 py-0.5 border text-[11px]"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="selectedChannelIds.includes(ch.id) ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
+                @click="toggleTargetChannel(ch.id)"
+              >
+                {{ ch.name }}
+              </button>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="pushBusy"
+              @click="manualPushSocial"
+            >
+              <Send class="w-3 h-3" />
+              <span>手动推送选中通道</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

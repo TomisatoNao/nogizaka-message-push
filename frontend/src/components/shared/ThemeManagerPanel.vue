@@ -100,9 +100,9 @@ async function resetSettings() {
     <!-- Komari-style Header Bar -->
     <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--skin-border)]">
       <div>
-        <h2 class="text-lg font-semibold">主题管理</h2>
+        <h2 class="text-lg font-semibold">外观主题与站点展示</h2>
         <p class="text-xs text-[var(--skin-muted)] mt-0.5">
-          支持上传自定义 CSS 主题包（.zip）、管理员本地预览确认后再全站启用，以及可视化微调主题参数。
+          管理自定义主题包（.zip）、本地预览与微调参数，以及全站默认入口路由和博客推送卡片样式。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">

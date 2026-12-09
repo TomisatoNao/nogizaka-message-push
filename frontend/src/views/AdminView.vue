@@ -5,43 +5,40 @@ import SkinSlot from "@/skins/SkinSlot.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
+import {
+  ADMIN_SUB_TABS,
+  ADMIN_TABS,
+  buildAdminNavQuery,
+  getDefaultSubTab,
+  resolveAdminNav,
+  type AdminTabId,
+  type AiSubTab,
+  type SecuritySubTab,
+} from "@/core/utils/adminNav";
 
 const SubFilterModal = defineAsyncComponent(() => import("@/components/shared/SubFilterModal.vue"));
 const AdminChannelDialog = defineAsyncComponent(() => import("@/components/shared/AdminChannelDialog.vue"));
 const AdminChannelsManager = defineAsyncComponent(() => import("@/components/shared/AdminChannelsManager.vue"));
-const ThemeManagerPanel = defineAsyncComponent(() => import("@/components/shared/ThemeManagerPanel.vue"));
-const AdminAccountsPanel = defineAsyncComponent(() => import("@/components/shared/AdminAccountsPanel.vue"));
-const AdminScheduleAiPanel = defineAsyncComponent(() => import("@/components/shared/AdminScheduleAiPanel.vue"));
-const AdminSystemSettingsPanel = defineAsyncComponent(() => import("@/components/shared/AdminSystemSettingsPanel.vue"));
-const AdminToolsPanel = defineAsyncComponent(() => import("@/components/shared/AdminToolsPanel.vue"));
-const AdminLogsSystemPanel = defineAsyncComponent(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
-const AdminTasksDiagnosticsPanel = defineAsyncComponent(() => import("@/components/shared/AdminTasksDiagnosticsPanel.vue"));
-const AdminUsersPanel = defineAsyncComponent(() => import("@/components/shared/AdminUsersPanel.vue"));
-const AdminSecurityPanel = defineAsyncComponent(() => import("@/components/shared/AdminSecurityPanel.vue"));
 const AdminBotAdvancedPanel = defineAsyncComponent(() => import("@/components/shared/AdminBotAdvancedPanel.vue"));
-
-type AdminTab =
-  | "overview"
-  | "accounts"
-  | "channels"
-  | "settings"
-  | "tasks"
-  | "ops"
-  | "users"
-  | "security"
-  | "themes";
-
-const TABS: Array<{ id: AdminTab; label: string }> = [
-  { id: "overview", label: "运行状态" },
-  { id: "accounts", label: "账号与成员" },
-  { id: "channels", label: "推送通道" },
-  { id: "settings", label: "监控与设置" },
-  { id: "tasks", label: "归档与诊断" },
-  { id: "ops", label: "日志与运维" },
-  { id: "users", label: "用户权限" },
-  { id: "security", label: "安全与访客" },
-  { id: "themes", label: "主题与路由" },
-];
+const AdminDeliveryDiagnosticsPanel = defineAsyncComponent(
+  () => import("@/components/shared/AdminDeliveryDiagnosticsPanel.vue"),
+);
+const AdminAccountsPanel = defineAsyncComponent(() => import("@/components/shared/AdminAccountsPanel.vue"));
+const AdminMonitorSchedulePanel = defineAsyncComponent(
+  () => import("@/components/shared/AdminMonitorSchedulePanel.vue"),
+);
+const AdminAiPanel = defineAsyncComponent(() => import("@/components/shared/AdminAiPanel.vue"));
+const AdminArchiveTasksPanel = defineAsyncComponent(() => import("@/components/shared/AdminArchiveTasksPanel.vue"));
+const AdminStoragePanel = defineAsyncComponent(() => import("@/components/shared/AdminStoragePanel.vue"));
+const AdminArchiveIntegrityPolicyPanel = defineAsyncComponent(
+  () => import("@/components/shared/AdminArchiveIntegrityPolicyPanel.vue"),
+);
+const AdminSecurityPanel = defineAsyncComponent(() => import("@/components/shared/AdminSecurityPanel.vue"));
+const AdminLogsSystemPanel = defineAsyncComponent(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
+const ThemeManagerPanel = defineAsyncComponent(() => import("@/components/shared/ThemeManagerPanel.vue"));
+const AdminSystemMaintenancePanel = defineAsyncComponent(
+  () => import("@/components/shared/AdminSystemMaintenancePanel.vue"),
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -49,28 +46,16 @@ const adminStore = useAdminStore();
 const skinStore = useSkinStore();
 const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
-const settingsSubTab = ref<"schedule" | "system">("schedule");
-const opsSubTab = ref<"logs" | "tools">("logs");
-
-function parseTab(q: unknown): AdminTab {
-  const s = String(q || "");
-  if (s === "schedule") {
-    settingsSubTab.value = "schedule";
-    return "settings";
-  }
-  if (s === "logs") {
-    opsSubTab.value = "logs";
-    return "ops";
-  }
-  if (s === "tools") {
-    opsSubTab.value = "tools";
-    return "ops";
-  }
-  return TABS.some((t) => t.id === s) ? (s as AdminTab) : "overview";
-}
-
-const activeTab = ref<AdminTab>(parseTab(route.query.tab));
+const resolvedInitial = resolveAdminNav(route.query.tab, route.query.sub);
+const activeTab = ref<AdminTabId>(resolvedInitial.tab);
+const activeSub = ref<string>(resolvedInitial.sub);
 const adminTabBarEl = ref<HTMLElement | null>(null);
+
+// Security panel has its own internal sub-tab switcher bar (so AdminView skips rendering a duplicate bar for security).
+const currentSubTabs = computed(() => {
+  if (activeTab.value === "overview" || activeTab.value === "security") return [];
+  return ADMIN_SUB_TABS[activeTab.value];
+});
 
 function scrollActiveAdminTabIntoView() {
   nextTick(() => {
@@ -80,17 +65,40 @@ function scrollActiveAdminTabIntoView() {
 }
 
 watch(
-  () => route.query.tab,
-  (t) => {
-    activeTab.value = parseTab(t);
+  () => [route.query.tab, route.query.sub] as const,
+  ([rawTab, rawSub]) => {
+    const resolved = resolveAdminNav(rawTab, rawSub);
+    activeTab.value = resolved.tab;
+    activeSub.value = resolved.sub;
     scrollActiveAdminTabIntoView();
   },
 );
 
-function switchTab(tab: AdminTab) {
+function navigateTo(tab: AdminTabId, sub?: string, extra?: Record<string, string | undefined>) {
   activeTab.value = tab;
-  router.replace({ query: tab === "overview" ? {} : { tab } });
+  const resolvedSub = sub ?? getDefaultSubTab(tab);
+  activeSub.value = resolvedSub;
+  router.replace({ query: buildAdminNavQuery(tab, resolvedSub, extra) });
   scrollActiveAdminTabIntoView();
+}
+
+function switchTab(tab: AdminTabId) {
+  navigateTo(tab);
+}
+
+function switchSubTab(sub: string) {
+  const logSource = typeof route.query.logSource === "string" && activeTab.value === "system" && sub === "logs"
+    ? route.query.logSource
+    : undefined;
+  navigateTo(activeTab.value, sub, logSource ? { logSource } : undefined);
+}
+
+function handleSecuritySubTabUpdate(next: SecuritySubTab) {
+  navigateTo("security", next);
+}
+
+function handleAiSubTabUpdate(next: AiSubTab) {
+  navigateTo("ai", next);
 }
 
 onMounted(async () => {
@@ -110,6 +118,7 @@ onMounted(async () => {
       class="w-full min-w-0 space-y-5"
       :class="(adminStore.isDirty || adminStore.saveFeedback) ? 'pb-20' : ''"
     >
+      <!-- Editorial Skin Primary 7-Module Tab Bar -->
       <div v-if="!isSakamichiSkin" class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
         <div
           ref="adminTabBarEl"
@@ -117,11 +126,11 @@ onMounted(async () => {
           style="-webkit-overflow-scrolling: touch;"
         >
           <button
-            v-for="t in TABS"
+            v-for="t in ADMIN_TABS"
             :key="t.id"
             type="button"
             :data-active="activeTab === t.id"
-            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-3 py-1.5 border transition"
+            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-3.5 py-1.5 border transition"
             style="border-radius: var(--skin-radius-sm);"
             :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="switchTab(t.id)"
@@ -141,102 +150,85 @@ onMounted(async () => {
         />
       </div>
 
-      <ThemeManagerPanel v-if="activeTab === 'themes'" />
-      <div v-else-if="activeTab === 'channels'" class="space-y-5">
-        <AdminChannelsManager />
-        <AdminBotAdvancedPanel />
-      </div>
-      <AdminAccountsPanel v-else-if="activeTab === 'accounts'" />
-      <div v-else-if="activeTab === 'settings'" class="space-y-4 min-w-0">
+      <!-- Unified Sub-Tab Bar (for modules with secondary views except security which owns its bar) -->
+      <div v-if="currentSubTabs.length" class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div v-if="isSakamichiSkin" class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar">
+          <button
+            v-for="st in currentSubTabs"
+            :key="st.id"
+            type="button"
+            class="sk-admin-subtab"
+            :class="{ active: activeSub === st.id }"
+            @click="switchSubTab(st.id)"
+          >
+            {{ st.label }}
+          </button>
+        </div>
         <div
-          v-if="isSakamichiSkin"
-          class="sk-admin-subtabs"
+          v-else
+          class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs"
+          style="border-radius: var(--skin-radius-sm);"
         >
           <button
+            v-for="st in currentSubTabs"
+            :key="st.id"
             type="button"
-            class="sk-admin-subtab"
-            :class="{ active: settingsSubTab === 'schedule' }"
-            @click="settingsSubTab = 'schedule'"
+            class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3.5 py-2 md:py-1.5 transition"
+            :class="activeSub === st.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            @click="switchSubTab(st.id)"
           >
-            动态监控与 AI 梯队
-          </button>
-          <button
-            type="button"
-            class="sk-admin-subtab"
-            :class="{ active: settingsSubTab === 'system' }"
-            @click="settingsSubTab = 'system'"
-          >
-            系统设置与提示词
+            {{ st.label }}
           </button>
         </div>
-        <div v-else class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
-          <button
-            type="button"
-            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
-            :class="settingsSubTab === 'schedule' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="settingsSubTab = 'schedule'"
-          >
-            动态监控与 AI 梯队
-          </button>
-          <button
-            type="button"
-            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
-            :class="settingsSubTab === 'system' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="settingsSubTab = 'system'"
-          >
-            系统设置与提示词
-          </button>
-        </div>
-        <AdminScheduleAiPanel v-if="settingsSubTab === 'schedule'" />
-        <AdminSystemSettingsPanel v-else />
       </div>
-      <AdminTasksDiagnosticsPanel v-else-if="activeTab === 'tasks'" />
-      <div v-else-if="activeTab === 'ops'" class="space-y-4 min-w-0">
-        <div
-          v-if="isSakamichiSkin"
-          class="sk-admin-subtabs"
-        >
-          <button
-            type="button"
-            class="sk-admin-subtab"
-            :class="{ active: opsSubTab === 'logs' }"
-            @click="opsSubTab = 'logs'"
-          >
-            实时日志与存储空间
-          </button>
-          <button
-            type="button"
-            class="sk-admin-subtab"
-            :class="{ active: opsSubTab === 'tools' }"
-            @click="opsSubTab = 'tools'"
-          >
-            手动巡查、快照与原始 JSON
-          </button>
-        </div>
-        <div v-else class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs" style="border-radius: var(--skin-radius-sm);">
-          <button
-            type="button"
-            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
-            :class="opsSubTab === 'logs' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="opsSubTab = 'logs'"
-          >
-            实时日志与存储空间
-          </button>
-          <button
-            type="button"
-            class="shrink-0 whitespace-nowrap px-3.5 py-2 md:py-1.5 transition"
-            :class="opsSubTab === 'tools' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="opsSubTab = 'tools'"
-          >
-            手动巡查、快照与原始 JSON
-          </button>
-        </div>
-        <AdminLogsSystemPanel v-if="opsSubTab === 'logs'" />
-        <AdminToolsPanel v-else />
-      </div>
-      <AdminUsersPanel v-else-if="activeTab === 'users'" />
-      <AdminSecurityPanel v-else-if="activeTab === 'security'" />
-      <SkinSlot v-else name="AdminBody" />
+
+      <!-- 1. 总览 (overview) -->
+      <SkinSlot v-if="activeTab === 'overview'" name="AdminBody" />
+
+      <!-- 2. 监控 (monitor) -->
+      <template v-else-if="activeTab === 'monitor'">
+        <AdminAccountsPanel v-if="activeSub === 'accounts'" />
+        <AdminMonitorSchedulePanel v-else />
+      </template>
+
+      <!-- 3. 推送 (channels) -->
+      <template v-else-if="activeTab === 'channels'">
+        <AdminChannelsManager v-if="activeSub === 'routes'" />
+        <AdminBotAdvancedPanel
+          v-else-if="activeSub === 'bot'"
+          @open-ai-chat-routes="navigateTo('ai', 'routes')"
+        />
+        <AdminDeliveryDiagnosticsPanel v-else />
+      </template>
+
+      <!-- 4. 模型 (ai) -->
+      <AdminAiPanel
+        v-else-if="activeTab === 'ai'"
+        :sub-tab="(activeSub as AiSubTab)"
+        @update:sub-tab="handleAiSubTabUpdate"
+        @open-bot-chat="navigateTo('channels', 'bot')"
+      />
+
+      <!-- 5. 归档 (archive) -->
+      <template v-else-if="activeTab === 'archive'">
+        <AdminArchiveTasksPanel v-if="activeSub === 'tasks'" />
+        <AdminStoragePanel v-else-if="activeSub === 'storage'" />
+        <AdminArchiveIntegrityPolicyPanel v-else />
+      </template>
+
+      <!-- 6. 安全 (security) -->
+      <AdminSecurityPanel
+        v-else-if="activeTab === 'security'"
+        :active-sub-tab="(activeSub as SecuritySubTab)"
+        @update:sub-tab="handleSecuritySubTabUpdate"
+      />
+
+      <!-- 7. 系统 (system) -->
+      <template v-else-if="activeTab === 'system'">
+        <AdminLogsSystemPanel v-if="activeSub === 'logs'" />
+        <ThemeManagerPanel v-else-if="activeSub === 'appearance'" />
+        <AdminSystemMaintenancePanel v-else />
+      </template>
     </div>
   </SkinSlot>
   <SubFilterModal />

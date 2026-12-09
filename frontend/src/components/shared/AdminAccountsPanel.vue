@@ -333,17 +333,6 @@ const monitorList = computed(() =>
   Array.isArray(store.config?.monitor) ? (store.config.monitor as Array<Record<string, unknown> | string>) : [],
 );
 
-// Write-only secret writer (for generic env keys like GEMINI_API_KEY)
-const secretKey = ref("");
-const secretVal = ref("");
-const secretMsg = ref("");
-const secretBusy = ref(false);
-
-// IG session status & management
-const igStatus = ref<string>("未检测");
-const igCookieInput = ref("");
-const igBusy = ref(false);
-
 function addAccount() {
   const id = newAccName.value.trim();
   if (!id || !store.config) return;
@@ -580,93 +569,6 @@ const filteredCatalog = computed(() => {
   return availableMembers.value.filter((m) => m.name.toLowerCase().includes(q) || m.group.toLowerCase().includes(q)).slice(0, 30);
 });
 
-async function writeSecret() {
-  if (!secretKey.value.trim() || !secretVal.value.trim()) {
-    secretMsg.value = "请填写环境变量名和凭证值";
-    return;
-  }
-  secretBusy.value = true;
-  secretMsg.value = "";
-  try {
-    const res = await apiRequest<{ ok: boolean; revision?: string; updated?: string[] }>("/api/secrets", {
-      method: "POST",
-      body: {
-        values: { [secretKey.value.trim()]: secretVal.value.trim() },
-        expected_revision: store.revision || undefined,
-      },
-    });
-    if (res.revision) store.revision = res.revision;
-    secretVal.value = "";
-    secretMsg.value = `已安全写入 .env（${(res.updated ?? [secretKey.value]).join(", ")}）并热重载`;
-  } catch (err) {
-    secretMsg.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    secretBusy.value = false;
-  }
-}
-
-async function checkIgSession(deepCheck = false) {
-  igBusy.value = true;
-  try {
-    const res = await apiRequest<{ ok: boolean; valid?: boolean; configured?: boolean; message?: string; status?: string }>(
-      deepCheck ? "/api/social/ig_session/check" : "/api/social/ig_session",
-      deepCheck ? { method: "POST", body: {} } : undefined,
-    );
-    igStatus.value = res.message || res.status || (res.valid || res.configured ? "已配置/有效" : "未配置");
-  } catch {
-    igStatus.value = "状态不可用";
-  } finally {
-    igBusy.value = false;
-  }
-}
-
-async function saveIgCookie() {
-  if (!igCookieInput.value.trim()) return;
-  igBusy.value = true;
-  try {
-    const res = await apiRequest<{ ok: boolean; revision?: string; message?: string }>("/api/social/ig_session", {
-      method: "POST",
-      body: {
-        cookies: igCookieInput.value.trim(),
-        expected_revision: store.revision || undefined,
-      },
-    });
-    if (res.revision) store.revision = res.revision;
-    igCookieInput.value = "";
-    igStatus.value = res.message || "Instagram Cookie 已保存";
-  } catch (err) {
-    igStatus.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    igBusy.value = false;
-  }
-}
-
-function requestClearIgCookie() {
-  confirmDialog.value = {
-    title: "清空 Instagram Cookie",
-    message: "确认清除已保存的 Instagram Cookie 吗？清空后将暂停 Feed 定时发现与 Story 抓取。",
-    confirmLabel: "确认清空",
-    danger: true,
-    onConfirm: async () => {
-      confirmDialog.value = null;
-      igBusy.value = true;
-      try {
-        const res = await apiRequest<{ ok: boolean; revision?: string; message?: string }>("/api/social/ig_session/clear", {
-          method: "POST",
-          body: { expected_revision: store.revision || undefined },
-        });
-        if (res.revision) store.revision = res.revision;
-        igStatus.value = res.message || "已清除";
-        store.showToast("Instagram Cookie 已清除");
-      } catch (err) {
-        igStatus.value = err instanceof Error ? err.message : String(err);
-      } finally {
-        igBusy.value = false;
-      }
-    },
-  };
-}
-
 // Member Social Binding Editor (Phase R2: monitor[i].social)
 const editingSocialIdx = ref<number | null>(null);
 const socialDraft = ref({ x: "", instagram: "", tiktok: "", live: "" });
@@ -758,7 +660,6 @@ async function syncSubscriptions() {
 }
 
 onMounted(() => {
-  checkIgSession(false);
   loadSubscriptions();
 });
 </script>
@@ -977,103 +878,6 @@ onMounted(() => {
             @click="addMonitorMember(m)"
           >
             + {{ m.name }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Secondary Secrets: IG Session & Generic .env Writer -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <div
-        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-        style="border-radius: var(--skin-radius);"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold flex items-center gap-1.5">
-            <Sparkles class="w-4 h-4" />
-            Instagram 会话 Cookie
-          </h3>
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] disabled:opacity-50"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="igBusy"
-              @click="checkIgSession(true)"
-            >
-              深度检测
-            </button>
-            <button
-              type="button"
-              class="px-2 py-0.5 border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="igBusy"
-              @click="requestClearIgCookie"
-            >
-              清除
-            </button>
-          </div>
-        </div>
-        <div class="text-[var(--skin-muted)]">
-          当前状态：<strong class="text-[var(--skin-text)]">{{ igStatus }}</strong>
-        </div>
-        <div class="flex gap-2">
-          <input
-            v-model="igCookieInput"
-            type="password"
-            autocomplete="off"
-            placeholder="粘贴新的 Instagram Cookie / sessionid..."
-            class="flex-1 min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <button
-            type="button"
-            class="px-3 py-1.5 text-white shrink-0 disabled:opacity-50"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            :disabled="igBusy"
-            @click="saveIgCookie"
-          >
-            写入 Cookie
-          </button>
-        </div>
-      </div>
-
-      <div
-        class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-        style="border-radius: var(--skin-radius);"
-      >
-        <h3 class="text-sm font-semibold flex items-center gap-1.5">
-          <KeyRound class="w-4 h-4" />
-          其他环境变量写入（如 AI API Key）
-        </h3>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input
-            v-model="secretKey"
-            type="text"
-            autocomplete="off"
-            placeholder="环境变量名，如 GEMINI_API_KEY"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <input
-            v-model="secretVal"
-            type="password"
-            autocomplete="off"
-            placeholder="新凭证值（只上行不回显）"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] text-[var(--skin-muted)] truncate">{{ secretMsg || "账号凭证请直接点击上方账号卡「凭证 / 续期」" }}</span>
-          <button
-            type="button"
-            class="px-3.5 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            :disabled="secretBusy"
-            @click="writeSecret"
-          >
-            {{ secretBusy ? "写入中..." : "安全写入" }}
           </button>
         </div>
       </div>

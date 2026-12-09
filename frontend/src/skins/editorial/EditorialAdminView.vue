@@ -15,6 +15,19 @@ const diagSummary = ref<DiagSummary | null>(null);
 const storageHuman = ref<string>("—");
 const revExpanded = ref(false);
 const revCopied = ref(false);
+const polling = ref(false);
+
+async function triggerQuickPoll() {
+  polling.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/poll", { method: "POST" });
+    store.showToast(res.message || "已触发立即巡查");
+  } catch (err) {
+    store.showToast(err instanceof Error ? err.message : "触发巡查失败");
+  } finally {
+    polling.value = false;
+  }
+}
 
 const fullRevision = computed(() => String(store.revision || "").trim());
 const shortRevision = computed(() => {
@@ -200,14 +213,25 @@ onMounted(() => {
           {{ fullRevision }}
         </div>
       </div>
-      <button
-        type="button"
-        class="sk-btn-primary shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-accent)] text-white font-medium hover:opacity-90 transition tracking-wider"
-        style="border-radius: var(--skin-radius-sm);"
-        @click="refreshAll"
-      >
-        刷新状态
-      </button>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          class="shrink-0 min-h-[38px] md:min-h-0 px-3.5 py-1.5 text-xs border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition tracking-wider disabled:opacity-50"
+          style="border-radius: var(--skin-radius-sm);"
+          :disabled="polling"
+          @click="triggerQuickPoll"
+        >
+          {{ polling ? "巡查中…" : "立即巡查" }}
+        </button>
+        <button
+          type="button"
+          class="sk-btn-primary shrink-0 min-h-[38px] md:min-h-0 px-4 py-1.5 text-xs bg-[var(--skin-accent)] text-white font-medium hover:opacity-90 transition tracking-wider"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="refreshAll"
+        >
+          刷新状态
+        </button>
+      </div>
     </div>
 
     <!-- Top 6 KPI Strip -->
@@ -264,7 +288,7 @@ onMounted(() => {
         <button
           type="button"
           class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline"
-          @click="router.replace({ query: { tab: 'settings' } })"
+          @click="router.replace({ query: { tab: 'ai', sub: 'routes' } })"
         >
           模型配置 →
         </button>
@@ -303,7 +327,7 @@ onMounted(() => {
       >
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold">账号凭证与 Token 剩余时间（{{ tokenRows.length }}）</h3>
-          <button type="button" class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline" @click="router.replace({ query: { tab: 'accounts' } })">
+          <button type="button" class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline" @click="router.replace({ query: { tab: 'monitor', sub: 'accounts' } })">
             管理账号 →
           </button>
         </div>
@@ -355,7 +379,7 @@ onMounted(() => {
             type="button"
             class="text-left p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
-            @click="router.replace({ query: { tab: 'tasks' } })"
+            @click="router.replace({ query: { tab: 'channels', sub: 'diagnostics' } })"
           >
             <div class="text-[11px] text-[var(--skin-muted)]">成员推送配置检查</div>
             <div class="font-medium mt-1" :class="diagSummary && diagSummary.issues > 0 ? 'text-amber-500' : 'text-emerald-500'">
@@ -377,7 +401,7 @@ onMounted(() => {
             <button
               type="button"
               class="underline hover:text-[var(--skin-text)]"
-              @click="router.replace({ query: recentIssueEntries.length ? { tab: 'logs', logSource: 'issues' } : { tab: 'logs' } })"
+              @click="router.replace({ query: recentIssueEntries.length ? { tab: 'system', logSource: 'issues' } : { tab: 'system' } })"
             >
               查看完整日志
             </button>

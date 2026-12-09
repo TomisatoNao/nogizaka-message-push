@@ -17,6 +17,7 @@ const storageHuman = ref<string>("—");
 const revExpanded = ref(false);
 const revCopied = ref(false);
 const refreshing = ref(false);
+const polling = ref(false);
 
 const fullRevision = computed(() => String(store.revision || "").trim());
 const shortRevision = computed(() => {
@@ -134,8 +135,20 @@ const issueCountSummary = computed(() => {
 
 function openLogsTab(preferIssues = false) {
   router.replace({
-    query: preferIssues ? { tab: "ops", logSource: "issues" } : { tab: "ops" },
+    query: preferIssues ? { tab: "system", logSource: "issues" } : { tab: "system" },
   });
+}
+
+async function handleQuickPoll() {
+  polling.value = true;
+  try {
+    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/poll", { method: "POST" });
+    store.showToast(res.message || "已触发立即巡查");
+  } catch (err) {
+    store.showToast(err instanceof Error ? err.message : "触发巡查失败");
+  } finally {
+    polling.value = false;
+  }
 }
 
 const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
@@ -146,8 +159,20 @@ const igMonitorStatus = computed(() => {
   if (!enabled) return { text: "未启用", tone: "muted" as const };
   return store.statusSnapshot?.instagram_monitor?.running
     ? { text: "运行中", tone: "ok" as const }
-    : { text: "已停止", tone: "warn" as const };
+    : { text: "待命", tone: "warn" as const };
 });
+
+const xMonitorStatus = computed(() => {
+  const platforms = (store.config?.platforms as Record<string, Record<string, unknown>>) ?? {};
+  const enabled = Boolean(platforms.x?.enabled);
+  if (!enabled) return { text: "未启用", tone: "muted" as const };
+  return store.statusSnapshot?.x_monitor?.running
+    ? { text: "运行中", tone: "ok" as const }
+    : { text: "待命", tone: "warn" as const };
+});
+
+const backlogCount = computed(() => store.statusSnapshot?.delivery_backlog?.messages ?? 0);
+const suspendedRouteCount = computed(() => store.statusSnapshot?.delivery_backlog?.suspended_routes ?? 0);
 
 async function loadExtraStats() {
   try {
@@ -229,44 +254,47 @@ onMounted(() => {
         <button type="button" class="sk-ov-btn-primary" :disabled="refreshing" @click="handleRefresh">
           {{ refreshing ? "刷新中…" : "↻ 刷新状态" }}
         </button>
-        <button type="button" class="sk-ov-btn-ghost" @click="router.replace({ query: { tab: 'ops' } })">
+        <button type="button" class="sk-ov-btn-ghost" :disabled="polling" @click="handleQuickPoll">
+          {{ polling ? "巡查中…" : "⚡ 立即巡查" }}
+        </button>
+        <button type="button" class="sk-ov-btn-ghost" @click="openLogsTab(false)">
           查看日志 →
         </button>
       </div>
     </section>
 
-    <!-- 4-Column Rounded Stats Card (1:1 Archive Home stats-card geometry) -->
+    <!-- 4-Column Clickable Stats Card (1:1 Archive Home stats-card geometry) -->
     <section class="stats-card">
       <div class="stats-grid">
-        <div class="stat-cell">
+        <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels' } })">
           <div class="stat-label"><span class="dot" style="background:#7c49a6;" />推送通道</div>
           <div class="stat-val">{{ enabledChannelCount }}<span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
           <div class="stat-sub">QQ / NapCat / Telegram 推送路由</div>
-        </div>
+        </button>
 
-        <div class="stat-cell">
-          <div class="stat-label"><span class="dot" style="background:#eb729f;" />账号凭证</div>
+        <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'monitor' } })">
+          <div class="stat-label"><span class="dot" style="background:#eb729f;" />账号与监控</div>
           <div class="stat-val">
             {{ tokenChecking ? "…" : healthyTokenCount }}<span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
           </div>
-          <div class="stat-sub">IG 监控：{{ igMonitorStatus.text }}</div>
-        </div>
+          <div class="stat-sub">IG：{{ igMonitorStatus.text }} · X：{{ xMonitorStatus.text }}</div>
+        </button>
 
-        <div class="stat-cell">
+        <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'archive', sub: 'storage' } })">
           <div class="stat-label"><span class="dot" style="background:#5bb4e5;" />归档存储</div>
           <div class="stat-val">{{ store.storageHuman || storageHuman }}</div>
           <div class="stat-sub">消息、博客数据库与高清媒体</div>
-        </div>
+        </button>
 
-        <div class="stat-cell">
-          <div class="stat-label"><span class="dot" style="background:#eab308;" />路由诊断</div>
+        <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels', sub: 'diagnostics' } })">
+          <div class="stat-label"><span class="dot" style="background:#eab308;" />路由与积压</div>
           <div class="stat-val">
             <template v-if="!diagSummary">—</template>
             <template v-else-if="diagSummary.issues === 0">全部正常</template>
             <template v-else>{{ diagSummary.issues }}<span class="stat-unit"> 项待关注</span></template>
           </div>
-          <div class="stat-sub">共检测 {{ diagSummary?.total ?? 0 }} 条投递链路</div>
-        </div>
+          <div class="stat-sub">待补偿 {{ backlogCount }} 条 · 暂停路由 {{ suspendedRouteCount }} 条</div>
+        </button>
       </div>
     </section>
 
@@ -281,7 +309,7 @@ onMounted(() => {
           <h2 class="sk-ov-card-title text-amber-700 dark:text-amber-300">AI 翻译冷却保护中</h2>
           <span class="sk-ov-log-badge is-warn">自动跳过受限节点</span>
         </div>
-        <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'settings' } })">
+        <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'ai', sub: 'routes' } })">
           模型配置 →
         </button>
       </div>
@@ -316,7 +344,7 @@ onMounted(() => {
       <div class="sk-ov-card">
         <div class="sk-ov-card-hd">
           <h2 class="sk-ov-card-title">账号凭证健康状态</h2>
-          <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'accounts' } })">
+          <button type="button" class="sk-ov-card-link" @click="router.replace({ query: { tab: 'monitor', sub: 'accounts' } })">
             管理账号 →
           </button>
         </div>

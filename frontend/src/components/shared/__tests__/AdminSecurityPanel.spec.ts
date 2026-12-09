@@ -216,6 +216,16 @@ describe("AdminSecurityPanel", () => {
         return jsonResponse({ ok: true, saved: true, revision: "rev-secret-2", updated: ["WEBUI_PROXY_SECRET"] });
       }
 
+      if (url === "/api/users" && method === "GET") {
+        return jsonResponse({
+          ok: true,
+          users: [
+            { username: "sakura_admin", role: "admin", is_me: true },
+            { username: "viewer_one", role: "viewer", is_me: false },
+          ],
+        });
+      }
+
       return jsonResponse({ ok: true });
     });
 
@@ -347,6 +357,14 @@ describe("AdminSecurityPanel", () => {
     await wrapper.find("button[data-subtab='overview']").trigger("click");
     await flushPromises();
     expect(fetchSpy).toHaveBeenCalled();
+
+    // 4. Switch to users sub-tab -> renders AdminUsersPanel (access switch, session hours, users list)
+    await wrapper.find("button[data-subtab='users']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='security-users-view']").exists()).toBe(true);
+    expect(wrapper.text()).toContain("访问与会话策略");
+    expect(wrapper.text()).toContain("sakura_admin");
+    expect(wrapper.text()).toContain("viewer_one");
   });
 
   it("rejects malformed multi-slash or out-of-range CIDR inputs client-side, uses ip2region wording, and uses unique SVG keys across midnight", async () => {
