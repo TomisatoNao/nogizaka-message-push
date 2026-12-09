@@ -659,6 +659,9 @@ def create_fastapi_app() -> FastAPI:
     from src.webui_modules.asgi_routes_management import router as management_router
     app.include_router(management_router)
 
+    from src.webui_modules.asgi_routes_security import router as security_router
+    app.include_router(security_router)
+
     from src.webui_modules.asgi_routes_archive import router as archive_router
     app.include_router(archive_router)
 

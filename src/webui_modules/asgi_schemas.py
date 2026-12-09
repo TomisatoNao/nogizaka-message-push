@@ -163,6 +163,178 @@ class ArchiveTasksResponse(_FlexibleModel):
     tasks: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class SecurityOverviewSummary(_FlexibleModel):
+    pv: int = 0
+    uv: int = 0
+    blocked_count: int = 0
+    rate_limited_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    bytes_sent: int = 0
+    active_bans: int = 0
+    active_rules: int = 0
+    unique_regions: int = 0
+
+
+class SecurityDailyTrendItem(_FlexibleModel):
+    date_key: str
+    pv: int = 0
+    uv: int = 0
+    blocked_count: int = 0
+    rate_limited_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    bytes_sent: int = 0
+    avg_latency_ms: float = 0.0
+
+
+class SecurityHourlyTrendItem(_FlexibleModel):
+    hour_key: str
+    pv: int = 0
+    unique_ips: int = 0
+    blocked_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    avg_latency_ms: float = 0.0
+
+
+class SecurityTrendData(_FlexibleModel):
+    daily: list[SecurityDailyTrendItem] = Field(default_factory=list)
+    hourly: list[SecurityHourlyTrendItem] = Field(default_factory=list)
+
+
+class SecurityModuleStatItem(_FlexibleModel):
+    module: str
+    hits: int = 0
+    unique_ips: int = 0
+
+
+class SecurityMemberStatItem(_FlexibleModel):
+    member_name: str
+    hits: int = 0
+    unique_ips: int = 0
+
+
+class SecurityGeoStatItem(_FlexibleModel):
+    geo_country: str = ""
+    geo_province: str = ""
+    geo_city: str = ""
+    hits: int = 0
+    unique_ips: int = 0
+
+
+class SecurityActiveUserItem(_FlexibleModel):
+    actor: str
+    role: str = ""
+    hits: int = 0
+    last_seen: float = 0.0
+
+
+class SecurityTopIpItem(_FlexibleModel):
+    ip: str
+    geo_label: str = ""
+    hits: int = 0
+    blocked_hits: int = 0
+    last_seen: float = 0.0
+
+
+class SecurityTopBlockedIpItem(_FlexibleModel):
+    ip: str
+    geo_label: str = ""
+    hits: int = 0
+    last_reason: str = ""
+    last_seen: float = 0.0
+
+
+class SecurityOverviewResponse(_FlexibleModel):
+    ok: bool = True
+    days: int = 7
+    summary: SecurityOverviewSummary = Field(default_factory=SecurityOverviewSummary)
+    trend: SecurityTrendData = Field(default_factory=SecurityTrendData)
+    modules: list[SecurityModuleStatItem] = Field(default_factory=list)
+    top_members: list[SecurityMemberStatItem] = Field(default_factory=list)
+    geo_top: list[SecurityGeoStatItem] = Field(default_factory=list)
+    active_users: list[SecurityActiveUserItem] = Field(default_factory=list)
+    top_ips: list[SecurityTopIpItem] = Field(default_factory=list)
+    top_blocked_ips: list[SecurityTopBlockedIpItem] = Field(default_factory=list)
+
+
+class SecurityVisitorEventItem(_FlexibleModel):
+    id: int
+    ts: float
+    ip: str
+    geo_label: str = ""
+    geo_country: str = ""
+    geo_province: str = ""
+    geo_city: str = ""
+    geo_isp: str = ""
+    actor: str = ""
+    role: str = ""
+    method: str
+    path_group: str
+    raw_path: str
+    module: str
+    member_name: str = ""
+    status: int
+    latency_ms: float = 0.0
+    bytes_sent: int = 0
+    ua_family: str = ""
+    device_type: str = ""
+    request_id: str = ""
+    blocked_reason: str = ""
+
+
+class SecurityVisitorsResponse(_FlexibleModel):
+    ok: bool = True
+    total: int = 0
+    page: int = 1
+    limit: int = 50
+    items: list[SecurityVisitorEventItem] = Field(default_factory=list)
+
+
+class SecurityRuleItem(_FlexibleModel):
+    id: int
+    cidr_or_ip: str
+    action: str
+    note: str = ""
+    created_by: str = ""
+    created_at: float
+    expires_at: float | None = None
+
+
+class SecurityRulesResponse(_FlexibleModel):
+    ok: bool = True
+    rules: list[SecurityRuleItem] = Field(default_factory=list)
+
+
+class SecurityAutoBanItem(_FlexibleModel):
+    ip: str
+    reason: str
+    hit_count: int = 1
+    banned_at: float
+    expires_at: float
+    last_path: str = ""
+    sample_ua: str = ""
+
+
+class SecurityBansResponse(_FlexibleModel):
+    ok: bool = True
+    bans: list[SecurityAutoBanItem] = Field(default_factory=list)
+
+
+class SecurityIpDiagnosticResponse(_FlexibleModel):
+    ok: bool = True
+    peer_ip: str = ""
+    peer_trusted: bool = False
+    secret_configured: bool = False
+    secret_matched: bool = False
+    raw_headers: dict[str, str] = Field(default_factory=dict)
+    resolved_ip: str = ""
+    resolution_source: str = "peer"
+    geo_label: str = ""
+    warnings: list[str] = Field(default_factory=list)
+
+
 __all__ = [
     "ArchiveHomeResponse",
     "ArchiveTasksResponse",
@@ -175,6 +347,24 @@ __all__ = [
     "LogStatsInfo",
     "LogsQueryResponse",
     "RouteDiagnosticsResponse",
+    "SecurityActiveUserItem",
+    "SecurityAutoBanItem",
+    "SecurityBansResponse",
+    "SecurityDailyTrendItem",
+    "SecurityGeoStatItem",
+    "SecurityHourlyTrendItem",
+    "SecurityIpDiagnosticResponse",
+    "SecurityMemberStatItem",
+    "SecurityModuleStatItem",
+    "SecurityOverviewResponse",
+    "SecurityOverviewSummary",
+    "SecurityRuleItem",
+    "SecurityRulesResponse",
+    "SecurityTopBlockedIpItem",
+    "SecurityTopIpItem",
+    "SecurityTrendData",
+    "SecurityVisitorEventItem",
+    "SecurityVisitorsResponse",
     "SocialMonitorSnapshot",
     "StatusResponse",
     "StorageSizeItem",
