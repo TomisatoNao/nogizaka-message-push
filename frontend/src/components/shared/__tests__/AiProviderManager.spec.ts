@@ -818,4 +818,57 @@ describe("AiScenarioRouter", () => {
       "gemini-2.5-flash:none",
     ]);
   });
+
+  it("supports per-model on-demand ping in AiScenarioRouter and surfaces zero-quota badge", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "gemini_default",
+          name: "Google Gemini",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [
+          { provider_id: "gemini_default", model: "gemini-4-neon", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    const pingPayloads: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/ai/providers/test")) {
+          pingPayloads.push(JSON.parse(String(init?.body || "{}")));
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              latency_ms: 210,
+              model: "gemini-4-neon",
+              message: "HTTP 429: Quota exceeded, limit: 0, model: gemini-4-neon",
+              error_code: "http_429",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiScenarioRouter);
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-route-test-0']").trigger("click");
+    await flushPromises();
+
+    expect(pingPayloads).toHaveLength(1);
+    expect(pingPayloads[0]).toMatchObject({ provider_id: "gemini_default", model: "gemini-4-neon" });
+    expect(wrapper.text()).toContain("✗ 零配额");
+  });
 });

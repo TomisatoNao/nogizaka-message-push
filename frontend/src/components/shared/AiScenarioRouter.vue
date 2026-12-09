@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ArrowDown, ArrowUp, Copy, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import { Activity, ArrowDown, ArrowUp, Copy, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
 import {
   useAdminStore,
   type AiDiscoveredModel,
@@ -33,6 +33,83 @@ const selectedDiscoveredModel = ref<string>("");
 const customModelInput = ref<string>("");
 const newThinking = ref<AiThinkingMode>("auto");
 const fetchingModels = ref(false);
+const testingRouteKey = ref<string>("");
+const routeTestResults = ref<Record<string, { ok: boolean; label: string; detail: string }>>({});
+const testingNewModel = ref(false);
+const newModelTestFeedback = ref<{ ok: boolean; text: string } | null>(null);
+
+function routeKeyFor(providerId: string, model: string): string {
+  return `${providerId}::${model}`;
+}
+
+function summarizeProbeResult(res: { ok: boolean; latency_ms?: number; message?: string; error_code?: string }): {
+  ok: boolean;
+  label: string;
+  detail: string;
+} {
+  const ms = res.latency_ms ? `${res.latency_ms}ms` : "";
+  if (res.ok) {
+    return {
+      ok: true,
+      label: ms ? `✓ ${ms}` : "✓ 可用",
+      detail: res.message || `可用 (${ms || "ok"})`,
+    };
+  }
+  const msg = String(res.message || "");
+  const code = String(res.error_code || "");
+  if (/limit\s*:\s*0/i.test(msg)) {
+    return { ok: false, label: "✗ 零配额", detail: msg };
+  }
+  if (code === "http_429" || /\b429\b/.test(msg)) {
+    return { ok: false, label: "✗ 429 限流", detail: msg };
+  }
+  if (code === "http_404" || /\b404\b/.test(msg)) {
+    return { ok: false, label: "✗ 404 不可用", detail: msg };
+  }
+  if (code === "http_401" || code === "http_403") {
+    return { ok: false, label: "✗ 无权限", detail: msg };
+  }
+  return { ok: false, label: "✗ 失败", detail: msg || code || "探测失败" };
+}
+
+async function testSingleRoute(entry: AiRouteEntry) {
+  const key = routeKeyFor(entry.provider_id, entry.model);
+  testingRouteKey.value = key;
+  try {
+    const res = await store.testAiProvider({
+      provider_id: entry.provider_id,
+      model: entry.model,
+    });
+    routeTestResults.value = {
+      ...routeTestResults.value,
+      [key]: summarizeProbeResult(res),
+    };
+  } finally {
+    if (testingRouteKey.value === key) testingRouteKey.value = "";
+  }
+}
+
+async function testCandidateBeforeAdd() {
+  const pid = selectedProviderId.value.trim();
+  const model = (customModelInput.value.trim() || selectedDiscoveredModel.value.trim());
+  if (!pid || !model) return;
+  testingNewModel.value = true;
+  newModelTestFeedback.value = null;
+  try {
+    const res = await store.testAiProvider({ provider_id: pid, model });
+    const summary = summarizeProbeResult(res);
+    newModelTestFeedback.value = {
+      ok: summary.ok,
+      text: `${model}: ${summary.label}${summary.detail && !summary.ok ? ` — ${summary.detail.slice(0, 140)}` : ""}`,
+    };
+    routeTestResults.value = {
+      ...routeTestResults.value,
+      [routeKeyFor(pid, model)]: summary,
+    };
+  } finally {
+    testingNewModel.value = false;
+  }
+}
 
 const providers = computed<AiProviderConfig[]>(() => {
   const raw = store.config?.ai_providers;
@@ -243,9 +320,34 @@ function syncFromMessageScenario() {
             {{ providerDisplayName(entry.provider_id) }}
           </span>
           <span class="font-mono font-semibold truncate">{{ entry.model }}</span>
+          <span
+            v-if="routeTestResults[routeKeyFor(entry.provider_id, entry.model)]"
+            :title="routeTestResults[routeKeyFor(entry.provider_id, entry.model)].detail"
+            class="px-1.5 py-0.5 text-[10px] font-mono shrink-0"
+            :class="
+              routeTestResults[routeKeyFor(entry.provider_id, entry.model)].ok
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-rose-500/15 text-rose-500'
+            "
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            {{ routeTestResults[routeKeyFor(entry.provider_id, entry.model)].label }}
+          </span>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            :data-testid="`ai-route-test-${idx}`"
+            class="inline-flex items-center gap-0.5 px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[10px] disabled:opacity-40"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model)"
+            title="仅对该模型发一次轻量测活，确认当前 Key 是否有配额"
+            @click="testSingleRoute(entry)"
+          >
+            <Activity class="w-3 h-3" :class="{ 'animate-pulse': testingRouteKey === routeKeyFor(entry.provider_id, entry.model) }" />
+            <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
+          </button>
           <select
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
@@ -389,6 +491,18 @@ function syncFromMessageScenario() {
           </select>
           <button
             type="button"
+            data-testid="ai-route-new-test-btn"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
+            title="先测一次该模型在当前渠道下是否有可用配额"
+            :disabled="testingNewModel || !selectedProviderId || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
+            @click="testCandidateBeforeAdd"
+          >
+            <Activity class="w-3.5 h-3.5" :class="{ 'animate-pulse': testingNewModel }" />
+            <span>{{ testingNewModel ? "测活中..." : "先测活" }}</span>
+          </button>
+          <button
+            type="button"
             data-testid="ai-route-add-btn"
             class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
             style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
@@ -398,6 +512,14 @@ function syncFromMessageScenario() {
             <Plus class="w-3.5 h-3.5" />
             <span>添加</span>
           </button>
+        </div>
+        <div
+          v-if="newModelTestFeedback"
+          data-testid="ai-route-new-test-result"
+          class="text-[11px] font-mono break-all"
+          :class="newModelTestFeedback.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'"
+        >
+          {{ newModelTestFeedback.text }}
         </div>
       </div>
     </div>

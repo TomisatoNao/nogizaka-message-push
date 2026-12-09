@@ -1,10 +1,122 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bot, Sliders, MessageSquareCode } from "lucide-vue-next";
+import { Bot, Cpu, Sliders, MessageSquareCode, X } from "lucide-vue-next";
 import { useAdminStore } from "@/core/stores/admin";
 
 const store = useAdminStore();
 const subtab = ref<"inbound" | "photo" | "aichat">("inbound");
+
+type OneBotFeatureSection = "napcat_inbound" | "napcat_photo" | "napcat_ai_chat";
+
+interface ConfiguredOneBotGroup {
+  groupId: string;
+  remark: string;
+}
+
+const configuredOneBotGroups = computed<ConfiguredOneBotGroup[]>(() => {
+  const raw = store.config?.napcat_routes;
+  if (!Array.isArray(raw)) return [];
+  const out: ConfiguredOneBotGroup[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const gid = String(obj.group_id ?? "").trim();
+    if (!gid || seen.has(gid)) continue;
+    seen.add(gid);
+    out.push({
+      groupId: gid,
+      remark: String(obj.remark || "").trim(),
+    });
+  }
+  return out;
+});
+
+const chatRouteCount = computed<number>(() => {
+  const routes = store.config?.ai_routes as Record<string, unknown> | undefined;
+  if (Array.isArray(routes?.chat) && routes.chat.length > 0) {
+    return routes.chat.filter((r) => (r as Record<string, unknown>)?.enabled !== false).length;
+  }
+  if (Array.isArray(routes?.message) && routes.message.length > 0) {
+    return routes.message.filter((r) => (r as Record<string, unknown>)?.enabled !== false).length;
+  }
+  return 0;
+});
+
+const aichatExplicitMode = ref<"all" | "selected" | null>(null);
+
+function sectionObj(section: OneBotFeatureSection): Record<string, unknown> {
+  return (store.config?.[section] as Record<string, unknown>) ?? {};
+}
+
+function getAllowedGroupIds(section: OneBotFeatureSection): string[] {
+  const raw = sectionObj(section).allowed_groups;
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const x of raw) {
+    const gid = String(x ?? "").trim();
+    if (gid && !seen.has(gid)) {
+      seen.add(gid);
+      out.push(gid);
+    }
+  }
+  return out;
+}
+
+function getSectionScopeMode(section: OneBotFeatureSection): "all" | "selected" {
+  const obj = sectionObj(section);
+  const allowed = getAllowedGroupIds(section);
+  if (section === "napcat_ai_chat") {
+    if (allowed.length > 0) return "selected";
+    return aichatExplicitMode.value === "selected" ? "selected" : "all";
+  }
+  const scope = String(obj.group_scope || "").trim().toLowerCase();
+  if (scope === "selected" || scope === "allowlist" || scope === "custom") return "selected";
+  if (!scope && allowed.length > 0) return "selected";
+  return "all";
+}
+
+function setSectionScopeMode(section: OneBotFeatureSection, mode: "all" | "selected") {
+  const obj = ensureTopObj(section);
+  if (section === "napcat_ai_chat") {
+    aichatExplicitMode.value = mode;
+    if (mode === "all") {
+      obj.allowed_groups = [];
+    } else if (getAllowedGroupIds(section).length === 0 && configuredOneBotGroups.value.length > 0) {
+      obj.allowed_groups = [configuredOneBotGroups.value[0].groupId];
+    }
+    return;
+  }
+  if (mode === "all") {
+    obj.group_scope = "routes";
+    obj.allowed_groups = [];
+  } else {
+    obj.group_scope = "selected";
+    if (getAllowedGroupIds(section).length === 0 && configuredOneBotGroups.value.length > 0) {
+      obj.allowed_groups = [configuredOneBotGroups.value[0].groupId];
+    }
+  }
+}
+
+function toggleSectionGroup(section: OneBotFeatureSection, groupId: string, checked: boolean) {
+  const obj = ensureTopObj(section);
+  const current = getAllowedGroupIds(section);
+  const next = checked
+    ? [...current.filter((id) => id !== groupId), groupId]
+    : current.filter((id) => id !== groupId);
+  obj.allowed_groups = next;
+  if (section === "napcat_ai_chat") {
+    aichatExplicitMode.value = "selected";
+  } else {
+    obj.group_scope = "selected";
+  }
+}
+
+function orphanAllowedGroups(section: OneBotFeatureSection): string[] {
+  const known = new Set(configuredOneBotGroups.value.map((g) => g.groupId));
+  return getAllowedGroupIds(section).filter((gid) => !known.has(gid));
+}
 
 function ensureTopObj(key: string): Record<string, unknown> {
   if (!store.config) return {};
@@ -202,7 +314,7 @@ function removeAllowOpenid(idx: number) {
             <span>归档解析记录</span>
           </label>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label class="block text-[11px] text-[var(--skin-muted)] mb-1">监听端口 (listen_port)</label>
             <input type="number" :value="Number(inbound.listen_port ?? 8080)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_inbound', 'listen_port', Number(($event.target as HTMLInputElement).value))" />
@@ -211,9 +323,73 @@ function removeAllowOpenid(idx: number) {
             <label class="block text-[11px] text-[var(--skin-muted)] mb-1">冷却秒数 (cooldown_seconds)</label>
             <input type="number" :value="Number(inbound.cooldown_seconds ?? 10)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_inbound', 'cooldown_seconds', Number(($event.target as HTMLInputElement).value))" />
           </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">允许群号 (allowed_groups，逗号分隔)</label>
-            <input type="text" :value="listToStr(inbound.allowed_groups)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_inbound', 'allowed_groups', strToList(($event.target as HTMLInputElement).value))" />
+        </div>
+        <!-- OneBot Group Picker for napcat_inbound -->
+        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium text-[11px]">生效 OneBot 群范围</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                data-testid="onebot-scope-inbound-all"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_inbound') === 'all' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_inbound', 'all')"
+              >
+                全部已配置群 ({{ configuredOneBotGroups.length }})
+              </button>
+              <button
+                type="button"
+                data-testid="onebot-scope-inbound-selected"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_inbound') === 'selected' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_inbound', 'selected')"
+              >
+                仅勾选指定群
+              </button>
+            </div>
+          </div>
+          <div v-if="getSectionScopeMode('napcat_inbound') === 'selected'" class="space-y-1.5">
+            <div v-if="configuredOneBotGroups.length" class="flex flex-wrap gap-2">
+              <label
+                v-for="g in configuredOneBotGroups"
+                :key="`inbound-${g.groupId}`"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <input
+                  type="checkbox"
+                  :data-testid="`onebot-group-inbound-${g.groupId}`"
+                  :checked="getAllowedGroupIds('napcat_inbound').includes(g.groupId)"
+                  class="accent-[var(--skin-accent)]"
+                  @change="toggleSectionGroup('napcat_inbound', g.groupId, ($event.target as HTMLInputElement).checked)"
+                />
+                <span>{{ g.remark || "未命名群" }}</span>
+                <span class="font-mono text-[10px] text-[var(--skin-muted)]">({{ g.groupId }})</span>
+              </label>
+            </div>
+            <div v-else class="text-[11px] text-[var(--skin-muted)]">
+              暂未在「推送通道管理」配置 OneBot 群路由，请先添加 OneBot 群后再勾选。
+            </div>
+            <div v-if="orphanAllowedGroups('napcat_inbound').length" class="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-[var(--skin-muted)]">
+              <span>历史手动群号（未在通道中配置）：</span>
+              <button
+                v-for="gid in orphanAllowedGroups('napcat_inbound')"
+                :key="`inbound-orphan-${gid}`"
+                type="button"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="toggleSectionGroup('napcat_inbound', gid, false)"
+              >
+                <span>{{ gid }}</span>
+                <X class="w-2.5 h-2.5" />
+              </button>
+            </div>
+          </div>
+          <div v-else class="text-[11px] text-[var(--skin-muted)]">
+            当前对「推送通道管理」中全部 {{ configuredOneBotGroups.length }} 个已配置 OneBot 群开放入站链接解析。
           </div>
         </div>
       </div>
@@ -224,7 +400,7 @@ function removeAllowOpenid(idx: number) {
           <input type="checkbox" :checked="Boolean(photo.enabled)" class="accent-[var(--skin-accent)]" @change="setNested('napcat_photo', 'enabled', ($event.target as HTMLInputElement).checked)" />
           <span>启用群内随机美图指令</span>
         </label>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label class="block text-[11px] text-[var(--skin-muted)] mb-1">单用户冷却 (秒)</label>
             <input type="number" :value="Number(photo.cooldown_user_seconds ?? 15)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_photo', 'cooldown_user_seconds', Number(($event.target as HTMLInputElement).value))" />
@@ -233,38 +409,174 @@ function removeAllowOpenid(idx: number) {
             <label class="block text-[11px] text-[var(--skin-muted)] mb-1">单群冷却 (秒)</label>
             <input type="number" :value="Number(photo.cooldown_group_seconds ?? 5)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_photo', 'cooldown_group_seconds', Number(($event.target as HTMLInputElement).value))" />
           </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">允许群号 (allowed_groups)</label>
-            <input type="text" :value="listToStr(photo.allowed_groups)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_photo', 'allowed_groups', strToList(($event.target as HTMLInputElement).value))" />
+        </div>
+        <!-- OneBot Group Picker for napcat_photo -->
+        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium text-[11px]">生效 OneBot 群范围</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                data-testid="onebot-scope-photo-all"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_photo') === 'all' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_photo', 'all')"
+              >
+                全部已配置群 ({{ configuredOneBotGroups.length }})
+              </button>
+              <button
+                type="button"
+                data-testid="onebot-scope-photo-selected"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_photo') === 'selected' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_photo', 'selected')"
+              >
+                仅勾选指定群
+              </button>
+            </div>
+          </div>
+          <div v-if="getSectionScopeMode('napcat_photo') === 'selected'" class="space-y-1.5">
+            <div v-if="configuredOneBotGroups.length" class="flex flex-wrap gap-2">
+              <label
+                v-for="g in configuredOneBotGroups"
+                :key="`photo-${g.groupId}`"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <input
+                  type="checkbox"
+                  :data-testid="`onebot-group-photo-${g.groupId}`"
+                  :checked="getAllowedGroupIds('napcat_photo').includes(g.groupId)"
+                  class="accent-[var(--skin-accent)]"
+                  @change="toggleSectionGroup('napcat_photo', g.groupId, ($event.target as HTMLInputElement).checked)"
+                />
+                <span>{{ g.remark || "未命名群" }}</span>
+                <span class="font-mono text-[10px] text-[var(--skin-muted)]">({{ g.groupId }})</span>
+              </label>
+            </div>
+            <div v-else class="text-[11px] text-[var(--skin-muted)]">
+              暂未在「推送通道管理」配置 OneBot 群路由，请先添加 OneBot 群后再勾选。
+            </div>
+            <div v-if="orphanAllowedGroups('napcat_photo').length" class="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-[var(--skin-muted)]">
+              <span>历史手动群号（未在通道中配置）：</span>
+              <button
+                v-for="gid in orphanAllowedGroups('napcat_photo')"
+                :key="`photo-orphan-${gid}`"
+                type="button"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="toggleSectionGroup('napcat_photo', gid, false)"
+              >
+                <span>{{ gid }}</span>
+                <X class="w-2.5 h-2.5" />
+              </button>
+            </div>
+          </div>
+          <div v-else class="text-[11px] text-[var(--skin-muted)]">
+            当前对「推送通道管理」中全部 {{ configuredOneBotGroups.length }} 个已配置 OneBot 群开放随机美图指令。
+            <span v-if="getAllowedGroupIds('napcat_photo').length" class="text-amber-500">
+              （检测到历史白名单 {{ getAllowedGroupIds('napcat_photo').join(", ") }}，因范围设为“全部”未生效；如需限定群请点右侧「仅勾选指定群」）
+            </span>
           </div>
         </div>
       </div>
 
       <!-- Subtab 3: napcat_ai_chat -->
       <div v-else class="space-y-3">
-        <div class="flex flex-wrap gap-4">
-          <label class="inline-flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" :checked="Boolean(aichat.enabled)" class="accent-[var(--skin-accent)]" @change="setNested('napcat_ai_chat', 'enabled', ($event.target as HTMLInputElement).checked)" />
-            <span>启用 AI 拟人群聊</span>
-          </label>
-          <label class="inline-flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" :checked="aichat.require_at !== false" class="accent-[var(--skin-accent)]" @change="setNested('napcat_ai_chat', 'require_at', ($event.target as HTMLInputElement).checked)" />
-            <span>需要 @Bot 触发 (require_at)</span>
-          </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-4">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" :checked="Boolean(aichat.enabled)" class="accent-[var(--skin-accent)]" @change="setNested('napcat_ai_chat', 'enabled', ($event.target as HTMLInputElement).checked)" />
+              <span>启用 AI 拟人群聊</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" :checked="aichat.require_at !== false" class="accent-[var(--skin-accent)]" @change="setNested('napcat_ai_chat', 'require_at', ($event.target as HTMLInputElement).checked)" />
+              <span>需要 @Bot 触发 (require_at)</span>
+            </label>
+          </div>
+          <div
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px] text-[var(--skin-muted)]"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <Cpu class="w-3.5 h-3.5 shrink-0" />
+            <span>模型由「定时任务与 AI → QQ 群聊」统一接管（已配 {{ chatRouteCount }} 个模型）</span>
+          </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">API Base URL (cpa_base_url)</label>
-            <input type="text" :value="String(aichat.cpa_base_url || '')" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_ai_chat', 'cpa_base_url', ($event.target as HTMLInputElement).value)" />
+
+        <!-- OneBot Group Picker for napcat_ai_chat -->
+        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium text-[11px]">允许交互的 OneBot 群</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                data-testid="onebot-scope-aichat-all"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_ai_chat') === 'all' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_ai_chat', 'all')"
+              >
+                全部已配置群 ({{ configuredOneBotGroups.length }})
+              </button>
+              <button
+                type="button"
+                data-testid="onebot-scope-aichat-selected"
+                class="px-2 py-0.5 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="getSectionScopeMode('napcat_ai_chat') === 'selected' ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
+                @click="setSectionScopeMode('napcat_ai_chat', 'selected')"
+              >
+                仅勾选指定群
+              </button>
+            </div>
           </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">模型名 (cpa_model)</label>
-            <input type="text" :value="String(aichat.cpa_model || '')" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" @input="setNested('napcat_ai_chat', 'cpa_model', ($event.target as HTMLInputElement).value)" />
+          <div v-if="getSectionScopeMode('napcat_ai_chat') === 'selected'" class="space-y-1.5">
+            <div v-if="configuredOneBotGroups.length" class="flex flex-wrap gap-2">
+              <label
+                v-for="g in configuredOneBotGroups"
+                :key="`aichat-${g.groupId}`"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <input
+                  type="checkbox"
+                  :data-testid="`onebot-group-aichat-${g.groupId}`"
+                  :checked="getAllowedGroupIds('napcat_ai_chat').includes(g.groupId)"
+                  class="accent-[var(--skin-accent)]"
+                  @change="toggleSectionGroup('napcat_ai_chat', g.groupId, ($event.target as HTMLInputElement).checked)"
+                />
+                <span>{{ g.remark || "未命名群" }}</span>
+                <span class="font-mono text-[10px] text-[var(--skin-muted)]">({{ g.groupId }})</span>
+              </label>
+            </div>
+            <div v-else class="text-[11px] text-[var(--skin-muted)]">
+              暂未在「推送通道管理」配置 OneBot 群路由，请先添加 OneBot 群后再勾选。
+            </div>
+            <div v-if="orphanAllowedGroups('napcat_ai_chat').length" class="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-[var(--skin-muted)]">
+              <span>历史手动群号（未在通道中配置）：</span>
+              <button
+                v-for="gid in orphanAllowedGroups('napcat_ai_chat')"
+                :key="`aichat-orphan-${gid}`"
+                type="button"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="toggleSectionGroup('napcat_ai_chat', gid, false)"
+              >
+                <span>{{ gid }}</span>
+                <X class="w-2.5 h-2.5" />
+              </button>
+            </div>
           </div>
-          <div>
-            <label class="block text-[11px] text-[var(--skin-muted)] mb-1">触发关键词 (逗号分隔)</label>
-            <input type="text" :value="listToStr(aichat.trigger_keywords)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" @input="setNested('napcat_ai_chat', 'trigger_keywords', strToList(($event.target as HTMLInputElement).value))" />
+          <div v-else class="text-[11px] text-[var(--skin-muted)]">
+            当前对「推送通道管理」中全部 {{ configuredOneBotGroups.length }} 个已配置 OneBot 群开放 AI 拟人群聊。
           </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">触发关键词（逗号分隔，未勾「需要 @Bot 触发」时用于唤醒）</label>
+          <input type="text" :value="listToStr(aichat.trigger_keywords)" class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" @input="setNested('napcat_ai_chat', 'trigger_keywords', strToList(($event.target as HTMLInputElement).value))" />
         </div>
         <div>
           <label class="block text-[11px] text-[var(--skin-muted)] mb-1">人设系统提示词 (system_prompt)</label>

@@ -278,7 +278,8 @@ _NON_CHAT_MODEL_RE = re.compile(
     r"rerank|cogview|cogvideo|cosyvoice|paraformer|sensevoice|sambert|"
     r"wanx|sora|veo|lyria|chirp|babbage|davinci|curie|computer-use|"
     r"gpt-image|chatgpt-image|image-gen|grok-[\w.]*-image|"
-    r"(?:^|[-_/:.])(?:tts|asr|embed|aqa|audio|speech|music|ocr|video)(?:$|[-_/:.])"
+    r"nano-banana|robotics|genie|"
+    r"(?:^|[-_/:.])(?:image|tts|asr|embed|aqa|audio|speech|music|ocr|video)(?:$|[-_/:.])"
     r")",
     re.IGNORECASE,
 )

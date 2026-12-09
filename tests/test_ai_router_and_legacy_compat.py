@@ -549,3 +549,18 @@ def test_resolve_providers_accepts_raw_config_and_all_cooling_fallback(monkeypat
     chat_dicts = router.get_chat_candidate_models()
     assert [d["cooldown_key"] for d in chat_dicts] == ["p1:gpt-4o-mini", "local_ollama:qwen2.5:14b"]
 
+
+def test_zero_quota_429_triggers_long_6h_cooldown():
+    assert router.is_zero_quota_error(
+        429,
+        "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon",
+    ) is True
+    assert router.is_zero_quota_error(429, "Quota exceeded, limit: 20") is False
+    assert router.is_zero_quota_error(500, "limit: 0") is False
+
+    router.mark_model_cooldown("gemini_default:gemini-4-neon", 60.0, reason="HTTP 429 (零配额 limit: 0)")
+    snap = router.get_translator_cooldown_snapshot()
+    entry = next(m for m in snap["models"] if m["name"] == "gemini_default:gemini-4-neon")
+    assert entry["remaining_seconds"] >= 21000
+    assert "零配额" in entry["reason"]
+

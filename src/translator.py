@@ -73,6 +73,7 @@ from src.translation.router import (  # noqa: F401
     is_model_cooling,
     is_primary_key_cooling,
     is_provider_auth_cooling,
+    is_zero_quota_error,
     mark_model_cooldown,
     mark_primary_key_cooldown,
     mark_provider_auth_cooldown,
@@ -141,6 +142,26 @@ def _mark_candidate_cooldown(candidate: RouteCandidate, seconds: float = 60.0, r
     legacy_ck = str(candidate.legacy_dict.get("cooldown_key") or "")
     if legacy_ck and legacy_ck != candidate.cooldown_key:
         mark_model_cooldown(legacy_ck, seconds, reason=reason)
+
+
+def _apply_http_error_cooldown(
+    candidate: RouteCandidate,
+    status_code: int,
+    body: str = "",
+    *,
+    prefix: str = "",
+) -> bool:
+    """按 HTTP 状态码与响应体施加分级模型冷却；返回 True 表示零配额/不可用（无需原地重试）。"""
+    tag = f"{prefix} " if prefix else ""
+    if status_code == 404:
+        _mark_candidate_cooldown(candidate, 1800.0, reason=f"{tag}HTTP 404 (模型不可用)")
+        return True
+    if is_zero_quota_error(status_code, body):
+        _mark_candidate_cooldown(candidate, 21600.0, reason=f"{tag}HTTP 429 (零配额 limit: 0)")
+        return True
+    if status_code in (429, 500, 502, 503, 504):
+        _mark_candidate_cooldown(candidate, 60.0, reason=f"{tag}HTTP {status_code}")
+    return False
 
 
 def _clear_candidate_cooldown(candidate: RouteCandidate) -> None:
@@ -448,9 +469,8 @@ async def _do_translate_gemini_json(
                             reason=f"博客翻译 HTTP {code}",
                         )
                         break
-                    if code in (429, 500, 502, 503, 504):
-                        _mark_candidate_cooldown(candidate, 60.0, reason=f"HTTP {code}")
-                    if code == 429 and not has_next_model and attempt == 0:
+                    no_retry = _apply_http_error_cooldown(candidate, code, e.body)
+                    if code == 429 and not no_retry and not has_next_model and attempt == 0:
                         wait_s = 2.0
                         if deadline is not None:
                             wait_s = min(wait_s, max(0.0, deadline - time.monotonic()))
@@ -709,9 +729,8 @@ async def translate_text_with_model(
                             reason=f"消息翻译 HTTP {code}",
                         )
                         break
-                    if code in (429, 500, 502, 503, 504):
-                        _mark_candidate_cooldown(candidate, 60.0, reason=f"HTTP {code}")
-                    if code == 429 and not has_next and attempt == 0:
+                    no_retry = _apply_http_error_cooldown(candidate, code, e.body)
+                    if code == 429 and not no_retry and not has_next and attempt == 0:
                         wait_s = min(2.0, max(0.0, deadline - time.monotonic()))
                         if wait_s > 0.05:
                             await asyncio.sleep(wait_s)
@@ -845,9 +864,8 @@ async def transcribe_and_translate_audio_with_model(
                             reason=f"语音识别 HTTP {code}",
                         )
                         break
-                    if code in (429, 500, 502, 503, 504):
-                        _mark_candidate_cooldown(candidate, 60.0, reason=f"语音识别 HTTP {code}")
-                    if code == 429 and not has_next and attempt == 0:
+                    no_retry = _apply_http_error_cooldown(candidate, code, e.body, prefix="语音识别")
+                    if code == 429 and not no_retry and not has_next and attempt == 0:
                         await asyncio.sleep(2.0)
                         continue
                     log_all(f"⚠️ 语音模型 {curr_name} HTTP {code}，切换备用模型", is_debug=True)

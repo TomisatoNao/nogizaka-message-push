@@ -444,3 +444,17 @@ def test_json_schema_mode_across_providers():
     assert presets.json_schema_mode("hunyuan", "anthropic_messages", "hunyuan-turbos-latest") == "prompt"
     assert presets.json_schema_mode("custom", "openai_chat", "llama3.3:70b") == "prompt"
     assert presets.json_schema_mode("custom", "openai_responses", "gpt-5.6-luna") == "json_schema"
+
+
+def test_filter_discovered_models_excludes_gemini_image_robotics_and_nano_banana():
+    raw = [
+        {"id": "gemini-3-pro-image-preview", "display_name": "Gemini 3 Pro Image Preview"},
+        {"id": "gemini-3.1-flash-image", "display_name": "Gemini 3.1 Flash Image"},
+        {"id": "gemini-nano-banana-3", "display_name": "Gemini Nano Banana 3"},
+        {"id": "gemini-robotics-er-2-preview", "display_name": "Gemini Robotics ER 2"},
+        {"id": "genie-4", "display_name": "Genie 4"},
+        {"id": "gemini-3.5-flash-lite", "display_name": "Gemini 3.5 Flash Lite"},
+        {"id": "gemini-4-hydrogen", "display_name": "Gemini 4 Hydrogen"},
+    ]
+    out = presets.filter_discovered_models("gemini", raw)
+    assert [m["id"] for m in out] == ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]

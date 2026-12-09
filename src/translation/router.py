@@ -86,6 +86,13 @@ _provider_auth_cooldown_reasons: dict[str, str] = {}  # provider_id -> human-rea
 _primary_key_cooldown_until: float = 0.0
 _primary_key_cooldown_reason: str = ""
 _MODEL_404_COOLDOWN_SECONDS: float = 1800.0
+_MODEL_ZERO_QUOTA_COOLDOWN_SECONDS: float = 21600.0
+_ZERO_QUOTA_RE = re.compile(r"\blimit\s*:\s*0\b|free_tier[^\n]*limit[^\n]*0", re.IGNORECASE)
+
+
+def is_zero_quota_error(status_code: int, body: str = "") -> bool:
+    """Return True when HTTP 429 explicitly reports a zero quota limit (e.g., Gemini free tier ``limit: 0``)."""
+    return int(status_code) == 429 and bool(_ZERO_QUOTA_RE.search(str(body or "")))
 
 
 def mark_provider_auth_cooldown(provider_id: str, seconds: float = 600.0, reason: str = "") -> None:
@@ -763,6 +770,8 @@ def mark_model_cooldown(model_name: str, seconds: float = 60.0, reason: str = ""
     reason_text = (reason or "请求受阻").strip()
     if "404" in reason_text and effective_seconds <= 120.0:
         effective_seconds = _MODEL_404_COOLDOWN_SECONDS
+    elif ("零配额" in reason_text or "limit: 0" in reason_text.lower()) and effective_seconds <= 120.0:
+        effective_seconds = _MODEL_ZERO_QUOTA_COOLDOWN_SECONDS
     now = time.monotonic()
     _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + effective_seconds)
     _model_cooldown_reasons[model_name] = reason_text
