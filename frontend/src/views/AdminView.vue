@@ -17,6 +17,7 @@ const AdminToolsPanel = defineAsyncComponent(() => import("@/components/shared/A
 const AdminLogsSystemPanel = defineAsyncComponent(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
 const AdminTasksDiagnosticsPanel = defineAsyncComponent(() => import("@/components/shared/AdminTasksDiagnosticsPanel.vue"));
 const AdminUsersPanel = defineAsyncComponent(() => import("@/components/shared/AdminUsersPanel.vue"));
+const AdminSecurityPanel = defineAsyncComponent(() => import("@/components/shared/AdminSecurityPanel.vue"));
 const AdminBotAdvancedPanel = defineAsyncComponent(() => import("@/components/shared/AdminBotAdvancedPanel.vue"));
 
 type AdminTab =
@@ -27,6 +28,7 @@ type AdminTab =
   | "tasks"
   | "ops"
   | "users"
+  | "security"
   | "themes";
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
@@ -37,6 +39,7 @@ const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: "tasks", label: "归档与诊断" },
   { id: "ops", label: "日志与运维" },
   { id: "users", label: "用户权限" },
+  { id: "security", label: "安全与访客" },
   { id: "themes", label: "主题与路由" },
 ];
 
@@ -232,6 +235,7 @@ onMounted(async () => {
         <AdminToolsPanel v-else />
       </div>
       <AdminUsersPanel v-else-if="activeTab === 'users'" />
+      <AdminSecurityPanel v-else-if="activeTab === 'security'" />
       <SkinSlot v-else name="AdminBody" />
     </div>
   </SkinSlot>

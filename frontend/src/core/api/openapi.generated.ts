@@ -1301,6 +1301,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/security/bans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Security Bans Get */
+        get: operations["get_security_bans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/bans/{ip}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Route Security Ban Delete */
+        delete: operations["delete_security_ban"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/ip-diagnostic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Security Ip Diagnostic */
+        get: operations["get_security_ip_diagnostic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Security Overview */
+        get: operations["get_security_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Security Rules Get */
+        get: operations["get_security_rules"];
+        put?: never;
+        /** Route Security Rules Post */
+        post: operations["post_security_rules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Route Security Rule Delete */
+        delete: operations["delete_security_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/visitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Security Visitors */
+        get: operations["get_security_visitors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/social/ig_session": {
         parameters: {
             query?: never;
@@ -2015,6 +2135,569 @@ export interface components {
              * @default true
              */
             ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityActiveUserItem */
+        SecurityActiveUserItem: {
+            /** Actor */
+            actor: string;
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /**
+             * Last Seen
+             * @default 0
+             */
+            last_seen: number;
+            /**
+             * Role
+             * @default
+             */
+            role: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityAutoBanItem */
+        SecurityAutoBanItem: {
+            /** Banned At */
+            banned_at: number;
+            /** Expires At */
+            expires_at: number;
+            /**
+             * Hit Count
+             * @default 1
+             */
+            hit_count: number;
+            /** Ip */
+            ip: string;
+            /**
+             * Last Path
+             * @default
+             */
+            last_path: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Sample Ua
+             * @default
+             */
+            sample_ua: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityBansResponse */
+        SecurityBansResponse: {
+            /** Bans */
+            bans?: components["schemas"]["SecurityAutoBanItem"][];
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityDailyTrendItem */
+        SecurityDailyTrendItem: {
+            /**
+             * Avg Latency Ms
+             * @default 0
+             */
+            avg_latency_ms: number;
+            /**
+             * Blocked Count
+             * @default 0
+             */
+            blocked_count: number;
+            /**
+             * Bytes Sent
+             * @default 0
+             */
+            bytes_sent: number;
+            /** Date Key */
+            date_key: string;
+            /**
+             * Error 4Xx
+             * @default 0
+             */
+            error_4xx: number;
+            /**
+             * Error 5Xx
+             * @default 0
+             */
+            error_5xx: number;
+            /**
+             * Pv
+             * @default 0
+             */
+            pv: number;
+            /**
+             * Rate Limited Count
+             * @default 0
+             */
+            rate_limited_count: number;
+            /**
+             * Uv
+             * @default 0
+             */
+            uv: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityGeoStatItem */
+        SecurityGeoStatItem: {
+            /**
+             * Geo City
+             * @default
+             */
+            geo_city: string;
+            /**
+             * Geo Country
+             * @default
+             */
+            geo_country: string;
+            /**
+             * Geo Province
+             * @default
+             */
+            geo_province: string;
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /**
+             * Unique Ips
+             * @default 0
+             */
+            unique_ips: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityHourlyTrendItem */
+        SecurityHourlyTrendItem: {
+            /**
+             * Avg Latency Ms
+             * @default 0
+             */
+            avg_latency_ms: number;
+            /**
+             * Blocked Count
+             * @default 0
+             */
+            blocked_count: number;
+            /**
+             * Error 4Xx
+             * @default 0
+             */
+            error_4xx: number;
+            /**
+             * Error 5Xx
+             * @default 0
+             */
+            error_5xx: number;
+            /** Hour Key */
+            hour_key: string;
+            /**
+             * Pv
+             * @default 0
+             */
+            pv: number;
+            /**
+             * Unique Ips
+             * @default 0
+             */
+            unique_ips: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityIpDiagnosticResponse */
+        SecurityIpDiagnosticResponse: {
+            /**
+             * Geo Label
+             * @default
+             */
+            geo_label: string;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /**
+             * Peer Ip
+             * @default
+             */
+            peer_ip: string;
+            /**
+             * Peer Trusted
+             * @default false
+             */
+            peer_trusted: boolean;
+            /** Raw Headers */
+            raw_headers?: {
+                [key: string]: string;
+            };
+            /**
+             * Resolution Source
+             * @default peer
+             */
+            resolution_source: string;
+            /**
+             * Resolved Ip
+             * @default
+             */
+            resolved_ip: string;
+            /**
+             * Secret Configured
+             * @default false
+             */
+            secret_configured: boolean;
+            /**
+             * Secret Matched
+             * @default false
+             */
+            secret_matched: boolean;
+            /** Warnings */
+            warnings?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityMemberStatItem */
+        SecurityMemberStatItem: {
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /** Member Name */
+            member_name: string;
+            /**
+             * Unique Ips
+             * @default 0
+             */
+            unique_ips: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityModuleStatItem */
+        SecurityModuleStatItem: {
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /** Module */
+            module: string;
+            /**
+             * Unique Ips
+             * @default 0
+             */
+            unique_ips: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityOverviewResponse */
+        SecurityOverviewResponse: {
+            /** Active Users */
+            active_users?: components["schemas"]["SecurityActiveUserItem"][];
+            /**
+             * Days
+             * @default 7
+             */
+            days: number;
+            /** Geo Top */
+            geo_top?: components["schemas"]["SecurityGeoStatItem"][];
+            /** Modules */
+            modules?: components["schemas"]["SecurityModuleStatItem"][];
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            summary?: components["schemas"]["SecurityOverviewSummary"];
+            /** Top Blocked Ips */
+            top_blocked_ips?: components["schemas"]["SecurityTopBlockedIpItem"][];
+            /** Top Ips */
+            top_ips?: components["schemas"]["SecurityTopIpItem"][];
+            /** Top Members */
+            top_members?: components["schemas"]["SecurityMemberStatItem"][];
+            trend?: components["schemas"]["SecurityTrendData"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityOverviewSummary */
+        SecurityOverviewSummary: {
+            /**
+             * Active Bans
+             * @default 0
+             */
+            active_bans: number;
+            /**
+             * Active Rules
+             * @default 0
+             */
+            active_rules: number;
+            /**
+             * Blocked Count
+             * @default 0
+             */
+            blocked_count: number;
+            /**
+             * Bytes Sent
+             * @default 0
+             */
+            bytes_sent: number;
+            /**
+             * Error 4Xx
+             * @default 0
+             */
+            error_4xx: number;
+            /**
+             * Error 5Xx
+             * @default 0
+             */
+            error_5xx: number;
+            /**
+             * Pv
+             * @default 0
+             */
+            pv: number;
+            /**
+             * Rate Limited Count
+             * @default 0
+             */
+            rate_limited_count: number;
+            /**
+             * Unique Regions
+             * @default 0
+             */
+            unique_regions: number;
+            /**
+             * Uv
+             * @default 0
+             */
+            uv: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityRuleItem */
+        SecurityRuleItem: {
+            /** Action */
+            action: string;
+            /** Cidr Or Ip */
+            cidr_or_ip: string;
+            /** Created At */
+            created_at: number;
+            /**
+             * Created By
+             * @default
+             */
+            created_by: string;
+            /** Expires At */
+            expires_at?: number | null;
+            /** Id */
+            id: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityRulesResponse */
+        SecurityRulesResponse: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Rules */
+            rules?: components["schemas"]["SecurityRuleItem"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityTopBlockedIpItem */
+        SecurityTopBlockedIpItem: {
+            /**
+             * Geo Label
+             * @default
+             */
+            geo_label: string;
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /** Ip */
+            ip: string;
+            /**
+             * Last Reason
+             * @default
+             */
+            last_reason: string;
+            /**
+             * Last Seen
+             * @default 0
+             */
+            last_seen: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityTopIpItem */
+        SecurityTopIpItem: {
+            /**
+             * Blocked Hits
+             * @default 0
+             */
+            blocked_hits: number;
+            /**
+             * Geo Label
+             * @default
+             */
+            geo_label: string;
+            /**
+             * Hits
+             * @default 0
+             */
+            hits: number;
+            /** Ip */
+            ip: string;
+            /**
+             * Last Seen
+             * @default 0
+             */
+            last_seen: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityTrendData */
+        SecurityTrendData: {
+            /** Daily */
+            daily?: components["schemas"]["SecurityDailyTrendItem"][];
+            /** Hourly */
+            hourly?: components["schemas"]["SecurityHourlyTrendItem"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityVisitorEventItem */
+        SecurityVisitorEventItem: {
+            /**
+             * Actor
+             * @default
+             */
+            actor: string;
+            /**
+             * Blocked Reason
+             * @default
+             */
+            blocked_reason: string;
+            /**
+             * Bytes Sent
+             * @default 0
+             */
+            bytes_sent: number;
+            /**
+             * Device Type
+             * @default
+             */
+            device_type: string;
+            /**
+             * Geo City
+             * @default
+             */
+            geo_city: string;
+            /**
+             * Geo Country
+             * @default
+             */
+            geo_country: string;
+            /**
+             * Geo Isp
+             * @default
+             */
+            geo_isp: string;
+            /**
+             * Geo Label
+             * @default
+             */
+            geo_label: string;
+            /**
+             * Geo Province
+             * @default
+             */
+            geo_province: string;
+            /** Id */
+            id: number;
+            /** Ip */
+            ip: string;
+            /**
+             * Latency Ms
+             * @default 0
+             */
+            latency_ms: number;
+            /**
+             * Member Name
+             * @default
+             */
+            member_name: string;
+            /** Method */
+            method: string;
+            /** Module */
+            module: string;
+            /** Path Group */
+            path_group: string;
+            /** Raw Path */
+            raw_path: string;
+            /**
+             * Request Id
+             * @default
+             */
+            request_id: string;
+            /**
+             * Role
+             * @default
+             */
+            role: string;
+            /** Status */
+            status: number;
+            /** Ts */
+            ts: number;
+            /**
+             * Ua Family
+             * @default
+             */
+            ua_family: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecurityVisitorsResponse */
+        SecurityVisitorsResponse: {
+            /** Items */
+            items?: components["schemas"]["SecurityVisitorEventItem"][];
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         } & {
             [key: string]: unknown;
         };
@@ -3889,6 +4572,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_security_bans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityBansResponse"];
+                };
+            };
+        };
+    };
+    delete_security_ban: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ip: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_security_ip_diagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIpDiagnosticResponse"];
+                };
+            };
+        };
+    };
+    get_security_overview: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_security_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityRulesResponse"];
+                };
+            };
+        };
+    };
+    post_security_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    delete_security_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_security_visitors: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                ip?: string;
+                actor?: string;
+                module?: string;
+                status_class?: string;
+                blocked_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityVisitorsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
