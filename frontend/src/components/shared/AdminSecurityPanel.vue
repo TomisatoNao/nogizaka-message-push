@@ -23,6 +23,7 @@ import { ApiError, apiRequest } from "@/core/api/client";
 import type { components as ApiComponents } from "@/core/api/openapi.generated";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
+import AdminUsersPanel from "@/components/shared/AdminUsersPanel.vue";
 
 type ApiSchemas = ApiComponents["schemas"];
 type SecurityOverviewResponse = ApiSchemas["SecurityOverviewResponse"];
@@ -33,14 +34,28 @@ type SecurityBansResponse = ApiSchemas["SecurityBansResponse"];
 type SecurityAutoBanItem = ApiSchemas["SecurityAutoBanItem"];
 type SecurityIpDiagnosticResponse = ApiSchemas["SecurityIpDiagnosticResponse"];
 
-type SecuritySubTab = "overview" | "visitors" | "rules" | "diagnostic";
+type SecuritySubTab = "overview" | "visitors" | "rules" | "users" | "diagnostic";
 type OverviewDays = 1 | 7 | 30 | 90;
 
+const props = withDefaults(
+  defineProps<{
+    activeSubTab?: SecuritySubTab;
+  }>(),
+  {
+    activeSubTab: undefined,
+  },
+);
+
+const emit = defineEmits<{
+  (e: "update:subTab", val: SecuritySubTab): void;
+}>();
+
 const SUB_TABS: Array<{ id: SecuritySubTab; label: string }> = [
-  { id: "overview", label: "总览与统计" },
+  { id: "overview", label: "访客总览" },
   { id: "visitors", label: "访客明细" },
-  { id: "rules", label: "封禁与名单" },
-  { id: "diagnostic", label: "代理诊断与策略" },
+  { id: "rules", label: "封禁名单" },
+  { id: "users", label: "用户权限" },
+  { id: "diagnostic", label: "代理策略" },
 ];
 
 const DAY_OPTIONS: Array<{ value: OverviewDays; label: string }> = [
@@ -77,8 +92,22 @@ const adminStore = useAdminStore();
 const skinStore = useSkinStore();
 const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
-const subTab = ref<SecuritySubTab>("overview");
+const subTab = ref<SecuritySubTab>(props.activeSubTab ?? "overview");
 const actionFeedback = ref<{ type: "ok" | "err"; text: string } | null>(null);
+
+watch(
+  () => props.activeSubTab,
+  (next) => {
+    if (next && SUB_TABS.some((t) => t.id === next) && next !== subTab.value) {
+      subTab.value = next;
+    }
+  },
+);
+
+function selectSubTab(next: SecuritySubTab) {
+  subTab.value = next;
+  emit("update:subTab", next);
+}
 
 // ── 1. Overview state ──
 const selectedDays = ref<OverviewDays>(7);
@@ -656,7 +685,10 @@ watch(subTab, (tab) => {
 });
 
 onMounted(() => {
-  void loadOverview();
+  if (subTab.value === "overview") void loadOverview();
+  else if (subTab.value === "visitors") void loadVisitors(false);
+  else if (subTab.value === "rules") void loadRulesAndBans();
+  else if (subTab.value === "diagnostic") void loadDiagnostic();
   countdownTimer = setInterval(() => {
     nowSec.value = Math.floor(Date.now() / 1000);
   }, 1000);
@@ -689,7 +721,7 @@ onUnmounted(() => {
           :aria-selected="subTab === t.id"
           class="sk-admin-subtab"
           :class="{ active: subTab === t.id }"
-          @click="subTab = t.id"
+          @click="selectSubTab(t.id)"
         >
           {{ t.label }}
         </button>
@@ -714,7 +746,7 @@ onUnmounted(() => {
               ? 'bg-[var(--skin-accent)] text-white font-medium'
               : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
           "
-          @click="subTab = t.id"
+          @click="selectSubTab(t.id)"
         >
           {{ t.label }}
         </button>
@@ -1590,7 +1622,14 @@ onUnmounted(() => {
     </div>
 
     <!-- ═══════════════════════════════════════════════════════ -->
-    <!-- SUB-TAB 4: DIAGNOSTIC & POLICY (代理诊断与策略)          -->
+    <!-- SUB-TAB 4: USERS & PERMISSIONS (用户权限)               -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <div v-else-if="subTab === 'users'" class="min-w-0" data-testid="security-users-view">
+      <AdminUsersPanel />
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- SUB-TAB 5: DIAGNOSTIC & POLICY (代理诊断与策略)          -->
     <!-- ═══════════════════════════════════════════════════════ -->
     <div v-else class="space-y-5 min-w-0" data-testid="security-diagnostic-view">
       <!-- Real IP Diagnostic Card -->

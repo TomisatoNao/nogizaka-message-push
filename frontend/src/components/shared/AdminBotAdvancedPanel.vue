@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Bot, Cpu, Sliders, MessageSquareCode, X } from "lucide-vue-next";
+import { Cpu, Sliders, MessageSquareCode, X } from "lucide-vue-next";
 import { useAdminStore } from "@/core/stores/admin";
+
+const emit = defineEmits<{
+  (e: "open-ai-chat-routes"): void;
+}>();
 
 const store = useAdminStore();
 const subtab = ref<"inbound" | "photo" | "aichat">("inbound");
@@ -126,16 +130,6 @@ function ensureTopObj(key: string): Record<string, unknown> {
   return store.config[key] as Record<string, unknown>;
 }
 
-function getTopStr(key: string): string {
-  const v = store.config?.[key];
-  return v === undefined || v === null ? "" : String(v);
-}
-
-function setTopStr(key: string, val: string) {
-  if (!store.config) return;
-  store.config[key] = val;
-}
-
 const inbound = computed(() => (store.config?.napcat_inbound as Record<string, unknown>) ?? {});
 const photo = computed(() => (store.config?.napcat_photo as Record<string, unknown>) ?? {});
 const aichat = computed(() => (store.config?.napcat_ai_chat as Record<string, unknown>) ?? {});
@@ -211,52 +205,6 @@ function removeAllowOpenid(idx: number) {
 
 <template>
   <div class="space-y-5 text-xs">
-    <!-- Global OneBot Connection -->
-    <div
-      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-      style="border-radius: var(--skin-radius);"
-    >
-      <h3 class="text-sm font-semibold flex items-center gap-1.5">
-        <Bot class="w-4 h-4" />
-        OneBot / NapCat 全局连接设置
-      </h3>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">API Base URL (<code>napcat_api_base</code>)</label>
-          <input
-            type="text"
-            :value="getTopStr('napcat_api_base')"
-            placeholder="http://127.0.0.1:3000"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="setTopStr('napcat_api_base', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">合并转发默认 QQ (<code>napcat_forward_user_id</code>)</label>
-          <input
-            type="text"
-            :value="getTopStr('napcat_forward_user_id')"
-            placeholder="10001"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="setTopStr('napcat_forward_user_id', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">合并转发昵称 (<code>napcat_forward_nickname</code>)</label>
-          <input
-            type="text"
-            :value="getTopStr('napcat_forward_nickname')"
-            placeholder="Sakamichi Bot"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="setTopStr('napcat_forward_nickname', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-      </div>
-    </div>
-
     <!-- OneBot Advanced 3 Subtabs -->
     <div
       class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-4"
@@ -496,13 +444,15 @@ function removeAllowOpenid(idx: number) {
               <span>需要 @Bot 触发 (require_at)</span>
             </label>
           </div>
-          <div
-            class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px] text-[var(--skin-muted)]"
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px] text-[var(--skin-muted)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
+            @click="emit('open-ai-chat-routes')"
           >
             <Cpu class="w-3.5 h-3.5 shrink-0" />
-            <span>模型由「定时任务与 AI → QQ 群聊」统一接管（已配 {{ chatRouteCount }} 个模型）</span>
-          </div>
+            <span>模型由「模型 → 场景路由（QQ 群聊）」统一接管（已配 {{ chatRouteCount }} 个模型）→</span>
+          </button>
         </div>
 
         <!-- OneBot Group Picker for napcat_ai_chat -->
@@ -686,52 +636,6 @@ function removeAllowOpenid(idx: number) {
               添加
             </button>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Telegram Global Settings -->
-    <div
-      class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-      style="border-radius: var(--skin-radius);"
-    >
-      <h3 class="text-sm font-semibold flex items-center gap-1.5">
-        <Bot class="w-4 h-4" />
-        Telegram Bot 全局设置
-      </h3>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">Telegram API 地址（可选反代）</label>
-          <input
-            type="text"
-            :value="getTopStr('tg_api_base')"
-            placeholder="默认 https://api.telegram.org"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="setTopStr('tg_api_base', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">默认发送超时（秒）</label>
-          <input
-            type="number"
-            min="5"
-            :value="Number(store.config?.tg_send_timeout ?? 30)"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="store.config && (store.config.tg_send_timeout = Number(($event.target as HTMLInputElement).value))"
-          />
-        </div>
-        <div>
-          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">独立代理覆盖（留空沿用全局代理）</label>
-          <input
-            type="text"
-            :value="getTopStr('tg_proxy')"
-            placeholder="http://127.0.0.1:7890"
-            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-            @input="setTopStr('tg_proxy', ($event.target as HTMLInputElement).value)"
-          />
         </div>
       </div>
     </div>

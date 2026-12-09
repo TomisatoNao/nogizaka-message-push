@@ -3,35 +3,17 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import { useSkinStore } from "@/core/stores/skin";
+import { ADMIN_TABS, buildAdminNavQuery, resolveAdminNav, type AdminTabId } from "@/core/utils/adminNav";
 import triSlashUrl from "./assets/tri-slash.svg";
 
 const route = useRoute();
 const router = useRouter();
 const skinStore = useSkinStore();
 
-const ADMIN_TABS = [
-  { id: "overview", label: "总览" },
-  { id: "accounts", label: "账号" },
-  { id: "channels", label: "通道" },
-  { id: "settings", label: "设置" },
-  { id: "tasks", label: "诊断" },
-  { id: "ops", label: "运维" },
-  { id: "users", label: "用户" },
-  { id: "security", label: "安全" },
-  { id: "themes", label: "主题" },
-] as const;
-
-type AdminTabId = (typeof ADMIN_TABS)[number]["id"];
-
-const activeTab = computed<AdminTabId>(() => {
-  const raw = String(route.query.tab || "");
-  if (raw === "schedule") return "settings";
-  if (raw === "logs" || raw === "tools") return "ops";
-  return ADMIN_TABS.some((t) => t.id === raw) ? (raw as AdminTabId) : "overview";
-});
+const activeTab = computed<AdminTabId>(() => resolveAdminNav(route.query.tab, route.query.sub).tab);
 
 function goTab(id: AdminTabId) {
-  router.replace({ query: id === "overview" ? {} : { tab: id } });
+  router.replace({ query: buildAdminNavQuery(id) });
 }
 
 function goArchive() {
