@@ -124,6 +124,7 @@ _RATE_LIMIT_SKIP_PREFIXES = (
     "/api/archive/media/",
     "/api/archive/blog_media/",
     "/api/social/media/",
+    "/api/social/preview_media/",
     "/v2/assets/",
     "/static/",
     "/favicon",

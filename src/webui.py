@@ -120,6 +120,7 @@ from src.webui_modules.social_handlers import (
 from src.webui_modules.social_tool_handlers import (
     handle_manual_push as _social_tool_handle_manual_push,
     handle_parse_post as _social_tool_handle_parse_post,
+    handle_preview_media as _social_tool_handle_preview_media,
 )
 from src.webui_modules.health_handlers import handle_health_probe as _handle_health_probe
 from src.webui_modules.router import RouteTable
@@ -603,6 +604,13 @@ class _Handler(BaseHTTPRequestHandler):
         # 远程 NapCat 使用短时效签名 URL 读取 NAS 上的社媒媒体，不依赖 WebUI 登录 Cookie。
         if path.startswith("/api/social/media/"):
             serve_signed_social_media(self, path)
+            return
+
+        if path.startswith("/api/social/preview_media/"):
+            if not self._guard(need_admin=True):
+                return
+            token = path[len("/api/social/preview_media/"):].split("/", 1)[0]
+            _social_tool_handle_preview_media(self, token, load_raw_config=_load_raw_config)
             return
 
         # 2. 鉴权与用户

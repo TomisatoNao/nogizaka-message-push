@@ -68,6 +68,7 @@ _GZIP_SKIP_PREFIXES = (
     "/api/archive/blogs/card_file",
     "/api/archive/avatar/",
     "/api/social/media/",
+    "/api/social/preview_media/",
 )
 
 

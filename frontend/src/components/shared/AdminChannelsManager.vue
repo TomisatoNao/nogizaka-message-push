@@ -92,25 +92,195 @@ async function sendTestPush() {
   }
 }
 
+interface ParsedMediaItem {
+  type?: string;
+  url?: string;
+  preview_url?: string;
+  local_path?: string;
+}
+
+interface ParsedPostPayload {
+  ok?: boolean;
+  platform?: string;
+  author?: string;
+  title?: string;
+  text?: string;
+  translation?: string | null;
+  media_count?: number;
+  media?: ParsedMediaItem[];
+  timestamp?: string;
+  post_id?: string;
+  extra?: Record<string, unknown>;
+}
+
+interface DeliverySummary {
+  outcome?: string;
+  matched_routes?: number;
+  attempted_routes?: number;
+  success_routes?: number;
+  failed_routes?: number;
+  skipped_routes?: number;
+}
+
+interface PushTargetOption {
+  id: string;
+  name: string;
+}
+
 const socialUrl = ref("");
-const parsedPost = ref<Record<string, unknown> | null>(null);
-const parsedPreview = ref("");
+const parsedPost = ref<ParsedPostPayload | null>(null);
+const parseError = ref("");
+const socialTranslate = ref(true);
+const socialArchive = ref(true);
 const selectedChannelIds = ref<string[]>([]);
+const failedMediaIndices = ref<number[]>([]);
+const socialPushMsg = ref("");
+const socialPushIsError = ref(false);
+
+const PLATFORM_LABELS: Record<string, string> = {
+  x: "X / Twitter",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+};
+
+function safeHttpUrl(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
+}
+
+const parsedMediaItems = computed<ParsedMediaItem[]>(() => {
+  const media = parsedPost.value?.media;
+  return Array.isArray(media) ? media : [];
+});
+
+const parsedPlatformLabel = computed(() => {
+  const plat = String(parsedPost.value?.platform || "").toLowerCase();
+  return PLATFORM_LABELS[plat] || (plat ? plat.toUpperCase() : "社媒");
+});
+
+const parsedSourceLink = computed(() => {
+  const extraUrl = parsedPost.value?.extra?.url;
+  return safeHttpUrl(extraUrl) || safeHttpUrl(socialUrl.value);
+});
+
+const pushTargets = computed<PushTargetOption[]>(() => {
+  const cfg = store.config;
+  if (!cfg) return [];
+  const ch = (cfg.channels as Record<string, unknown>) ?? {};
+  const enableQq =
+    "qq_official" in ch
+      ? Boolean(ch.qq_official)
+      : "official" in ch
+        ? Boolean(ch.official)
+        : cfg.enable_qq_official_bot !== undefined
+          ? Boolean(cfg.enable_qq_official_bot)
+          : true;
+  const enableNap =
+    "napcat" in ch
+      ? Boolean(ch.napcat)
+      : "qq" in ch
+        ? Boolean(ch.qq)
+        : Boolean(cfg.enable_napcat_qq);
+  const enableTg =
+    "tg" in ch
+      ? Boolean(ch.tg)
+      : "telegram" in ch
+        ? Boolean(ch.telegram)
+        : Boolean(cfg.enable_tg_bot);
+
+  const out: PushTargetOption[] = [];
+  const seen = new Set<string>();
+  const addTarget = (id: string, name: string) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push({ id, name });
+  };
+
+  if (enableQq) {
+    const bots = Array.isArray(cfg.qq_official_bots)
+      ? (cfg.qq_official_bots as Record<string, unknown>[])
+      : [];
+    bots.forEach((b, idx) => {
+      const bname = String(b.name || `official_${idx}`).trim();
+      const remark = String(b.remark || "").trim();
+      const displayBase = remark ? `${remark} (${bname})` : bname;
+      const tOpenid = String(b.target_openid || "").trim();
+      const gOpenid = String(b.group_openid || "").trim();
+      if (tOpenid) {
+        addTarget(`official:${bname}:private`, `${displayBase} · 私聊`);
+      }
+      if (gOpenid) {
+        addTarget(`official:${bname}:group`, `${displayBase} · 群聊`);
+      }
+    });
+  }
+
+  if (enableNap) {
+    const routes = Array.isArray(cfg.napcat_routes)
+      ? (cfg.napcat_routes as Record<string, unknown>[])
+      : [];
+    routes.forEach((r) => {
+      const gid = String(r.group_id ?? "").trim();
+      if (!gid) return;
+      const remark = String(r.remark || "").trim();
+      const display = remark ? `${remark} (${gid})` : `OneBot 群 ${gid}`;
+      addTarget(`napcat:${gid}`, display);
+    });
+  }
+
+  if (enableTg) {
+    const tgBots = Array.isArray(cfg.tg_bots)
+      ? (cfg.tg_bots as Record<string, unknown>[])
+      : [];
+    tgBots.forEach((b, idx) => {
+      const bname = String(b.name || "").trim();
+      const tchat = String(b.target_chat ?? "").trim();
+      const remark = String(b.remark || "").trim();
+      const fallbackName = bname || tchat || `tg_${idx}`;
+      const display = remark
+        ? `${remark} (${bname || tchat || fallbackName})`
+        : tchat && bname && tchat !== bname
+          ? `${bname} (${tchat})`
+          : fallbackName;
+      const targetVal =
+        tchat && (tchat.startsWith("-") || tchat.startsWith("@") || /^\d+$/.test(tchat))
+          ? tchat
+          : fallbackName;
+      addTarget(`tg:${targetVal}`, `TG · ${display}`);
+    });
+  }
+
+  return out;
+});
+
+const validSelectedChannelIds = computed(() => {
+  const validSet = new Set(pushTargets.value.map((t) => t.id));
+  return selectedChannelIds.value.filter((id) => validSet.has(id));
+});
+
+function markMediaFailed(index: number) {
+  if (!failedMediaIndices.value.includes(index)) {
+    failedMediaIndices.value = [...failedMediaIndices.value, index];
+  }
+}
 
 async function parseSocialLink() {
-  if (!socialUrl.value.trim()) return;
+  const url = socialUrl.value.trim();
+  if (!url) return;
   pushBusy.value = true;
-  parsedPreview.value = "";
+  parseError.value = "";
   parsedPost.value = null;
+  failedMediaIndices.value = [];
+  socialPushMsg.value = "";
+  socialPushIsError.value = false;
   try {
-    const res = await apiRequest<Record<string, unknown>>("/api/social/parse_post", {
+    const res = await apiRequest<ParsedPostPayload>("/api/social/parse_post", {
       method: "POST",
-      body: { url: socialUrl.value.trim() },
+      body: { url },
     });
     parsedPost.value = res;
-    parsedPreview.value = `${res.author || ""} ${res.title || res.text || "解析成功"}`.trim();
   } catch (err) {
-    parsedPreview.value = err instanceof Error ? err.message : String(err);
+    parseError.value = err instanceof Error ? err.message : String(err);
   } finally {
     pushBusy.value = false;
   }
@@ -124,23 +294,59 @@ function toggleTargetChannel(id: string) {
   }
 }
 
+function toggleAllTargetChannels() {
+  if (validSelectedChannelIds.value.length > 0) {
+    selectedChannelIds.value = [];
+  } else {
+    selectedChannelIds.value = pushTargets.value.map((t) => t.id);
+  }
+}
+
 async function manualPushSocial() {
-  if (!parsedPost.value) return;
+  const url = socialUrl.value.trim();
+  if (!parsedPost.value || !url) return;
   pushBusy.value = true;
-  pushMsg.value = "";
+  socialPushMsg.value = "";
+  socialPushIsError.value = false;
+  const targets = validSelectedChannelIds.value;
   try {
-    const res = await apiRequest<{ ok: boolean; message?: string }>("/api/social/manual_push", {
+    const payload: Record<string, unknown> = {
+      url,
+      translate: socialTranslate.value,
+      archive: socialArchive.value,
+    };
+    if (targets.length > 0) {
+      payload.channels = targets;
+    }
+    const res = await apiRequest<
+      ParsedPostPayload & { ok: boolean; message?: string; delivery?: DeliverySummary }
+    >("/api/social/manual_push", {
       method: "POST",
-      body: {
-        url: socialUrl.value.trim(),
-        post: parsedPost.value,
-        targets: selectedChannelIds.value.length ? selectedChannelIds.value : undefined,
-      },
+      body: payload,
     });
-    pushMsg.value = res.message || "社媒内容已手动推送";
-    store.showToast(pushMsg.value);
+    if (parsedPost.value) {
+      parsedPost.value = {
+        ...parsedPost.value,
+        translation: res.translation ?? parsedPost.value.translation,
+        media: Array.isArray(res.media) && res.media.length ? res.media : parsedPost.value.media,
+        media_count: res.media_count ?? parsedPost.value.media_count,
+      };
+      failedMediaIndices.value = [];
+    }
+    const d = res.delivery;
+    if (d) {
+      const success = Number(d.success_routes ?? 0);
+      const matched = Number(d.matched_routes ?? success);
+      const skipped = Number(d.skipped_routes ?? 0);
+      const skipPart = skipped > 0 ? `（跳过 ${skipped} 个重复路由）` : "";
+      socialPushMsg.value = `已推送 ${success}/${matched} 个通道${skipPart}`;
+    } else {
+      socialPushMsg.value = res.message || "社媒内容已手动推送";
+    }
+    store.showToast(socialPushMsg.value);
   } catch (err) {
-    pushMsg.value = err instanceof Error ? err.message : String(err);
+    socialPushIsError.value = true;
+    socialPushMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
     pushBusy.value = false;
   }
@@ -483,33 +689,184 @@ async function manualPushSocial() {
             解析
           </button>
         </div>
-        <div v-if="parsedPreview" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2.5" style="border-radius: var(--skin-radius-sm);">
-          <div class="text-[var(--skin-text)]">{{ parsedPreview }}</div>
-          <div v-if="parsedPost && store.channels.length" class="space-y-1.5 pt-2 border-t border-[var(--skin-border)]">
-            <div class="text-[11px] text-[var(--skin-muted)]">选择推送通道（不选则默认全部已启用通道）：</div>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="ch in store.channels"
-                :key="ch.id"
-                type="button"
-                class="px-2 py-0.5 border text-[11px]"
-                style="border-radius: var(--skin-radius-sm);"
-                :class="selectedChannelIds.includes(ch.id) ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
-                @click="toggleTargetChannel(ch.id)"
-              >
-                {{ ch.name }}
-              </button>
+        <div v-if="parseError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px]" style="border-radius: var(--skin-radius-sm);">
+          {{ parseError }}
+        </div>
+        <div v-if="parsedPost" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2.5" style="border-radius: var(--skin-radius-sm);">
+          <!-- Author, Platform, Time & Source Link -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span class="px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono">
+                {{ parsedPlatformLabel }}
+              </span>
+              <span class="font-semibold truncate">{{ parsedPost.author || "社媒作者" }}</span>
+              <span v-if="parsedPost.timestamp" class="text-[var(--skin-muted)] font-mono">{{ parsedPost.timestamp }}</span>
             </div>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium disabled:opacity-50"
-              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-              :disabled="pushBusy"
-              @click="manualPushSocial"
+            <a
+              v-if="parsedSourceLink"
+              :href="parsedSourceLink"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-[var(--skin-accent)] underline shrink-0"
             >
-              <Send class="w-3 h-3" />
-              <span>手动推送选中通道</span>
-            </button>
+              原帖链接
+            </a>
+          </div>
+
+          <!-- Post Text & Translation -->
+          <div class="text-[var(--skin-text)] whitespace-pre-wrap break-words leading-relaxed">
+            {{ parsedPost.text || parsedPost.title || "（无正文）" }}
+          </div>
+          <div
+            v-if="parsedPost.translation"
+            class="p-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] whitespace-pre-wrap break-words"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <div class="text-[10px] text-[var(--skin-muted)] mb-0.5">AI 翻译</div>
+            <div>{{ parsedPost.translation }}</div>
+          </div>
+
+          <!-- Parsed Media Preview -->
+          <div v-if="parsedMediaItems.length" class="space-y-1.5 pt-2 border-t border-[var(--skin-border)]">
+            <div class="text-[11px] text-[var(--skin-muted)]">
+              媒体预览（共 {{ parsedMediaItems.length }} 项）
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <template v-for="(m, idx) in parsedMediaItems" :key="`${idx}-${m.url || m.type}`">
+                <div
+                  v-if="m.type === 'image'"
+                  class="border border-[var(--skin-border)] bg-[var(--skin-surface)] overflow-hidden"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <template v-if="!failedMediaIndices.includes(idx) && (m.preview_url || safeHttpUrl(m.url))">
+                    <a
+                      v-if="safeHttpUrl(m.url)"
+                      :href="safeHttpUrl(m.url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="block"
+                    >
+                      <img
+                        :src="m.preview_url || safeHttpUrl(m.url)"
+                        referrerpolicy="no-referrer"
+                        loading="lazy"
+                        alt="解析图片预览"
+                        class="w-full h-32 object-cover block"
+                        @error="markMediaFailed(idx)"
+                      />
+                    </a>
+                    <img
+                      v-else
+                      :src="m.preview_url"
+                      referrerpolicy="no-referrer"
+                      loading="lazy"
+                      alt="解析图片预览"
+                      class="w-full h-32 object-cover block"
+                      @error="markMediaFailed(idx)"
+                    />
+                  </template>
+                  <div v-else class="p-2 text-[11px] text-[var(--skin-muted)] space-y-1">
+                    <div>图片预览加载失败</div>
+                    <a
+                      v-if="safeHttpUrl(m.url)"
+                      :href="safeHttpUrl(m.url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-[var(--skin-accent)] underline break-all"
+                    >
+                      打开原图链接
+                    </a>
+                  </div>
+                </div>
+                <div
+                  v-else
+                  class="p-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex items-center justify-between gap-2 text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <span>🎬 视频媒体</span>
+                  <a
+                    v-if="safeHttpUrl(m.url)"
+                    :href="safeHttpUrl(m.url)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-[var(--skin-accent)] underline shrink-0"
+                  >
+                    直链
+                  </a>
+                  <span v-else class="text-[var(--skin-muted)]">推送时自动下载</span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Push Options & Target Channels -->
+          <div class="space-y-2 pt-2 border-t border-[var(--skin-border)]">
+            <div class="flex flex-wrap items-center gap-4 text-[11px]">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input v-model="socialTranslate" type="checkbox" class="accent-[var(--skin-accent)]" />
+                <span>AI 翻译</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input v-model="socialArchive" type="checkbox" class="accent-[var(--skin-accent)]" />
+                <span>归档到历史库</span>
+              </label>
+            </div>
+
+            <div v-if="pushTargets.length" class="space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-[var(--skin-muted)]">选择推送通道（不选则默认全部已启用通道）：</span>
+                <button
+                  type="button"
+                  class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[10px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @click="toggleAllTargetChannels"
+                >
+                  {{ validSelectedChannelIds.length ? "清空选择" : "全选" }}
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="t in pushTargets"
+                  :key="t.id"
+                  type="button"
+                  class="px-2 py-0.5 border text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                  :class="validSelectedChannelIds.includes(t.id) ? 'bg-[var(--skin-accent)] text-white border-transparent' : 'border-[var(--skin-border)] bg-[var(--skin-surface)]'"
+                  @click="toggleTargetChannel(t.id)"
+                >
+                  {{ t.name }}
+                </button>
+              </div>
+            </div>
+            <div v-else class="text-[11px] text-[var(--skin-muted)]">
+              当前未启用任何可用推送通道，请先开启全局总开关并配置路由。
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium disabled:opacity-50"
+                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                :disabled="pushBusy"
+                @click="manualPushSocial"
+              >
+                <Send class="w-3 h-3" />
+                <span>
+                  {{
+                    validSelectedChannelIds.length
+                      ? `手动推送选中通道（${validSelectedChannelIds.length}）`
+                      : "手动推送（全部已启用通道）"
+                  }}
+                </span>
+              </button>
+              <span
+                v-if="socialPushMsg"
+                class="font-mono text-[11px]"
+                :class="socialPushIsError ? 'text-rose-500' : 'text-[var(--skin-accent)]'"
+              >
+                {{ socialPushMsg }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
