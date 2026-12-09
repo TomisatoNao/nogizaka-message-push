@@ -252,12 +252,15 @@ def _run_main() -> None:
     rotate_calls = []
     restart_calls = []
     import src.config.config as cfg
+    from src.social import ig_session
     orig_auth_enabled = cfg.AUTH_ENABLED
     orig_cfg_path = getattr(cfg, "_CONFIG_PATH", None)
+    orig_ig_db_path = ig_session.DB_PATH
     cfg._CONFIG_PATH = tmp_config
     cfg.AUTH_ENABLED = False
     webui.CONFIG_PATH = tmp_config
     webui.ENV_PATH = Path(tmpdir) / ".env"
+    ig_session.DB_PATH = str(Path(tmpdir) / "social.db")
     webui._trigger_reload = lambda: (reload_calls.append(1), True)[1]
     webui.set_on_reload_callback(lambda *a, **k: reload_calls.append(1))
     webui._rotate_account_creds = lambda acc: rotate_calls.append(acc)
@@ -584,9 +587,10 @@ def _run_main() -> None:
         code, data = _http("GET", base + "/api/unknown_endpoint")
         assert code == 404 and not data["ok"], f"API 404 应返回 JSON 错误，实际 {code}"
     finally:
-        cfg.AUTH_ENABLED = orig_auth_enabled
         if orig_cfg_path is not None:
             cfg._CONFIG_PATH = orig_cfg_path
+            cfg.reload()
+        cfg.AUTH_ENABLED = orig_auth_enabled
         for key in ("WEB_ADMIN_TOKEN", "HINATA_SHARED_TOKEN", "HINATA_SHARED_COOKIE"):
             os.environ.pop(key, None)
         server.shutdown()
@@ -597,6 +601,7 @@ def _run_main() -> None:
         webui._on_openid_cb = None
         webui.CONFIG_PATH = orig_config_path
         webui.ENV_PATH = orig_env_path
+        ig_session.DB_PATH = orig_ig_db_path
         webui._trigger_reload = orig_trigger
         webui.set_on_reload_callback(None)
         webui._rotate_account_creds = orig_rotate
