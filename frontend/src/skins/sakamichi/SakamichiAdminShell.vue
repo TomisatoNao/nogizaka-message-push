@@ -17,7 +17,7 @@ const ADMIN_TABS = [
   { id: "tasks", label: "诊断" },
   { id: "ops", label: "运维" },
   { id: "users", label: "用户" },
-  { id: "security", label: "安全与访客" },
+  { id: "security", label: "安全" },
   { id: "themes", label: "主题" },
 ] as const;
 
