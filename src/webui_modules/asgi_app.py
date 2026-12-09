@@ -14,6 +14,7 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 import contextlib
 from dataclasses import dataclass
+import hmac
 import io
 import os
 from pathlib import Path
@@ -31,6 +32,8 @@ from starlette.middleware.gzip import GZipMiddleware
 import uvicorn
 
 from src import webui
+from src.security.ip_resolver import resolve_client_ip
+from src.security.limiter import get_enforcer, is_probe_path
 from src.webui_modules import auth_handlers
 from src.webui_modules.static_handler import NOT_FOUND_HTML_PATH
 
@@ -371,8 +374,11 @@ async def _fastapi_lifespan(_app: FastAPI):
 def _render_404_response(request: Request, message: str = "未知路径") -> Response:
     accept = request.headers.get("accept", "")
     path = request.url.path
-    if not path.startswith("/api/") and ("text/html" in accept or "*/*" in accept or not accept):
+    if not path.startswith("/api/") and not is_probe_path(path) and (
+        "text/html" in accept or "*/*" in accept or not accept
+    ):
         if request.method.upper() in ("GET", "HEAD") and webui._prefer_v2_frontend() and not path.startswith("/v2"):
+            request.scope.setdefault("state", {})["effective_status"] = 404
             return Response(
                 content=b"",
                 status_code=302,
@@ -394,6 +400,61 @@ def _render_404_response(request: Request, message: str = "未知路径") -> Res
         status_code=404,
         headers={"Server": _SERVER_HEADER_VALUE},
     )
+
+
+_SESSION_COOKIE_NAME = "sakamichi_session"
+
+
+def _extract_header_values(
+    raw_headers: Sequence[tuple[bytes, bytes]],
+) -> tuple[list[str], str, str, str]:
+    cookies: list[str] = []
+    x_auth_token = ""
+    authorization = ""
+    user_agent = ""
+    for raw_k, raw_v in raw_headers:
+        key = raw_k.decode("latin-1").lower()
+        if key == "cookie":
+            cookies.append(raw_v.decode("latin-1"))
+        elif key == "x-auth-token" and not x_auth_token:
+            x_auth_token = raw_v.decode("latin-1").strip()
+        elif key == "authorization" and not authorization:
+            authorization = raw_v.decode("latin-1").strip()
+        elif key == "user-agent" and not user_agent:
+            user_agent = raw_v.decode("latin-1").strip()
+    return cookies, x_auth_token, authorization, user_agent
+
+
+def _is_authenticated_request(raw_headers: Sequence[tuple[bytes, bytes]]) -> bool:
+    """纯内存校验当前请求是否携带有效管理会话 Cookie 或 WEB_ADMIN_TOKEN（零 auth.db 访问）。"""
+    from src import auth as _auth
+
+    cookies, x_auth_token, authorization, _ = _extract_header_values(raw_headers)
+    session_token = ""
+    for cookie_header in cookies:
+        for part in cookie_header.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == _SESSION_COOKIE_NAME and value:
+                session_token = value
+                break
+        if session_token:
+            break
+
+    if session_token:
+        now_ts = time.time()
+        with _auth._lock:
+            sess = _auth._sessions.get(session_token)
+            if sess is not None and float(sess.get("expires_at", 0) or 0) > now_ts:
+                return True
+
+    admin_token = os.getenv("WEB_ADMIN_TOKEN", "").strip()
+    if admin_token:
+        supplied = x_auth_token
+        if not supplied and authorization.startswith("Bearer "):
+            supplied = authorization[7:].strip()
+        if supplied and hmac.compare_digest(supplied, admin_token):
+            return True
+    return False
 
 
 class _SecurityAndLimitsMiddleware:
@@ -418,6 +479,35 @@ class _SecurityAndLimitsMiddleware:
         client = scope.get("client")
         client_addr = (str(client[0] or ""), int(client[1] or 0)) if client else ("", 0)
         raw_headers: list[tuple[bytes, bytes]] = list(scope.get("headers") or ())
+
+        req_id = uuid.uuid4().hex[:12]
+        state = scope.setdefault("state", {})
+        state["request_id"] = req_id
+        state["unhandled_logged"] = False
+
+        resolved = resolve_client_ip(raw_headers, client_addr)
+        state["client_ip_info"] = resolved
+
+        enforcer = get_enforcer()
+        decision = enforcer.check_request(resolved.ip, path_part)
+        if not decision.allowed:
+            state["security_blocked_reason"] = decision.reason
+            resp_headers = {
+                "Server": _SERVER_HEADER_VALUE,
+                "X-Request-Id": req_id,
+            }
+            if decision.status_code == 429:
+                resp_headers["Retry-After"] = str(max(1, int(decision.retry_after or 1)))
+                err_msg = "请求过于频繁，请稍后再试"
+            else:
+                err_msg = "访问受限"
+            resp = JSONResponse(
+                {"ok": False, "errors": [err_msg]},
+                status_code=decision.status_code,
+                headers=resp_headers,
+            )
+            await resp(scope, receive, send)
+            return
 
         probe = ASGIHandlerAdapter(
             method=method,
@@ -466,10 +556,6 @@ class _SecurityAndLimitsMiddleware:
                     return
 
         started_at = time.monotonic()
-        req_id = uuid.uuid4().hex[:12]
-        state = scope.setdefault("state", {})
-        state["request_id"] = req_id
-        state["unhandled_logged"] = False
         response_status = 0
 
         async def _send_with_standard_headers(message) -> None:
@@ -485,6 +571,17 @@ class _SecurityAndLimitsMiddleware:
             await send(message)
 
         await self.app(scope, receive, _send_with_standard_headers)
+
+        effective_status = int(state.get("effective_status") or response_status)
+        if effective_status in (401, 403, 404):
+            _, _, _, user_agent = _extract_header_values(raw_headers)
+            enforcer.record_response(
+                resolved.ip,
+                path_part,
+                effective_status,
+                is_authenticated=_is_authenticated_request(raw_headers),
+                user_agent=user_agent,
+            )
 
         elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
         is_expected_health_503 = response_status == 503 and path_part in (

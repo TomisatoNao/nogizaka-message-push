@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import sys
 import threading
 from typing import Any
 
@@ -221,6 +222,14 @@ def get_security_settings() -> SecuritySettings:
         return _settings
 
 
+def _notify_limiter_if_loaded() -> None:
+    limiter_mod = sys.modules.get("src.security.limiter")
+    if limiter_mod is not None:
+        cb = getattr(limiter_mod, "on_security_config_reloaded", None)
+        if callable(cb):
+            cb()
+
+
 def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySettings:
     """重新加载安全配置（线程安全）；raw 为 None 时从 src.config.config.SECURITY 同步。"""
     global _settings
@@ -228,7 +237,9 @@ def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySetting
     built = _build_security_settings(sec)
     with _lock:
         _settings = built
-        return _settings
+        result = _settings
+    _notify_limiter_if_loaded()
+    return result
 
 
 def init_security(db_path: Path | None = None) -> None:
