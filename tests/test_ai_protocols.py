@@ -850,3 +850,28 @@ def test_build_auth_headers_blocks_auth_and_cookie_extra_headers():
     assert h == {"Authorization": "Bearer sk-real", "X-Safe-Header": "allowed"}
 
 
+@pytest.mark.asyncio
+async def test_test_provider_connection_falls_back_when_minimal_thinking_rejected(monkeypatch):
+    seen_thinking: list[str] = []
+
+    async def fake_invoke_text(provider, model, **kwargs):
+        lvl = kwargs.get("thinking", "")
+        seen_thinking.append(lvl)
+        if lvl == "none":
+            raise ProviderHTTPError(
+                400,
+                '{"error":{"code":400,"message":"Thinking level MINIMAL is not supported for this model."}}',
+                provider_id=provider.id,
+                model=model,
+            )
+        return "OK"
+
+    monkeypatch.setattr(protocols, "invoke_text", fake_invoke_text)
+    res = await protocols.test_provider_connection(
+        _provider("gemini", "https://generativelanguage.googleapis.com", preset="gemini"),
+        model="gemini-3.8-flash",
+    )
+    assert res["ok"] is True
+    assert seen_thinking == ["none", "low"]
+
+

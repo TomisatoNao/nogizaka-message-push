@@ -871,4 +871,110 @@ describe("AiScenarioRouter", () => {
     expect(pingPayloads[0]).toMatchObject({ provider_id: "gemini_default", model: "gemini-4-neon" });
     expect(wrapper.text()).toContain("✗ 零配额");
   });
+
+  it("supports drag-and-drop reorder, per-scenario smart ranking, batch probe, and dead-model cleanup", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "gemini_primary",
+          name: "Google Gemini (主用)",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_PRIMARY_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "gemini_default",
+          name: "Google Gemini",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+          { provider_id: "gemini_default", model: "gemini-3-flash", thinking: "auto", enabled: true },
+          { provider_id: "gemini_default", model: "gemini-3.5-flash-lite", thinking: "auto", enabled: true },
+          { provider_id: "gemini_default", model: "gemini-3.6-flash", thinking: "auto", enabled: true },
+        ],
+        blog: [
+          { provider_id: "gemini_default", model: "gemini-3.5-flash-lite", thinking: "auto", enabled: true },
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/ai/providers/test")) {
+          const body = JSON.parse(String(init?.body || "{}"));
+          if (body.model === "gemini-3-flash") {
+            return new Response(
+              JSON.stringify({ ok: false, latency_ms: 300, model: body.model, message: "HTTP 404 not found", error_code: "http_404" }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (body.model === "gemini-3.6-flash") {
+            return new Response(
+              JSON.stringify({ ok: false, latency_ms: 250, model: body.model, message: "HTTP 429 rate limited", error_code: "http_429" }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return new Response(
+            JSON.stringify({ ok: true, latency_ms: 420, model: body.model, message: "连接成功: OK", error_code: "" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    const wrapper = mount(AiScenarioRouter);
+    await flushPromises();
+
+    // 1. Drag-and-drop item 0 -> item 2
+    await wrapper.find("[data-testid='ai-route-item-0']").trigger("dragstart");
+    await wrapper.find("[data-testid='ai-route-item-2']").trigger("dragover");
+    await wrapper.find("[data-testid='ai-route-item-2']").trigger("drop");
+    await flushPromises();
+    const routes = store.config.ai_routes as Record<string, Array<{ model: string; enabled?: boolean }>>;
+    expect(routes.message.map((r) => r.model)).toEqual([
+      "gemini-3-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-4-neon",
+      "gemini-3.6-flash",
+    ]);
+
+    // 2. Batch test probes all 4 enabled models
+    await wrapper.find("button[data-testid='ai-route-batch-test']").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("✗ 404 不存在");
+    expect(wrapper.text()).toContain("✗ 429 限流");
+
+    // 3. Smart sort on message puts high-RPD flash-lite first and sinks failed probes to the bottom
+    await wrapper.find("button[data-testid='ai-route-smart-sort']").trigger("click");
+    await flushPromises();
+    expect(routes.message[0].model).toBe("gemini-3.5-flash-lite");
+    expect(routes.message[1].model).toBe("gemini-4-neon");
+
+    // 4. One-click clean dead removes 404 but keeps transient 429
+    await wrapper.find("button[data-testid='ai-route-remove-dead']").trigger("click");
+    await flushPromises();
+    expect(routes.message.map((r) => r.model)).not.toContain("gemini-3-flash");
+    expect(routes.message.map((r) => r.model)).toContain("gemini-3.6-flash");
+
+    // 5. Smart sort on blog puts quality flagship (gemini-4-neon) first
+    await wrapper.find("button[data-testid='ai-scenario-tab-blog']").trigger("click");
+    await flushPromises();
+    await wrapper.find("button[data-testid='ai-route-smart-sort']").trigger("click");
+    await flushPromises();
+    expect(routes.blog[0].model).toBe("gemini-4-neon");
+  });
 });

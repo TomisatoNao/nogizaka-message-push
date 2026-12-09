@@ -1216,16 +1216,33 @@ async def test_provider_connection(
 
     try:
         if target_model:
-            reply = await invoke_text(
-                provider,
-                target_model,
-                prompt="Reply with OK.",
-                thinking="none",
-                temperature=0.0,
-                max_tokens=16,
-                timeout=timeout,
-                custom_client=client,
-            )
+            reply = ""
+            last_thinking_err: ProviderHTTPError | None = None
+            for probe_thinking in ("none", "low", ""):
+                try:
+                    reply = await invoke_text(
+                        provider,
+                        target_model,
+                        prompt="Reply with OK.",
+                        thinking=probe_thinking,
+                        temperature=0.0,
+                        max_tokens=16,
+                        timeout=timeout,
+                        custom_client=client,
+                    )
+                    last_thinking_err = None
+                    break
+                except ProviderHTTPError as exc:
+                    body_lower = (exc.body or "").lower()
+                    is_thinking_400 = exc.status_code == 400 and (
+                        "thinking" in body_lower or "reasoning" in body_lower
+                    )
+                    if is_thinking_400 and probe_thinking != "":
+                        last_thinking_err = exc
+                        continue
+                    raise
+            if last_thinking_err is not None:
+                raise last_thinking_err
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             preview = _redact_secret((reply or "OK").strip()[:120], provider.api_key)
             return {

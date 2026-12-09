@@ -337,6 +337,7 @@ def _normalize_level(level: str) -> str | None:
 
 _GEMINI_25_RE = re.compile(r"^gemini-2\.5(?:-|$)")
 _GEMINI_3_PLUS_RE = re.compile(r"^gemini-(?:[3-9]|\d{2,})(?:[.-]|$)")
+_GEMINI_NO_MINIMAL_FLASH_RE = re.compile(r"^gemini-3[.-][7-9]-flash\b")
 
 
 def gemini_thinking_config(model: str, level: str) -> dict[str, Any] | None:
@@ -355,9 +356,9 @@ def gemini_thinking_config(model: str, level: str) -> dict[str, Any] | None:
         return {"thinkingBudget": _HIGH_BUDGET_TOKENS}
 
     if _GEMINI_3_PLUS_RE.match(norm):
-        is_flash = "flash" in norm
+        is_minimal_flash = "flash" in norm and not _GEMINI_NO_MINIMAL_FLASH_RE.match(norm)
         if lvl == "none":
-            return {"thinkingLevel": "minimal" if is_flash else "low"}
+            return {"thinkingLevel": "minimal" if is_minimal_flash else "low"}
         if lvl == "low":
             return {"thinkingLevel": "low"}
         return {"thinkingLevel": "high"}

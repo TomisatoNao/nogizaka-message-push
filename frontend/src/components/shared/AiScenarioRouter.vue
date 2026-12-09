@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Activity, ArrowDown, ArrowUp, Copy, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  GitBranch,
+  GripVertical,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Square,
+  Trash2,
+} from "lucide-vue-next";
 import {
   useAdminStore,
   type AiDiscoveredModel,
@@ -9,6 +21,11 @@ import {
   type AiScenarioKey,
   type AiThinkingMode,
 } from "@/core/stores/admin";
+import {
+  SCENARIO_RANK_STRATEGIES,
+  smartRankScenarioRoutes,
+  type RouteProbeStatus,
+} from "@/core/utils/aiRanking";
 
 const store = useAdminStore();
 
@@ -33,43 +50,73 @@ const selectedDiscoveredModel = ref<string>("");
 const customModelInput = ref<string>("");
 const newThinking = ref<AiThinkingMode>("auto");
 const fetchingModels = ref(false);
+interface ExtendedProbeStatus extends RouteProbeStatus {
+  kind: "ok" | "dead" | "transient";
+}
+
 const testingRouteKey = ref<string>("");
-const routeTestResults = ref<Record<string, { ok: boolean; label: string; detail: string }>>({});
+const routeTestResults = ref<Record<string, ExtendedProbeStatus>>({});
 const testingNewModel = ref(false);
 const newModelTestFeedback = ref<{ ok: boolean; text: string } | null>(null);
+const batchTesting = ref(false);
+const batchAbortRequested = ref(false);
+const batchProgress = ref({ done: 0, total: 0 });
+const draggingIdx = ref<number | null>(null);
+const dragOverIdx = ref<number | null>(null);
 
 function routeKeyFor(providerId: string, model: string): string {
   return `${providerId}::${model}`;
 }
 
-function summarizeProbeResult(res: { ok: boolean; latency_ms?: number; message?: string; error_code?: string }): {
+function summarizeProbeResult(res: {
   ok: boolean;
-  label: string;
-  detail: string;
-} {
+  latency_ms?: number;
+  message?: string;
+  error_code?: string;
+}): ExtendedProbeStatus {
   const ms = res.latency_ms ? `${res.latency_ms}ms` : "";
   if (res.ok) {
     return {
       ok: true,
+      kind: "ok",
       label: ms ? `✓ ${ms}` : "✓ 可用",
       detail: res.message || `可用 (${ms || "ok"})`,
     };
   }
   const msg = String(res.message || "");
-  const code = String(res.error_code || "");
+  const code = String(res.error_code || "").toLowerCase();
   if (/limit\s*:\s*0/i.test(msg)) {
-    return { ok: false, label: "✗ 零配额", detail: msg };
+    return { ok: false, kind: "dead", label: "✗ 零配额", detail: msg };
   }
   if (code === "http_429" || /\b429\b/.test(msg)) {
-    return { ok: false, label: "✗ 429 限流", detail: msg };
+    return { ok: false, kind: "transient", label: "✗ 429 限流", detail: msg };
   }
   if (code === "http_404" || /\b404\b/.test(msg)) {
-    return { ok: false, label: "✗ 404 不可用", detail: msg };
+    return { ok: false, kind: "dead", label: "✗ 404 不存在", detail: msg };
   }
   if (code === "http_401" || code === "http_403") {
-    return { ok: false, label: "✗ 无权限", detail: msg };
+    return { ok: false, kind: "dead", label: "✗ 无权限", detail: msg };
   }
-  return { ok: false, label: "✗ 失败", detail: msg || code || "探测失败" };
+  if (code === "http_400" || /\b400\b/.test(msg)) {
+    return { ok: false, kind: "dead", label: "✗ 400 参数不兼容", detail: msg };
+  }
+  if (/^http_5\d\d$/.test(code) || /\b50[0234]\b/.test(msg)) {
+    return { ok: false, kind: "transient", label: "✗ 5xx 过载", detail: msg };
+  }
+  if (code.includes("timeout") || /timeout|timed out/i.test(msg)) {
+    return { ok: false, kind: "transient", label: "✗ 超时", detail: msg };
+  }
+  if (code.includes("connect") || code.includes("network") || code.includes("dns")) {
+    return { ok: false, kind: "transient", label: "✗ 网络不通", detail: msg };
+  }
+  return { ok: false, kind: "transient", label: "✗ 失败", detail: msg || code || "探测失败" };
+}
+
+function showProbeDetail(entry: AiRouteEntry) {
+  const status = routeTestResults.value[routeKeyFor(entry.provider_id, entry.model)];
+  if (!status) return;
+  const snippet = status.detail.length > 220 ? `${status.detail.slice(0, 220)}...` : status.detail;
+  store.showToast(`${entry.model} [${status.label}]: ${snippet}`);
 }
 
 async function testSingleRoute(entry: AiRouteEntry) {
@@ -86,6 +133,64 @@ async function testSingleRoute(entry: AiRouteEntry) {
     };
   } finally {
     if (testingRouteKey.value === key) testingRouteKey.value = "";
+  }
+}
+
+async function toggleBatchTest() {
+  if (batchTesting.value) {
+    batchAbortRequested.value = true;
+    return;
+  }
+  const uniqueTargets: AiRouteEntry[] = [];
+  const seen = new Set<string>();
+  for (const entry of currentEntries.value) {
+    if (entry.enabled === false) continue;
+    const key = routeKeyFor(entry.provider_id, entry.model);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueTargets.push(entry);
+  }
+  if (!uniqueTargets.length) {
+    store.showToast("当前场景没有已启用的待测活模型");
+    return;
+  }
+  batchTesting.value = true;
+  batchAbortRequested.value = false;
+  batchProgress.value = { done: 0, total: uniqueTargets.length };
+  let okCount = 0;
+  let deadCount = 0;
+  let transientCount = 0;
+  try {
+    for (const entry of uniqueTargets) {
+      if (batchAbortRequested.value) break;
+      const key = routeKeyFor(entry.provider_id, entry.model);
+      testingRouteKey.value = key;
+      try {
+        const res = await store.testAiProvider({
+          provider_id: entry.provider_id,
+          model: entry.model,
+        });
+        const summary = summarizeProbeResult(res);
+        routeTestResults.value = {
+          ...routeTestResults.value,
+          [key]: summary,
+        };
+        if (summary.ok) okCount += 1;
+        else if (summary.kind === "dead") deadCount += 1;
+        else transientCount += 1;
+      } finally {
+        batchProgress.value = { done: batchProgress.value.done + 1, total: uniqueTargets.length };
+        if (testingRouteKey.value === key) testingRouteKey.value = "";
+      }
+    }
+    const prefix = batchAbortRequested.value ? "已中止批量测活" : "一键测活完成";
+    store.showToast(
+      `${prefix}：可用 ${okCount} 个 · 404/零配额 ${deadCount} 个 · 临时异常 ${transientCount} 个`,
+    );
+  } finally {
+    batchTesting.value = false;
+    batchAbortRequested.value = false;
+    testingRouteKey.value = "";
   }
 }
 
@@ -254,6 +359,100 @@ function syncFromMessageScenario() {
   );
   store.showToast(`已从「消息翻译」同步 ${msgList.length} 个模型到「${activeTabMeta.value.label}」（请点击底部保存生效）`);
 }
+
+const activeStrategy = computed(() => SCENARIO_RANK_STRATEGIES[activeScenario.value]);
+
+const failedProbeCount = computed(() =>
+  currentEntries.value.filter((entry) => {
+    const st = routeTestResults.value[routeKeyFor(entry.provider_id, entry.model)];
+    return Boolean(st && !st.ok && entry.enabled !== false);
+  }).length,
+);
+
+const deadProbeCount = computed(() =>
+  currentEntries.value.filter((entry) => {
+    const st = routeTestResults.value[routeKeyFor(entry.provider_id, entry.model)];
+    return Boolean(st && st.kind === "dead");
+  }).length,
+);
+
+function applySmartRanking() {
+  const list = ensureRouteList(activeScenario.value);
+  if (list.length <= 1) return;
+  const ranked = smartRankScenarioRoutes(
+    activeScenario.value,
+    list,
+    providers.value,
+    routeTestResults.value,
+  );
+  list.splice(0, list.length, ...ranked.entries);
+  store.showToast(
+    `已按「${ranked.strategyLabel}」重排「${activeTabMeta.value.label}」的 ${list.length} 个模型（可继续拖拽微调，底部保存生效）`,
+  );
+}
+
+function disableFailedRoutes() {
+  const list = ensureRouteList(activeScenario.value);
+  let count = 0;
+  for (const entry of list) {
+    const st = routeTestResults.value[routeKeyFor(entry.provider_id, entry.model)];
+    if (st && !st.ok && entry.enabled !== false) {
+      entry.enabled = false;
+      count += 1;
+    }
+  }
+  if (count > 0) {
+    store.showToast(`已停用 ${count} 个测活失败的模型（保留记录，底部保存生效）`);
+  }
+}
+
+function removeDeadRoutes() {
+  const list = ensureRouteList(activeScenario.value);
+  const kept = list.filter((entry) => {
+    const st = routeTestResults.value[routeKeyFor(entry.provider_id, entry.model)];
+    return !(st && st.kind === "dead");
+  });
+  const removed = list.length - kept.length;
+  if (removed > 0) {
+    list.splice(0, list.length, ...kept);
+    store.showToast(`已移除 ${removed} 个 404/零配额/无权限模型（临时限流项已保留，底部保存生效）`);
+  }
+}
+
+function onDragStart(idx: number, event: DragEvent) {
+  draggingIdx.value = idx;
+  dragOverIdx.value = idx;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(idx));
+  }
+}
+
+function onDragOver(idx: number, event: DragEvent) {
+  if (draggingIdx.value === null) return;
+  event.preventDefault();
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = "move";
+  }
+  dragOverIdx.value = idx;
+}
+
+function onDrop(targetIdx: number, event: DragEvent) {
+  event.preventDefault();
+  const fromIdx = draggingIdx.value;
+  draggingIdx.value = null;
+  dragOverIdx.value = null;
+  if (fromIdx === null || fromIdx === targetIdx) return;
+  const list = ensureRouteList(activeScenario.value);
+  if (fromIdx < 0 || fromIdx >= list.length || targetIdx < 0 || targetIdx >= list.length) return;
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(targetIdx, 0, moved);
+}
+
+function onDragEnd() {
+  draggingIdx.value = null;
+  dragOverIdx.value = null;
+}
 </script>
 
 <template>
@@ -288,30 +487,118 @@ function syncFromMessageScenario() {
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
-      <span>{{ activeTabMeta.hint }}</span>
-      <button
-        v-if="activeScenario !== 'message' && scenarioCount('message') > 0"
-        type="button"
-        data-testid="ai-route-sync-from-message"
-        class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition shrink-0"
-        style="border-radius: var(--skin-radius-sm);"
-        @click="syncFromMessageScenario"
-      >
-        <Copy class="w-3 h-3" />
-        <span>同步「消息翻译」全部模型 ({{ scenarioCount("message") }})</span>
-      </button>
+      <span>{{ activeTabMeta.hint }}（支持拖拽卡片调整接力顺序）</span>
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button
+          v-if="currentEntries.length > 0"
+          type="button"
+          data-testid="ai-route-batch-test"
+          class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
+          style="border-radius: var(--skin-radius-sm);"
+          title="依次对当前场景已启用模型发轻量测活（每次耗 1 次 RPD，随时可中止）"
+          @click="toggleBatchTest"
+        >
+          <Square v-if="batchTesting" class="w-3 h-3 text-rose-500" />
+          <Activity v-else class="w-3 h-3" />
+          <span>
+            {{
+              batchTesting
+                ? `停止测活 (${batchProgress.done}/${batchProgress.total})`
+                : "一键测活"
+            }}
+          </span>
+        </button>
+        <button
+          v-if="currentEntries.length > 1"
+          type="button"
+          data-testid="ai-route-smart-sort"
+          class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-accent)] text-[var(--skin-accent)] bg-[var(--skin-surface-2)] hover:opacity-85 transition"
+          style="border-radius: var(--skin-radius-sm);"
+          :title="`${activeStrategy.label}：${activeStrategy.hint}`"
+          @click="applySmartRanking"
+        >
+          <Sparkles class="w-3 h-3" />
+          <span>智能排位（{{ activeStrategy.label }}）</span>
+        </button>
+        <button
+          v-if="activeScenario !== 'message' && scenarioCount('message') > 0"
+          type="button"
+          data-testid="ai-route-sync-from-message"
+          class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="syncFromMessageScenario"
+        >
+          <Copy class="w-3 h-3" />
+          <span>同步「消息翻译」全部模型 ({{ scenarioCount("message") }})</span>
+        </button>
+      </div>
     </div>
 
-    <!-- Ordered Route Entries (scrollable when list is long) -->
+    <!-- Conditional cleanup bar when failed probes exist -->
+    <div
+      v-if="failedProbeCount > 0 || deadProbeCount > 0"
+      data-testid="ai-route-failed-cleanup-bar"
+      class="px-3 py-2 border border-amber-500/30 bg-amber-500/5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+      style="border-radius: var(--skin-radius-sm);"
+    >
+      <span class="text-[var(--skin-muted)]">
+        检测到不可用模型（点击红色标签可查看完整报错；404/零配额建议停用或移除，429 限流为临时现象可保留）
+      </span>
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button
+          v-if="failedProbeCount > 0"
+          type="button"
+          data-testid="ai-route-disable-failed"
+          class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:opacity-85 transition"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="disableFailedRoutes"
+        >
+          一键停用失败项 ({{ failedProbeCount }})
+        </button>
+        <button
+          v-if="deadProbeCount > 0"
+          type="button"
+          data-testid="ai-route-remove-dead"
+          class="px-2 py-0.5 border border-rose-500/40 text-rose-500 bg-[var(--skin-surface)] hover:opacity-85 transition"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="removeDeadRoutes"
+        >
+          一键清理 404/零配额 ({{ deadProbeCount }})
+        </button>
+      </div>
+    </div>
+
+    <!-- Ordered Route Entries (draggable + scrollable when list is long) -->
     <div class="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
       <div
         v-for="(entry, idx) in currentEntries"
         :key="`${entry.provider_id}-${entry.model}-${idx}`"
-        class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
-        :class="{ 'opacity-60': entry.enabled === false }"
+        :data-testid="`ai-route-item-${idx}`"
+        draggable="true"
+        class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition select-none"
+        :class="[
+          entry.enabled === false ? 'opacity-60' : '',
+          draggingIdx === idx ? 'opacity-40' : '',
+          dragOverIdx === idx && draggingIdx !== null && draggingIdx > idx
+            ? 'border-t-2 border-t-[var(--skin-accent)]'
+            : '',
+          dragOverIdx === idx && draggingIdx !== null && draggingIdx < idx
+            ? 'border-b-2 border-b-[var(--skin-accent)]'
+            : '',
+        ]"
         style="border-radius: var(--skin-radius-sm);"
+        @dragstart="onDragStart(idx, $event)"
+        @dragover="onDragOver(idx, $event)"
+        @drop="onDrop(idx, $event)"
+        @dragend="onDragEnd"
       >
         <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span
+            class="cursor-grab active:cursor-grabbing text-[var(--skin-muted)] hover:text-[var(--skin-fg)] shrink-0"
+            title="按住拖拽调整顺序"
+          >
+            <GripVertical class="w-3.5 h-3.5" />
+          </span>
           <span class="font-mono text-[11px] text-[var(--skin-muted)] w-5 text-right shrink-0">{{ idx + 1 }}.</span>
           <span
             class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0"
@@ -320,19 +607,21 @@ function syncFromMessageScenario() {
             {{ providerDisplayName(entry.provider_id) }}
           </span>
           <span class="font-mono font-semibold truncate">{{ entry.model }}</span>
-          <span
+          <button
             v-if="routeTestResults[routeKeyFor(entry.provider_id, entry.model)]"
+            type="button"
             :title="routeTestResults[routeKeyFor(entry.provider_id, entry.model)].detail"
-            class="px-1.5 py-0.5 text-[10px] font-mono shrink-0"
+            class="px-1.5 py-0.5 text-[10px] font-mono shrink-0 cursor-pointer hover:opacity-80"
             :class="
               routeTestResults[routeKeyFor(entry.provider_id, entry.model)].ok
                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                 : 'bg-rose-500/15 text-rose-500'
             "
             style="border-radius: var(--skin-radius-sm);"
+            @click.stop="showProbeDetail(entry)"
           >
             {{ routeTestResults[routeKeyFor(entry.provider_id, entry.model)].label }}
-          </span>
+          </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">

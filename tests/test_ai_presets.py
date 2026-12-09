@@ -458,3 +458,11 @@ def test_filter_discovered_models_excludes_gemini_image_robotics_and_nano_banana
     ]
     out = presets.filter_discovered_models("gemini", raw)
     assert [m["id"] for m in out] == ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
+
+
+def test_gemini_37_38_flash_use_low_minimum_thinking_level():
+    assert presets.gemini_thinking_config("gemini-3.5-flash", "none") == {"thinkingLevel": "minimal"}
+    assert presets.gemini_thinking_config("gemini-3.6-flash", "none") == {"thinkingLevel": "minimal"}
+    assert presets.gemini_thinking_config("gemini-3.7-flash", "none") == {"thinkingLevel": "low"}
+    assert presets.gemini_thinking_config("gemini-3.8-flash", "none") == {"thinkingLevel": "low"}
+    assert presets.thinking_levels_for("gemini", "gemini", "gemini-3.8-flash") == ["low", "high"]
