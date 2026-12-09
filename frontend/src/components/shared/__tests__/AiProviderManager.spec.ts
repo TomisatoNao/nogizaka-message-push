@@ -733,4 +733,89 @@ describe("AiScenarioRouter", () => {
     expect(text).toContain("图片打标");
     expect(text).toContain("翻译超时");
   });
+
+  it("migrates full message model pool to chat scenario without truncating to 2 entries", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [],
+      ai_routes: {},
+      gemini_primary_models: [
+        { name: "gemini-4-neon" },
+        { name: "gemini-4-carbon" },
+        { name: "gemini-4-argon" },
+      ],
+      gemini_models: [
+        { name: "gemini-2.5-flash" },
+        { name: "gemini-2.5-flash-lite" },
+      ],
+    };
+    store.envStatus = {
+      GEMINI_PRIMARY_API_KEY: true,
+      GEMINI_API_KEY: true,
+      ZHIPU_API_KEY: false,
+      ai_providers: {},
+    };
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AiProviderManager, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-migrate-legacy-btn']").trigger("click");
+    await flushPromises();
+
+    const routes = store.config.ai_routes as Record<string, Array<{ provider_id: string; model: string }>>;
+    expect(routes.message).toHaveLength(5);
+    expect(routes.chat).toHaveLength(5);
+    expect(routes.chat.map((r) => r.model)).toEqual(routes.message.map((r) => r.model));
+  });
+
+  it("supports one-click syncing all message routes into QQ chat scenario in AiScenarioRouter", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "gemini_primary",
+          name: "Google Gemini (主用)",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_PRIMARY_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+          { provider_id: "gemini_primary", model: "gemini-4-carbon", thinking: "low", enabled: true },
+          { provider_id: "gemini_primary", model: "gemini-2.5-flash", thinking: "none", enabled: true },
+        ],
+        chat: [
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const wrapper = mount(AiScenarioRouter);
+    await flushPromises();
+
+    await wrapper.find("button[data-testid='ai-scenario-tab-chat']").trigger("click");
+    await flushPromises();
+
+    const syncBtn = wrapper.find("button[data-testid='ai-route-sync-from-message']");
+    expect(syncBtn.exists()).toBe(true);
+    await syncBtn.trigger("click");
+    await flushPromises();
+
+    const routes = store.config.ai_routes as Record<string, Array<{ model: string; thinking: string }>>;
+    expect(routes.chat).toHaveLength(3);
+    expect(routes.chat.map((r) => `${r.model}:${r.thinking}`)).toEqual([
+      "gemini-4-neon:auto",
+      "gemini-4-carbon:low",
+      "gemini-2.5-flash:none",
+    ]);
+  });
 });

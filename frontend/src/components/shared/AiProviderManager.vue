@@ -276,7 +276,7 @@ function migrateLegacyToMultiProvider() {
     pushUnique(voiceRoutes, firstGeminiId, "gemini-2.5-flash");
   }
 
-  const chatRoutes: AiRouteEntry[] = messageRoutes.slice(0, 2).map((r) => ({ ...r }));
+  const chatRoutes: AiRouteEntry[] = messageRoutes.map((r) => ({ ...r }));
 
   store.config.ai_providers = newProviders;
   store.config.ai_routes = {
@@ -710,7 +710,7 @@ async function confirmDeleteProvider() {
         @click="openCreateModal"
       >
         <Plus class="w-3.5 h-3.5" />
-        <span>+ 新增渠道</span>
+        <span>新增渠道</span>
       </button>
     </div>
 
@@ -752,7 +752,7 @@ async function confirmDeleteProvider() {
     </div>
 
     <!-- Provider Cards -->
-    <div v-else class="space-y-2.5">
+    <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
       <div
         v-for="p in providers"
         :key="p.id"

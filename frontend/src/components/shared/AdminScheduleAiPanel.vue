@@ -442,11 +442,11 @@ async function testProxy() {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <div class="xl:col-span-7">
+      <div class="space-y-5">
+        <div>
           <AiProviderManager />
         </div>
-        <div class="xl:col-span-5 xl:border-l xl:border-[var(--skin-border)] xl:pl-5 pt-4 xl:pt-0 border-t xl:border-t-0 border-[var(--skin-border)]">
+        <div class="pt-4 border-t border-[var(--skin-border)]">
           <AiScenarioRouter />
         </div>
       </div>

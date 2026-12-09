@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ArrowDown, ArrowUp, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
+import { ArrowDown, ArrowUp, Copy, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-vue-next";
 import {
   useAdminStore,
   type AiDiscoveredModel,
@@ -158,6 +158,25 @@ function removeEntry(idx: number) {
   const list = ensureRouteList(activeScenario.value);
   list.splice(idx, 1);
 }
+
+function syncFromMessageScenario() {
+  if (!store.config || activeScenario.value === "message") return;
+  const routes = store.config.ai_routes as Record<string, unknown> | undefined;
+  const msgList = Array.isArray(routes?.message) ? (routes.message as AiRouteEntry[]) : [];
+  if (!msgList.length) return;
+  const target = ensureRouteList(activeScenario.value);
+  target.splice(
+    0,
+    target.length,
+    ...msgList.map((entry) => ({
+      provider_id: entry.provider_id,
+      model: entry.model,
+      thinking: entry.thinking || "auto",
+      enabled: entry.enabled !== false,
+    })),
+  );
+  store.showToast(`已从「消息翻译」同步 ${msgList.length} 个模型到「${activeTabMeta.value.label}」（请点击底部保存生效）`);
+}
 </script>
 
 <template>
@@ -191,21 +210,32 @@ function removeEntry(idx: number) {
       </button>
     </div>
 
-    <div class="text-[11px] text-[var(--skin-muted)]">
-      {{ activeTabMeta.hint }}
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
+      <span>{{ activeTabMeta.hint }}</span>
+      <button
+        v-if="activeScenario !== 'message' && scenarioCount('message') > 0"
+        type="button"
+        data-testid="ai-route-sync-from-message"
+        class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition shrink-0"
+        style="border-radius: var(--skin-radius-sm);"
+        @click="syncFromMessageScenario"
+      >
+        <Copy class="w-3 h-3" />
+        <span>同步「消息翻译」全部模型 ({{ scenarioCount("message") }})</span>
+      </button>
     </div>
 
-    <!-- Ordered Route Entries -->
-    <div class="space-y-2">
+    <!-- Ordered Route Entries (scrollable when list is long) -->
+    <div class="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
       <div
         v-for="(entry, idx) in currentEntries"
         :key="`${entry.provider_id}-${entry.model}-${idx}`"
-        class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
+        class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
         :class="{ 'opacity-60': entry.enabled === false }"
         style="border-radius: var(--skin-radius-sm);"
       >
-        <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-          <span class="font-mono text-[11px] text-[var(--skin-muted)] shrink-0">{{ idx + 1 }}.</span>
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span class="font-mono text-[11px] text-[var(--skin-muted)] w-5 text-right shrink-0">{{ idx + 1 }}.</span>
           <span
             class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0"
             style="border-radius: var(--skin-radius-sm);"
@@ -291,7 +321,7 @@ function removeEntry(idx: number) {
       <div class="font-medium text-[11px] text-[var(--skin-muted)]">+ 添加模型到「{{ activeTabMeta.label }}」</div>
 
       <div v-if="!providers.length" class="text-[11px] text-[var(--skin-muted)]">
-        请先在左侧「AI 渠道仓库」新增或迁移至少一个 AI 渠道。
+        请先在上方「AI 渠道仓库」新增或迁移至少一个 AI 渠道。
       </div>
 
       <div v-else class="space-y-2">
