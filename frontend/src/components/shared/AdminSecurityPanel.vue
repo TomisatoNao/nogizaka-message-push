@@ -374,15 +374,30 @@ function changeVisitorPage(next: number) {
 function isLikelyIpOrCidr(raw: string): boolean {
   const text = raw.trim();
   if (!text) return false;
-  const [addr, prefix] = text.split("/");
-  if (text.includes("/")) {
+  const parts = text.split("/");
+  if (parts.length > 2) return false;
+  const [addr, prefix] = parts;
+  if (parts.length === 2) {
     if (!prefix || !/^\d{1,3}$/.test(prefix)) return false;
   }
   const ipv4Re = /^(\d{1,3}\.){3}\d{1,3}$/;
   if (ipv4Re.test(addr)) {
-    return addr.split(".").every((n) => Number(n) >= 0 && Number(n) <= 255);
+    const validOctets = addr.split(".").every((n) => Number(n) >= 0 && Number(n) <= 255);
+    if (!validOctets) return false;
+    if (parts.length === 2) {
+      const p = Number(prefix);
+      return p >= 0 && p <= 32;
+    }
+    return true;
   }
-  return addr.includes(":");
+  if (addr.includes(":")) {
+    if (parts.length === 2) {
+      const p = Number(prefix);
+      return p >= 0 && p <= 128;
+    }
+    return true;
+  }
+  return false;
 }
 
 async function submitNewRule() {
@@ -928,7 +943,7 @@ onUnmounted(() => {
             />
 
             <!-- Data points with native SVG tooltips -->
-            <g v-for="pt in chartGeometry.coords" :key="pt.label">
+            <g v-for="(pt, idx) in chartGeometry.coords" :key="`${idx}-${pt.label}`">
               <circle :cx="pt.x" :cy="pt.yPv" r="3" fill="var(--skin-accent)">
                 <title>{{ pt.label }} · PV: {{ pt.pv }} · 拦截: {{ pt.blocked }}</title>
               </circle>
@@ -939,8 +954,8 @@ onUnmounted(() => {
 
             <!-- X Axis Ticks -->
             <text
-              v-for="tk in chartGeometry.xTicks"
-              :key="tk.label"
+              v-for="(tk, idx) in chartGeometry.xTicks"
+              :key="`tick-${idx}-${tk.label}`"
               :x="tk.x"
               :y="CHART_H - 6"
               text-anchor="middle"
@@ -1033,7 +1048,7 @@ onUnmounted(() => {
             </div>
           </div>
           <div v-else class="py-5 text-center text-[var(--skin-muted)]">
-            暂无地区分布数据（可选挂载离线 GeoLite2 库后自动解析）
+            暂无地区分布数据（可选挂载离线 ip2region 库后自动解析）
           </div>
         </section>
 

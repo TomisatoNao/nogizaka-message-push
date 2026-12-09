@@ -348,4 +348,78 @@ describe("AdminSecurityPanel", () => {
     await flushPromises();
     expect(fetchSpy).toHaveBeenCalled();
   });
+
+  it("rejects malformed multi-slash or out-of-range CIDR inputs client-side, uses ip2region wording, and uses unique SVG keys across midnight", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { fetchSpy } = installFetchMock();
+    // Override overview mock once with 24h cross-midnight duplicate HH:00 labels
+    fetchSpy.mockImplementationOnce(async () =>
+      jsonResponse({
+        ok: true,
+        days: 1,
+        summary: {
+          pv: 100,
+          uv: 10,
+          blocked_count: 2,
+          rate_limited_count: 0,
+          error_4xx: 3,
+          error_5xx: 0,
+          bytes_sent: 1024,
+          active_bans: 1,
+          active_rules: 1,
+          unique_regions: 0,
+        },
+        trend: {
+          daily: [],
+          hourly: [
+            { hour_key: "2026-12-08 08:00", pv: 10, unique_ips: 2, blocked_count: 0, error_4xx: 0, error_5xx: 0, avg_latency_ms: 10 },
+            { hour_key: "2026-12-08 20:00", pv: 20, unique_ips: 3, blocked_count: 1, error_4xx: 1, error_5xx: 0, avg_latency_ms: 11 },
+            { hour_key: "2026-12-09 08:00", pv: 30, unique_ips: 5, blocked_count: 1, error_4xx: 2, error_5xx: 0, avg_latency_ms: 12 },
+          ],
+        },
+        modules: [],
+        top_members: [],
+        geo_top: [],
+        active_users: [],
+        top_ips: [],
+        top_blocked_ips: [],
+      }),
+    );
+
+    const wrapper = mount(AdminSecurityPanel);
+    await flushPromises();
+
+    // 1. Geo wording updated from GeoLite2 to ip2region
+    expect(wrapper.text()).toContain("可选挂载离线 ip2region 库后自动解析");
+    expect(wrapper.text()).not.toContain("GeoLite2");
+
+    // 2. Switch to 24h view -> cross-midnight duplicate "08:00" labels must not emit duplicate-key warnings
+    await wrapper.find("button[data-subtab='overview']").trigger("click");
+    const svg = wrapper.find("svg[data-testid='security-trend-svg']");
+    expect(svg.exists()).toBe(true);
+    const dupKeyWarn = warnSpy.mock.calls.some((args) =>
+      args.some((a) => String(a).includes("Duplicate keys detected")),
+    );
+    expect(dupKeyWarn).toBe(false);
+
+    // 3. Rules validation: reject multi-slash and out-of-range CIDR prefixes client-side
+    await wrapper.find("button[data-subtab='rules']").trigger("click");
+    await flushPromises();
+
+    const postRuleCountBefore = fetchSpy.mock.calls.filter(
+      ([u, init]) => String(u) === "/api/security/rules" && (init?.method || "GET") === "POST",
+    ).length;
+
+    for (const invalidCidr of ["198.51.100.1/24/32", "198.51.100.1/999", "2001:db8::/129"]) {
+      await wrapper.find("input[data-test='rule-cidr-input']").setValue(invalidCidr);
+      await wrapper.find("button[data-test='rule-submit-btn']").trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain("请输入合法的 IPv4 / IPv6 地址或 CIDR 网段");
+    }
+
+    const postRuleCountAfter = fetchSpy.mock.calls.filter(
+      ([u, init]) => String(u) === "/api/security/rules" && (init?.method || "GET") === "POST",
+    ).length;
+    expect(postRuleCountAfter).toBe(postRuleCountBefore);
+  });
 });

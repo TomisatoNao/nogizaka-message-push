@@ -113,12 +113,28 @@ def _clean_path(path: str) -> str:
     return str(path or "/").split("?", 1)[0] or "/"
 
 
+_RATE_LIMIT_SKIP_EXACT_OR_SUBPATH = (
+    "/api/health",
+    "/api/logs/stream",
+    "/api/archive/avatar",
+    "/api/archive/blogs/card_file",
+)
+
+_RATE_LIMIT_SKIP_PREFIXES = (
+    "/api/archive/media/",
+    "/api/archive/blog_media/",
+    "/api/social/media/",
+    "/v2/assets/",
+    "/static/",
+    "/favicon",
+)
+
+
 def _is_rate_limit_skipped(clean_path: str) -> bool:
-    if clean_path == "/api/health" or clean_path.startswith("/api/health/"):
-        return True
-    if clean_path == "/api/logs/stream" or clean_path.startswith("/api/logs/stream/"):
-        return True
-    return clean_path.startswith(("/v2/assets/", "/static/", "/favicon"))
+    for base in _RATE_LIMIT_SKIP_EXACT_OR_SUBPATH:
+        if clean_path == base or clean_path.startswith(base + "/"):
+            return True
+    return clean_path.startswith(_RATE_LIMIT_SKIP_PREFIXES)
 
 
 def is_probe_path(path: str) -> bool:
@@ -139,7 +155,7 @@ def _evict_expired(dq: deque[float], cutoff: float) -> None:
 
 
 def _prune_tracker(mapping: dict[Any, deque[float]], cutoff: float) -> None:
-    if len(mapping) <= _MAX_TRACKED_KEYS:
+    if len(mapping) < _MAX_TRACKED_KEYS:
         return
     stale_keys = []
     for key, dq in mapping.items():
@@ -148,6 +164,8 @@ def _prune_tracker(mapping: dict[Any, deque[float]], cutoff: float) -> None:
             stale_keys.append(key)
     for key in stale_keys:
         mapping.pop(key, None)
+    while len(mapping) >= _MAX_TRACKED_KEYS:
+        mapping.pop(next(iter(mapping)))
 
 
 class SecurityEnforcer:
@@ -226,6 +244,75 @@ class SecurityEnforcer:
         with self._lock:
             return self._matches_rules(self._allow_rules, ip_obj, now_ts)
 
+    def _evaluate_request_locked(
+        self,
+        ip_obj: IPAddress | None,
+        norm_ip: str,
+        clean: str,
+        now_ts: float,
+    ) -> tuple[EnforcementDecision, tuple[str, str, str, dict[str, Any]] | None]:
+        """在持有 ``self._lock`` 时评估准入决策并返回待落盘的审计载荷。"""
+        if self._matches_rules(self._allow_rules, ip_obj, now_ts):
+            return EnforcementDecision(allowed=True), None
+
+        if self._matches_rules(self._block_rules, ip_obj, now_ts):
+            return (
+                EnforcementDecision(allowed=False, status_code=403, reason="blocklist"),
+                ("security.ip_blocked", "blocked", clean, {"reason": "blocklist"}),
+            )
+
+        ban_exp = self._auto_bans.get(norm_ip)
+        if ban_exp is not None:
+            if ban_exp > now_ts:
+                return (
+                    EnforcementDecision(allowed=False, status_code=403, reason="auto_ban"),
+                    ("security.ip_blocked", "blocked", clean, {"reason": "auto_ban"}),
+                )
+            self._auto_bans.pop(norm_ip, None)
+
+        rl_cfg = get_security_settings().rate_limit
+        if not rl_cfg.enabled or _is_rate_limit_skipped(clean):
+            return EnforcementDecision(allowed=True), None
+
+        if clean in _AUTH_RATE_LIMIT_PATHS:
+            bucket = "auth"
+            limit = max(1, int(rl_cfg.auth_per_minute))
+        elif clean.startswith("/api/"):
+            bucket = "api"
+            limit = max(1, int(rl_cfg.api_per_minute))
+        else:
+            return EnforcementDecision(allowed=True), None
+
+        cutoff = now_ts - _RATE_WINDOW_SECONDS
+        key = (norm_ip, bucket)
+        dq = self._rate_windows.get(key)
+        if dq is None:
+            _prune_tracker(self._rate_windows, cutoff)
+            dq = deque()
+            self._rate_windows[key] = dq
+        else:
+            _evict_expired(dq, cutoff)
+
+        if len(dq) >= limit:
+            retry_after = max(1, math.ceil((dq[0] + _RATE_WINDOW_SECONDS) - now_ts))
+            return (
+                EnforcementDecision(
+                    allowed=False,
+                    status_code=429,
+                    reason="rate_limit",
+                    retry_after=retry_after,
+                ),
+                (
+                    "security.rate_limited",
+                    "blocked",
+                    clean,
+                    {"bucket": bucket, "limit": limit, "retry_after": retry_after},
+                ),
+            )
+
+        dq.append(now_ts)
+        return EnforcementDecision(allowed=True), None
+
     def check_request(
         self,
         ip: str,
@@ -246,77 +333,20 @@ class SecurityEnforcer:
             return EnforcementDecision(allowed=True)
 
         with self._lock:
-            if self._matches_rules(self._allow_rules, ip_obj, now_ts):
-                return EnforcementDecision(allowed=True)
+            decision, pending_audit = self._evaluate_request_locked(
+                ip_obj, norm_ip, clean, now_ts
+            )
 
-            if self._matches_rules(self._block_rules, ip_obj, now_ts):
-                record_event(
-                    "security.ip_blocked",
-                    outcome="blocked",
-                    source_ip=norm_ip,
-                    target=clean,
-                    details={"reason": "blocklist"},
-                )
-                return EnforcementDecision(allowed=False, status_code=403, reason="blocklist")
-
-            ban_exp = self._auto_bans.get(norm_ip)
-            if ban_exp is not None:
-                if ban_exp > now_ts:
-                    record_event(
-                        "security.ip_blocked",
-                        outcome="blocked",
-                        source_ip=norm_ip,
-                        target=clean,
-                        details={"reason": "auto_ban"},
-                    )
-                    return EnforcementDecision(allowed=False, status_code=403, reason="auto_ban")
-                self._auto_bans.pop(norm_ip, None)
-
-            rl_cfg = get_security_settings().rate_limit
-            if not rl_cfg.enabled or _is_rate_limit_skipped(clean):
-                return EnforcementDecision(allowed=True)
-
-            if clean in _AUTH_RATE_LIMIT_PATHS:
-                bucket = "auth"
-                limit = max(1, int(rl_cfg.auth_per_minute))
-            elif clean.startswith("/api/"):
-                bucket = "api"
-                limit = max(1, int(rl_cfg.api_per_minute))
-            else:
-                return EnforcementDecision(allowed=True)
-
-            cutoff = now_ts - _RATE_WINDOW_SECONDS
-            key = (norm_ip, bucket)
-            dq = self._rate_windows.get(key)
-            if dq is None:
-                _prune_tracker(self._rate_windows, cutoff)
-                dq = deque()
-                self._rate_windows[key] = dq
-            else:
-                _evict_expired(dq, cutoff)
-
-            if len(dq) >= limit:
-                retry_after = max(1, math.ceil((dq[0] + _RATE_WINDOW_SECONDS) - now_ts))
-                record_event(
-                    "security.rate_limited",
-                    outcome="blocked",
-                    source_ip=norm_ip,
-                    target=clean,
-                    details={
-                        "bucket": bucket,
-                        "limit": limit,
-                        "retry_after": retry_after,
-                    },
-                )
-                return EnforcementDecision(
-                    allowed=False,
-                    status_code=429,
-                    reason="rate_limit",
-                    retry_after=retry_after,
-                )
-
-            dq.append(now_ts)
-            return EnforcementDecision(allowed=True)
+        if pending_audit is not None:
+            event_name, outcome, target, details = pending_audit
+            record_event(
+                event_name,
+                outcome=outcome,
+                source_ip=norm_ip,
+                target=target,
+                details=details,
+            )
+        return decision
 
     def record_response(
         self,

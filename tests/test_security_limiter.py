@@ -326,3 +326,104 @@ def test_asgi_middleware_enforcement_headers_and_auth_immunity(
         client_lo.get("/.env")
     assert client_lo.get("/api/_test_ip_probe").status_code == 200
     assert get_enforcer().check_request("127.0.0.1", "/api/_test_ip_probe").allowed is True
+
+
+def test_media_routes_exempt_from_rate_limit_but_still_enforced_for_blocked_ips(tmp_path: Path):
+    from src.security.limiter import SecurityEnforcer
+    from src.security.store import SecurityStore
+
+    store = SecurityStore(tmp_path / "sec_media.db")
+    store.add_rule("203.0.113.77", "block", note="blocked media scraper")
+    enforcer = SecurityEnforcer(store=store)
+    t0 = 1_700_000_000.0
+
+    # Auto-ban a second abusive IP
+    for p in ("/.env", "/.git/config", "/wp-login.php", "/phpmyadmin", "/xmlrpc.php"):
+        enforcer.record_response("198.51.100.77", p, 404, is_authenticated=False, now=t0)
+
+    media_paths = (
+        "/api/archive/media/123?thumb=1",
+        "/api/archive/blog_media/abc",
+        "/api/archive/avatar?member=x",
+        "/api/archive/blogs/card_file",
+        "/api/social/media/xyz",
+    )
+
+    # Normal visitor exceeding api_per_minute (240) across media routes must succeed
+    for path in media_paths:
+        for i in range(260):
+            dec = enforcer.check_request("192.0.2.88", path, now=t0 + (i * 0.01))
+            assert dec.allowed is True, f"Expected media path {path} to be exempt from rate limiting"
+
+    # Blocked and auto-banned IPs must STILL receive 403 on all media routes
+    for path in media_paths:
+        blk = enforcer.check_request("203.0.113.77", path, now=t0)
+        assert blk.allowed is False and blk.status_code == 403 and blk.reason == "blocklist"
+
+        ban = enforcer.check_request("198.51.100.77", path, now=t0)
+        assert ban.allowed is False and ban.status_code == 403 and ban.reason == "auto_ban"
+
+
+def test_check_request_releases_lock_before_audit_io(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import threading
+    from src.security import limiter as sec_limiter
+    from src.security.store import SecurityStore
+
+    store = SecurityStore(tmp_path / "sec_lock.db")
+    store.add_rule("203.0.113.10", "block", note="lock check")
+    enforcer = sec_limiter.SecurityEnforcer(store=store)
+    t0 = 1_700_000_000.0
+
+    for p in ("/.env", "/.git/config", "/wp-login.php", "/phpmyadmin", "/xmlrpc.php"):
+        enforcer.record_response("198.51.100.10", p, 404, is_authenticated=False, now=t0)
+
+    observed_locks: list[tuple[str, bool]] = []
+
+    def _probe_record_event(event: str, **kwargs):
+        result: list[bool] = []
+
+        def _try_acquire():
+            acquired = enforcer._lock.acquire(blocking=False)
+            if acquired:
+                enforcer._lock.release()
+            result.append(acquired)
+
+        t = threading.Thread(target=_try_acquire)
+        t.start()
+        t.join(timeout=2.0)
+        observed_locks.append((event, bool(result and result[0])))
+
+    monkeypatch.setattr(sec_limiter, "record_event", _probe_record_event)
+
+    # 1. Blocklist 403 audit
+    assert enforcer.check_request("203.0.113.10", "/api/archive/home", now=t0).status_code == 403
+    # 2. Auto-ban 403 audit
+    assert enforcer.check_request("198.51.100.10", "/api/archive/home", now=t0).status_code == 403
+    # 3. Rate-limit 429 audit
+    for _ in range(20):
+        assert enforcer.check_request("192.0.2.55", "/api/auth/login", now=t0).allowed is True
+    assert enforcer.check_request("192.0.2.55", "/api/auth/login", now=t0 + 1.0).status_code == 429
+
+    assert len(observed_locks) == 3
+    assert all(lock_free for _, lock_free in observed_locks), (
+        f"Expected self._lock to be released before record_event I/O, got: {observed_locks}"
+    )
+
+
+def test_prune_tracker_bounds_active_keys_in_single_window(tmp_path: Path):
+    from src.security.limiter import _MAX_TRACKED_KEYS, SecurityEnforcer
+    from src.security.store import SecurityStore
+
+    enforcer = SecurityEnforcer(store=SecurityStore(tmp_path / "sec_prune.db"))
+    t0 = 1_700_000_000.0
+    total_keys = _MAX_TRACKED_KEYS + 50
+
+    for i in range(total_keys):
+        ip = f"10.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255}"
+        assert enforcer.check_request(ip, "/api/archive/home", now=t0).allowed is True
+        assert len(enforcer._rate_windows) <= _MAX_TRACKED_KEYS
+
+    assert len(enforcer._rate_windows) <= _MAX_TRACKED_KEYS
+    assert ("10.0.0.0", "api") not in enforcer._rate_windows
