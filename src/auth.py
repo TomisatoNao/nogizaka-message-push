@@ -653,14 +653,32 @@ def set_role(username: str, role: str) -> tuple[bool, str]:
 
 def is_locked_out(ip: str) -> float:
     """返回剩余锁定秒数，0 表示未锁定。"""
-    with _lock:
-        until = _locked_until.get(ip, 0)
-    remaining = until - time.time()
-    return max(0.0, remaining)
+    now = time.time()
+    try:
+        from src.security.store import get_store
+
+        return get_store().is_locked_out(ip, now=now)
+    except (sqlite3.Error, OSError):
+        with _lock:
+            until = _locked_until.get(ip, 0)
+        return max(0.0, until - now)
 
 
 def record_failure(ip: str) -> None:
     now = time.time()
+    try:
+        from src.security.store import get_store
+
+        get_store().record_failure(
+            ip,
+            max_failures=MAX_FAILURES,
+            lock_window=LOCK_WINDOW,
+            lock_seconds=LOCK_SECONDS,
+            now=now,
+        )
+        return
+    except (sqlite3.Error, OSError):
+        pass
     with _lock:
         hits = [t for t in _failures.get(ip, []) if now - t < LOCK_WINDOW]
         hits.append(now)
@@ -674,6 +692,12 @@ def clear_failures(ip: str) -> None:
     with _lock:
         _failures.pop(ip, None)
         _locked_until.pop(ip, None)
+    try:
+        from src.security.store import get_store
+
+        get_store().clear_failures(ip)
+    except (sqlite3.Error, OSError):
+        pass
 
 
 # ================================================================
