@@ -216,6 +216,68 @@ def _blog_list_excerpt(body_text: str, translation: str, query: str, limit: int 
     return text[:limit].rstrip() + ("…" if len(text) > limit else "")
 
 
+_SPARSE_SLOT_RE = re.compile(r"^0*(\d+)(?:_hq)?\.[a-z0-9]+$", re.IGNORECASE)
+
+
+def _normalize_blog_rel_path(raw: object) -> str:
+    s = str(raw or "").strip().replace("\\", "/").lstrip("/")
+    if s.lower().startswith("data/blog_images/"):
+        s = s[len("data/blog_images/"):].lstrip("/")
+    return s
+
+
+def _resolve_blog_images(cdn_imgs: list, rel_paths: list, blog_root: Path) -> list[str]:
+    """解析博客详情图片 URL 列表：本地文件存在时走同源代理，否则回退官方 CDN。"""
+    clean_cdn = [str(u or "").strip() for u in cdn_imgs]
+    clean_rel = [_normalize_blog_rel_path(p) for p in rel_paths]
+    root_resolved = blog_root.resolve()
+
+    def _local_or_fallback(rel: str, cdn: str) -> str:
+        if rel:
+            if re.match(r"^https?://", rel, re.IGNORECASE):
+                return rel
+            candidate = (blog_root / rel).resolve()
+            if root_resolved in candidate.parents and candidate.is_file():
+                return _blog_media_url(rel)
+        if cdn:
+            return cdn
+        if rel:
+            return _blog_media_url(rel)
+        return ""
+
+    non_empty_rel = [r for r in clean_rel if r]
+    if 0 < len(non_empty_rel) < len(clean_cdn):
+        slot_map: dict[int, str] = {}
+        for rel in non_empty_rel:
+            base = rel.rsplit("/", 1)[-1]
+            m = _SPARSE_SLOT_RE.match(base)
+            if not m:
+                slot_map.clear()
+                break
+            slot = int(m.group(1)) - 1
+            if not (0 <= slot < len(clean_cdn)) or slot in slot_map:
+                slot_map.clear()
+                break
+            slot_map[slot] = rel
+        if len(slot_map) == len(non_empty_rel):
+            resolved_sparse: list[str] = []
+            for idx, cdn in enumerate(clean_cdn):
+                url = _local_or_fallback(slot_map.get(idx, ""), cdn)
+                if url:
+                    resolved_sparse.append(url)
+            return resolved_sparse
+
+    total_slots = max(len(clean_rel), len(clean_cdn))
+    resolved: list[str] = []
+    for idx in range(total_slots):
+        rel = clean_rel[idx] if idx < len(clean_rel) else ""
+        cdn = clean_cdn[idx] if idx < len(clean_cdn) else ""
+        url = _local_or_fallback(rel, cdn)
+        if url:
+            resolved.append(url)
+    return resolved
+
+
 def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     """处理官方博客子路由，处理则返回 True，未命中返回 False。"""
     if sub == "blogs/card" and getattr(handler, "command", "GET") == "POST":
@@ -409,19 +471,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                         rel_paths = []
                     cdn_imgs = cdn_imgs if isinstance(cdn_imgs, list) else []
                     rel_paths = rel_paths if isinstance(rel_paths, list) else []
-                    blog_root = Path("data/archive/blogs")
-                    resolved: list[str] = []
-                    total_slots = max(len(rel_paths), len(cdn_imgs))
-                    for idx in range(total_slots):
-                        rel = str(rel_paths[idx] or "").replace("\\", "/").lstrip("/") if idx < len(rel_paths) else ""
-                        cdn = str(cdn_imgs[idx] or "").strip() if idx < len(cdn_imgs) else ""
-                        if rel and (blog_root / rel).is_file():
-                            resolved.append(_blog_media_url(rel))
-                        elif cdn:
-                            resolved.append(cdn)
-                        elif rel:
-                            resolved.append(_blog_media_url(rel))
-                    d["resolved_images"] = resolved
+                    d["resolved_images"] = _resolve_blog_images(cdn_imgs, rel_paths, Path(BLOG_IMAGE_DIR))
                     _send_json_resp(handler, {"ok": True, "post": d})
                     return True
                 _send_json_resp(handler, {"ok": False, "errors": ["博客不存在"]}, 404)

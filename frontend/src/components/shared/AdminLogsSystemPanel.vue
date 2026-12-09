@@ -46,7 +46,7 @@ const logLevel = ref<LogLevelFilter>("ALL");
 const logKeyword = ref("");
 const logTail = ref<number>(200);
 const liveStreamEnabled = ref(true);
-const streamMode = ref<"sse" | "connecting" | "polling" | "paused">("paused");
+const streamMode = ref<"sse" | "connecting" | "reconnecting" | "polling" | "paused">("paused");
 const autoScroll = ref(true);
 const logEntries = ref<LogEntry[]>([]);
 const logStats = ref<LogStats | null>(null);
@@ -57,9 +57,12 @@ const logViewportEl = ref<HTMLElement | null>(null);
 
 let logEventSource: EventSource | null = null;
 let logPollTimer: ReturnType<typeof setInterval> | null = null;
+let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let sseReconnectAttempt = 0;
 let fileFilterDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let sseUnsupported = false;
 let fetchGeneration = 0;
+const SSE_RECONNECT_DELAYS_MS = [2000, 4000, 8000, 12000, 15000] as const;
 
 // Storage state
 interface StorageCategory {
@@ -165,6 +168,7 @@ const streamStatusBadge = computed(() => {
       : { label: "手动刷新", tone: "muted" as const };
   }
   if (streamMode.value === "sse") return { label: "SSE 实时", tone: "ok" as const };
+  if (streamMode.value === "reconnecting") return { label: "重连中", tone: "warn" as const };
   if (streamMode.value === "connecting") return { label: "连接中", tone: "warn" as const };
   if (streamMode.value === "polling") return { label: "轮询降级", tone: "accent" as const };
   return { label: "已暂停", tone: "muted" as const };
@@ -196,6 +200,11 @@ function stopLiveTransport() {
     clearInterval(logPollTimer);
     logPollTimer = null;
   }
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  sseReconnectAttempt = 0;
   streamMode.value = "paused";
 }
 
@@ -299,8 +308,36 @@ function startPollingFallback(source: LogSource, gen: number) {
   }, intervalMs);
 }
 
-function startLiveTransport(gen: number) {
+function scheduleSseReconnect(source: LogSource, gen: number) {
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  if (gen !== fetchGeneration || logSource.value !== source || !liveStreamEnabled.value) {
+    return;
+  }
+  const attemptIdx = sseReconnectAttempt;
+  if (attemptIdx >= SSE_RECONNECT_DELAYS_MS.length) {
+    startPollingFallback(source, gen);
+    return;
+  }
+  sseReconnectAttempt += 1;
+  streamMode.value = "reconnecting";
+  const delayMs = SSE_RECONNECT_DELAYS_MS[attemptIdx];
+  sseReconnectTimer = setTimeout(() => {
+    sseReconnectTimer = null;
+    if (gen !== fetchGeneration || logSource.value !== source || !liveStreamEnabled.value) {
+      return;
+    }
+    startLiveTransport(gen, { isReconnect: true });
+  }, delayMs);
+}
+
+function startLiveTransport(gen: number, options: { isReconnect?: boolean } = {}) {
+  const isReconnect = Boolean(options.isReconnect);
+  const preservedAttempt = isReconnect ? sseReconnectAttempt : 0;
   stopLiveTransport();
+  sseReconnectAttempt = preservedAttempt;
   if (!liveStreamEnabled.value) return;
   const source = logSource.value;
 
@@ -320,19 +357,22 @@ function startLiveTransport(gen: number) {
   const streamUrl = `/api/logs/stream?${params.toString()}`;
   const es = new window.EventSource(streamUrl);
   logEventSource = es;
-  streamMode.value = "connecting";
+  streamMode.value = isReconnect ? "reconnecting" : "connecting";
 
-  let openedOnce = false;
-  let consecutiveErrors = 0;
+  let openedOnce = isReconnect;
 
   es.onopen = () => {
     if (gen !== fetchGeneration || logEventSource !== es) {
       es.close();
       return;
     }
+    const recovering = isReconnect || sseReconnectAttempt > 0;
     openedOnce = true;
-    consecutiveErrors = 0;
+    sseReconnectAttempt = 0;
     streamMode.value = "sse";
+    if (recovering) {
+      void pollIncrementalMemoryLogs(source, gen);
+    }
   };
 
   es.addEventListener("log", (ev: MessageEvent) => {
@@ -350,11 +390,12 @@ function startLiveTransport(gen: number) {
       es.close();
       return;
     }
-    consecutiveErrors += 1;
+    es.close();
+    logEventSource = null;
+
     if (!openedOnce) {
-      // Likely legacy HTTP backend without /api/logs/stream (404) or transient auth refresh.
-      es.close();
-      logEventSource = null;
+      // Initial connect failed: distinguish legacy backend (404 on stream, /api/logs works)
+      // from transient restart/network outage (/api/logs also unreachable -> auto-reconnect).
       void apiRequest<{ ok: boolean }>(buildLogsUrl({ source, after: logSeq.value }))
         .then(() => {
           if (gen !== fetchGeneration || logSource.value !== source) return;
@@ -363,17 +404,12 @@ function startLiveTransport(gen: number) {
         })
         .catch(() => {
           if (gen !== fetchGeneration || logSource.value !== source) return;
-          startPollingFallback(source, gen);
+          scheduleSseReconnect(source, gen);
         });
       return;
     }
 
-    streamMode.value = "connecting";
-    if (consecutiveErrors >= 3) {
-      es.close();
-      logEventSource = null;
-      startPollingFallback(source, gen);
-    }
+    scheduleSseReconnect(source, gen);
   };
 }
 
@@ -1154,6 +1190,11 @@ onBeforeUnmount(() => {
                     : 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
             "
           >{{ entry.level }}</span>
+          <span
+            v-if="entry.count && entry.count > 1"
+            class="shrink-0 inline-flex items-center px-1.5 rounded text-[10px] font-mono font-semibold tabular-nums bg-[var(--skin-surface)] border border-[var(--skin-border)] text-[var(--skin-muted)]"
+            :title="`相同日志已折叠 ${entry.count} 次`"
+          >×{{ entry.count }}</span>
           <span
             class="min-w-0 flex-1 whitespace-pre-wrap break-words"
             :class="

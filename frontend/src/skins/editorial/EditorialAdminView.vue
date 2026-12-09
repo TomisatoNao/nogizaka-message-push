@@ -91,7 +91,7 @@ const tokenRows = computed(() => {
   const ids = Array.from(new Set([...Object.keys(accounts), ...Object.keys(tokens)]));
   return ids.map((id) => {
     const t = tokens[id];
-    const st = resolveTokenRowState(t?.status, t?.remaining);
+    const st = resolveTokenRowState(t?.status ?? undefined, t?.remaining);
     return {
       id,
       group: String(accounts[id]?.group || accounts[id]?.type || "—"),
@@ -104,6 +104,23 @@ const tokenRows = computed(() => {
 });
 
 const recentIssueEntries = computed(() => store.recentIssues.slice(-6).reverse());
+
+const translatorCooldown = computed(() => {
+  const snap = store.statusSnapshot?.translator_cooldowns;
+  const models = Array.isArray(snap?.models) ? snap.models : [];
+  const primaryCooling = Boolean(snap?.primary_key_cooling);
+  return {
+    active: primaryCooling || models.length > 0,
+    primaryCooling,
+    primaryRemaining: formatRemaining(snap?.primary_key_remaining_seconds),
+    primaryReason: snap?.primary_key_reason || "鉴权或配额异常",
+    models: models.map((m) => ({
+      name: m.name,
+      reason: m.reason || "请求受阻",
+      remainingText: formatRemaining(m.remaining_seconds),
+    })),
+  };
+});
 
 const enabledChannelCount = computed(() => store.channels.filter((c) => c.enabled).length);
 
@@ -230,6 +247,54 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- Progressive-disclosure Translator Cooldown Alert (only visible when cooling) -->
+    <section
+      v-if="translatorCooldown.active"
+      class="sk-card border border-amber-500/35 bg-amber-500/8 p-4 space-y-2.5"
+      style="border-radius: var(--skin-radius);"
+      aria-label="AI 翻译模型冷却状态"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-semibold text-amber-700 dark:text-amber-300">AI 翻译冷却保护中</h3>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300">
+            自动跳过受限节点
+          </span>
+        </div>
+        <button
+          type="button"
+          class="text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)] underline"
+          @click="router.replace({ query: { tab: 'settings' } })"
+        >
+          模型配置 →
+        </button>
+      </div>
+      <div
+        v-if="translatorCooldown.primaryCooling"
+        class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border border-amber-500/25 bg-[var(--skin-surface)]"
+        style="border-radius: var(--skin-radius-sm);"
+      >
+        <span>
+          主用付费 Gemini Key 已暂停 · <span class="text-[var(--skin-muted)]">{{ translatorCooldown.primaryReason }}</span>
+        </span>
+        <span class="font-mono tabular-nums text-amber-700 dark:text-amber-300">
+          剩余 {{ translatorCooldown.primaryRemaining }}
+        </span>
+      </div>
+      <div v-if="translatorCooldown.models.length" class="flex flex-wrap gap-1.5">
+        <span
+          v-for="m in translatorCooldown.models"
+          :key="m.name"
+          class="inline-flex items-center gap-1.5 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono text-[10.5px]"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          <span class="font-semibold">{{ m.name }}</span>
+          <span class="text-[var(--skin-muted)]">{{ m.reason }}</span>
+          <span class="tabular-nums text-amber-700 dark:text-amber-300">{{ m.remainingText }}</span>
+        </span>
+      </div>
+    </section>
+
     <!-- Token Remaining Table + Health & Route Diagnostics Summary -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <section
@@ -331,6 +396,11 @@ onMounted(() => {
               >
                 {{ entry.level }}
               </span>
+              <span
+                v-if="entry.count && entry.count > 1"
+                class="shrink-0 px-1 rounded text-[9px] font-semibold tabular-nums bg-[var(--skin-surface-2)] border border-[var(--skin-border)] text-[var(--skin-muted)]"
+                :title="`相同日志已折叠 ${entry.count} 次`"
+              >×{{ entry.count }}</span>
               <span class="truncate">{{ entry.text }}</span>
             </div>
           </div>

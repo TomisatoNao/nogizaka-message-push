@@ -7,6 +7,8 @@ import threading
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import pytest
 
+pytestmark = pytest.mark.browser
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STATIC_ROOT = REPO_ROOT / "src" / "webui_static"
 
@@ -73,17 +75,15 @@ def admin_server():
 
 @pytest.mark.parametrize("vp_name,vp_size", list(MOBILE_VIEWPORTS.items()))
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_mobile_message_actions_touch_geometry_and_accessibility(archive_server, vp_name, vp_size, theme):
-    playwright = pytest.importorskip("playwright.sync_api")
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            viewport=vp_size,
-            color_scheme=theme,
-            locale="zh-CN",
-            device_scale_factor=1,
-            service_workers="block",
-        )
+def test_mobile_message_actions_touch_geometry_and_accessibility(archive_server, chromium_browser, vp_name, vp_size, theme):
+    context = chromium_browser.new_context(
+        viewport=vp_size,
+        color_scheme=theme,
+        locale="zh-CN",
+        device_scale_factor=1,
+        service_workers="block",
+    )
+    try:
         context.add_init_script(f"localStorage.setItem('sakamichiTheme', '{theme}');")
 
         fav_state = {"is_fav": False}
@@ -180,23 +180,21 @@ def test_mobile_message_actions_touch_geometry_and_accessibility(archive_server,
         page.wait_for_function("document.querySelector('[data-msg-id=\"m001\"] .fav-btn').classList.contains('active')")
         assert fav_btn.get_attribute("aria-pressed") == "true", f"toggled aria-pressed should be true at {vp_name}px/{theme}"
         assert fav_btn.get_attribute("aria-label") == "取消收藏"
-
-        browser.close()
+    finally:
+        context.close()
 
 
 @pytest.mark.parametrize("vp_name,vp_size", list(MOBILE_VIEWPORTS.items()))
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_mobile_admin_filter_pill_and_dialog_geometry(admin_server, vp_name, vp_size, theme):
-    playwright = pytest.importorskip("playwright.sync_api")
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            viewport=vp_size,
-            color_scheme=theme,
-            locale="zh-CN",
-            device_scale_factor=1,
-            service_workers="block",
-        )
+def test_mobile_admin_filter_pill_and_dialog_geometry(admin_server, chromium_browser, vp_name, vp_size, theme):
+    context = chromium_browser.new_context(
+        viewport=vp_size,
+        color_scheme=theme,
+        locale="zh-CN",
+        device_scale_factor=1,
+        service_workers="block",
+    )
+    try:
         context.add_init_script(f"localStorage.setItem('sakamichiTheme', '{theme}');")
 
         def handle_api(route):
@@ -235,5 +233,5 @@ def test_mobile_admin_filter_pill_and_dialog_geometry(admin_server, vp_name, vp_
         doc_scroll_width = page.evaluate("document.documentElement.scrollWidth")
         win_inner_width = page.evaluate("window.innerWidth")
         assert doc_scroll_width <= win_inner_width, f"horizontal overflow at {vp_name}px/{theme}: scrollWidth {doc_scroll_width} > innerWidth {win_inner_width}"
-
-        browser.close()
+    finally:
+        context.close()

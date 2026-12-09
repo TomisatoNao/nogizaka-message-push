@@ -492,7 +492,8 @@ def test_post_ai_providers_test_saved_provider_redacts_env_key_and_exception(
 
 def test_ai_endpoints_present_in_openapi_schema(monkeypatch: pytest.MonkeyPatch):
     client = _make_client(monkeypatch, admin_token="admin-tok")
-    resp = client.get("/api/openapi.json")
+    assert client.get("/api/openapi.json").status_code == 401
+    resp = client.get("/api/openapi.json", headers={"X-Auth-Token": "admin-tok"})
     assert resp.status_code == 200
     paths = resp.json().get("paths", {})
     assert "/api/ai/presets" in paths and "get" in paths["/api/ai/presets"]

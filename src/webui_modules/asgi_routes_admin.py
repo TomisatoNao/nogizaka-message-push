@@ -23,6 +23,10 @@ from src.webui_modules.asgi_deps import (
     read_json_body,
     require_guard,
 )
+from src.webui_modules.asgi_schemas import (
+    StatusResponse,
+    StorageSummaryResponse,
+)
 from src.webui_modules.social_handlers import (
     handle_subscriptions_sync as _default_handle_subscriptions_sync,
 )
@@ -72,7 +76,7 @@ def _serve_status(request: Request, reload_id: str | None) -> Response:
     return json_response(payload, 200)
 
 
-@router.get("/api/status", operation_id="get_status")
+@router.get("/api/status", operation_id="get_status", response_model=StatusResponse)
 def route_status_get(request: Request, reload_id: str | None = None) -> Response:
     return _serve_status(request, reload_id)
 
@@ -92,12 +96,12 @@ def _serve_storage(request: Request, refresh: str) -> Response:
     return json_response(payload, 200)
 
 
-@router.get("/api/storage", operation_id="get_storage")
+@router.get("/api/storage", operation_id="get_storage", response_model=StorageSummaryResponse)
 def route_storage_get(request: Request, refresh: str = "") -> Response:
     return _serve_storage(request, refresh)
 
 
-@router.get("/api/system/storage", operation_id="get_system_storage")
+@router.get("/api/system/storage", operation_id="get_system_storage", response_model=StorageSummaryResponse)
 def route_system_storage_get(request: Request, refresh: str = "") -> Response:
     return _serve_storage(request, refresh)
 
@@ -163,6 +167,8 @@ def route_config_history(request: Request, name: str = "") -> Response:
             with webui._mutation_lock:
                 snapshot_raw = json5.loads(src.read_text(encoding="utf-8"))
                 current_raw = webui._load_raw_config()
+            if not isinstance(snapshot_raw, dict):
+                return json_response({"ok": False, "errors": ["快照内容格式无效"]}, 400)
             safe_content = json.dumps(
                 webui.redact_config_preview(snapshot_raw), ensure_ascii=False, indent=2,
             )
@@ -388,13 +394,16 @@ async def _serve_test_push(request: Request) -> Response:
         return json_response({"ok": False, "errors": ["独立运行模式不支持测试推送"]}, 400)
 
     parsed, val_err = validate_test_push_request(body)
-    if val_err is not None or parsed is None:
+    if val_err is not None:
         return json_response(val_err[0], val_err[1])
+    if parsed is None:
+        return json_response({"ok": False, "errors": ["测试推送参数无效"]}, 400)
     channel, target, text = parsed
 
     if async_cb is not None:
         ok, err = await async_cb(channel, target, text)
     else:
+        assert sync_cb is not None
         ok, err = await run_in_threadpool(sync_cb, channel, target, text)
     payload, status = format_test_push_result(ok, err, channel, target)
     return json_response(payload, status)
@@ -424,20 +433,24 @@ async def _serve_openid_action(request: Request, action: str) -> Response:
         return json_response({"ok": False, "errors": ["独立模式下不可用，请通过主程序启动"]}, 400)
 
     parsed, val_err = validate_openid_action_request(action, body)
-    if val_err is not None or parsed is None:
+    if val_err is not None:
         return json_response(val_err[0], val_err[1])
+    if parsed is None:
+        return json_response({"ok": False, "errors": ["OpenID 请求参数无效"]}, 400)
     act, app_id, secret, mode = parsed
 
     if act == "stop":
         if async_cb is not None:
             ok, msg = await async_cb("stop", "", "", "user")
         else:
+            assert sync_cb is not None
             ok, msg = await run_in_threadpool(sync_cb, "stop", "", "")
         return json_response({"ok": ok, "message": msg}, 200)
 
     if async_cb is not None:
         ok, msg = await async_cb("start", app_id, secret, mode)
     else:
+        assert sync_cb is not None
         ok, msg = await run_in_threadpool(sync_cb, "start", app_id, secret, mode)
     if not ok:
         return json_response({"ok": False, "errors": [msg]}, 400)

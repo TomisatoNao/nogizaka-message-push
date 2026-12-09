@@ -223,6 +223,12 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
         from src.social.adapters import OfficialTarget
         service = SocialService(raw_cfg)
         normalized_scope = "groups" if scope == "groups" else "users"
+        social_card_mode = str(
+            raw_cfg.get("qq_commands_social_card_mode")
+            or getattr(cfg, "QQ_COMMANDS_SOCIAL_CARD_MODE", "")
+            or raw_cfg.get("social_card_mode")
+            or "overview_card_and_media"
+        ).strip().lower()
         target = DeliveryTarget(
             channel="qq_official",
             target_id=str(target_id),
@@ -234,6 +240,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
                 scope=normalized_scope,
                 target_id=str(target_id),
                 allow_missing_media=True,
+                card_mode=social_card_mode,
             ),
             route_id=f"official:direct:{normalized_scope}:{target_id}",
         )
@@ -382,9 +389,11 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         url = social_match.group(0)
         _trigger_social_reply_task(url, target_id, scope=scope, app_id=app_id)
         log_all(f"🤖 [社媒解析] 收到来自 {scope}:{target_id[:8]}… 的社媒链接: {url[:50]}")
+        if not getattr(cfg, "QQ_COMMANDS_SOCIAL_ACK", True):
+            return None
         if getattr(cfg, "QQ_COMMANDS_TRANSLATE_SOCIAL", True):
-            return "🔍 已识别社媒链接，正在解析、提取原图/视频与 AI 双语翻译并回复给您…"
-        return "🔍 已识别社媒链接，正在解析并提取原图/视频回复给您…"
+            return "🔍 收到社媒链接，正在提取原图/视频与 AI 双语翻译…"
+        return "🔍 收到社媒链接，正在提取原图/视频…"
 
     # 3. 指令解析（支持 / 开头 或 预定义中文简写指令）
     cmd_name = ""

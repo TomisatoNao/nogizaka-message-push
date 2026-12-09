@@ -324,6 +324,9 @@ def init_blog_db() -> sqlite3.Connection:
 
     conn = sqlite3.connect(str(BLOG_DB_PATH), timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000;")
+    conn.execute("PRAGMA cache_size=-4000;")
+    conn.execute("PRAGMA temp_store=MEMORY;")
 
     # 2. 每个数据库路径仅初始化一次表结构与增量列，避免高频只读调用抢占写锁
     with _blog_db_init_lock:

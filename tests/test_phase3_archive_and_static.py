@@ -65,13 +65,9 @@ def test_phase3_all_archive_routes_registered_in_openapi_without_duplicate_warni
 
 
 def test_phase3_archive_and_static_routes_bypass_legacy_fallback_bridge(monkeypatch):
-    """全部归档路由与静态/SPA 入口均由原生路由处理，不再落入 _dispatch_legacy_sync 兜底桥。"""
+    """全部归档路由与静态/SPA 入口均由原生路由处理，旧版 _dispatch_legacy_sync 兜底桥已彻底退场。"""
     client, _ = _make_open_client(monkeypatch)
-
-    def _forbid_fallback(*_args, **_kwargs):
-        raise AssertionError("Route unexpectedly fell through to _dispatch_legacy_sync!")
-
-    monkeypatch.setattr(asgi_app, "_dispatch_legacy_sync", _forbid_fallback)
+    assert not hasattr(asgi_app, "_dispatch_legacy_sync")
 
     # Static & SPA routes
     assert client.get("/v2/login").status_code == 200

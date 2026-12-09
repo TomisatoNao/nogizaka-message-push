@@ -119,4 +119,75 @@ describe("blogMedia utilities", () => {
     expect(rewritten).not.toContain("deco.dead.example");
     expect(rewritten.match(/class="blog-inline-emoji"/g)?.length).toBe(9);
   });
+
+  it("does not duplicate bottom images when resolved_images falls back to CDN while image_paths_json is non-empty", () => {
+    const cdnImgs = [
+      "https://cdn.hinatazaka46.com/files/14/diary/official/member/moblog/202612/mobeR2FG1.jpg",
+      "https://cdn.hinatazaka46.com/files/14/diary/official/member/moblog/202612/moboQu4Vf.jpg",
+    ];
+    const blog: BlogMediaSource = {
+      images_json: JSON.stringify(cdnImgs),
+      image_paths_json: JSON.stringify([
+        "hinatazaka/大越 ひなの/話し足りない-20261208/01.jpg",
+        "hinatazaka/大越 ひなの/話し足りない-20261208/02.jpg",
+      ]),
+      resolved_images: cdnImgs,
+    };
+
+    const resolved = collectResolvedBlogImages(blog);
+    expect(resolved).toEqual(cdnImgs);
+
+    const blocks: BlogContentBlock[] = [
+      { type: "img", src: cdnImgs[0] },
+      { type: "text", jp: "本文1", zh: "正文1" },
+      { type: "img", src: cdnImgs[1] },
+    ];
+    const blockMapper = buildBlogImgMapper(blog, resolved, 2);
+    const blockHtml = renderStructuredBlogBlocks(blocks, "ja-zh", blockMapper, false);
+    expect(blockMapper.getUnplacedImgs()).toEqual([]);
+    expect(blockHtml.match(/<img\b/gi)?.length).toBe(2);
+    expect(blockHtml).toContain(cdnImgs[0]);
+    expect(blockHtml).toContain(cdnImgs[1]);
+
+    const origBody = `<p><img src="${cdnImgs[0]}"></p><p>本文1</p><p><img src="${cdnImgs[1]}"></p>`;
+    const origMapper = buildBlogImgMapper(blog, resolved, 2);
+    const sanitized = sanitizeOriginalBlogHtml(origBody, origMapper);
+    expect(origMapper.getUnplacedImgs()).toEqual([]);
+    expect(sanitized.match(/<img\b/gi)?.length).toBe(2);
+  });
+
+  it("treats Python urllib.parse.quote and JS encodeURIComponent paths as equivalent without duplicating", () => {
+    const cdnImgs = ["https://cdn.example.test/pic1.jpg"];
+    // Python quote() encodes '!' and '()' into %21, %28, %29, while JS encodeURIComponent leaves them unencoded
+    const pyEncoded = "/api/archive/blog_media/hinatazaka/%E5%A4%A7%E8%B6%8A/%E3%81%8A%E3%81%AF%E3%82%88%E3%81%86%21%28test%29/01.jpg";
+    const blog: BlogMediaSource = {
+      images_json: JSON.stringify(cdnImgs),
+      image_paths_json: JSON.stringify(["hinatazaka/大越/おはよう!(test)/01.jpg"]),
+      resolved_images: [pyEncoded],
+    };
+
+    const resolved = collectResolvedBlogImages(blog);
+    const mapper = buildBlogImgMapper(blog, resolved, 1);
+    const blocks: BlogContentBlock[] = [
+      { type: "text", jp: "おはよう", zh: "早安" },
+      { type: "img", src: cdnImgs[0] },
+    ];
+    const rendered = renderStructuredBlogBlocks(blocks, "ja-zh", mapper, false);
+    expect(mapper.getUnplacedImgs()).toEqual([]);
+    expect(rendered.match(/<img\b/gi)?.length).toBe(1);
+    expect(rendered).toContain(pyEncoded);
+  });
+
+  it("still returns genuinely unplaced images when body contains no inline img slots", () => {
+    const blog: BlogMediaSource = {
+      images_json: JSON.stringify(["https://cdn.example.test/1.jpg", "https://cdn.example.test/2.jpg"]),
+      image_paths_json: JSON.stringify([]),
+      resolved_images: ["https://cdn.example.test/1.jpg", "https://cdn.example.test/2.jpg"],
+    };
+    const resolved = collectResolvedBlogImages(blog);
+    const mapper = buildBlogImgMapper(blog, resolved, 0);
+    const sanitized = sanitizeOriginalBlogHtml("<p>纯文本博客</p>", mapper);
+    expect(sanitized).toBe("<p>纯文本博客</p>");
+    expect(mapper.getUnplacedImgs()).toEqual(resolved);
+  });
 });

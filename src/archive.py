@@ -157,6 +157,8 @@ def init_db() -> sqlite3.Connection | None:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=30000;")
+        conn.execute("PRAGMA cache_size=-4000;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
 
         with _schema_lock:
             if not _schema_initialized:

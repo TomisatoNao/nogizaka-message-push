@@ -40,7 +40,7 @@ def test_social_url_parser_routing():
 
 def test_instagram_story_mocked(monkeypatch):
     from unittest.mock import MagicMock
-    import requests
+    import httpx
     from src.social import ig_session
 
     parser = SocialUrlParser()
@@ -97,7 +97,7 @@ def test_instagram_story_mocked(monkeypatch):
             }
         return resp
 
-    monkeypatch.setattr(requests.Session, "get", mock_get)
+    monkeypatch.setattr(httpx.Client, "get", mock_get)
     post = parser.parse("https://www.instagram.com/stories/suzuno_mio/3974361302645425080/")
 
     assert post.platform == "instagram"

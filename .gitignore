@@ -40,12 +40,13 @@ backups/
 docs/
 experiments/
 scratch/
-# 长期有效的前端设计规范例外纳入版本库，供后续 agent 读取
+# 长期有效的开发与测试规范例外纳入版本库，供后续 agent 读取
 !docs/
 docs/*
 !docs/frontend-design-guidelines.md
 !docs/frontend-design-optimization-plan.md
 !docs/spa-theme-development-guidelines.md
+!docs/testing-guidelines.md
 
 # 测试与覆盖率
 .coverage

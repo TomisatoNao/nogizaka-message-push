@@ -202,34 +202,6 @@ def test_webui_letters_sync_api_routing(monkeypatch=None):
                 arc.initialize = orig_init
 
 
-def main():
-    import tempfile
-    from pathlib import Path
-    print("=== Test 1: 信件归档与 SQLite 持久化 ===")
-    with tempfile.TemporaryDirectory(prefix="letter_test_") as tdir:
-        asyncio.run(test_letter_archiving_and_queries(Path(tdir)))
-    print("✅ Test 1 通过")
-
-    print("=== Test 2: WebUI letters 端点路由 ===")
-    test_webui_letters_api_routing()
-    print("✅ Test 2 通过")
-
-    print("=== Test 3: WebUI letters_sync 端点路由 ===")
-    test_webui_letters_sync_api_routing()
-    print("✅ Test 3 通过")
-
-    print("=== Test 4: 信件多页分页拉取测试 ===")
-    asyncio.run(test_fetch_member_letters_pagination())
-    print("✅ Test 4 通过")
-
-    print("==================================================")
-    print("🎉 全部信件归档测试通过！")
-
-
-if __name__ == "__main__":
-    main()
-
-
 @pytest.fixture
 def isolated_letter_archive(monkeypatch, tmp_path):
     archive.close_db()

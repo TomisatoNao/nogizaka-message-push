@@ -97,11 +97,19 @@ def _classify_delivery_exception(exc: Exception) -> str:
     return "unexpected_error"
 
 
-def _route_timeout_seconds(channel: str) -> float | None:
+_NAPCAT_VIDEO_MIN_BUDGET_SECONDS = 120.0
+
+
+def _chain_has_video(message_chain: list[dict] | None) -> bool:
+    return any(isinstance(seg, dict) and seg.get("type") == "video" for seg in (message_chain or ()))
+
+
+def _route_timeout_seconds(channel: str, *, has_video: bool = False) -> float | None:
     """返回通道级投递预算。
 
     NapCat 的 OneBot 请求可能在 HTTP 已连通但 QQNT 无响应时长时间等待，
-    因而需要独立于共享客户端的单路预算。其它通道继续使用各自的 SDK
+    因而需要独立于共享客户端的单路预算；包含视频时自动放宽至至少 120 秒，
+    与底层 NapCat 视频 HTTP 读写超时保持一致。其它通道继续使用各自的 SDK
     超时策略，避免把媒体上传等既有行为意外截短。
     """
 
@@ -109,9 +117,12 @@ def _route_timeout_seconds(channel: str) -> float | None:
         return None
     raw = getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45.0)
     try:
-        return max(1.0, min(300.0, float(raw)))
+        budget = float(raw)
     except (TypeError, ValueError):
-        return 45.0
+        budget = 45.0
+    if has_video:
+        budget = max(budget, _NAPCAT_VIDEO_MIN_BUDGET_SECONDS)
+    return max(1.0, min(300.0, budget))
 
 
 async def _run_delivery(
@@ -266,7 +277,32 @@ def _failed_route_attempt(route_id: str, error_code: str) -> DeliveryAttempt:
     return DeliveryAttempt(channel, route_id, label, target, False, error_code)
 
 
-async def _run_member_delivery_with_intent(identity, channel, route_id, label, target, sender, *, known_error=None):
+async def _invoke_tg_member_send(bot, message_chain: list[dict], member_name: str) -> bool:
+    """兼容旧版/测试替身的 1 参 send_member_message(chain) 签名，新版传入 member_name 复用本地归档。"""
+    fn = bot.send_member_message
+    try:
+        params = inspect.signature(fn).parameters
+        accepts_member_name = "member_name" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        accepts_member_name = False
+    if accepts_member_name:
+        return bool(await fn(message_chain, member_name=member_name))
+    return bool(await fn(message_chain))
+
+
+async def _run_member_delivery_with_intent(
+    identity,
+    channel,
+    route_id,
+    label,
+    target,
+    sender,
+    *,
+    known_error=None,
+    timeout_seconds: float | None = None,
+):
     """Protect a member route before invoking its sender."""
     from src.member_send_intent import begin_send_intent, finish_send_intent
 
@@ -285,7 +321,9 @@ async def _run_member_delivery_with_intent(identity, channel, route_id, label, t
     # waiting for the send gate from a request whose receipt may be lost.
     with track_delivery_progress() as progress, durable_delivery_receipts():
         try:
-            attempt = await _run_delivery(channel, route_id, label, target, sender)
+            attempt = await _run_delivery(
+                channel, route_id, label, target, sender, timeout_seconds=timeout_seconds
+            )
         except asyncio.CancelledError:
             safe = (channel == "napcat" and progress.submission_tracked
                     and not progress.possible_submission and not progress.confirmed_batches)
@@ -372,6 +410,7 @@ async def send_member_message_detailed(
     tasks: list[Awaitable[DeliveryAttempt]] = []
 
     # 1. NapCat QQ 路由并发任务
+    napcat_timeout = _route_timeout_seconds("napcat", has_video=_chain_has_video(message_chain))
     if cfg.ENABLE_NAPCAT_QQ:
         routes = getattr(cfg, "NAPCAT_ROUTES", [])
         for route in routes:
@@ -388,6 +427,7 @@ async def send_member_message_detailed(
                     tasks.append(run_route(
                         "napcat", route_id, r_label, f"群 {gid}",
                         lambda target_gid=gid: send_qq_message(target_gid, message_chain),
+                        timeout_seconds=napcat_timeout,
                     ))
 
     # 2. QQ 官方 Bot 路由并发任务
@@ -455,7 +495,7 @@ async def send_member_message_detailed(
                 tg_label = f"TG:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"TG:{bot.name}"
                 tasks.append(run_route(
                     f"tg:{bot.name}", route_id, tg_label, f"Chat {bot.target_chat}",
-                    lambda b=bot: b.send_member_message(message_chain),
+                    lambda b=bot: _invoke_tg_member_send(b, message_chain, m_name),
                 ))
 
     if not tasks and not held_attempts:

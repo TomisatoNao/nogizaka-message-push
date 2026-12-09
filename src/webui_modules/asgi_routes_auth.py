@@ -17,6 +17,8 @@ from src.webui_modules.asgi_deps import (
     read_json_body,
 )
 
+from src.webui_modules.asgi_schemas import AuthMeResponse
+
 router = APIRouter()
 
 
@@ -26,7 +28,7 @@ def _run_auth_no_body(request: Request, fn) -> Response:
     return adapter.to_starlette_response()
 
 
-@router.get("/api/auth/me", operation_id="get_auth_me")
+@router.get("/api/auth/me", operation_id="get_auth_me", response_model=AuthMeResponse)
 def route_auth_me(request: Request) -> Response:
     return _run_auth_no_body(request, auth_handlers.handle_auth_me)
 

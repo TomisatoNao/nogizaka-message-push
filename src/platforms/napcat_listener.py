@@ -818,6 +818,7 @@ class NapCatInboundListener:
                         user_id=user_id,
                         raw_text=text,
                         self_id=self_id,
+                        message_id=message_id,
                     )
                     if cmd_handled:
                         self._mark("succeeded" if cmd_status == "command_executed" else "rate_limited")
@@ -924,6 +925,11 @@ class NapCatInboundListener:
             with self._state_lock:
                 self._in_flight_events.discard(event_key)
 
+    @staticmethod
+    def _extract_numeric_message_id(raw_message_id: str) -> str:
+        raw = str(raw_message_id or "").strip().split(":", 1)[0].strip()
+        return raw if raw and raw.lstrip("-").isdigit() else ""
+
     async def _process_job(self, job: NapCatInboundJob) -> object:
         config = self._raw_config()
         service = self._service_provider() if self._service_provider else None
@@ -935,9 +941,32 @@ class NapCatInboundListener:
         request_id = f"napcat-inbound-{_safe_log_fragment(job.message_id)}"[:96]
         from src.social.contracts import DeliveryTarget
 
-        target_runtime: dict[str, object] = {"group_id": int(job.group_id)}
+        orig_msg_id = self._extract_numeric_message_id(job.message_id)
+        if orig_msg_id and _as_bool(self._settings_snapshot.get("emoji_reaction", True)):
+            try:
+                from src.platforms import napcat as _napcat
+
+                if getattr(_napcat, "_client", None) is not None:
+                    emoji_id = str(self._settings_snapshot.get("reaction_emoji_id") or "76").strip() or "76"
+                    asyncio.create_task(
+                        _napcat.set_msg_emoji_like(orig_msg_id, emoji_id, is_set=True, timeout=2.0)
+                    )
+            except Exception:
+                pass
+
+        card_mode = str(
+            self._settings_snapshot.get("social_card_mode")
+            or config.get("social_card_mode")
+            or "overview_card_and_media"
+        ).strip().lower()
+        target_runtime: dict[str, object] = {
+            "group_id": int(job.group_id),
+            "social_card_mode": card_mode,
+        }
         if job.self_id:
             target_runtime["self_id"] = job.self_id
+        if orig_msg_id:
+            target_runtime["reply_message_id"] = orig_msg_id
         target = DeliveryTarget(
             channel="napcat",
             target_id=job.group_id,
@@ -996,6 +1025,21 @@ class NapCatInboundListener:
                     time.monotonic() - started_at,
                     error=f"{type(exc).__name__}: {_safe_log_text(exc, limit=140)}",
                 )
+                if _as_bool(self._settings_snapshot.get("notify_on_failure", True)):
+                    try:
+                        from src.platforms import napcat as _napcat
+
+                        orig_msg_id = self._extract_numeric_message_id(job.message_id)
+                        fail_chain: list[dict] = []
+                        if orig_msg_id:
+                            fail_chain.append({"type": "reply", "data": {"id": orig_msg_id}})
+                        fail_chain.append({
+                            "type": "text",
+                            "data": {"text": f"⚠️ 社媒链接解析失败（{type(exc).__name__}），请稍后重试"},
+                        })
+                        await _napcat.send_qq_message(int(job.group_id), fail_chain, max_retries=1)
+                    except Exception:
+                        pass
             finally:
                 if not locals().get("cancelled", False):
                     with self._db_lock:

@@ -13,6 +13,7 @@ import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from unittest.mock import patch
 from src.utils import format_bytes, get_storage_breakdown
 import src.config.config as cfg
 from src.webui import _Handler
@@ -83,16 +84,32 @@ class TestStorageProxy(unittest.TestCase):
                 self.assertIn("storage", data)
                 self.assertIn("disk", data["storage"])
 
-            # 2. 测试 POST /api/system/proxy/test
+            # 2. 测试 POST /api/system/proxy/test（mock 底层网络探测，避免单测访问公网）
+            async def _fake_probe_proxy_targets(proxy_url: str) -> dict:
+                return {
+                    "ok": True,
+                    "proxy_used": proxy_url or "直连 (未配置代理)",
+                    "results": [
+                        {"name": "Sakurazaka", "ok": True, "status": 200, "latency_ms": 12},
+                        {"name": "Nogizaka", "ok": True, "status": 200, "latency_ms": 15},
+                        {"name": "Telegram", "ok": True, "status": 200, "latency_ms": 18},
+                        {"name": "Google", "ok": True, "status": 200, "latency_ms": 20},
+                    ],
+                }
+
             url_proxy = f"http://127.0.0.1:{port}/api/system/proxy/test"
             payload = json.dumps({"proxy": ""}).encode("utf-8")
             req = urllib.request.Request(url_proxy, data=payload, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req) as resp:
-                self.assertEqual(resp.status, 200)
-                data = json.loads(resp.read().decode("utf-8"))
-                self.assertTrue(data.get("ok"))
-                self.assertIn("results", data)
-                self.assertEqual(len(data["results"]), 4)
+            with patch(
+                "src.webui_modules.system_handlers.probe_proxy_targets_async",
+                side_effect=_fake_probe_proxy_targets,
+            ):
+                with urllib.request.urlopen(req) as resp:
+                    self.assertEqual(resp.status, 200)
+                    data = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(data.get("ok"))
+                    self.assertIn("results", data)
+                    self.assertEqual(len(data["results"]), 4)
 
             # 3. 测试 POST /api/system/storage/clean
             url_clean = f"http://127.0.0.1:{port}/api/system/storage/clean"

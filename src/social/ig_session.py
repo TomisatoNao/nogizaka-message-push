@@ -23,7 +23,7 @@ import time
 from contextlib import closing, contextmanager
 from collections.abc import Iterator
 
-import requests
+import httpx
 
 from src.social import sqlite_utils
 
@@ -493,12 +493,13 @@ def check_session(cookies: dict | None = None, *, proxy: str = "",
         if cookies.get("csrftoken"):
             headers["X-CSRFToken"] = cookies["csrftoken"]
         try:
-            r = requests.get(
+            r = httpx.get(
                 CHECK_URL,
                 headers=headers,
                 cookies=cookies,
-                proxies=proxies_dict,
+                proxy=(str(proxy).strip() if proxy else None),
                 timeout=25,
+                follow_redirects=True,
             )
         except Exception as e:
             return {

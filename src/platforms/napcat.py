@@ -656,16 +656,44 @@ def _mark_pre_submission_failure() -> None:
         progress.possible_submission = False
 
 
-def _resolve_napcat_http_timeout() -> httpx.Timeout:
+_NAPCAT_VIDEO_MIN_TIMEOUT_SECONDS = 120.0
+
+
+def _payload_has_video(payload: Mapping[str, object]) -> bool:
+    """判断待发送的 OneBot payload 是否包含视频段（普通消息或合并转发节点）。"""
+    message = payload.get("message")
+    if isinstance(message, list):
+        for seg in message:
+            if isinstance(seg, Mapping) and seg.get("type") == "video":
+                return True
+    messages = payload.get("messages")
+    if isinstance(messages, list):
+        for node in messages:
+            if not isinstance(node, Mapping):
+                continue
+            data = node.get("data")
+            content = data.get("content") if isinstance(data, Mapping) else None
+            if isinstance(content, list):
+                for seg in content:
+                    if isinstance(seg, Mapping) and seg.get("type") == "video":
+                        return True
+    return False
+
+
+def _resolve_napcat_http_timeout(*, has_video: bool = False) -> httpx.Timeout:
     """按配置的 NAPCAT_SEND_TIMEOUT_SECONDS 计算单次 OneBot HTTP 超时。
 
     预留 5 秒余量低于外层 route 总预算，确保视频/大图上传不会在共享
     qq_client 的 15 秒默认超时处被提前掐断，同时仍在外层超时前收敛。
+    携带视频时自动提升读取/写入预算至至少 115 秒，避免 NapCat 转码上传
+    大视频期间误触发 ReadTimeout 导致假性 delivery_unconfirmed。
     """
     try:
         budget = float(getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45.0) or 45.0)
     except (TypeError, ValueError):
         budget = 45.0
+    if has_video:
+        budget = max(budget, _NAPCAT_VIDEO_MIN_TIMEOUT_SECONDS)
     io_timeout = max(15.0, budget - 5.0)
     return httpx.Timeout(
         connect=min(10.0, io_timeout),
@@ -718,7 +746,7 @@ async def _post_payload_detailed(
     current_loop = asyncio.get_running_loop()
     request_client = _client
     temporary_client: httpx.AsyncClient | None = None
-    http_timeout = _resolve_napcat_http_timeout()
+    http_timeout = _resolve_napcat_http_timeout(has_video=_payload_has_video(payload))
     if _client_loop is not current_loop:
         # 入站链接解析会在线程内创建独立事件循环，不能复用主循环拥有的
         # httpx 连接池。为该次投递创建直连客户端，结束后立即关闭。
@@ -1096,6 +1124,68 @@ async def send_group_forward_message_detailed(
     )
 
 
+async def set_msg_emoji_like(
+    message_id: str | int,
+    emoji_id: str = "76",
+    *,
+    is_set: bool = True,
+    timeout: float = 4.0,
+) -> bool:
+    """调用 NapCat 扩展接口 ``set_msg_emoji_like`` 对原消息贴/取消表情回应。
+
+    属于渐进增强能力：若未配置 NapCat、当前版本不支持或网络波动，
+    一律静默返回 ``False``，绝不阻塞主业务流程。
+    """
+    msg_id_str = str(message_id or "").strip()
+    if not msg_id_str or not getattr(cfg, "QQ_BOT_API", ""):
+        return False
+    try:
+        api_url, req_headers = _resolve_api_action_url(cfg.QQ_BOT_API, "set_msg_emoji_like")
+    except Exception:
+        return False
+    if not api_url:
+        return False
+
+    payload_msg_id: int | str = int(msg_id_str) if msg_id_str.lstrip("-").isdigit() else msg_id_str
+    body = {
+        "message_id": payload_msg_id,
+        "emoji_id": str(emoji_id),
+        "set": bool(is_set),
+    }
+    headers = {"Content-Type": "application/json", **req_headers}
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    use_shared = _client is not None and _client_loop is current_loop
+    temp_client: httpx.AsyncClient | None = None
+    try:
+        if use_shared and _client is not None:
+            client = _client
+        else:
+            temp_client = httpx.AsyncClient(
+                timeout=timeout,
+                transport=httpx.AsyncHTTPTransport(retries=0, http2=False, trust_env=False),
+            )
+            client = temp_client
+        resp = await client.post(api_url, json=body, headers=headers, timeout=timeout)
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        return isinstance(data, Mapping) and (
+            data.get("status") == "ok" or data.get("retcode") == 0
+        )
+    except Exception:
+        return False
+    finally:
+        if temp_client is not None:
+            try:
+                await temp_client.aclose()
+            except Exception:
+                pass
+
+
 __all__ = [
     "NapCatDeliveryProgress",
     "NapCatSendGate",
@@ -1110,6 +1200,7 @@ __all__ = [
     "send_group_forward_message_detailed",
     "send_qq_message",
     "send_qq_message_detailed",
+    "set_msg_emoji_like",
     "set_session_state",
     "strip_internal_keys",
     "track_delivery_progress",

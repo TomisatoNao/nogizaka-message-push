@@ -39,10 +39,17 @@ html[data-skin="sakamichi"], html[data-skin="sakamichi"] body {
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  min-height: 100dvh;
   max-width: 100%;
   overflow-x: clip;
 }
 html[data-skin="sakamichi"] body { display: flex; flex-direction: column; }
+html[data-skin="sakamichi"] .sakamichi-skin-root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
 html[data-skin="sakamichi"] a { color: inherit; text-decoration: none; }
 html[data-skin="sakamichi"] button, html[data-skin="sakamichi"] input, html[data-skin="sakamichi"] select { font-family: inherit; }
 html[data-skin="sakamichi"] .hidden { display: none !important; }
@@ -1663,9 +1670,9 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   html[data-skin="sakamichi"] .icon-btn { min-width: 38px; min-height: 38px; }
   html[data-skin="sakamichi"] .btn-admin { height: 36px; padding: 0 11px; font-size: 12px; }
 
-  /* Safe bottom padding so floating search FAB never obscures content */
-  html[data-skin="sakamichi"] .container { padding: 14px 12px calc(86px + env(safe-area-inset-bottom, 0px)); }
-  html[data-skin="sakamichi"] .site-footer .footer-inner { padding: 14px 12px calc(72px + env(safe-area-inset-bottom, 0px)); }
+  /* Compact balanced mobile spacing (search moved to topbar; back-top FAB sits above footer) */
+  html[data-skin="sakamichi"] .container { padding: 14px 12px 28px; }
+  html[data-skin="sakamichi"] .site-footer .footer-inner { padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); }
 
   /* Hero & Stats compact mobile layout */
   html[data-skin="sakamichi"] .hero-card { flex-direction: column; padding: 18px 16px; gap: 14px; text-align: left; align-items: flex-start; }
@@ -1747,7 +1754,7 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   html[data-skin="sakamichi"] .search-modal-card { width: calc(100vw - 24px); max-width: calc(100vw - 24px); height: auto; max-height: 84dvh; border-radius: 16px; }
 
   html[data-skin="sakamichi"] .search-fab { right: 14px; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); height: 38px; padding: 0 14px; }
-  html[data-skin="sakamichi"] .back-top-fab { right: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  html[data-skin="sakamichi"] .back-top-fab { right: 14px; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   html[data-skin="sakamichi"] .back-top-lbl { display: none; }
 }
 

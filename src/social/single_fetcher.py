@@ -10,7 +10,8 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
-import requests
+import httpx
+from urllib.parse import quote
 
 from src.social import ig_session
 from src.logger import redact_sensitive
@@ -119,10 +120,11 @@ class SocialUrlParser:
     def __init__(self, config: dict | None = None):
         self.config = config or {}
         self.proxy = _get_proxy(self.config)
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": _UA})
-        if self.proxy:
-            self.session.proxies.update({"http": self.proxy, "https": self.proxy})
+        self.session = httpx.Client(
+            headers={"User-Agent": _UA},
+            proxy=self.proxy or None,
+            follow_redirects=True,
+        )
 
     def parse(self, url: str) -> Post:
         url = (url or "").strip()
@@ -271,10 +273,24 @@ class SocialUrlParser:
 
             # 公开帖子、Reel 和图片优先走匿名 Embed；它不读取本程序的
             # cookies，避免因私有 API 403 而误判公开内容不可用。
+            embed_post: Post | None = None
             try:
                 post = self._parse_instagram_embed(url)
                 if post and post.media:
-                    return post
+                    expects_video = bool(
+                        re.search(r"/(?:reel|tv)/", url, re.IGNORECASE)
+                        or post.extra.get("is_video")
+                    )
+                    has_video = any(m.type == "video" for m in post.media)
+                    if not expects_video or has_video:
+                        return post
+                    # Instagram 匿名 Embed 对 Reel / 单视频帖常只暴露封面图而隐藏 video_url，
+                    # 此时保留 Embed 元数据作兜底，优先转由 yt-dlp 提取真实视频流。
+                    embed_post = post
+                    log.info(
+                        "[single_fetcher] Instagram Reel/视频公开 Embed 仅返回封面图 (%s)，改用 yt-dlp 提取真实视频",
+                        shortcode,
+                    )
             except InstagramEmbedUnavailable as ex:
                 log.debug(
                     "[single_fetcher] Instagram 公开 Embed 不可用 (%s): %s，转 yt-dlp",
@@ -287,6 +303,31 @@ class SocialUrlParser:
                     shortcode,
                     type(ex).__name__,
                 )
+
+            try:
+                yt_post = self._extract_with_ytdlp(url, platform="instagram", post_id=shortcode or "ig_post")
+                if yt_post and yt_post.media:
+                    if embed_post is not None:
+                        if not yt_post.text and embed_post.text:
+                            yt_post.text = embed_post.text
+                        if not yt_post.timestamp and embed_post.timestamp:
+                            yt_post.timestamp = embed_post.timestamp
+                        if not yt_post.extra.get("username") and embed_post.extra.get("username"):
+                            yt_post.extra["username"] = embed_post.extra["username"]
+                        if not yt_post.extra.get("avatar_url") and embed_post.extra.get("avatar_url"):
+                            yt_post.extra["avatar_url"] = embed_post.extra["avatar_url"]
+                        if not yt_post.extra.get("kind") and embed_post.extra.get("kind"):
+                            yt_post.extra["kind"] = embed_post.extra["kind"]
+                    return yt_post
+            except Exception as yt_err:
+                if embed_post is not None:
+                    log.warning(
+                        "[single_fetcher] Instagram yt-dlp 视频补全失败 (%s)，回退公开 Embed 封面图: %s",
+                        shortcode,
+                        str(yt_err)[:160],
+                    )
+                    return embed_post
+                raise
 
         return self._extract_with_ytdlp(url, platform="instagram", post_id=shortcode or "ig_post")
 
@@ -334,19 +375,20 @@ class SocialUrlParser:
             raise InstagramAuthRequired(
                 "Instagram Story 需要有效登录 Cookies；公开匿名访问不支持 Story"
             )
-        session = requests.Session()
-        if self.proxy:
-            session.proxies.update({"http": self.proxy, "https": self.proxy})
-        if cookies:
-            session.cookies.update(cookies)
-        session.headers.update({
+        session_headers = {
             "User-Agent": _UA,
             "X-IG-App-ID": "936619743392459",
             "Accept": "*/*",
             "Accept-Language": "ja,en;q=0.8",
-        })
+        }
         if cookies.get("csrftoken"):
-            session.headers["X-CSRFToken"] = cookies["csrftoken"]
+            session_headers["X-CSRFToken"] = cookies["csrftoken"]
+        session = httpx.Client(
+            proxy=self.proxy or None,
+            cookies=cookies or None,
+            headers=session_headers,
+            follow_redirects=True,
+        )
 
         items = []
         author = username or "Instagram 用户"
@@ -493,23 +535,24 @@ class SocialUrlParser:
     def _parse_instagram_api(self, shortcode: str, url: str) -> Post:
         media_id = _shortcode_to_media_id(shortcode)
         cookies = self._instagram_cookies()
-        session = requests.Session()
-        if self.proxy:
-            session.proxies.update({"http": self.proxy, "https": self.proxy})
-        if cookies:
-            session.cookies.update(cookies)
         app_ua = "Instagram 278.0.0.19.115 Android (33/13; 420dpi; 1080x2400; samsung; SM-G991B; o1s; exynos2100; en_US; 458212170)"
-        session.headers.update({
+        api_headers = {
             "User-Agent": app_ua,
             "X-IG-App-ID": "936619743392459",
             "Accept": "*/*",
             "Accept-Language": "ja,en;q=0.8",
-        })
+        }
         if cookies.get("csrftoken"):
-            session.headers["X-CSRFToken"] = cookies["csrftoken"]
+            api_headers["X-CSRFToken"] = cookies["csrftoken"]
 
         api_url = f"https://i.instagram.com/api/v1/media/{media_id}/info/"
-        resp = session.get(api_url, timeout=15)
+        with httpx.Client(
+            proxy=self.proxy or None,
+            cookies=cookies or None,
+            headers=api_headers,
+            follow_redirects=True,
+        ) as session:
+            resp = session.get(api_url, timeout=15)
         if resp.status_code in (401, 403):
             raise InstagramAuthRequired(
                 f"Instagram 私有 media/info HTTP {resp.status_code}（登录态被拒）"
@@ -582,8 +625,8 @@ class SocialUrlParser:
         raw_url = url
         if any(x in url for x in ("vt.tiktok.com", "vm.tiktok.com", "v.douyin.com", "/t/")):
             try:
-                r = self.session.head(url, allow_redirects=True, timeout=10)
-                url = r.url
+                r = self.session.head(url, follow_redirects=True, timeout=10)
+                url = str(r.url)
             except Exception:  # nosec B110
                 pass
 
@@ -597,7 +640,7 @@ class SocialUrlParser:
 
         # 策略 1：使用专用免登录 TikWM / Web API（支持无水印高清视频、完整图文多图、作者头像与文案）
         try:
-            tikwm_api = f"https://www.tikwm.com/api/?url={requests.utils.quote(clean_url or raw_url)}"
+            tikwm_api = f"https://www.tikwm.com/api/?url={quote(clean_url or raw_url)}"
             resp = self.session.get(tikwm_api, timeout=15)
             if resp.status_code == 200:
                 res_data = resp.json()
@@ -660,7 +703,7 @@ class SocialUrlParser:
 
         # 策略 3：TikTok 官方 oEmbed API 兜底（至少提取到作者、文案与封面）
         try:
-            oembed_url = f"https://www.tiktok.com/oembed?url={requests.utils.quote(clean_url or raw_url)}"
+            oembed_url = f"https://www.tiktok.com/oembed?url={quote(clean_url or raw_url)}"
             oresp = self.session.get(oembed_url, timeout=12)
             if oresp.status_code == 200:
                 odata = oresp.json()
@@ -788,9 +831,18 @@ class SocialUrlParser:
             # 单视频或单图
             v_url = info.get("url") or ""
             vcodec = info.get("vcodec") or ""
+            acodec = info.get("acodec") or ""
             ext = (info.get("ext") or "").lower()
+            formats = info.get("formats") or []
+            has_separate_audio = any(
+                isinstance(f, dict) and f.get("acodec") not in (None, "", "none")
+                for f in formats
+            )
             is_video = (vcodec and vcodec != "none") or ext in ("mp4", "webm", "m4v", "mov") or (".mp4" in v_url.lower())
-            if v_url and is_video:
+            if is_video and (not v_url or (acodec == "none" and has_separate_audio)):
+                # DASH 音视频分离流：置空直链交由 downloader.download_via_ytdlp (bv*+ba) 合并音视频，避免发出无声视频
+                media_items.append(MediaItem(type="video", url=""))
+            elif v_url and is_video:
                 media_items.append(MediaItem(type="video", url=v_url))
             elif v_url:
                 media_items.append(MediaItem(type="image", url=v_url))
@@ -802,6 +854,18 @@ class SocialUrlParser:
 
         log.info("[single_fetcher] %s 解析完成，获得 %d 条媒体", platform, len(media_items))
 
+        extra_data: dict[str, Any] = {
+            "url": url,
+            "source_url": url,
+            "uploader_id": info.get("uploader_id", ""),
+            "webpage_url": info.get("webpage_url", url),
+        }
+        channel = str(info.get("channel") or "").strip().lstrip("@")
+        if channel:
+            extra_data["username"] = channel
+        if platform == "instagram" and "/reel/" in url.lower():
+            extra_data["kind"] = "reel"
+
         return Post(
             platform=platform,
             post_id=post_id,
@@ -809,11 +873,7 @@ class SocialUrlParser:
             text=text,
             media=media_items,
             timestamp=timestamp,
-            extra={
-                "url": url,
-                "uploader_id": info.get("uploader_id", ""),
-                "webpage_url": info.get("webpage_url", url),
-            },
+            extra=extra_data,
         )
 
 

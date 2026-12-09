@@ -1,20 +1,12 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { apiRequest } from "@/core/api/client";
+import type { components as ApiComponents } from "@/core/api/openapi.generated";
 
-export interface AuthUser {
-  username: string;
-  role: "admin" | "viewer" | "user" | string;
-  capabilities?: string[];
-}
+type ApiSchemas = ApiComponents["schemas"];
 
-interface AuthMeResponse {
-  ok: boolean;
-  auth_enabled?: boolean;
-  user?: AuthUser | null;
-  capabilities?: string[];
-  refresh_available?: boolean;
-}
+export type AuthUser = ApiSchemas["AuthUserInfo"];
+type AuthMeResponse = ApiSchemas["AuthMeResponse"];
 
 export const useAuthStore = defineStore("auth", () => {
   const authEnabled = ref<boolean>(false);

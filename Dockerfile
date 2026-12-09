@@ -21,7 +21,7 @@ LABEL maintainer="TomisatoNao" \
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    TZ=Asia/Tokyo \
+    TZ=Asia/Shanghai \
     DEBIAN_FRONTEND=noninteractive \
     WEB_ADMIN_HOST=0.0.0.0
 

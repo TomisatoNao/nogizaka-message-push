@@ -78,6 +78,21 @@ export function collectResolvedBlogImages(blog: BlogMediaSource | null | undefin
   return raw.map((item) => resolveBlogImgUrl(String(item || ""))).filter(Boolean);
 }
 
+function normUrlKey(raw: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+interface MapperEntry {
+  url: string;
+  resolvedIdx: number;
+}
+
 export function buildBlogImgMapper(
   blog: BlogMediaSource | null | undefined,
   resolvedImgs: string[],
@@ -85,66 +100,175 @@ export function buildBlogImgMapper(
 ): BlogImgMapper {
   const remoteList = parseJsonStringList(blog?.images_json);
   const localList = parseJsonStringList(blog?.image_paths_json);
-  const bySlot = new Map<number, string>();
-  for (const p of localList) {
+  const resolvedByNorm = new Map<string, number>();
+  resolvedImgs.forEach((u, idx) => {
+    const k = normUrlKey(u);
+    if (k && !resolvedByNorm.has(k)) {
+      resolvedByNorm.set(k, idx);
+    }
+  });
+
+  const hasBackendResolved = Boolean(
+    Array.isArray(blog?.resolved_images) &&
+      blog.resolved_images.length > 0 &&
+      resolvedImgs.length >= remoteList.length,
+  );
+
+  const bySlot = new Map<number, MapperEntry>();
+  localList.forEach((p, locIdx) => {
     const base = p.replace(/\\/g, "/").split("/").pop() || "";
     const m = base.match(/^0*(\d+)(?:_hq)?\.[a-z0-9]+$/i);
     if (m) {
       const slot = Number(m[1]) - 1;
       const resolved = resolveBlogImgUrl(p);
       if (slot >= 0 && resolved && !bySlot.has(slot)) {
-        bySlot.set(slot, resolved);
+        const idxFromNorm = resolvedByNorm.get(normUrlKey(resolved));
+        const resolvedIdx =
+          idxFromNorm !== undefined
+            ? idxFromNorm
+            : localList.length === resolvedImgs.length
+              ? locIdx
+              : -1;
+        bySlot.set(slot, { url: resolved, resolvedIdx });
       }
     }
-  }
+  });
 
   const slotCount = Math.max(totalImgSlots, remoteList.length);
   const isSparseNumbered = Boolean(
-    resolvedImgs.length > 0 &&
+    !hasBackendResolved &&
+      resolvedImgs.length > 0 &&
       resolvedImgs.length < slotCount &&
       localList.length === resolvedImgs.length &&
       bySlot.size === localList.length &&
       Array.from(bySlot.keys()).every((k) => k >= 0 && k < slotCount),
   );
 
-  const exactMap = new Map<string, string>();
-  const maxLen = Math.max(remoteList.length, localList.length);
+  const exactMap = new Map<string, MapperEntry>();
+  const setExactIfAbsent = (key: string, entry: MapperEntry) => {
+    if (key && !exactMap.has(key)) {
+      exactMap.set(key, entry);
+    }
+  };
 
-  for (let i = 0; i < maxLen; i += 1) {
-    const rem = remoteList[i] || "";
-    const loc = isSparseNumbered
-      ? bySlot.get(i) || ""
-      : localList[i]
-        ? resolveBlogImgUrl(localList[i])
-        : "";
-    const target = loc || (/^https?:\/\//i.test(rem) ? rem : "");
-    if (rem && target) {
-      exactMap.set(rem, target);
-      try {
-        const u = new URL(rem, "https://dummy.local");
-        exactMap.set(u.pathname + u.search, target);
-      } catch {
-        // ignore invalid relative URL
+  if (hasBackendResolved) {
+    const maxLen = Math.max(remoteList.length, resolvedImgs.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      const rem = remoteList[i] || "";
+      const resolvedUrl = resolvedImgs[i] || "";
+      const target = resolvedUrl || (/^https?:\/\//i.test(rem) ? rem : "");
+      if (!target) continue;
+      const entry: MapperEntry = {
+        url: target,
+        resolvedIdx: i < resolvedImgs.length ? i : -1,
+      };
+      if (rem) {
+        setExactIfAbsent(rem, entry);
+        setExactIfAbsent(normUrlKey(rem), entry);
+        try {
+          const u = new URL(rem, "https://dummy.local");
+          const pathKey = u.pathname + u.search;
+          setExactIfAbsent(pathKey, entry);
+          setExactIfAbsent(normUrlKey(pathKey), entry);
+        } catch {
+          // ignore invalid relative URL
+        }
+      }
+    }
+    // Register target/local keys after all remoteList keys so a target URL never shadows a rem key
+    for (let i = 0; i < maxLen; i += 1) {
+      const rem = remoteList[i] || "";
+      const resolvedUrl = resolvedImgs[i] || "";
+      const target = resolvedUrl || (/^https?:\/\//i.test(rem) ? rem : "");
+      if (!target) continue;
+      const entry: MapperEntry = {
+        url: target,
+        resolvedIdx: i < resolvedImgs.length ? i : -1,
+      };
+      setExactIfAbsent(target, entry);
+      setExactIfAbsent(normUrlKey(target), entry);
+      if (i < localList.length && localList[i] && localList.length === resolvedImgs.length) {
+        const locUrl = resolveBlogImgUrl(localList[i]);
+        setExactIfAbsent(localList[i], entry);
+        setExactIfAbsent(locUrl, entry);
+        setExactIfAbsent(normUrlKey(locUrl), entry);
+      }
+    }
+    for (const p of localList) {
+      const locUrl = resolveBlogImgUrl(p);
+      const rIdx = resolvedByNorm.get(normUrlKey(locUrl));
+      if (rIdx !== undefined && resolvedImgs[rIdx]) {
+        const entry: MapperEntry = { url: resolvedImgs[rIdx], resolvedIdx: rIdx };
+        setExactIfAbsent(p, entry);
+        setExactIfAbsent(locUrl, entry);
+        setExactIfAbsent(normUrlKey(locUrl), entry);
+      }
+    }
+  } else {
+    const maxLen = Math.max(remoteList.length, localList.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      const rem = remoteList[i] || "";
+      const sparseHit = isSparseNumbered ? bySlot.get(i) : undefined;
+      const loc = isSparseNumbered
+        ? sparseHit?.url || ""
+        : localList[i]
+          ? resolveBlogImgUrl(localList[i])
+          : "";
+      const target = loc || (/^https?:\/\//i.test(rem) ? rem : "");
+      if (!target) continue;
+      const resolvedIdx = sparseHit
+        ? sparseHit.resolvedIdx
+        : resolvedByNorm.get(normUrlKey(target)) ?? -1;
+      const entry: MapperEntry = { url: target, resolvedIdx };
+      if (rem) {
+        setExactIfAbsent(rem, entry);
+        setExactIfAbsent(normUrlKey(rem), entry);
+        try {
+          const u = new URL(rem, "https://dummy.local");
+          const pathKey = u.pathname + u.search;
+          setExactIfAbsent(pathKey, entry);
+          setExactIfAbsent(normUrlKey(pathKey), entry);
+        } catch {
+          // ignore invalid relative URL
+        }
       }
     }
   }
 
-  const placed = new Set<string>();
+  const placedIndices = new Set<number>();
+  const placedKeys = new Set<string>();
+
+  const markPlaced = (url: string, resolvedIdx: number, rawSrc?: string) => {
+    if (url) {
+      placedKeys.add(url);
+      placedKeys.add(normUrlKey(url));
+    }
+    if (rawSrc) {
+      placedKeys.add(rawSrc);
+      placedKeys.add(normUrlKey(rawSrc));
+    }
+    if (resolvedIdx >= 0 && resolvedIdx < resolvedImgs.length && resolvedImgs[resolvedIdx]) {
+      placedIndices.add(resolvedIdx);
+      placedKeys.add(resolvedImgs[resolvedIdx]);
+      placedKeys.add(normUrlKey(resolvedImgs[resolvedIdx]));
+    }
+  };
 
   const resolveSlot = (slotIdx: number, rawSrc = ""): string => {
     const raw = String(rawSrc || "").trim();
     if (raw) {
-      const exactHit = exactMap.get(raw);
+      const exactHit = exactMap.get(raw) || exactMap.get(normUrlKey(raw));
       if (exactHit) {
-        placed.add(exactHit);
-        return exactHit;
+        markPlaced(exactHit.url, exactHit.resolvedIdx, raw);
+        return exactHit.url;
       }
       try {
         const u = new URL(raw, "https://dummy.local");
-        const pathHit = exactMap.get(u.pathname + u.search);
+        const pathKey = u.pathname + u.search;
+        const pathHit = exactMap.get(pathKey) || exactMap.get(normUrlKey(pathKey));
         if (pathHit) {
-          placed.add(pathHit);
-          return pathHit;
+          markPlaced(pathHit.url, pathHit.resolvedIdx, raw);
+          return pathHit.url;
         }
       } catch {
         // ignore URL parse error
@@ -152,25 +276,38 @@ export function buildBlogImgMapper(
     }
 
     if (isSparseNumbered) {
-      const slotUrl = bySlot.get(slotIdx);
-      if (slotUrl) {
-        placed.add(slotUrl);
-        return slotUrl;
+      const slotHit = bySlot.get(slotIdx);
+      if (slotHit) {
+        markPlaced(slotHit.url, slotHit.resolvedIdx, raw);
+        return slotHit.url;
       }
-      return /^(https?:\/\/|\/api\/)/i.test(raw) ? raw : "";
+      if (/^(https?:\/\/|\/api\/)/i.test(raw)) {
+        markPlaced(raw, -1, raw);
+        return raw;
+      }
+      return "";
     }
 
     if (slotIdx >= 0 && slotIdx < resolvedImgs.length && resolvedImgs[slotIdx]) {
       const idxUrl = resolvedImgs[slotIdx];
-      placed.add(idxUrl);
+      markPlaced(idxUrl, slotIdx, raw);
       return idxUrl;
     }
 
-    if (/^(https?:\/\/|\/api\/)/i.test(raw)) return raw;
+    if (/^(https?:\/\/|\/api\/)/i.test(raw)) {
+      markPlaced(raw, -1, raw);
+      return raw;
+    }
     return "";
   };
 
-  const getUnplacedImgs = (): string[] => resolvedImgs.filter((u) => u && !placed.has(u));
+  const getUnplacedImgs = (): string[] =>
+    resolvedImgs.filter((u, idx) => {
+      if (!u) return false;
+      if (placedIndices.has(idx)) return false;
+      if (placedKeys.has(u) || placedKeys.has(normUrlKey(u))) return false;
+      return true;
+    });
 
   return { resolveSlot, getUnplacedImgs };
 }

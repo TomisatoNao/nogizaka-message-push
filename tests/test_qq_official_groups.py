@@ -30,6 +30,7 @@ def check(name: str, condition: bool, detail: str = ""):
     else:
         failed += 1
         print(f"  ✗ {name}  {detail}")
+        raise AssertionError(f"{name}: {detail}" if detail else name)
 
 
 # ── Test 1: is_configured() — 只看凭证，不要求 target_openid ──

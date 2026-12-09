@@ -10,6 +10,8 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
+pytestmark = pytest.mark.browser
+
 ROOT = Path(__file__).resolve().parents[1]
 STATIC_ROOT = ROOT / "src" / "webui_static"
 FIXTURE_SPEC = importlib.util.spec_from_file_location(
@@ -69,11 +71,10 @@ def _page_in_context(context, server, handler, theme: str):
     return page
 
 
-def _new_page(playwright, server, handler, viewport_name: str, theme: str):
-    browser = playwright.chromium.launch(headless=True)
+def _new_page(browser, server, handler, viewport_name: str, theme: str):
     context = browser.new_context(viewport=VIEWPORTS[viewport_name], color_scheme=theme, locale="zh-CN")
     context.add_init_script(f"localStorage.setItem('sakamichiTheme', {json.dumps(theme)});")
-    return browser, context, _page_in_context(context, server, handler, theme)
+    return context, _page_in_context(context, server, handler, theme)
 
 
 def _fulfill(route, payload: dict, status: int = 200):
@@ -97,9 +98,8 @@ def _response_for(path: str, config: dict, revision: str = "revision-local-1") -
     [("desktop", "light"), ("desktop", "dark"), ("mobile", "light"), ("mobile", "dark")],
 )
 def test_save_review_can_cancel_then_commit_without_secret_values(
-    admin_config_server, viewport_name: str, theme: str
+    admin_config_server, chromium_browser, viewport_name: str, theme: str
 ):
-    playwright = pytest.importorskip("playwright.sync_api")
     config = _fixture_config()
     state = {"writes": []}
     reload_id = "d" * 64
@@ -120,52 +120,44 @@ def test_save_review_can_cancel_then_commit_without_secret_values(
             return
         _fulfill(route, _response_for(path, config))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, viewport_name, theme)
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, viewport_name, theme)
-            try:
-                page.locator("#napcatApi").fill("http://napcat-next:3000")
-                assert page.locator("#btnSave").is_enabled()
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                preview = page.locator("#confirmBody").inner_text()
-                assert "推送通道" in preview
-                assert "OneBot API" in preview
-                assert "修改" in preview
-                assert CONFIG_SECRET not in preview
-                assert "http://napcat-next:3000" not in preview
-                box = page.locator("#confirmDialog").bounding_box()
-                assert box and box["x"] >= 0 and box["x"] + box["width"] <= VIEWPORTS[viewport_name]["width"] + 1
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                page.locator("#confirmNo").click()
-                assert state["writes"] == []
-                assert page.locator("#napcatApi").input_value() == "http://napcat-next:3000"
+        page.locator("#napcatApi").fill("http://napcat-next:3000")
+        assert page.locator("#btnSave").is_enabled()
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        preview = page.locator("#confirmBody").inner_text()
+        assert "推送通道" in preview
+        assert "OneBot API" in preview
+        assert "修改" in preview
+        assert CONFIG_SECRET not in preview
+        assert "http://napcat-next:3000" not in preview
+        box = page.locator("#confirmDialog").bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= VIEWPORTS[viewport_name]["width"] + 1
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.locator("#confirmNo").click()
+        assert state["writes"] == []
+        assert page.locator("#napcatApi").input_value() == "http://napcat-next:3000"
 
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                page.locator("#confirmYes").click()
-                page.locator("#saveOutcome").wait_for(state="visible")
-                assert len(state["writes"]) == 1
-                _, path, body = state["writes"][0]
-                assert path == "/api/config"
-                assert body["expected_revision"] == "revision-local-1"
-                assert body["napcat_api_base"] == "http://napcat-next:3000"
-                assert "revision-local-1" not in page.locator("body").inner_text()
-                assert "已保存" in page.locator("#saveOutcome").inner_text()
-                assert "配置已加载" in page.locator("#saveOutcome").inner_text()
-                assert "运行组件重配待确认" in page.locator("#saveOutcome").inner_text()
-                assert page.evaluate("localStorage.getItem('sakamichiConfigRevision')") is None
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        page.locator("#confirmYes").click()
+        page.locator("#saveOutcome").wait_for(state="visible")
+        assert len(state["writes"]) == 1
+        _, path, body = state["writes"][0]
+        assert path == "/api/config"
+        assert body["expected_revision"] == "revision-local-1"
+        assert body["napcat_api_base"] == "http://napcat-next:3000"
+        assert "revision-local-1" not in page.locator("body").inner_text()
+        assert "已保存" in page.locator("#saveOutcome").inner_text()
+        assert "配置已加载" in page.locator("#saveOutcome").inner_text()
+        assert "运行组件重配待确认" in page.locator("#saveOutcome").inner_text()
+        assert page.evaluate("localStorage.getItem('sakamichiConfigRevision')") is None
+    finally:
+        context.close()
 
 
-def test_instagram_cookie_save_and_clear_use_current_revision(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_instagram_cookie_save_and_clear_use_current_revision(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"revision": "revision-local-1", "writes": []}
 
@@ -201,44 +193,36 @@ def test_instagram_cookie_save_and_clear_use_current_revision(admin_config_serve
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "desktop", "light")
-            try:
-                page.evaluate("document.querySelector('#monitorInstagramDialog').showModal()")
-                page.locator("#monitorInstagramDialog[open]").wait_for(state="visible")
-                page.locator("#btnFillIgSession").click()
-                page.locator("#igCookieTextarea").fill("sessionid=SESSION_COOKIE_PRIVATE; csrftoken=CSRF_COOKIE_PRIVATE")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session" and response.request.method == "POST") as save_response:
-                    page.locator("#btnIgCookieSave").click()
-                assert save_response.value.status == 200
-                save_path, save_body = state["writes"][0]
-                assert save_path == "/api/social/ig_session"
-                assert save_body["expected_revision"] == "revision-local-1"
-                assert page.evaluate("configRevision === 'revision-local-2' && secretRevision === 'revision-local-2'")
-                page.locator("#confirmDialog").wait_for(state="visible")
-                page.locator("#confirmYes").click()
+        page.evaluate("document.querySelector('#monitorInstagramDialog').showModal()")
+        page.locator("#monitorInstagramDialog[open]").wait_for(state="visible")
+        page.locator("#btnFillIgSession").click()
+        page.locator("#igCookieTextarea").fill("sessionid=SESSION_COOKIE_PRIVATE; csrftoken=CSRF_COOKIE_PRIVATE")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session" and response.request.method == "POST") as save_response:
+            page.locator("#btnIgCookieSave").click()
+        assert save_response.value.status == 200
+        save_path, save_body = state["writes"][0]
+        assert save_path == "/api/social/ig_session"
+        assert save_body["expected_revision"] == "revision-local-1"
+        assert page.evaluate("configRevision === 'revision-local-2' && secretRevision === 'revision-local-2'")
+        page.locator("#confirmDialog").wait_for(state="visible")
+        page.locator("#confirmYes").click()
 
-                page.locator("#btnClearIgSession").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session/clear" and response.request.method == "POST") as clear_response:
-                    page.locator("#confirmYes").click()
-                assert clear_response.value.status == 200
-                clear_path, clear_body = state["writes"][1]
-                assert clear_path == "/api/social/ig_session/clear"
-                assert clear_body == {"expected_revision": "revision-local-2"}
-                page.wait_for_function("configRevision === 'revision-local-3' && secretRevision === 'revision-local-3'")
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#btnClearIgSession").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session/clear" and response.request.method == "POST") as clear_response:
+            page.locator("#confirmYes").click()
+        assert clear_response.value.status == 200
+        clear_path, clear_body = state["writes"][1]
+        assert clear_path == "/api/social/ig_session/clear"
+        assert clear_body == {"expected_revision": "revision-local-2"}
+        page.wait_for_function("configRevision === 'revision-local-3' && secretRevision === 'revision-local-3'")
+    finally:
+        context.close()
 
 
-def test_instagram_cookie_clear_http_500_keeps_dialog_and_revision(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_instagram_cookie_clear_http_500_keeps_dialog_and_revision(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"revision": "revision-local-1", "clear_body": None}
 
@@ -263,38 +247,30 @@ def test_instagram_cookie_clear_http_500_keeps_dialog_and_revision(admin_config_
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "desktop", "light")
-            try:
-                page.evaluate("document.querySelector('#monitorInstagramDialog').showModal()")
-                page.locator("#monitorInstagramDialog[open]").wait_for(state="visible")
-                page.locator("#btnFillIgSession").click()
-                page.locator("#igCookieDialog[open]").wait_for(state="visible")
-                page.locator("#btnIgCookieClear").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session/clear" and response.request.method == "POST") as clear_response:
-                    page.locator("#confirmYes").click()
-                assert clear_response.value.status == 500
-                assert state["clear_body"] == {"expected_revision": "revision-local-1"}
-                assert page.locator("#igCookieDialog[open]").is_visible()
-                assert page.evaluate("configRevision === 'revision-local-1' && secretRevision === 'revision-local-1'")
-                assert page.evaluate("configRevisionStale === false")
-                outcome = page.locator("#saveMsg").inner_text()
-                assert "清空失败" in outcome and "simulated clear failure" in outcome
-                assert "已清空 Instagram Cookies" not in outcome
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.evaluate("document.querySelector('#monitorInstagramDialog').showModal()")
+        page.locator("#monitorInstagramDialog[open]").wait_for(state="visible")
+        page.locator("#btnFillIgSession").click()
+        page.locator("#igCookieDialog[open]").wait_for(state="visible")
+        page.locator("#btnIgCookieClear").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/social/ig_session/clear" and response.request.method == "POST") as clear_response:
+            page.locator("#confirmYes").click()
+        assert clear_response.value.status == 500
+        assert state["clear_body"] == {"expected_revision": "revision-local-1"}
+        assert page.locator("#igCookieDialog[open]").is_visible()
+        assert page.evaluate("configRevision === 'revision-local-1' && secretRevision === 'revision-local-1'")
+        assert page.evaluate("configRevisionStale === false")
+        outcome = page.locator("#saveMsg").inner_text()
+        assert "清空失败" in outcome and "simulated clear failure" in outcome
+        assert "已清空 Instagram Cookies" not in outcome
+    finally:
+        context.close()
 
 
 @pytest.mark.parametrize("error_code", ["revision_conflict", "expected_revision_required"])
-def test_revision_error_keeps_draft_and_never_reloads_automatically(admin_config_server, error_code: str):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_revision_error_keeps_draft_and_never_reloads_automatically(admin_config_server, chromium_browser, error_code: str):
     config = _fixture_config()
     state = {"config_reads": 0, "writes": []}
 
@@ -309,35 +285,27 @@ def test_revision_error_keeps_draft_and_never_reloads_automatically(admin_config
             return
         _fulfill(route, _response_for(path, config))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "desktop", "dark")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "desktop", "dark")
-            try:
-                page.locator("#napcatApi").fill("http://my-local-draft:3000")
-                page.locator("#btnSave").click()
-                assert "OneBot API" in page.locator("#confirmBody").inner_text()
-                page.locator("#confirmYes").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                page.locator("#confirmNo").click()
-                assert page.locator("#napcatApi").input_value() == "http://my-local-draft:3000"
-                assert page.locator("#btnSave").is_disabled()
-                assert state["config_reads"] == 1
-                assert len(state["writes"]) == 1
-                assert state["writes"][0]["expected_revision"] == "revision-local-1"
-                assert "页面草稿已保留" in page.locator("#saveOutcome").inner_text()
-                assert "revision-server-2" not in page.locator("body").inner_text()
-                assert page.url.endswith("#tab=channels")
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#napcatApi").fill("http://my-local-draft:3000")
+        page.locator("#btnSave").click()
+        assert "OneBot API" in page.locator("#confirmBody").inner_text()
+        page.locator("#confirmYes").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        page.locator("#confirmNo").click()
+        assert page.locator("#napcatApi").input_value() == "http://my-local-draft:3000"
+        assert page.locator("#btnSave").is_disabled()
+        assert state["config_reads"] == 1
+        assert len(state["writes"]) == 1
+        assert state["writes"][0]["expected_revision"] == "revision-local-1"
+        assert "页面草稿已保留" in page.locator("#saveOutcome").inner_text()
+        assert "revision-server-2" not in page.locator("body").inner_text()
+        assert page.url.endswith("#tab=channels")
+    finally:
+        context.close()
 
 
-def test_combined_bot_secret_commit_and_history_preview_are_revision_safe(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_combined_bot_secret_commit_and_history_preview_are_revision_safe(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"writes": [], "config_reads": 0}
     history_name = "config-20261024-120000-000.json"
@@ -382,62 +350,54 @@ def test_combined_bot_secret_commit_and_history_preview_are_revision_safe(admin_
         revision = "revision-local-2" if state["config_reads"] > 1 else "revision-local-1"
         _fulfill(route, _response_for(path, config, revision))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "desktop", "light")
-            try:
-                page.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET', '" + BOT_SECRET + "'); markDirty(); }")
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                preview = page.locator("#confirmBody").inner_text()
-                assert "Bot 凭证内容（已隐藏）" in preview
-                assert BOT_SECRET not in preview and CONFIG_SECRET not in preview
-                page.locator("#confirmYes").click()
-                page.locator("#saveOutcome").wait_for(state="visible")
-                assert state["writes"]
-                commit_path, commit_body = state["writes"][0]
-                assert commit_path == "/api/config/commit"
-                assert commit_body["expected_revision"] == "revision-local-1"
-                assert commit_body["secret_updates"]["DEMO_CLIENT_SECRET"] == BOT_SECRET
+        page.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET', '" + BOT_SECRET + "'); markDirty(); }")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        preview = page.locator("#confirmBody").inner_text()
+        assert "Bot 凭证内容（已隐藏）" in preview
+        assert BOT_SECRET not in preview and CONFIG_SECRET not in preview
+        page.locator("#confirmYes").click()
+        page.locator("#saveOutcome").wait_for(state="visible")
+        assert state["writes"]
+        commit_path, commit_body = state["writes"][0]
+        assert commit_path == "/api/config/commit"
+        assert commit_body["expected_revision"] == "revision-local-1"
+        assert commit_body["secret_updates"]["DEMO_CLIENT_SECRET"] == BOT_SECRET
 
-                page.locator('.header-nav .nav-tab[data-tab="advanced"], nav.tabs button[data-tab="advanced"]').first.click()
-                page.locator("#historyRows button").first.wait_for(state="visible")
-                page.locator("#historyRows button").first.click()
-                page.locator("#historyViewDialog").wait_for(state="visible")
-                page.wait_for_function("document.querySelector('#historyViewContent').textContent.length > 0")
-                history_text = page.locator("#historyViewContent").inner_text()
-                assert "告警间隔" in history_text
-                assert "凭证内容（已隐藏）" in history_text
-                assert HISTORY_SECRET not in history_text
-                assert CONFIG_SECRET not in history_text
+        page.locator('.header-nav .nav-tab[data-tab="advanced"], nav.tabs button[data-tab="advanced"]').first.click()
+        page.locator("#historyRows button").first.wait_for(state="visible")
+        page.locator("#historyRows button").first.click()
+        page.locator("#historyViewDialog").wait_for(state="visible")
+        page.wait_for_function("document.querySelector('#historyViewContent').textContent.length > 0")
+        history_text = page.locator("#historyViewContent").inner_text()
+        assert "告警间隔" in history_text
+        assert "凭证内容（已隐藏）" in history_text
+        assert HISTORY_SECRET not in history_text
+        assert CONFIG_SECRET not in history_text
 
-                page.locator("#historyViewRestore").click()
-                confirm_text = page.locator("#confirmBody").inner_text()
-                assert "恢复到" in confirm_text
-                assert "当前版本会先快照" in confirm_text
-                assert "未保存修改" not in confirm_text
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/config/restore" and response.request.method == "POST") as restore_response:
-                    page.locator("#confirmYes").click()
-                assert restore_response.value.status == 200
-                page.wait_for_function("document.querySelector('#saveOutcome') && !document.querySelector('#saveOutcome').hidden && document.querySelector('#saveOutcome').innerText.includes('未启动组件重配')")
-                restore_path, restore_body = state["writes"][1]
-                assert restore_path == "/api/config/restore"
-                assert restore_body == {"name": history_name, "expected_revision": "revision-local-2"}
-                assert "revision-local-1" not in page.locator("body").inner_text()
-                assert "revision-local-2" not in page.locator("body").inner_text()
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#historyViewRestore").click()
+        confirm_text = page.locator("#confirmBody").inner_text()
+        assert "恢复到" in confirm_text
+        assert "当前版本会先快照" in confirm_text
+        assert "未保存修改" not in confirm_text
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/config/restore" and response.request.method == "POST") as restore_response:
+            page.locator("#confirmYes").click()
+        assert restore_response.value.status == 200
+        page.wait_for_function("document.querySelector('#saveOutcome') && !document.querySelector('#saveOutcome').hidden && document.querySelector('#saveOutcome').innerText.includes('未启动组件重配')")
+        restore_path, restore_body = state["writes"][1]
+        assert restore_path == "/api/config/restore"
+        assert restore_body == {"name": history_name, "expected_revision": "revision-local-2"}
+        assert "revision-local-1" not in page.locator("body").inner_text()
+        assert "revision-local-2" not in page.locator("body").inner_text()
+    finally:
+        context.close()
 
 @pytest.mark.parametrize("merge_case", ["different-members", "same-member-conflict", "order-conflict"])
 def test_two_admin_clients_merge_stable_monitor_rows_without_losing_draft(
-    admin_config_server, merge_case: str
+    admin_config_server, chromium_browser, merge_case: str
 ):
-    playwright = pytest.importorskip("playwright.sync_api")
     config = _fixture_config()
     config["monitor"].append({"id": "56", "name": "另一成员", "account": "demo_main"})
     if merge_case == "order-conflict":
@@ -469,95 +429,87 @@ def test_two_admin_clients_merge_stable_monitor_rows_without_losing_draft(
             return
         _fulfill(route, _response_for(path, state["config"], state["revision"]))
 
+    context, page_a = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
+    context_b = chromium_browser.new_context(viewport=VIEWPORTS["desktop"], color_scheme="dark", locale="zh-CN")
+    context_b.add_init_script("localStorage.setItem('sakamichiTheme', 'dark');")
+    page_b = _page_in_context(context_b, admin_config_server, handle, "dark")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page_a = _new_page(p, admin_config_server, handle, "desktop", "light")
-            context_b = browser.new_context(viewport=VIEWPORTS["desktop"], color_scheme="dark", locale="zh-CN")
-            context_b.add_init_script("localStorage.setItem('sakamichiTheme', 'dark');")
-            page_b = _page_in_context(context_b, admin_config_server, handle, "dark")
-            try:
-                assert state["reads"] == 2
-                if merge_case == "order-conflict":
-                    page_a.evaluate("() => { config.monitor=[config.monitor[1],config.monitor[0],config.monitor[2]]; renderAll(); markDirty(); }")
-                    page_b.evaluate("() => { config.monitor=[config.monitor[2],config.monitor[1],config.monitor[0]]; renderAll(); markDirty(); }")
-                else:
-                    index_a = 0
-                    index_b = 0 if merge_case == "same-member-conflict" else 1
-                    page_a.evaluate("(index) => { config.monitor[index].name='客户端 A 的成员'; renderAll(); markDirty(); }", index_a)
-                    page_b.evaluate(
-                        "(index) => { config.monitor[index].name='客户端 B 的成员'; renderAll(); markDirty(); }",
-                        index_b,
-                    )
+        assert state["reads"] == 2
+        if merge_case == "order-conflict":
+            page_a.evaluate("() => { config.monitor=[config.monitor[1],config.monitor[0],config.monitor[2]]; renderAll(); markDirty(); }")
+            page_b.evaluate("() => { config.monitor=[config.monitor[2],config.monitor[1],config.monitor[0]]; renderAll(); markDirty(); }")
+        else:
+            index_a = 0
+            index_b = 0 if merge_case == "same-member-conflict" else 1
+            page_a.evaluate("(index) => { config.monitor[index].name='客户端 A 的成员'; renderAll(); markDirty(); }", index_a)
+            page_b.evaluate(
+                "(index) => { config.monitor[index].name='客户端 B 的成员'; renderAll(); markDirty(); }",
+                index_b,
+            )
 
-                page_a.locator("#btnSave").click()
-                page_a.locator("#confirmDialog").wait_for(state="visible")
-                with page_a.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as first_save_response:
-                    page_a.locator("#confirmYes").click()
-                assert first_save_response.value.status == 200
-                assert state["revision"] == "revision-v2"
+        page_a.locator("#btnSave").click()
+        page_a.locator("#confirmDialog").wait_for(state="visible")
+        with page_a.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as first_save_response:
+            page_a.locator("#confirmYes").click()
+        assert first_save_response.value.status == 200
+        assert state["revision"] == "revision-v2"
 
-                page_b.locator("#btnSave").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                page_b.locator("#confirmYes").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                page_b.locator("#confirmNo").click()
-                assert page_b.locator("#saveOutcome").inner_text().find("页面草稿已保留") >= 0
-                assert page_b.locator("#btnSave").is_disabled()
-                assert state["reads"] == 2
-                assert page_b.locator("#btnReloadFile").inner_text().strip() == "载入最新版并合并草稿"
-                page_b.locator("#btnReloadFile").click()
-                page_b.wait_for_function("!configRevisionStale && configRevision === 'revision-v2'")
-                merged = page_b.evaluate("config.monitor.map((row) => row.name)")
-                if merge_case == "order-conflict":
-                    assert merged == ["第三成员", "另一成员", "示例成员"]
-                    assert "服务器与本页修改了不同设置" in page_b.locator("#saveOutcome").inner_text()
-                elif merge_case == "same-member-conflict":
-                    assert "客户端 B 的成员" in merged
-                    assert "客户端 A 的成员" not in merged
-                    assert "同项冲突保留本页值" in page_b.locator("#saveOutcome").inner_text()
-                    assert "双方都修改" in page_b.locator("#saveOutcome").inner_text()
-                else:
-                    assert "客户端 A 的成员" in merged
-                    assert "客户端 B 的成员" in merged
-                    assert "服务器与本页修改了不同设置" in page_b.locator("#saveOutcome").inner_text()
-                assert page_b.locator("#btnSave").is_enabled()
+        page_b.locator("#btnSave").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        page_b.locator("#confirmYes").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        page_b.locator("#confirmNo").click()
+        assert page_b.locator("#saveOutcome").inner_text().find("页面草稿已保留") >= 0
+        assert page_b.locator("#btnSave").is_disabled()
+        assert state["reads"] == 2
+        assert page_b.locator("#btnReloadFile").inner_text().strip() == "载入最新版并合并草稿"
+        page_b.locator("#btnReloadFile").click()
+        page_b.wait_for_function("!configRevisionStale && configRevision === 'revision-v2'")
+        merged = page_b.evaluate("config.monitor.map((row) => row.name)")
+        if merge_case == "order-conflict":
+            assert merged == ["第三成员", "另一成员", "示例成员"]
+            assert "服务器与本页修改了不同设置" in page_b.locator("#saveOutcome").inner_text()
+        elif merge_case == "same-member-conflict":
+            assert "客户端 B 的成员" in merged
+            assert "客户端 A 的成员" not in merged
+            assert "同项冲突保留本页值" in page_b.locator("#saveOutcome").inner_text()
+            assert "双方都修改" in page_b.locator("#saveOutcome").inner_text()
+        else:
+            assert "客户端 A 的成员" in merged
+            assert "客户端 B 的成员" in merged
+            assert "服务器与本页修改了不同设置" in page_b.locator("#saveOutcome").inner_text()
+        assert page_b.locator("#btnSave").is_enabled()
 
-                page_b.locator("#btnSave").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                preview = page_b.locator("#confirmBody").inner_text()
-                assert "客户端 B 的成员" not in preview
-                assert "监控成员" in preview
-                with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as rebased_save_response:
-                    page_b.locator("#confirmYes").click()
-                assert rebased_save_response.value.status == 200
-                assert state["revision"] == "revision-v3"
-                assert len(state["writes"]) == 3
-                merge_path, merge_body = state["writes"][2]
-                assert merge_path == "/api/config"
-                assert merge_body["expected_revision"] == "revision-v2"
-                assert "secret_updates" not in merge_body
-                saved_names = [row["name"] for row in state["config"]["monitor"]]
-                if merge_case == "order-conflict":
-                    assert saved_names == ["第三成员", "另一成员", "示例成员"]
-                elif merge_case == "same-member-conflict":
-                    assert "客户端 B 的成员" in saved_names
-                    assert "客户端 A 的成员" not in saved_names
-                else:
-                    assert "客户端 A 的成员" in saved_names
-                    assert "客户端 B 的成员" in saved_names
-                assert page_b.locator("#btnReloadFile").inner_text().strip() == "↺ 放弃修改并重新载入"
-            finally:
-                context.close()
-                context_b.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page_b.locator("#btnSave").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        preview = page_b.locator("#confirmBody").inner_text()
+        assert "客户端 B 的成员" not in preview
+        assert "监控成员" in preview
+        with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as rebased_save_response:
+            page_b.locator("#confirmYes").click()
+        assert rebased_save_response.value.status == 200
+        assert state["revision"] == "revision-v3"
+        assert len(state["writes"]) == 3
+        merge_path, merge_body = state["writes"][2]
+        assert merge_path == "/api/config"
+        assert merge_body["expected_revision"] == "revision-v2"
+        assert "secret_updates" not in merge_body
+        saved_names = [row["name"] for row in state["config"]["monitor"]]
+        if merge_case == "order-conflict":
+            assert saved_names == ["第三成员", "另一成员", "示例成员"]
+        elif merge_case == "same-member-conflict":
+            assert "客户端 B 的成员" in saved_names
+            assert "客户端 A 的成员" not in saved_names
+        else:
+            assert "客户端 A 的成员" in saved_names
+            assert "客户端 B 的成员" in saved_names
+        assert page_b.locator("#btnReloadFile").inner_text().strip() == "↺ 放弃修改并重新载入"
+    finally:
+        context.close()
+        context_b.close()
 
 
-def test_saved_config_reload_can_be_retried_without_resaving(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_saved_config_reload_can_be_retried_without_resaving(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"writes": 0, "reloads": 0, "revision": "revision-v1"}
     reload_id = "e" * 64
@@ -586,41 +538,33 @@ def test_saved_config_reload_can_be_retried_without_resaving(admin_config_server
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "mobile", "dark")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "mobile", "dark")
-            try:
-                page.locator("#napcatApi").fill("http://reload-retry:3000")
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                page.locator("#confirmYes").click()
-                page.locator("#saveOutcome").wait_for(state="visible")
-                outcome = page.locator("#saveOutcome").inner_text()
-                assert "已保存" in outcome and "配置未加载" in outcome and "未启动组件重配" in outcome
-                assert page.locator("#btnRetryReload").is_visible()
-                assert state["writes"] == 1 and state["reloads"] == 0
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/reload" and response.request.method == "POST") as reload_response:
-                    page.locator("#btnRetryReload").click()
-                assert reload_response.value.status == 200
-                page.wait_for_function("document.querySelector('#saveOutcome')?.innerText.includes('运行组件重配待确认')")
-                assert page.locator("#btnRetryReload").is_visible()
-                assert page.locator("#btnRetryReload").inner_text().strip() == "↻ 刷新组件状态"
-                outcome = page.locator("#saveOutcome").inner_text()
-                assert "已保存" in outcome and "配置已加载" in outcome and "运行组件重配待确认" in outcome
-                assert state["writes"] == 1 and state["reloads"] == 1
-                assert page.locator("#btnRetryReload").is_visible()
-                assert page.locator("#napcatApi").input_value() == "http://reload-retry:3000"
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#napcatApi").fill("http://reload-retry:3000")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        page.locator("#confirmYes").click()
+        page.locator("#saveOutcome").wait_for(state="visible")
+        outcome = page.locator("#saveOutcome").inner_text()
+        assert "已保存" in outcome and "配置未加载" in outcome and "未启动组件重配" in outcome
+        assert page.locator("#btnRetryReload").is_visible()
+        assert state["writes"] == 1 and state["reloads"] == 0
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/reload" and response.request.method == "POST") as reload_response:
+            page.locator("#btnRetryReload").click()
+        assert reload_response.value.status == 200
+        page.wait_for_function("document.querySelector('#saveOutcome')?.innerText.includes('运行组件重配待确认')")
+        assert page.locator("#btnRetryReload").is_visible()
+        assert page.locator("#btnRetryReload").inner_text().strip() == "↻ 刷新组件状态"
+        outcome = page.locator("#saveOutcome").inner_text()
+        assert "已保存" in outcome and "配置已加载" in outcome and "运行组件重配待确认" in outcome
+        assert state["writes"] == 1 and state["reloads"] == 1
+        assert page.locator("#btnRetryReload").is_visible()
+        assert page.locator("#napcatApi").input_value() == "http://reload-retry:3000"
+    finally:
+        context.close()
 
 
-def test_bot_secret_conflict_requires_explicit_reentry_before_commit(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_bot_secret_conflict_requires_explicit_reentry_before_commit(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"config": copy.deepcopy(config), "revision": "revision-v1", "writes": [], "secret": None}
 
@@ -651,73 +595,65 @@ def test_bot_secret_conflict_requires_explicit_reentry_before_commit(admin_confi
             return
         _fulfill(route, _response_for(path, state["config"], state["revision"]))
 
+    context_a, page_a = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
+    context_b = chromium_browser.new_context(viewport=VIEWPORTS["desktop"], color_scheme="dark", locale="zh-CN")
+    context_b.add_init_script("localStorage.setItem('sakamichiTheme', 'dark');")
+    page_b = _page_in_context(context_b, admin_config_server, handle, "dark")
     try:
-        with playwright.sync_playwright() as p:
-            browser_a, context_a, page_a = _new_page(p, admin_config_server, handle, "desktop", "light")
-            context_b = browser_a.new_context(viewport=VIEWPORTS["desktop"], color_scheme="dark", locale="zh-CN")
-            context_b.add_init_script("localStorage.setItem('sakamichiTheme', 'dark');")
-            page_b = _page_in_context(context_b, admin_config_server, handle, "dark")
-            try:
-                page_a.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_A_NEW_VALUE'); markDirty(); }")
-                page_b.locator("#napcatApi").fill("http://client-b-draft:3000")
-                page_b.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_B_OLD_DRAFT'); markDirty(); }")
+        page_a.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_A_NEW_VALUE'); markDirty(); }")
+        page_b.locator("#napcatApi").fill("http://client-b-draft:3000")
+        page_b.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_B_OLD_DRAFT'); markDirty(); }")
 
-                page_a.locator("#btnSave").click()
-                page_a.locator("#confirmDialog").wait_for(state="visible")
-                with page_a.expect_response(lambda response: urlsplit(response.url).path == "/api/config/commit" and response.request.method == "PUT") as client_a_response:
-                    page_a.locator("#confirmYes").click()
-                assert client_a_response.value.status == 200
-                assert state["secret"] == "SECRET_A_NEW_VALUE"
+        page_a.locator("#btnSave").click()
+        page_a.locator("#confirmDialog").wait_for(state="visible")
+        with page_a.expect_response(lambda response: urlsplit(response.url).path == "/api/config/commit" and response.request.method == "PUT") as client_a_response:
+            page_a.locator("#confirmYes").click()
+        assert client_a_response.value.status == 200
+        assert state["secret"] == "SECRET_A_NEW_VALUE"
 
-                page_b.locator("#btnSave").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                page_b.locator("#confirmYes").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                page_b.locator("#confirmNo").click()
-                assert "旧凭证操作已清除，需重新输入" in page_b.locator("#saveOutcome").inner_text()
-                page_b.locator("#btnReloadFile").click()
-                page_b.wait_for_function("!configRevisionStale && configRevision === 'revision-v2'")
-                assert "凭证旧操作已清除，请在对应窗口重新输入" in page_b.locator("#saveOutcome").inner_text()
-                assert page_b.locator("#napcatApi").input_value() == "http://client-b-draft:3000"
-                assert page_b.evaluate("Object.keys(pendingBotSecretUpdates).length") == 0
-                assert "SECRET_B_OLD_DRAFT" not in page_b.locator("body").inner_text()
+        page_b.locator("#btnSave").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        page_b.locator("#confirmYes").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        page_b.locator("#confirmNo").click()
+        assert "旧凭证操作已清除，需重新输入" in page_b.locator("#saveOutcome").inner_text()
+        page_b.locator("#btnReloadFile").click()
+        page_b.wait_for_function("!configRevisionStale && configRevision === 'revision-v2'")
+        assert "凭证旧操作已清除，请在对应窗口重新输入" in page_b.locator("#saveOutcome").inner_text()
+        assert page_b.locator("#napcatApi").input_value() == "http://client-b-draft:3000"
+        assert page_b.evaluate("Object.keys(pendingBotSecretUpdates).length") == 0
+        assert "SECRET_B_OLD_DRAFT" not in page_b.locator("body").inner_text()
 
-                page_b.locator("#btnSave").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                preview = page_b.locator("#confirmBody").inner_text()
-                assert "凭证修改未随本次保存提交" in preview
-                with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as config_only_response:
-                    page_b.locator("#confirmYes").click()
-                assert config_only_response.value.status == 200
-                assert state["writes"][2][0] == "/api/config"
-                assert "secret_updates" not in state["writes"][2][1]
-                assert state["secret"] == "SECRET_A_NEW_VALUE"
+        page_b.locator("#btnSave").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        preview = page_b.locator("#confirmBody").inner_text()
+        assert "凭证修改未随本次保存提交" in preview
+        with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config" and response.request.method == "PUT") as config_only_response:
+            page_b.locator("#confirmYes").click()
+        assert config_only_response.value.status == 200
+        assert state["writes"][2][0] == "/api/config"
+        assert "secret_updates" not in state["writes"][2][1]
+        assert state["secret"] == "SECRET_A_NEW_VALUE"
 
-                page_b.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_B_REENTERED_VALUE'); markDirty(); }")
-                page_b.locator("#btnSave").click()
-                page_b.locator("#confirmDialog").wait_for(state="visible")
-                assert "凭证内容（已隐藏）" in page_b.locator("#confirmBody").inner_text()
-                assert "SECRET_B_REENTERED_VALUE" not in page_b.locator("#confirmBody").inner_text()
-                with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config/commit" and response.request.method == "PUT") as reentered_secret_response:
-                    page_b.locator("#confirmYes").click()
-                assert reentered_secret_response.value.status == 200
-                assert state["writes"][3][0] == "/api/config/commit"
-                assert state["writes"][3][1]["expected_revision"] == "revision-v3"
-                assert state["writes"][3][1]["secret_updates"]["DEMO_CLIENT_SECRET"] == "SECRET_B_REENTERED_VALUE"
-                assert state["secret"] == "SECRET_B_REENTERED_VALUE"
-            finally:
-                context_a.close()
-                context_b.close()
-                browser_a.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page_b.evaluate("() => { queueBotSecretUpdate('DEMO_CLIENT_SECRET','SECRET_B_REENTERED_VALUE'); markDirty(); }")
+        page_b.locator("#btnSave").click()
+        page_b.locator("#confirmDialog").wait_for(state="visible")
+        assert "凭证内容（已隐藏）" in page_b.locator("#confirmBody").inner_text()
+        assert "SECRET_B_REENTERED_VALUE" not in page_b.locator("#confirmBody").inner_text()
+        with page_b.expect_response(lambda response: urlsplit(response.url).path == "/api/config/commit" and response.request.method == "PUT") as reentered_secret_response:
+            page_b.locator("#confirmYes").click()
+        assert reentered_secret_response.value.status == 200
+        assert state["writes"][3][0] == "/api/config/commit"
+        assert state["writes"][3][1]["expected_revision"] == "revision-v3"
+        assert state["writes"][3][1]["secret_updates"]["DEMO_CLIENT_SECRET"] == "SECRET_B_REENTERED_VALUE"
+        assert state["secret"] == "SECRET_B_REENTERED_VALUE"
+    finally:
+        context_a.close()
+        context_b.close()
 
 
 
-def test_saved_config_shows_per_component_application_report(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_saved_config_shows_per_component_application_report(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"revision": "revision-v1", "polls": 0}
     reload_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -747,38 +683,30 @@ def test_saved_config_shows_per_component_application_report(admin_config_server
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "desktop", "light")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "desktop", "light")
-            try:
-                page.locator("#napcatApi").fill("http://component-report:3000")
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url) as status_response:
-                    page.locator("#confirmYes").click()
-                assert status_response.value.status == 200
-                page.wait_for_function("document.querySelector('#configApplicationDetail')?.children.length > 0")
-                page.locator("#configSaveDisclosure summary").click()
-                page.wait_for_function("document.querySelector('#configApplicationDetail')?.innerText.includes('部分失败')")
-                outcome = page.locator("#saveOutcome").inner_text()
-                assert "已保存" in outcome and "配置已加载" in outcome
-                assert "日志" in outcome and "已完成重配" in outcome
-                assert "账号凭证" in outcome and "重配失败" in outcome
-                assert "组件报告更新失败" in outcome
-                assert "OneBot 入站监听" in outcome and "无需重配" in outcome
-                assert reload_id not in outcome
-                assert state["polls"] == 1
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#napcatApi").fill("http://component-report:3000")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url) as status_response:
+            page.locator("#confirmYes").click()
+        assert status_response.value.status == 200
+        page.wait_for_function("document.querySelector('#configApplicationDetail')?.children.length > 0")
+        page.locator("#configSaveDisclosure summary").click()
+        page.wait_for_function("document.querySelector('#configApplicationDetail')?.innerText.includes('部分失败')")
+        outcome = page.locator("#saveOutcome").inner_text()
+        assert "已保存" in outcome and "配置已加载" in outcome
+        assert "日志" in outcome and "已完成重配" in outcome
+        assert "账号凭证" in outcome and "重配失败" in outcome
+        assert "组件报告更新失败" in outcome
+        assert "OneBot 入站监听" in outcome and "无需重配" in outcome
+        assert reload_id not in outcome
+        assert state["polls"] == 1
+    finally:
+        context.close()
 
 
-def test_config_application_timeout_stops_polling_and_allows_manual_refresh(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_config_application_timeout_stops_polling_and_allows_manual_refresh(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"revision": "revision-v1", "polls": 0, "reloads": 0}
     reload_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -807,43 +735,35 @@ def test_config_application_timeout_stops_polling_and_allows_manual_refresh(admi
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "mobile", "dark")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "mobile", "dark")
-            try:
-                page.locator("#napcatApi").fill("http://application-timeout:3000")
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url):
-                    page.locator("#confirmYes").click()
-                assert page.evaluate("configApplicationPollTimer !== null")
-                page.evaluate("configApplicationPollDeadline = Date.now() - 1")
-                page.wait_for_function("configApplicationPollTimer === null")
-                page.locator("#configSaveDisclosure summary").click()
-                assert "尚未确认" in page.locator("#configApplicationDetail").inner_text()
-                assert page.evaluate("configApplicationPollTimer === null")
-                button = page.locator("#btnRetryReload")
-                assert button.is_visible() and button.inner_text().strip() == "↻ 刷新组件状态"
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url) as refresh_response:
-                    button.click()
-                assert refresh_response.value.status == 200
-                page.wait_for_function("document.querySelector('#configApplicationDetail')?.innerText.includes('已完成重配')")
-                assert "已保存" in page.locator("#saveOutcome").inner_text()
-                assert "配置已加载" in page.locator("#saveOutcome").inner_text()
-                assert "已完成重配" in page.locator("#configApplicationDetail").inner_text()
-                page.wait_for_function("document.querySelector('#btnRetryReload')?.hidden === true")
-                assert state["polls"] == 2 and state["reloads"] == 0
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#napcatApi").fill("http://application-timeout:3000")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url):
+            page.locator("#confirmYes").click()
+        assert page.evaluate("configApplicationPollTimer !== null")
+        page.evaluate("configApplicationPollDeadline = Date.now() - 1")
+        page.wait_for_function("configApplicationPollTimer === null")
+        page.locator("#configSaveDisclosure summary").click()
+        assert "尚未确认" in page.locator("#configApplicationDetail").inner_text()
+        assert page.evaluate("configApplicationPollTimer === null")
+        button = page.locator("#btnRetryReload")
+        assert button.is_visible() and button.inner_text().strip() == "↻ 刷新组件状态"
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url) as refresh_response:
+            button.click()
+        assert refresh_response.value.status == 200
+        page.wait_for_function("document.querySelector('#configApplicationDetail')?.innerText.includes('已完成重配')")
+        assert "已保存" in page.locator("#saveOutcome").inner_text()
+        assert "配置已加载" in page.locator("#saveOutcome").inner_text()
+        assert "已完成重配" in page.locator("#configApplicationDetail").inner_text()
+        page.wait_for_function("document.querySelector('#btnRetryReload')?.hidden === true")
+        assert state["polls"] == 2 and state["reloads"] == 0
+    finally:
+        context.close()
 
 
-def test_config_application_pagehide_clears_poll_timer(admin_config_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+def test_config_application_pagehide_clears_poll_timer(admin_config_server, chromium_browser):
     config = _fixture_config()
     state = {"revision": "revision-v1"}
     reload_id = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -864,36 +784,28 @@ def test_config_application_pagehide_clears_poll_timer(admin_config_server):
             return
         _fulfill(route, _response_for(path, config, state["revision"]))
 
+    context, page = _new_page(chromium_browser, admin_config_server, handle, "mobile", "light")
     try:
-        with playwright.sync_playwright() as p:
-            browser, context, page = _new_page(p, admin_config_server, handle, "mobile", "light")
-            try:
-                page.locator("#napcatApi").fill("http://application-pagehide:3000")
-                page.locator("#btnSave").click()
-                page.locator("#confirmDialog").wait_for(state="visible")
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url):
-                    page.locator("#confirmYes").click()
-                assert page.evaluate("configApplicationPollTimer !== null")
-                page.locator('.header-nav .nav-tab[data-tab="social"], nav.tabs button[data-tab="social"]').first.click()
-                assert page.evaluate("configApplicationPollTimer !== null")
-                assert page.locator("#saveOutcome").is_visible()
-                page.evaluate("window.dispatchEvent(new Event('pagehide'))")
-                assert page.evaluate("configApplicationPollTimer === null")
-                page.locator("#configSaveDisclosure summary").click()
-                assert "待确认" in page.locator("#configApplicationDetail").inner_text()
-            finally:
-                context.close()
-                browser.close()
-    except Exception as exc:
-        if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
-            pytest.skip(f"Playwright Chromium 不可用：{exc}")
-        raise
+        page.locator("#napcatApi").fill("http://application-pagehide:3000")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/status" and "reload_id=" in response.url):
+            page.locator("#confirmYes").click()
+        assert page.evaluate("configApplicationPollTimer !== null")
+        page.locator('.header-nav .nav-tab[data-tab="social"], nav.tabs button[data-tab="social"]').first.click()
+        assert page.evaluate("configApplicationPollTimer !== null")
+        assert page.locator("#saveOutcome").is_visible()
+        page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        assert page.evaluate("configApplicationPollTimer === null")
+        page.locator("#configSaveDisclosure summary").click()
+        assert "待确认" in page.locator("#configApplicationDetail").inner_text()
+    finally:
+        context.close()
 
 @pytest.mark.parametrize("viewport_name,theme", [("desktop", "light"), ("desktop", "dark"), ("mobile", "light"), ("mobile", "dark")])
-def test_add_account_preserves_existing_masked_openids(admin_config_server, viewport_name, theme):
+def test_add_account_preserves_existing_masked_openids(admin_config_server, chromium_browser, viewport_name, theme):
     from src.webui_modules.config_service import redact_sensitive_config, restore_sensitive_config
 
-    playwright = pytest.importorskip("playwright.sync_api")
     original = _fixture_config()
     original["qq_commands"]["allow_openids"] = [
         {"openid": "EXISTING_USER_OPENID", "type": "user"},
@@ -911,33 +823,31 @@ def test_add_account_preserves_existing_masked_openids(admin_config_server, view
             return
         _fulfill(route, _response_for(path, config))
 
-    with playwright.sync_playwright() as p:
-        browser, context, page = _new_page(p, admin_config_server, handle, viewport_name, theme)
-        try:
-            page.locator('.header-nav .nav-tab[data-tab="monitors"], nav.tabs button[data-tab="monitors"]').first.click()
-            page.locator("#btnAddAccount").click()
-            page.locator("#accId").fill("huoer")
-            page.locator("#accSave").click()
-            page.locator("#accountDialog").wait_for(state="hidden")
-            page.locator("#btnSave").click()
-            page.locator("#confirmDialog").wait_for(state="visible")
-            page.locator("#confirmYes").click()
-            page.wait_for_function("document.querySelector('#saveOutcome')?.hidden === false")
-            assert len(writes) == 1
-            assert "huoer" in writes[0]["accounts"]
-            for key in ("target_openid", "group_openid"):
-                assert writes[0]["qq_official_bots"][0][key] == original["qq_official_bots"][0][key]
-            assert [(item["openid"], item["type"]) for item in writes[0]["qq_commands"]["allow_openids"]] == [(item["openid"], item["type"]) for item in original["qq_commands"]["allow_openids"]]
-            # Newly typed invalid values and invented masks must still fail validation.
-            for value in ("bad value", "fake****mask", "abc"):
-                errors = page.evaluate("""value => {
-                    config.qq_official_bots[0].target_openid = value;
-                    window._cmdOpenids = [{openid: value, type: 'user'}];
-                    return validateAdminConfig();
-                }""", value)
-                assert any("个人 OpenID" in error for error in errors)
-                assert any("指令授权 OpenID" in error for error in errors)
-            assert len(writes) == 1
-        finally:
-            context.close()
-            browser.close()
+    context, page = _new_page(chromium_browser, admin_config_server, handle, viewport_name, theme)
+    try:
+        page.locator('.header-nav .nav-tab[data-tab="monitors"], nav.tabs button[data-tab="monitors"]').first.click()
+        page.locator("#btnAddAccount").click()
+        page.locator("#accId").fill("huoer")
+        page.locator("#accSave").click()
+        page.locator("#accountDialog").wait_for(state="hidden")
+        page.locator("#btnSave").click()
+        page.locator("#confirmDialog").wait_for(state="visible")
+        page.locator("#confirmYes").click()
+        page.wait_for_function("document.querySelector('#saveOutcome')?.hidden === false")
+        assert len(writes) == 1
+        assert "huoer" in writes[0]["accounts"]
+        for key in ("target_openid", "group_openid"):
+            assert writes[0]["qq_official_bots"][0][key] == original["qq_official_bots"][0][key]
+        assert [(item["openid"], item["type"]) for item in writes[0]["qq_commands"]["allow_openids"]] == [(item["openid"], item["type"]) for item in original["qq_commands"]["allow_openids"]]
+        # Newly typed invalid values and invented masks must still fail validation.
+        for value in ("bad value", "fake****mask", "abc"):
+            errors = page.evaluate("""value => {
+                config.qq_official_bots[0].target_openid = value;
+                window._cmdOpenids = [{openid: value, type: 'user'}];
+                return validateAdminConfig();
+            }""", value)
+            assert any("个人 OpenID" in error for error in errors)
+            assert any("指令授权 OpenID" in error for error in errors)
+        assert len(writes) == 1
+    finally:
+        context.close()

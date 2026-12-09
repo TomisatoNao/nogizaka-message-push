@@ -33,7 +33,7 @@ import re
 import threading
 import time
 
-import requests
+import httpx
 
 from src.social.fetchers.social_base import SocialFetcher
 from src.social.models import Post
@@ -65,12 +65,15 @@ class TikTokLiveFetcher(SocialFetcher):
                  on_recording_finished=None):
         """:param on_recording_finished: 录制完成回调（由 SyncManager 注入，用于推送 QQ）"""
         super().__init__(config, store, downloader)
-        self._session = requests.Session()
-        self._session.headers.update({
-            "User-Agent": _UA,
-            "Referer": "https://www.tiktok.com/",
-            "Accept-Language": "ja,en;q=0.8",
-        })
+        self._session = httpx.Client(
+            headers={
+                "User-Agent": _UA,
+                "Referer": "https://www.tiktok.com/",
+                "Accept-Language": "ja,en;q=0.8",
+            },
+            proxy=(config.get("proxy") or None),
+            follow_redirects=True,
+        )
         self._recorders: dict[str, LiveRecorder] = {}   # session_key -> recorder
         self._on_recording_finished = on_recording_finished
         # 轻量探测客户端（支撑 5~10s 高频轮询）

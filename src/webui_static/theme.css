@@ -1595,8 +1595,7 @@ dialog.archive-dialog::backdrop {
   gap: var(--space-3);
   padding: var(--space-4);
   background: var(--card-soft);
-  border: 1px solid var(--accent);
-  border-left: 4px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   margin-bottom: var(--space-3);
 }

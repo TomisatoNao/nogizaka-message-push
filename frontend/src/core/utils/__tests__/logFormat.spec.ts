@@ -75,5 +75,12 @@ describe("logFormat utility", () => {
     expect(filterLogEntries(entries, { level: "ALL", keyword: "napcat" })).toHaveLength(2);
     expect(formatLogEntryPlain(entries[2])).toBe("[01:00:03] [ERROR] NapCat timeout");
     expect(inferLogLevel("⚠️ soft warn")).toBe("WARN");
+
+    const folded = normalizeMemoryLogEntry({ seq: 5, ts: "01:00:05", level: "WARN", text: "repeat warn", count: 4 });
+    expect(folded.count).toBe(4);
+    expect(formatLogEntryPlain(folded)).toBe("[01:00:05] [WARN] repeat warn (×4)");
+
+    const single = normalizeMemoryLogEntry({ seq: 6, ts: "01:00:06", level: "INFO", text: "single", count: 1 });
+    expect(single.count).toBeUndefined();
   });
 });

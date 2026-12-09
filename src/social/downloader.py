@@ -25,7 +25,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import requests
+import httpx
 
 from src.social.settings import media_settings
 
@@ -294,29 +294,25 @@ class MediaDownloader:
                     "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
                 }
 
-        session = requests.Session()
-        session.headers.update({
-            "User-Agent": _UA,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
-        })
-        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
         cookie_header = ""
         try:
-            response = session.get(
-                "https://www.instagram.com/",
+            with httpx.Client(
+                headers={
+                    "User-Agent": _UA,
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+                },
+                proxy=self.proxy or None,
+                follow_redirects=True,
                 timeout=min(self.timeout, 15),
-                proxies=proxies,
-            )
-            try:
+            ) as client:
+                response = client.get("https://www.instagram.com/")
                 if response.status_code == 200:
                     cookie_header = "; ".join(
-                        f"{name}={value}" for name, value in session.cookies.get_dict().items()
+                        f"{name}={value}" for name, value in client.cookies.items()
                         if name and value
                     )
-            finally:
-                response.close()
-        except (OSError, requests.RequestException) as exc:
+        except (OSError, httpx.HTTPError) as exc:
             log.debug("[download] Instagram 匿名会话预热失败: %s", type(exc).__name__)
 
         if not cookie_header:
@@ -374,7 +370,7 @@ class MediaDownloader:
             if classify_media(path) != "video":
                 continue
             codec = self._video_codec(path, ffprobe)
-            if codec not in {"hevc", "h265", "hvc1", "hev1"}:
+            if codec not in {"hevc", "h265", "hvc1", "hev1", "vp9", "vp09", "av1", "av01"}:
                 continue
             self._transcode_h264_in_place(path, ffmpeg)
         return files
@@ -452,7 +448,6 @@ class MediaDownloader:
         tmp = dest_path + ".part"
         backoff = max(1, int(self._cfg.get("retry_backoff_seconds", 2)))
         cur_url = url
-        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
         # 修正 Twitter 视频封面错误嵌套的 /media/ 路径
         for pfx in ("amplify_video_thumb/", "tweet_video_thumb/", "ext_tw_video_thumb/"):
             if f"pbs.twimg.com/media/{pfx}" in cur_url:
@@ -460,31 +455,34 @@ class MediaDownloader:
 
         for attempt in range(1, self.retry_times + 1):
             try:
-                with requests.get(cur_url, headers=hdrs, timeout=self.timeout,
-                                  proxies=proxies, stream=True) as r:
-                    if r.status_code == 404 and "pbs.twimg.com" in cur_url:
-                        if "name=orig" in cur_url:
-                            log.debug("[download] Twitter 图片 name=orig 404，自动降级为 name=large")
-                            cur_url = cur_url.replace("name=orig", "name=large")
-                        elif "?name=" in cur_url or "&name=" in cur_url:
-                            log.debug("[download] Twitter 图片 404，去除 name 参数重试")
-                            cur_url = re.sub(r"[?&]name=[^&]+", "", cur_url)
+                with httpx.Client(
+                    proxy=self.proxy or None,
+                    follow_redirects=True,
+                    timeout=self.timeout,
+                ) as client:
+                    with client.stream("GET", cur_url, headers=hdrs) as r:
+                        if r.status_code == 404 and "pbs.twimg.com" in cur_url:
+                            if "name=orig" in cur_url:
+                                log.debug("[download] Twitter 图片 name=orig 404，自动降级为 name=large")
+                                cur_url = cur_url.replace("name=orig", "name=large")
+                            elif "?name=" in cur_url or "&name=" in cur_url:
+                                log.debug("[download] Twitter 图片 404，去除 name 参数重试")
+                                cur_url = re.sub(r"[?&]name=[^&]+", "", cur_url)
+                            else:
+                                r.raise_for_status()
+
+                            with client.stream("GET", cur_url, headers=hdrs) as r2:
+                                r2.raise_for_status()
+                                with open(tmp, "wb") as f:
+                                    for chunk in r2.iter_bytes(chunk_size=256 * 1024):
+                                        if chunk:
+                                            f.write(chunk)
                         else:
                             r.raise_for_status()
-
-                        with requests.get(cur_url, headers=hdrs, timeout=self.timeout,
-                                          proxies=proxies, stream=True) as r2:
-                            r2.raise_for_status()
                             with open(tmp, "wb") as f:
-                                for chunk in r2.iter_content(chunk_size=256 * 1024):
+                                for chunk in r.iter_bytes(chunk_size=256 * 1024):
                                     if chunk:
                                         f.write(chunk)
-                    else:
-                        r.raise_for_status()
-                        with open(tmp, "wb") as f:
-                            for chunk in r.iter_content(chunk_size=256 * 1024):
-                                if chunk:
-                                    f.write(chunk)
                 if os.path.getsize(tmp) == 0:
                     raise OSError("下载内容为空")
                 os.replace(tmp, dest_path)
@@ -556,8 +554,8 @@ class MediaDownloader:
             "logger": _YdlLogger(),   # yt-dlp 输出统一降级到 debug 日志
             "ignoreerrors": False,
             "noplaylist": False,
-            # 最高画质视频 + 最佳音轨，回退到单一最佳流
-            "format": "bv*+ba/best[ext=mp4]/best",
+            # 优先原生 H.264 + AAC 避免二次转码，其次最高画质视频 + 最佳音轨，最后单一最佳流
+            "format": "bv*[vcodec^=avc]+ba[ext=m4a]/bv*+ba/best[ext=mp4]/best",
             "merge_output_format": "mp4",
             "socket_timeout": int(cfg.get("ytdlp_socket_timeout", 30)),
             "retries": self.retry_times,

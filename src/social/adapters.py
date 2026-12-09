@@ -31,6 +31,8 @@ class OfficialTarget:
     send_private: bool = False
     send_group: bool = False
     allow_missing_media: bool = False
+    card_mode: str = ""
+    card_path: str = ""
 
 
 @runtime_checkable
@@ -110,8 +112,18 @@ class TelegramAdapter:
         text: str,
         media: list[MediaItem],
     ) -> bool:
-        if not await self.send_text(target, text):
-            return False
+        descriptor = _target_value(target)
+        card_path = str(getattr(descriptor, "card_path", "") or "").strip()
+        if not card_path and isinstance(descriptor, Mapping):
+            card_path = str(descriptor.get("card_path") or "").strip()
+
+        header_sent = False
+        if card_path and os.path.isfile(card_path):
+            card_media = MediaItem(type="image", url="", local_path=card_path)
+            header_sent = await self.send_media(target, card_media)
+        if not header_sent:
+            if not await self.send_text(target, text):
+                return False
         for item in media:
             if not await self.send_media(target, item):
                 return False
@@ -207,29 +219,34 @@ class NapCatAdapter:
     def _forward_nodes(
         cls,
         target: DeliveryTarget,
-        text: str,
+        text: str | None,
         media_items: list[dict],
         *,
         post_time: int | None = None,
+        nickname_override: str = "",
     ) -> list[dict] | None:
-        """把正文与媒体包装为彼此独立的 OneBot 自定义转发节点。"""
+        """把正文（可选）与媒体包装为彼此独立的 OneBot 自定义转发节点。"""
 
         identity = cls._forward_identity(target)
         if identity is None or not media_items:
             return None
         user_id, nickname = identity
+        if nickname_override.strip():
+            nickname = nickname_override.strip()[:64]
         node_time = int(post_time or time.time())
-        nodes: list[dict] = [
-            {
-                "type": "node",
-                "data": {
-                    "user_id": user_id,
-                    "nickname": nickname,
-                    "time": node_time,
-                    "content": [{"type": "text", "data": {"text": text}}],
-                },
-            }
-        ]
+        nodes: list[dict] = []
+        if text:
+            nodes.append(
+                {
+                    "type": "node",
+                    "data": {
+                        "user_id": user_id,
+                        "nickname": nickname,
+                        "time": node_time,
+                        "content": [{"type": "text", "data": {"text": text}}],
+                    },
+                }
+            )
         for item in media_items:
             nodes.append(
                 {
@@ -243,6 +260,27 @@ class NapCatAdapter:
                 }
             )
         return nodes
+
+    @staticmethod
+    def _runtime_str(target: DeliveryTarget, key: str) -> str:
+        route = _target_value(target)
+        if isinstance(route, Mapping):
+            val = route.get(key)
+            if val:
+                return str(val).strip()
+        runtime = getattr(target, "runtime", None)
+        if isinstance(runtime, Mapping):
+            val = runtime.get(key)
+            if val:
+                return str(val).strip()
+        return ""
+
+    @classmethod
+    def _reply_prefix(cls, target: DeliveryTarget) -> list[dict]:
+        reply_id = cls._runtime_str(target, "reply_message_id")
+        if reply_id:
+            return [{"type": "reply", "data": {"id": reply_id}}]
+        return []
 
     @staticmethod
     def _bounded_env_int(
@@ -383,15 +421,22 @@ class NapCatAdapter:
         media: list[MediaItem],
     ) -> bool:
         message_text = text
-        chain = [{"type": "text", "data": {"text": message_text}}]
         media_items: list[dict] = []
+        image_items: list[dict] = []
+        video_items: list[dict] = []
+        other_items: list[dict] = []
         inline_budget = self._new_inline_budget()
         missing_media = 0
         for item in media:
             chain_item = self._chain_item(item, inline_budget=inline_budget)
             if chain_item:
-                chain.append(chain_item)
                 media_items.append(chain_item)
+                if chain_item["type"] == "image":
+                    image_items.append(chain_item)
+                elif chain_item["type"] == "video":
+                    video_items.append(chain_item)
+                else:
+                    other_items.append(chain_item)
             else:
                 missing_media += 1
         if missing_media:
@@ -401,19 +446,118 @@ class NapCatAdapter:
             message_text = (
                 f"{text}\n\n⚠️ 有 {missing_media} 个媒体文件暂时无法读取，已跳过。"
             )
-            chain[0]["data"]["text"] = message_text
             self._log(
                 f"⚠️ NapCat 社媒转发跳过 {missing_media} 个不可用媒体文件",
                 is_error=True,
             )
+
+        reply_prefix = self._reply_prefix(target)
+        card_path = self._runtime_str(target, "card_path")
+        card_item: dict | None = None
+        if card_path and os.path.isfile(card_path):
+            card_item = self._chain_item(
+                MediaItem(type="image", url="", local_path=card_path),
+                inline_budget=self._new_inline_budget(),
+            )
+
         try:
-            # 多张图片/媒体使用一次合并转发，只占用 QQ 群的一条消息配额；
-            # 首节点仅放正文，其余节点各放一项媒体，避免正文与图片内联。
-            # 单张媒体继续走原有消息链，保持兼容和最快响应。
+            group_id = self._group_id(target)
+
+            # ── 路径 1：启用社媒信息卡头（高颜值卡片 + 原图/原视频零妥协）────
+            if card_item is not None:
+                # 1) 发精致卡片头（带 reply 引用原消息；若只有 1 张原图则附带直出或紧跟原图）
+                header_chain = [*reply_prefix, card_item]
+                if missing_media:
+                    header_chain.append(
+                        {"type": "text", "data": {"text": f"⚠️ 有 {missing_media} 个媒体文件暂时无法读取，已跳过。"}}
+                    )
+                if not await self._send_message(target, header_chain):
+                    return False
+
+                # 2) 原图部分：1 张直接直出；>=2 张打包进纯原图合并转发包（点开连滑存原图）
+                if len(image_items) == 1:
+                    if not await self._send_message(target, [image_items[0]]):
+                        return False
+                elif len(image_items) > 1:
+                    photo_nick = self._runtime_str(target, "photo_bundle_nickname")
+                    nodes = self._forward_nodes(
+                        target,
+                        None,
+                        image_items,
+                        nickname_override=photo_nick,
+                    )
+                    if nodes is not None:
+                        result = await napcat.send_group_forward_message_detailed(group_id, nodes)
+                        if result.error_code == "delivery_unconfirmed":
+                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
+                        if not result.ok:
+                            return False
+                    else:
+                        if not await self._send_message(target, image_items):
+                            return False
+
+                # 3) 原视频部分：1-2 段直接直出（原生播放+长按存原视频）；>=3 段优先独立视频转发包
+                if len(video_items) >= 3:
+                    video_nick = self._runtime_str(target, "video_bundle_nickname")
+                    v_nodes = self._forward_nodes(
+                        target,
+                        None,
+                        video_items,
+                        nickname_override=video_nick,
+                    )
+                    if v_nodes is not None:
+                        v_res = await napcat.send_group_forward_message_detailed(group_id, v_nodes)
+                        if v_res.error_code == "delivery_unconfirmed":
+                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
+                        if not v_res.ok:
+                            return False
+                    else:
+                        for v_item in video_items:
+                            if not await self._send_message(target, [v_item]):
+                                return False
+                else:
+                    for v_item in video_items:
+                        if not await self._send_message(target, [v_item]):
+                            return False
+
+                for o_item in other_items:
+                    if not await self._send_message(target, [o_item]):
+                        return False
+                return True
+
+            # ── 路径 2：图文+视频混合（或 1-2 段视频）→ 视频直出不锁进合并转发 ─
+            if video_items and (image_items or len(video_items) <= 2):
+                if len(image_items) > 1:
+                    nodes = self._forward_nodes(target, message_text, image_items)
+                    if nodes is not None:
+                        result = await napcat.send_group_forward_message_detailed(group_id, nodes)
+                        if result.error_code == "delivery_unconfirmed":
+                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
+                        if not result.ok:
+                            return False
+                    else:
+                        if not await self._send_message(
+                            target,
+                            [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *image_items],
+                        ):
+                            return False
+                else:
+                    first_chain = [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *image_items]
+                    if not await self._send_message(target, first_chain):
+                        return False
+
+                for v_item in video_items:
+                    if not await self._send_message(target, [v_item]):
+                        return False
+                for o_item in other_items:
+                    if not await self._send_message(target, [o_item]):
+                        return False
+                return True
+
+            # ── 路径 3：纯多图/纯多视频(>=3)保持单次合并转发（100% 兼容既有契约）─
             if len(media_items) > 1:
                 nodes = self._forward_nodes(target, message_text, media_items)
                 if nodes is not None:
-                    group_id = self._group_id(target)
                     result = await napcat.send_group_forward_message_detailed(group_id, nodes)
                     if result.error_code == "delivery_unconfirmed":
                         raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
@@ -422,6 +566,7 @@ class NapCatAdapter:
                     "ℹ️ NapCat 多媒体缺少有效转发身份，回退普通消息链",
                     is_debug=True,
                 )
+            chain = [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *media_items]
             return await self._send_message(target, chain)
         except (OSError, ValueError) as exc:
             self._log(
@@ -539,8 +684,18 @@ class QQOfficialAdapter:
         text: str,
         media: list[MediaItem],
     ) -> bool:
-        if not await self.send_text(target, text):
-            return False
+        descriptor = _target_value(target)
+        card_path = str(getattr(descriptor, "card_path", "") or "").strip()
+        if not card_path and isinstance(descriptor, Mapping):
+            card_path = str(descriptor.get("card_path") or "").strip()
+
+        header_sent = False
+        if card_path and os.path.isfile(card_path):
+            card_media = MediaItem(type="image", url="", local_path=card_path)
+            header_sent = await self.send_media(target, card_media)
+        if not header_sent:
+            if not await self.send_text(target, text):
+                return False
         for item in media:
             if not await self.send_media(target, item):
                 return False

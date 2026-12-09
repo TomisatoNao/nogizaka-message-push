@@ -397,11 +397,14 @@ async def test_send_group_msg_honors_configured_napcat_send_timeout(monkeypatch)
     )
     assert ok is True
     assert len(recorded_timeouts) == 2
-    for t in recorded_timeouts:
-        assert isinstance(t, httpx.Timeout)
-        assert t.read == 40.0
-        assert t.write == 40.0
-        assert t.connect == 10.0
+    assert isinstance(recorded_timeouts[0], httpx.Timeout)
+    assert recorded_timeouts[0].read == 40.0
+    assert recorded_timeouts[0].write == 40.0
+    assert recorded_timeouts[0].connect == 10.0
+    assert isinstance(recorded_timeouts[1], httpx.Timeout)
+    assert recorded_timeouts[1].read == 115.0
+    assert recorded_timeouts[1].write == 115.0
+    assert recorded_timeouts[1].connect == 10.0
 
     # 提高配置后自动跟随放宽
     monkeypatch.setattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 60, raising=False)

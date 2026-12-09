@@ -43,9 +43,9 @@ def _header_values(headers: list[tuple[str, str]], name: str) -> list[str]:
     return [v for k, v in headers if k.lower() == target]
 
 
-def test_resolve_webui_server_mode_defaults_to_legacy_and_handles_invalid(monkeypatch):
+def test_resolve_webui_server_mode_defaults_to_fastapi_and_handles_invalid(monkeypatch):
     monkeypatch.delenv("WEBUI_SERVER", raising=False)
-    assert asgi_app.resolve_webui_server_mode() == "legacy"
+    assert asgi_app.resolve_webui_server_mode() == "fastapi"
 
     monkeypatch.setenv("WEBUI_SERVER", "fastapi")
     assert asgi_app.resolve_webui_server_mode() == "fastapi"
@@ -57,7 +57,7 @@ def test_resolve_webui_server_mode_defaults_to_legacy_and_handles_invalid(monkey
     assert asgi_app.resolve_webui_server_mode() == "legacy"
 
     monkeypatch.setenv("WEBUI_SERVER", "unknown-engine")
-    assert asgi_app.resolve_webui_server_mode() == "legacy"
+    assert asgi_app.resolve_webui_server_mode() == "fastapi"
 
 
 def test_fastapi_embedded_uvicorn_does_not_overwrite_signal_handlers(monkeypatch):

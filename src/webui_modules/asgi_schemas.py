@@ -1,0 +1,185 @@
+"""src/webui_modules/asgi_schemas.py — 阶段 4B 高频 V2 API 的 Pydantic 契约模型。
+
+说明：
+  - 所有模型采用 ``ConfigDict(extra="allow")``，保证向下兼容任何动态扩展字段；
+  - 路由处理器仍返回原 ``Response`` 对象，FastAPI 仅借由 ``response_model`` 导出
+    权威 OpenAPI 3.1 Schema，供前端 ``openapi-typescript`` 自动生成 TypeScript 类型，
+    零运行时行为漂移。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _FlexibleModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class HealthStatusResponse(_FlexibleModel):
+    ok: bool
+    status: str
+    startup_state: str | None = None
+    ready: bool | None = None
+    monitor_healthy: bool | None = None
+    monitor_reason: str | None = None
+    monitor: dict[str, Any] | None = None
+    reasons: list[str] | None = None
+    version: str | None = None
+    git_sha: str | None = None
+    build_time: str | None = None
+
+
+class RouteDiagnosticsResponse(_FlexibleModel):
+    ok: bool = True
+    diagnostics: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LogEntryItem(_FlexibleModel):
+    seq: int | None = None
+    ts: str | None = None
+    level: str | None = None
+    text: str | None = None
+    module: str | None = None
+    count: int | None = None
+
+
+class LogStatsInfo(_FlexibleModel):
+    total: int | None = None
+    errors: int | None = None
+    warnings: int | None = None
+    issues: int | None = None
+
+
+class LogsQueryResponse(_FlexibleModel):
+    ok: bool = True
+    source: str | None = None
+    lines: list[str] | None = None
+    entries: list[LogEntryItem] | None = None
+    stats: LogStatsInfo | None = None
+    next_seq: int | None = None
+    has_more: bool | None = None
+
+
+class DeliveryBacklogSnapshot(_FlexibleModel):
+    routes: int = 0
+    messages: int = 0
+    members: int = 0
+    suspended_routes: int = 0
+    suspended_messages: int = 0
+    suspended_members: int = 0
+    available: bool | None = None
+
+
+class TokenHealthItem(_FlexibleModel):
+    status: str | None = None
+    remaining: float | None = None
+    message: str | None = None
+
+
+class SocialMonitorSnapshot(_FlexibleModel):
+    running: bool | None = None
+    accounts: dict[str, Any] | None = None
+
+
+class TranslatorCooldownModelItem(_FlexibleModel):
+    name: str
+    remaining_seconds: int = 0
+    reason: str = ""
+
+
+class TranslatorCooldownSnapshot(_FlexibleModel):
+    primary_key_cooling: bool = False
+    primary_key_remaining_seconds: int = 0
+    primary_key_reason: str = ""
+    models: list[TranslatorCooldownModelItem] = Field(default_factory=list)
+
+
+class StatusResponse(_FlexibleModel):
+    ok: bool | None = None
+    uptime: float | None = None
+    now_epoch: float | None = None
+    embedded: bool | None = None
+    delivery_backlog: DeliveryBacklogSnapshot | None = None
+    tokens: dict[str, TokenHealthItem] | None = None
+    instagram_monitor: SocialMonitorSnapshot | None = None
+    x_monitor: SocialMonitorSnapshot | None = None
+    translator_cooldowns: TranslatorCooldownSnapshot | None = None
+    channels: dict[str, Any] | None = None
+    config_application: dict[str, Any] | None = None
+
+
+class StorageSizeItem(_FlexibleModel):
+    bytes: int = 0
+    human: str = "0 B"
+
+
+class StorageSummaryResponse(_FlexibleModel):
+    ok: bool = True
+    app_total: StorageSizeItem | None = None
+    disk: dict[str, Any] | None = None
+    breakdown: dict[str, Any] | None = None
+
+
+class AuthUserInfo(_FlexibleModel):
+    username: str
+    role: str
+    capabilities: list[str] | None = None
+
+
+class AuthMeResponse(_FlexibleModel):
+    ok: bool
+    auth_enabled: bool | None = None
+    user: AuthUserInfo | None = None
+    capabilities: list[str] | None = None
+    refresh_available: bool | None = None
+
+
+class ConfigGetResponse(_FlexibleModel):
+    ok: bool
+    revision: str | None = None
+    config: dict[str, Any] | None = None
+    cred_status: dict[str, Any] | None = None
+    qq_bot_status: list[dict[str, Any]] | dict[str, Any] | None = None
+    env_status: dict[str, Any] | None = None
+    config_path: str | None = None
+    can_restart: bool | None = None
+    can_poll: bool | None = None
+    can_test_push: bool | None = None
+
+
+class ArchiveHomeResponse(_FlexibleModel):
+    ok: bool | None = None
+    stats: dict[str, Any] | None = None
+    recent_messages: list[dict[str, Any]] | None = None
+    recent_blogs: list[dict[str, Any]] | None = None
+    members: list[dict[str, Any]] | None = None
+
+
+class ArchiveTasksResponse(_FlexibleModel):
+    ok: bool = True
+    tasks: list[dict[str, Any]] = Field(default_factory=list)
+
+
+__all__ = [
+    "ArchiveHomeResponse",
+    "ArchiveTasksResponse",
+    "AuthMeResponse",
+    "AuthUserInfo",
+    "ConfigGetResponse",
+    "DeliveryBacklogSnapshot",
+    "HealthStatusResponse",
+    "LogEntryItem",
+    "LogStatsInfo",
+    "LogsQueryResponse",
+    "RouteDiagnosticsResponse",
+    "SocialMonitorSnapshot",
+    "StatusResponse",
+    "StorageSizeItem",
+    "StorageSummaryResponse",
+    "TokenHealthItem",
+    "TranslatorCooldownModelItem",
+    "TranslatorCooldownSnapshot",
+]

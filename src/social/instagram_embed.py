@@ -25,6 +25,10 @@ from urllib.parse import urlparse
 from src.social.models import MediaItem, Post
 
 _JST = timezone(timedelta(hours=9))
+_IG_SNOWFLAKE_EPOCH_MS = 1314220021721
+_IG_SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+_IG_SHORTCODE_CHAR_MAP = {ch: idx for idx, ch in enumerate(_IG_SHORTCODE_ALPHABET)}
+_IG_MIN_EPOCH_SEC = 1314220021.0  # 2011-08-24T21:07:01Z (Instagram Snowflake epoch)
 
 log = logging.getLogger("collink")
 
@@ -132,8 +136,8 @@ def _timestamp_from_value(value: str | int | float) -> str:
     val_str = str(value).strip()
     if val_str.isdigit():
         try:
-            dt = datetime.fromtimestamp(float(val_str), tz=timezone.utc)
-            return dt.strftime("%Y-%m-%d %H:%M:%S")
+            dt = datetime.fromtimestamp(float(val_str), tz=timezone.utc).astimezone(_JST)
+            return dt.strftime("%Y-%m-%d %H:%M:%S JST")
         except (TypeError, ValueError, OSError):
             return ""
     try:
@@ -142,6 +146,97 @@ def _timestamp_from_value(value: str | int | float) -> str:
         return dt.strftime("%Y-%m-%d %H:%M:%S")
     except (TypeError, ValueError):
         return ""
+
+
+def _timestamp_from_media_id(media_id: int | str) -> str:
+    """从 Instagram 64-bit Snowflake Media ID 解码真实发帖时间（误差通常 <1 秒，零额外请求）。"""
+    raw = str(media_id or "").strip()
+    if not raw or not raw.isdigit():
+        return ""
+    try:
+        mid = int(raw)
+        if mid <= 0:
+            return ""
+        ts_sec = ((mid >> 23) + _IG_SNOWFLAKE_EPOCH_MS) / 1000.0
+        max_sec = datetime.now(timezone.utc).timestamp() + 86400.0
+        if not (_IG_MIN_EPOCH_SEC < ts_sec <= max_sec):
+            return ""
+        dt = datetime.fromtimestamp(ts_sec, tz=timezone.utc).astimezone(_JST)
+        return dt.strftime("%Y-%m-%d %H:%M:%S JST")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return ""
+
+
+def _timestamp_from_shortcode(shortcode: str) -> str:
+    """从标准 Instagram 帖子/Reel shortcode（<=11 位 base64）还原 Snowflake ID 并解码发帖时间。"""
+    sc = str(shortcode or "").strip()
+    # 标准公开帖子/Reel shortcode 为 11 位；超过 11 位通常为私密/自定义分享码，不解码
+    if not sc or len(sc) > 11:
+        return ""
+    mid = 0
+    for ch in sc:
+        digit = _IG_SHORTCODE_CHAR_MAP.get(ch)
+        if digit is None:
+            return ""
+        mid = mid * 64 + digit
+    return _timestamp_from_media_id(mid)
+
+
+_CONTEXT_JSON_RE = re.compile(r'"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def _extract_context_gql(scripts: list[str]) -> dict[str, str]:
+    """从 Embed 页面静态脚本的 contextJSON 中安全解析 gql_data.shortcode_media 元数据（不执行 JS）。"""
+    if not scripts:
+        return {}
+    for s in scripts:
+        if not isinstance(s, str) or "contextJSON" not in s:
+            continue
+        match = _CONTEXT_JSON_RE.search(s)
+        if not match:
+            continue
+        try:
+            raw_json = json.loads(f'"{match.group(1)}"')
+            payload = json.loads(raw_json)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        gql = payload.get("gql_data")
+        media = gql.get("shortcode_media") if isinstance(gql, dict) else None
+        if not isinstance(media, dict):
+            continue
+
+        meta: dict[str, str] = {}
+        media_id = str(media.get("id") or "").strip()
+        if media_id:
+            meta["id"] = media_id
+        if media.get("is_video") is True or str(media.get("__typename") or "") == "GraphVideo":
+            meta["is_video"] = "1"
+
+        taken_at = media.get("taken_at_timestamp") or media.get("taken_at")
+        if taken_at:
+            meta["taken_at"] = str(taken_at).strip()
+
+        cap_edges = ((media.get("edge_media_to_caption") or {}).get("edges")) or []
+        if isinstance(cap_edges, list) and cap_edges:
+            first_node = cap_edges[0].get("node") if isinstance(cap_edges[0], dict) else None
+            cap_text = str((first_node or {}).get("text") or "").strip()
+            if cap_text:
+                meta["caption"] = cap_text
+
+        owner = media.get("owner") if isinstance(media.get("owner"), dict) else {}
+        owner_username = str(owner.get("username") or "").strip()
+        owner_full_name = str(owner.get("full_name") or "").strip()
+        owner_avatar = _normalise_url(str(owner.get("profile_pic_url") or ""))
+        if owner_username:
+            meta["username"] = owner_username
+        if owner_full_name:
+            meta["author"] = owner_full_name
+        if owner_avatar:
+            meta["avatar_url"] = owner_avatar
+        return meta
+    return {}
 
 
 _STRUCTURED_FIELD_RE = re.compile(
@@ -306,6 +401,7 @@ def _extract_page_data(
     *,
     max_media: int,
     shortcode: str = "",
+    extra_meta: dict[str, str] | None = None,
 ) -> tuple[list[MediaItem], str, str, str, str]:
     """Extract media and lightweight metadata from a Playwright page."""
     # Evaluate only DOM attributes, never page-provided scripts.  CDN links
@@ -422,6 +518,30 @@ def _extract_page_data(
         if caption:
             break
 
+    try:
+        scripts = page.locator("script").evaluate_all(
+            """els => els.map(el => el.textContent || el.innerText || '')"""
+        )
+    except Exception:  # pragma: no cover - browser-specific DOM race
+        scripts = []
+    scripts_list = scripts if isinstance(scripts, list) else []
+    gql_meta = _extract_context_gql(scripts_list)
+
+    if gql_meta:
+        if not caption and gql_meta.get("caption"):
+            caption = gql_meta["caption"]
+        if not username and gql_meta.get("username"):
+            username = gql_meta["username"]
+        if (not author or author == "Instagram 用户" or author.startswith("@")) and gql_meta.get("author"):
+            author = gql_meta["author"]
+        elif (not author or author == "Instagram 用户") and username:
+            author = f"@{username}"
+        if extra_meta is not None:
+            if gql_meta.get("avatar_url"):
+                extra_meta["avatar_url"] = gql_meta["avatar_url"]
+            if gql_meta.get("is_video") == "1":
+                extra_meta["is_video"] = "1"
+
     published = ""
     for selector in (
         "time[datetime]",
@@ -440,36 +560,40 @@ def _extract_page_data(
         except Exception:  # pragma: no cover - browser-specific DOM race
             pass
 
-    if not published:
-        try:
-            scripts = page.locator("script").evaluate_all(
-                """els => els.map(el => el.textContent || el.innerText || '')"""
+    if not published and gql_meta.get("taken_at"):
+        published = gql_meta["taken_at"]
+
+    if not published and scripts_list:
+        for s in scripts_list:
+            if not isinstance(s, str) or not s:
+                continue
+            m_ts = re.search(r'\\?["\']taken_at(?:_timestamp)?\\?["\']\s*:\s*(\d{9,11})', s)
+            if m_ts:
+                published = m_ts.group(1)
+                break
+            m_d = re.search(
+                r'\\?["\'](?:uploadDate|dateCreated|datePublished)\\?["\']\s*:\s*\\?["\']([^"\'\\]+)',
+                s,
             )
-            if isinstance(scripts, list):
-                for s in scripts:
-                    if not isinstance(s, str) or not s:
-                        continue
-                    m_ts = re.search(r'["\']taken_at(?:_timestamp)?["\']\s*:\s*(\d{9,11})', s)
-                    if m_ts:
-                        published = m_ts.group(1)
-                        break
-                    m_d = re.search(
-                        r'["\'](?:uploadDate|dateCreated|datePublished)["\']\s*:\s*["\']([^"\'\\]+)',
-                        s,
-                    )
-                    if m_d:
-                        published = m_d.group(1)
-                        break
-        except Exception:  # pragma: no cover - browser-specific DOM race
-            pass
+            if m_d:
+                published = m_d.group(1)
+                break
+
+    resolved_ts = _timestamp_from_value(published)
+    if not resolved_ts and gql_meta.get("id"):
+        resolved_ts = _timestamp_from_media_id(gql_meta["id"])
+    if not resolved_ts and shortcode:
+        resolved_ts = _timestamp_from_shortcode(shortcode)
 
     log.debug(
-        "[single_fetcher] Instagram Embed 媒体候选 | structured=%d | dom=%d | unique=%d",
+        "[single_fetcher] Instagram Embed 媒体候选 | structured=%d | dom=%d | unique=%d | has_caption=%s | ts=%s",
         len(structured_media),
         dom_media_count,
         len(media),
+        bool(caption),
+        resolved_ts or "-",
     )
-    return media, author, username, caption, _timestamp_from_value(published)
+    return media, author, username, caption, resolved_ts
 
 
 def _fetch_public_post_sync(url: str, *, proxy: str, timeout: float, max_media: int) -> Post:
@@ -517,8 +641,9 @@ def _fetch_public_post_sync(url: str, *, proxy: str, timeout: float, max_media: 
                     # Give lazy media one rendering tick without waiting for
                     # networkidle (Instagram keeps analytics sockets open).
                     page.wait_for_timeout(250)
+                    extra_meta: dict[str, str] = {}
                     media, author, username, caption, timestamp = _extract_page_data(
-                        page, max_media=max_media, shortcode=shortcode
+                        page, max_media=max_media, shortcode=shortcode, extra_meta=extra_meta
                     )
                 finally:
                     context.close()
@@ -538,22 +663,26 @@ def _fetch_public_post_sync(url: str, *, proxy: str, timeout: float, max_media: 
         kind,
         len(media),
     )
+    extra_payload = {
+        "url": url,
+        "username": username,
+        "author": author,
+        "kind": "reel" if kind == "reel" else "post",
+        "is_video": bool(kind in ("reel", "tv") or extra_meta.get("is_video") == "1"),
+        "source": "public_embed",
+        "auth": "anonymous",
+        "embed_url": embed_url,
+    }
+    if extra_meta.get("avatar_url"):
+        extra_payload["avatar_url"] = extra_meta["avatar_url"]
     return Post(
         platform="instagram",
         post_id=shortcode,
         author=author,
         text=caption,
         media=media,
-        timestamp=timestamp or datetime.now(_JST).strftime("%Y-%m-%d %H:%M:%S JST"),
-        extra={
-            "url": url,
-            "username": username,
-            "author": author,
-            "kind": "reel" if kind == "reel" else "post",
-            "source": "public_embed",
-            "auth": "anonymous",
-            "embed_url": embed_url,
-        },
+        timestamp=timestamp or _timestamp_from_shortcode(shortcode) or datetime.now(_JST).strftime("%Y-%m-%d %H:%M:%S JST"),
+        extra=extra_payload,
     )
 
 

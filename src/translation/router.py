@@ -82,22 +82,28 @@ _BLOG_QUALITY_PRIORITY = {
 }
 
 _provider_auth_cooldowns: dict[str, float] = {}  # provider_id -> cooldown_until_monotonic
+_provider_auth_cooldown_reasons: dict[str, str] = {}  # provider_id -> human-readable reason
 _primary_key_cooldown_until: float = 0.0
+_primary_key_cooldown_reason: str = ""
+_MODEL_404_COOLDOWN_SECONDS: float = 1800.0
 
 
 def mark_provider_auth_cooldown(provider_id: str, seconds: float = 600.0, reason: str = "") -> None:
     """渠道鉴权/账单异常时冷却整个渠道，自动跳过该渠道下全部同源模型。"""
-    global _primary_key_cooldown_until
+    global _primary_key_cooldown_until, _primary_key_cooldown_reason
     pid = (provider_id or "").strip()
     if not pid:
         return
     dur = max(1.0, float(seconds))
+    reason_text = (reason or "鉴权或配额异常").strip()
     until = max(_provider_auth_cooldowns.get(pid, 0.0), time.monotonic() + dur)
     _provider_auth_cooldowns[pid] = until
+    _provider_auth_cooldown_reasons[pid] = reason_text
     if pid == _LEGACY_GEMINI_PRIMARY_ID:
         _primary_key_cooldown_until = max(_primary_key_cooldown_until, until)
+        _primary_key_cooldown_reason = reason_text
     log_all(
-        f"⚠️ AI 渠道 {pid} 鉴权/配额失效（{reason or '鉴权或配额异常'}），暂停 {int(dur)}s 并跳过该渠道下全部模型",
+        f"⚠️ AI 渠道 {pid} 鉴权/配额失效（{reason_text}），暂停 {int(dur)}s 并跳过该渠道下全部模型",
         is_warning=True,
     )
 
@@ -121,30 +127,37 @@ def is_provider_auth_cooling(provider_id: str) -> bool:
 
 def clear_provider_auth_cooldown(provider_id: str | None = None) -> None:
     """清除指定 AI 渠道（或全部渠道）的鉴权冷却状态。"""
-    global _primary_key_cooldown_until
+    global _primary_key_cooldown_until, _primary_key_cooldown_reason
     if provider_id is None:
         _provider_auth_cooldowns.clear()
+        _provider_auth_cooldown_reasons.clear()
         _primary_key_cooldown_until = 0.0
+        _primary_key_cooldown_reason = ""
         return
     pid = (provider_id or "").strip()
     _provider_auth_cooldowns.pop(pid, None)
+    _provider_auth_cooldown_reasons.pop(pid, None)
     if pid == _LEGACY_GEMINI_PRIMARY_ID:
         _primary_key_cooldown_until = 0.0
+        _primary_key_cooldown_reason = ""
 
 
 def mark_primary_key_cooldown(seconds: float = 600.0, reason: str = "") -> None:
     """主用付费 Gemini Key 鉴权/配额失效时置入冷却，自动回退至原 Key 与原模型序列。"""
-    global _primary_key_cooldown_until
+    global _primary_key_cooldown_until, _primary_key_cooldown_reason
     dur = max(1.0, float(seconds))
+    reason_text = (reason or "鉴权或配额异常").strip()
     until = max(
         _primary_key_cooldown_until,
         _provider_auth_cooldowns.get(_LEGACY_GEMINI_PRIMARY_ID, 0.0),
         time.monotonic() + dur,
     )
     _primary_key_cooldown_until = until
+    _primary_key_cooldown_reason = reason_text
     _provider_auth_cooldowns[_LEGACY_GEMINI_PRIMARY_ID] = until
+    _provider_auth_cooldown_reasons[_LEGACY_GEMINI_PRIMARY_ID] = reason_text
     log_all(
-        f"⚠️ 主用付费 Gemini Key 失效（{reason or '鉴权或配额异常'}），暂停 {int(dur)}s 并自动回退至原 Gemini Key 及原模型优先级序列",
+        f"⚠️ 主用付费 Gemini Key 失效（{reason_text}），暂停 {int(dur)}s 并自动回退至原 Gemini Key 及原模型优先级序列",
         is_warning=True,
     )
 
@@ -165,6 +178,7 @@ def clear_primary_key_cooldown() -> None:
 def clear_all_model_cooldowns() -> None:
     """清空全部模型的临时冷却缓存（供热重载配置/更换 Key 时调用）。"""
     _model_cooldowns.clear()
+    _model_cooldown_reasons.clear()
 
 
 def _is_primary_key_invalid_response(status_code: int, body_text: str = "") -> bool:
@@ -738,16 +752,22 @@ def get_chat_candidate_models() -> list[dict]:
 
 
 _model_cooldowns: dict[str, float] = {}  # model_name or provider_id:model -> cooldown_until_monotonic
+_model_cooldown_reasons: dict[str, str] = {}  # model_name or provider_id:model -> human-readable reason
 
 
 def mark_model_cooldown(model_name: str, seconds: float = 60.0, reason: str = "") -> None:
-    """将暂时异常（如 HTTP 429 限流、503 过载或超时）的模型置入短时冷却期。"""
+    """将暂时异常（如 HTTP 429 限流、503 过载、404 模型不可用或超时）的模型置入冷却期。"""
     if not model_name:
         return
+    effective_seconds = max(1.0, float(seconds))
+    reason_text = (reason or "请求受阻").strip()
+    if "404" in reason_text and effective_seconds <= 120.0:
+        effective_seconds = _MODEL_404_COOLDOWN_SECONDS
     now = time.monotonic()
-    _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + seconds)
+    _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + effective_seconds)
+    _model_cooldown_reasons[model_name] = reason_text
     log_all(
-        f"⏳ 翻译模型 {model_name} 进入临时冷却 ({int(seconds)}s，原因: {reason or '请求受阻'})，期间优先调用健康模型",
+        f"⏳ 翻译模型 {model_name} 进入临时冷却 ({int(effective_seconds)}s，原因: {reason_text})，期间优先调用健康模型",
         is_debug=True,
     )
 
@@ -761,6 +781,39 @@ def is_model_cooling(model_name: str) -> bool:
 def clear_model_cooldown(model_name: str) -> None:
     """模型调用成功时清除冷却标记。"""
     _model_cooldowns.pop(model_name, None)
+    _model_cooldown_reasons.pop(model_name, None)
+
+
+def get_translator_cooldown_snapshot() -> dict:
+    """返回翻译主 Key 与各模型的当前冷却状态快照（只读、自动剔除已过期项）。"""
+    now = time.monotonic()
+    primary_rem = primary_key_cooldown_remaining()
+    models: list[dict] = []
+    expired: list[str] = []
+    for name, until in list(_model_cooldowns.items()):
+        rem = until - now
+        if rem <= 0.0:
+            expired.append(name)
+            continue
+        models.append({
+            "name": name,
+            "remaining_seconds": int(rem + 0.999),
+            "reason": _model_cooldown_reasons.get(name, "") or "请求受阻",
+        })
+    for name in expired:
+        _model_cooldowns.pop(name, None)
+        _model_cooldown_reasons.pop(name, None)
+    models.sort(key=lambda item: (-item["remaining_seconds"], item["name"]))
+    primary_reason = (
+        _primary_key_cooldown_reason
+        or _provider_auth_cooldown_reasons.get(_LEGACY_GEMINI_PRIMARY_ID, "")
+    )
+    return {
+        "primary_key_cooling": primary_rem > 0.0,
+        "primary_key_remaining_seconds": int(primary_rem + 0.999) if primary_rem > 0.0 else 0,
+        "primary_key_reason": primary_reason if primary_rem > 0.0 else "",
+        "models": models,
+    }
 
 
 def _is_model_dict_cooling(model: dict[str, Any]) -> bool:

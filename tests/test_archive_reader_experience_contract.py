@@ -547,8 +547,8 @@ process.stdout.write(JSON.stringify(values));
     assert json.loads(completed.stdout) == [[False, True], [False, True]]
 
 
-def test_archive_home_cache_notice_and_reader_restore_across_viewports_and_themes(archive_reader_static_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+@pytest.mark.browser
+def test_archive_home_cache_notice_and_reader_restore_across_viewports_and_themes(archive_reader_static_server, chromium_browser):
     member = "Sample"
     route_key = 'msg:' + json.dumps([member, 2026, 9, "", False, "desc", ""], ensure_ascii=False, separators=(",", ":"))
     cache_key = "archive_portal_home_cache:v2:user%3Aalice"
@@ -600,12 +600,11 @@ def test_archive_home_cache_notice_and_reader_restore_across_viewports_and_theme
             payload = {"ok": True, "members": [], "groups": [], "months": [], "days": {}}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
 
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        for width, theme in ((1280, "light"), (390, "dark"), (1280, "dark"), (390, "light")):
-            context = browser.new_context(
-                viewport={"width": width, "height": 760}, service_workers="block",
-            )
+    for width, theme in ((1280, "light"), (390, "dark"), (1280, "dark"), (390, "light")):
+        context = chromium_browser.new_context(
+            viewport={"width": width, "height": 760}, service_workers="block",
+        )
+        try:
             context.route("**/api/**", handle_api)
             page = context.new_page()
             page_errors = []
@@ -663,34 +662,31 @@ def test_archive_home_cache_notice_and_reader_restore_across_viewports_and_theme
             )
             page.wait_for_function("activeReadingRouteLoaded && Math.abs(window.scrollY - 360) <= 10", timeout=10000)
             assert page.evaluate("activeReadingRouteKey") == route_key
+        finally:
             context.close()
-        browser.close()
 
 
-def test_blog_reader_mobile_header_geometry_and_states_across_viewports_and_themes(archive_reader_static_server):
-    playwright = pytest.importorskip("playwright.sync_api")
+@pytest.mark.browser
+def test_blog_reader_mobile_header_geometry_and_states_across_viewports_and_themes(archive_reader_static_server, chromium_browser):
+    def mock_api(route):
+        url = route.request.url
+        if "/api/auth/me" in url:
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"ok": True, "auth_enabled": True, "user": {"username": "admin", "role": "admin"}}),
+            )
+        else:
+            route.fulfill(status=200, content_type="application/json", body="{}")
 
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        for width in (320, 360, 390, 402, 430):
-            for theme in ("dark", "light"):
-                ctx = browser.new_context(
-                    viewport={"width": width, "height": 844},
-                    color_scheme=theme,
-                )
+    for width in (320, 360, 390, 402, 430):
+        for theme in ("dark", "light"):
+            ctx = chromium_browser.new_context(
+                viewport={"width": width, "height": 844},
+                color_scheme=theme,
+            )
+            try:
                 page = ctx.new_page()
-
-                def mock_api(route):
-                    url = route.request.url
-                    if "/api/auth/me" in url:
-                        route.fulfill(
-                            status=200,
-                            content_type="application/json",
-                            body=json.dumps({"ok": True, "auth_enabled": True, "user": {"username": "admin", "role": "admin"}}),
-                        )
-                    else:
-                        route.fulfill(status=200, content_type="application/json", body="{}")
-
                 page.route("**/api/**", mock_api)
                 page.goto(f"{archive_reader_static_server}/archive.html")
                 page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
@@ -784,10 +780,12 @@ def test_blog_reader_mobile_header_geometry_and_states_across_viewports_and_them
 
                 # 确保无横向滚动条
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            finally:
                 ctx.close()
 
-        # Desktop 验证保持单行优雅布局
-        ctx_desk = browser.new_context(viewport={"width": 1440, "height": 900})
+    # Desktop 验证保持单行优雅布局
+    ctx_desk = chromium_browser.new_context(viewport={"width": 1440, "height": 900})
+    try:
         page_d = ctx_desk.new_page()
         page_d.route("**/api/**", mock_api)
         page_d.goto(f"{archive_reader_static_server}/archive.html")
@@ -813,5 +811,5 @@ def test_blog_reader_mobile_header_geometry_and_states_across_viewports_and_them
         # 桌面端完整译文展示已翻译按钮
         assert page_d.locator("#brTranslate").is_visible()
         assert page_d.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    finally:
         ctx_desk.close()
-        browser.close()

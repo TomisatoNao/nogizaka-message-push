@@ -67,9 +67,23 @@ def _is_route_handled(method: str, path: str, monkeypatch: pytest.MonkeyPatch | 
     from src.webui_modules.archive.blogs import handle_blogs
     from src.webui_modules.archive.gallery import handle_gallery
 
-    # 屏蔽真实外部进程启动与日志风暴
+    # 屏蔽真实外部进程启动、日志风暴与真实外网探测
     if monkeypatch:
+        from src.webui_modules import system_handlers
+
+        async def _fake_probe_proxy(_proxy_url: str = ""):
+            return {"ok": True, "proxy_used": "mock", "results": []}
+
+        async def _fake_fetch_members(_account: str = "", _load_raw_config_fn=None):
+            return {"ok": True, "members": []}, 200
+
+        async def _fake_smart_parse(_raw: str = "", _account: str = ""):
+            return {"ok": False, "error": "mock"}
+
         monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: MagicMock(pid=999, wait=lambda: 0, stdout=None))
+        monkeypatch.setattr(system_handlers, "probe_proxy_targets_async", _fake_probe_proxy)
+        monkeypatch.setattr(system_handlers, "fetch_members_payload_async", _fake_fetch_members)
+        monkeypatch.setattr(system_handlers, "smart_parse_credentials_text", _fake_smart_parse)
 
     # 1. Archive 模块子路由
     if path.startswith("/api/archive/"):

@@ -15,8 +15,12 @@ if hasattr(sys.stdout, "reconfigure"):
 try:
     import pytest
     _async_test = pytest.mark.asyncio
+    _browser_test = pytest.mark.browser
 except ImportError:
     def _async_test(fn):
+        return fn
+
+    def _browser_test(fn):
         return fn
 
 from src.blog_card_renderer import render_blog_card, is_playwright_available, _generate_html
@@ -59,6 +63,7 @@ async def test_blog_card_html_generation():
     assert "未" in html_unk
 
 
+@_browser_test
 @_async_test
 async def test_blog_card_render_execution():
     if not is_playwright_available():

@@ -187,6 +187,18 @@ def build_status_payload(reload_id: str | None = None, on_poll_cb=None) -> dict:
     except Exception:
         pass
 
+    try:
+        from src.translation.router import get_translator_cooldown_snapshot
+
+        snap["translator_cooldowns"] = get_translator_cooldown_snapshot()
+    except Exception:
+        snap["translator_cooldowns"] = {
+            "primary_key_cooling": False,
+            "primary_key_remaining_seconds": 0,
+            "primary_key_reason": "",
+            "models": [],
+        }
+
     snap["ok"] = True
     snap["now_epoch"] = time.time()
     snap["embedded"] = on_poll_cb is not None

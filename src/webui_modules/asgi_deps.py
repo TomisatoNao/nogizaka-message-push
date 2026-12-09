@@ -72,13 +72,15 @@ def json_response(
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     raw_headers: list[tuple[bytes, bytes]] = [
         (b"Content-Type", b"application/json; charset=utf-8"),
-        (b"Content-Length", str(len(body)).encode("latin-1")),
+        (b"content-length", str(len(body)).encode("latin-1")),
         (b"Cache-Control", b"no-store"),
         (b"Server", SERVER_HEADER_VALUE.encode("latin-1")),
     ]
     if extra_headers:
         for key, value in extra_headers.items():
-            raw_headers.append((key.encode("latin-1"), str(value).encode("latin-1")))
+            kl = key.lower()
+            hdr_key = kl if kl in ("content-length", "content-encoding", "vary") else key
+            raw_headers.append((hdr_key.encode("latin-1"), str(value).encode("latin-1")))
     resp = Response(content=body, status_code=status_code)
     resp.raw_headers = raw_headers
     return resp
@@ -89,7 +91,7 @@ def head_json_response(payload: dict, status_code: int = 200) -> Response:
     body_len = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     raw_headers: list[tuple[bytes, bytes]] = [
         (b"Content-Type", b"application/json; charset=utf-8"),
-        (b"Content-Length", str(body_len).encode("latin-1")),
+        (b"content-length", str(body_len).encode("latin-1")),
         (b"Cache-Control", b"no-store"),
         (b"Server", SERVER_HEADER_VALUE.encode("latin-1")),
     ]
