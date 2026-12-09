@@ -184,6 +184,9 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             q = f"skin={skin}" if tab == "overview" else (f"tab={tab}&sub={sub}&skin={skin}" if sub else f"tab={tab}&skin={skin}")
             page.goto(f"{base_url}/v2/admin?{q}", wait_until="domcontentloaded")
             page.get_by_text(expected_text).first.wait_for(state="visible")
+            if tab == "ai" and sub == "providers":
+                assert page.get_by_role("button", name="渠道仓库", exact=True).count() == 1
+                assert page.get_by_role("button", name="场景路由", exact=True).count() == 1
             overflow = page.evaluate(
                 "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
             )
