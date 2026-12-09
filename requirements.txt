@@ -18,4 +18,5 @@ playwright>=1.40.0,<2.0.0   # 博客长图无头 Chromium 渲染引擎
 defusedxml>=0.7.1           # XML 实体注入安全防护
 pykakasi>=2.3.0             # 日文形态素分析与振假名 (Furigana) 引擎
 silk-python>=0.2.8,<0.3.0  # QQ 官方 Bot 语音格式拒绝时的 SILK 兜底编码（原格式优先直传）
+py-ip2region>=3.0.6,<4.0.0 # 离线 IP 归属地查询引擎（与 /app/assets/geoip/*.xdb 配合使用）
 

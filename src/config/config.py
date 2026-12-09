@@ -711,6 +711,7 @@ def _build_tg_bots(cfg: dict) -> dict:
             "push_tiktok":    bool(b.get("push_tiktok", True)),
             "push_live":      bool(b.get("push_live", True)),
             "push_alert":     bool(b.get("push_alert", False)),
+            "push_security_alert": bool(b.get("push_security_alert", False)),
             "member_filter":  b.get("member_filter") or [],
             "blog_filter":    b.get("blog_filter") or [],
             "social_filter":  b.get("social_filter") or [],

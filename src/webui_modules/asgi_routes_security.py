@@ -342,7 +342,14 @@ def route_security_ip_diagnostic(request: Request) -> Response:
         return rejected
     resolved = _get_resolved_client_ip(request)
     diag = build_ip_diagnostic(resolved)
-    return json_response({"ok": True, **diag, "geo_label": ""}, 200)
+    geo_label = ""
+    try:
+        from src.security.geoip import lookup_ip
+
+        geo_label = str(lookup_ip(resolved.ip).label or "")
+    except Exception:
+        geo_label = ""
+    return json_response({"ok": True, **diag, "geo_label": geo_label}, 200)
 
 
 __all__ = ["router"]

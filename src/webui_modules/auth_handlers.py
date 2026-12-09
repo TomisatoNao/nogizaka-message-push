@@ -508,6 +508,13 @@ def _handle_login(handler, body: dict) -> None:
     )
     _audit(handler, "auth.login", "success", actor=user["username"], target="login",
            details={"role": user["role"], "remember": remember})
+    if user.get("role") == "admin":
+        try:
+            from src.security.alerts import notify_admin_login_if_new_ip
+
+            notify_admin_login_if_new_ip(user["username"], ip)
+        except Exception:
+            pass
 
     handler._pending_set_cookies = [
         _cookie(SESSION_COOKIE, token, access_ttl),

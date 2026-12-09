@@ -45,6 +45,10 @@ RUN pip install --no-cache-dir "playwright>=1.40.0,<2.0.0" && \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# 预置离线 GeoIP 数据库到 /app/assets/geoip（位于 VOLUME /app/data 之外，缺失时运行期优雅降级）
+RUN mkdir -p /app/assets/geoip && \
+    (curl -fsSL https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb -o /app/assets/geoip/ip2region_v4.xdb || true)
+
 # 注入版本与构建元数据（放在依赖安装之后，确保基础环境与浏览器层 100% 缓存命中，日常代码更新仅拉取 1~2MB 源码层）
 ARG APP_VERSION=dev
 ARG APP_GIT_SHA=unknown

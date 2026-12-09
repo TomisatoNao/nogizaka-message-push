@@ -278,6 +278,21 @@ def _build_daily_summary() -> str:
     if storage:
         lines.append(f"  • {storage}")
 
+    try:
+        from src.security import get_security_settings
+        from src.security.store import get_store
+
+        sec_cfg = get_security_settings()
+        if sec_cfg.enabled and sec_cfg.daily_summary_stats:
+            stats = get_store().query_today_summary()
+            uv = int(stats.get("uv", 0))
+            pv = int(stats.get("pv", 0))
+            blocked = int(stats.get("blocked", 0))
+            if pv > 0 or blocked > 0:
+                lines.append(f"🌐 WebUI 访问: 今日 UV {uv} · PV {pv} · 安全拦截 {blocked} 次")
+    except Exception:
+        pass
+
     lines.append("─" * 20)
     lines.append("（收到本摘要即代表系统在正常运行 · 反向心跳守候中）")
     return "\n".join(lines)

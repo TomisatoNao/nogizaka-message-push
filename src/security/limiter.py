@@ -412,6 +412,12 @@ class SecurityEnforcer:
                 "ban_seconds": int(ban_cfg.ban_seconds),
             },
         )
+        try:
+            from src.security.alerts import notify_auto_ban
+
+            notify_auto_ban(norm_ip, ban_reason, clean, int(ban_cfg.ban_seconds))
+        except Exception:
+            pass
         return ban_reason
 
 
