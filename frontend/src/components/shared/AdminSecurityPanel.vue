@@ -548,18 +548,38 @@ const autoBanCfg = computed(() => readNestedSection("auto_ban"));
 const retentionCfg = computed(() => readNestedSection("retention"));
 const alertsCfg = computed(() => readNestedSection("alerts"));
 
-const trustedProxiesText = computed(() => {
-  const list = ipResCfg.value.trusted_proxies;
-  const arr = Array.isArray(list) ? list.map(String) : DEFAULT_TRUSTED_PROXIES;
-  return arr.join("\n");
-});
-
-function updateTrustedProxies(raw: string) {
-  const lines = raw
+function parseTrustedProxies(raw: string): string[] {
+  return raw
     .split(/[\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  setSecurityNested("ip_resolution", "trusted_proxies", lines);
+}
+
+function formatTrustedProxies(list: unknown): string {
+  const arr = Array.isArray(list) ? list.map(String) : DEFAULT_TRUSTED_PROXIES;
+  return arr.join("\n");
+}
+
+const trustedProxiesFocused = ref(false);
+const trustedProxiesDraft = ref(formatTrustedProxies(ipResCfg.value.trusted_proxies));
+
+watch(
+  [() => ipResCfg.value.trusted_proxies, () => adminStore.revision],
+  ([list]) => {
+    if (trustedProxiesFocused.value) return;
+    const arr = Array.isArray(list) ? list.map(String) : DEFAULT_TRUSTED_PROXIES;
+    const currentParsed = parseTrustedProxies(trustedProxiesDraft.value);
+    const sameAsDraft =
+      currentParsed.length === arr.length && currentParsed.every((v, i) => v === arr[i]);
+    if (!sameAsDraft) {
+      trustedProxiesDraft.value = arr.join("\n");
+    }
+  },
+  { immediate: true },
+);
+
+function updateTrustedProxies(raw: string) {
+  setSecurityNested("ip_resolution", "trusted_proxies", parseTrustedProxies(raw));
 }
 
 async function saveProxySecret() {
@@ -1754,11 +1774,14 @@ onUnmounted(() => {
               trusted_proxies（可信代理 CIDR / IP，每行一条或逗号分隔）
             </label>
             <textarea
+              v-model="trustedProxiesDraft"
+              data-test="sec-trusted-proxies"
               rows="3"
-              :value="trustedProxiesText"
               class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono leading-relaxed"
               style="border-radius: var(--skin-radius-sm);"
-              @input="updateTrustedProxies(($event.target as HTMLTextAreaElement).value)"
+              @focus="trustedProxiesFocused = true"
+              @blur="trustedProxiesFocused = false"
+              @input="updateTrustedProxies(trustedProxiesDraft)"
             />
           </div>
         </div>

@@ -332,6 +332,17 @@ describe("AdminSecurityPanel", () => {
     await headerModeSelect.setValue("x_real_ip");
     expect((adminStore.config?.security as Record<string, Record<string, unknown>>).ip_resolution.header_mode).toBe("x_real_ip");
 
+    // Multiline trusted_proxies editing must preserve newlines/trailing delimiter and update store
+    const proxiesTextarea = wrapper.find("textarea[data-test='sec-trusted-proxies']");
+    expect(proxiesTextarea.exists()).toBe(true);
+    await proxiesTextarea.setValue("127.0.0.0/8\n10.0.0.0/8\n");
+    await flushPromises();
+    expect((proxiesTextarea.element as HTMLTextAreaElement).value).toBe("127.0.0.0/8\n10.0.0.0/8\n");
+    expect((adminStore.config?.security as Record<string, Record<string, unknown>>).ip_resolution.trusted_proxies).toEqual([
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+    ]);
+
     // Switch back to overview
     await wrapper.find("button[data-subtab='overview']").trigger("click");
     await flushPromises();
