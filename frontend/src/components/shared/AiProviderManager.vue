@@ -118,6 +118,20 @@ function coolingRemaining(p: AiProviderConfig): number {
   return Number(getProviderEnv(p).cooling_remaining ?? 0);
 }
 
+function toggleProviderEnabled(p: AiProviderConfig) {
+  if (!store.config || !Array.isArray(store.config.ai_providers)) return;
+  const list = store.config.ai_providers as AiProviderConfig[];
+  const target = list.find((item) => item.id === p.id);
+  if (!target) return;
+  const nextEnabled = target.enabled === false;
+  target.enabled = nextEnabled;
+  store.showToast(
+    nextEnabled
+      ? `已开启渠道「${target.name || target.id}」（其下已启用模型将同步恢复，点击底部保存生效）`
+      : `已关闭渠道「${target.name || target.id}」（其下所有场景模型将同步停用，点击底部保存生效）`,
+  );
+}
+
 function protocolLabel(protocol: string): string {
   return PROTOCOL_OPTIONS.find((o) => o.value === protocol)?.label ?? protocol;
 }
@@ -756,11 +770,12 @@ async function confirmDeleteProvider() {
       <div
         v-for="p in providers"
         :key="p.id"
-        class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2"
+        class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2 transition"
+        :class="{ 'opacity-65': p.enabled === false }"
         style="border-radius: var(--skin-radius-sm);"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="min-w-0 space-y-1">
+          <div class="min-w-0 flex-1 space-y-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <span
                 class="inline-block w-2 h-2 rounded-full shrink-0"
@@ -774,7 +789,7 @@ async function confirmDeleteProvider() {
                         : 'bg-rose-500'
                 "
               />
-              <span class="font-semibold truncate">{{ p.name || p.id }}</span>
+              <span class="font-semibold truncate" :class="{ 'line-through text-[var(--skin-muted)]': p.enabled === false }">{{ p.name || p.id }}</span>
               <span class="font-mono text-[10px] text-[var(--skin-muted)]">{{ p.id }}</span>
               <span
                 class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
@@ -812,10 +827,10 @@ async function confirmDeleteProvider() {
               </span>
               <span
                 v-if="p.enabled === false"
-                class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] text-[var(--skin-muted)]"
+                class="px-1.5 py-0.5 text-[10px] bg-amber-500/15 text-amber-600 dark:text-amber-400 font-medium"
                 style="border-radius: var(--skin-radius-sm);"
               >
-                已停用
+                已停用 · 旗下模型暂停
               </span>
             </div>
             <div class="text-[11px] font-mono text-[var(--skin-muted)] truncate">
@@ -826,7 +841,33 @@ async function confirmDeleteProvider() {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1 shrink-0">
+          <!-- Direct Enable/Disable Toggle Switch -->
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="p.enabled !== false"
+            :data-testid="`ai-provider-toggle-${p.id}`"
+            class="inline-flex items-center gap-1.5 px-2 py-1 border text-[11px] transition shrink-0"
+            style="border-radius: 9999px;"
+            :class="
+              p.enabled !== false
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'
+            "
+            :title="p.enabled !== false ? '点击关闭该渠道（其下所有模型将同步停用）' : '点击开启该渠道'"
+            @click="toggleProviderEnabled(p)"
+          >
+            <span
+              class="inline-flex items-center w-7 h-4 p-0.5 rounded-full transition-colors"
+              :class="p.enabled !== false ? 'bg-emerald-500 justify-end' : 'bg-[var(--skin-border)] justify-start'"
+            >
+              <span class="w-3 h-3 rounded-full bg-white shadow-sm" />
+            </span>
+            <span>{{ p.enabled !== false ? "已开启" : "已关闭" }}</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1">
             <button
               type="button"
               class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-50"
@@ -867,7 +908,6 @@ async function confirmDeleteProvider() {
               <Trash2 class="w-3 h-3" />
               <span>删除</span>
             </button>
-          </div>
         </div>
 
         <div

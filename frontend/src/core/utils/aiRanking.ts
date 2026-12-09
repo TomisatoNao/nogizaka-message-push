@@ -140,7 +140,8 @@ export function smartRankScenarioRoutes(
   const decorated = entries.map((entry, originalIndex) => {
     const prov = provById.get(entry.provider_id);
     const probe = probeResults[`${entry.provider_id}::${entry.model}`];
-    const enabledRank = entry.enabled === false ? 0 : 1;
+    const providerDisabled = prov?.enabled === false;
+    const enabledRank = entry.enabled === false || providerDisabled ? 0 : 1;
     // Probed failures always sink below untested/healthy items; probed healthy gets a slight tie-break boost
     const healthRank = probe ? (probe.ok ? 2 : 0) : 1;
 

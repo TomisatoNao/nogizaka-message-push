@@ -38,11 +38,24 @@ const configuredOneBotGroups = computed<ConfiguredOneBotGroup[]>(() => {
 
 const chatRouteCount = computed<number>(() => {
   const routes = store.config?.ai_routes as Record<string, unknown> | undefined;
+  const rawProviders = Array.isArray(store.config?.ai_providers)
+    ? (store.config?.ai_providers as Array<Record<string, unknown>>)
+    : [];
+  const disabledProviderIds = new Set(
+    rawProviders.filter((p) => p?.enabled === false).map((p) => String(p.id || "")),
+  );
+  const countActive = (arr: unknown): number => {
+    if (!Array.isArray(arr)) return 0;
+    return arr.filter((r) => {
+      const obj = r as Record<string, unknown>;
+      return obj?.enabled !== false && !disabledProviderIds.has(String(obj?.provider_id || ""));
+    }).length;
+  };
   if (Array.isArray(routes?.chat) && routes.chat.length > 0) {
-    return routes.chat.filter((r) => (r as Record<string, unknown>)?.enabled !== false).length;
+    return countActive(routes.chat);
   }
   if (Array.isArray(routes?.message) && routes.message.length > 0) {
-    return routes.message.filter((r) => (r as Record<string, unknown>)?.enabled !== false).length;
+    return countActive(routes.message);
   }
   return 0;
 });

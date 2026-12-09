@@ -564,3 +564,75 @@ def test_zero_quota_429_triggers_long_6h_cooldown():
     assert entry["remaining_seconds"] >= 21000
     assert "零配额" in entry["reason"]
 
+
+def test_disabling_provider_blocks_all_its_models_across_all_5_scenarios_without_legacy_fallback(monkeypatch):
+    monkeypatch.setenv("GEMINI_PRIMARY_API_KEY", "legacy-primary-should-not-leak")
+    monkeypatch.setenv("GEMINI_API_KEY", "legacy-default-should-not-leak")
+    monkeypatch.setenv("AI_PROVIDER_P1_API_KEY", "sk-p1")
+    monkeypatch.setenv("AI_PROVIDER_P2_API_KEY", "sk-p2")
+
+    raw_providers = [
+        {
+            "id": "p1",
+            "name": "Disabled Provider",
+            "preset": "gemini",
+            "protocol": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com",
+            "auth_mode": "api_key",
+            "api_key_env": "AI_PROVIDER_P1_API_KEY",
+            "enabled": False,
+        },
+        {
+            "id": "p2",
+            "name": "Active Provider",
+            "preset": "deepseek",
+            "protocol": "anthropic_messages",
+            "base_url": "https://api.deepseek.com",
+            "auth_mode": "api_key",
+            "api_key_env": "AI_PROVIDER_P2_API_KEY",
+            "enabled": True,
+        },
+    ]
+    monkeypatch.setattr(cfg, "AI_PROVIDERS", raw_providers, raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {
+            "message": [
+                {"provider_id": "p1", "model": "gemini-4-neon", "enabled": True},
+                {"provider_id": "p2", "model": "deepseek-chat", "enabled": True},
+            ],
+            "blog": [
+                {"provider_id": "p1", "model": "gemini-4-neon", "enabled": True},
+                {"provider_id": "p2", "model": "deepseek-chat", "enabled": True},
+            ],
+            "chat": [
+                {"provider_id": "p1", "model": "gemini-4-neon", "enabled": True},
+                {"provider_id": "p2", "model": "deepseek-chat", "enabled": True},
+            ],
+            "tagging": [
+                {"provider_id": "p1", "model": "gemini-2.5-flash", "enabled": True},
+            ],
+            "voice": [
+                {"provider_id": "p1", "model": "gemini-2.5-flash", "enabled": True},
+            ],
+        },
+        raising=False,
+    )
+
+    for scenario in ("message", "blog", "chat"):
+        cands = router.resolve_scenario_routes(scenario)
+        assert [c.cooldown_key for c in cands] == ["p2:deepseek-chat"]
+
+    # Tagging and voice had only disabled p1 models -> p1 must never appear
+    assert all(c.provider.id != "p1" for c in router.resolve_scenario_routes("tagging"))
+    assert all(c.provider.id != "p1" for c in router.resolve_scenario_routes("voice"))
+
+    # Disabling ALL providers must stay in explicit mode (no silent fallback to legacy env keys)
+    all_disabled = [dict(p, enabled=False) for p in raw_providers]
+    monkeypatch.setattr(cfg, "AI_PROVIDERS", all_disabled, raising=False)
+    provs, is_legacy = router.resolve_providers()
+    assert provs == []
+    assert is_legacy is False
+    assert router.resolve_scenario_routes("message") == []
+

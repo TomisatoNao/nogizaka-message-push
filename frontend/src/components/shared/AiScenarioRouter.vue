@@ -144,7 +144,7 @@ async function toggleBatchTest() {
   const uniqueTargets: AiRouteEntry[] = [];
   const seen = new Set<string>();
   for (const entry of currentEntries.value) {
-    if (entry.enabled === false) continue;
+    if (!isEntryEffectivelyEnabled(entry)) continue;
     const key = routeKeyFor(entry.provider_id, entry.model);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -228,11 +228,25 @@ watch(
       selectedProviderId.value = "";
       return;
     }
+    const firstEnabled = list.find((p) => p.enabled !== false) ?? list[0];
     if (!list.some((p) => p.id === selectedProviderId.value)) {
-      selectedProviderId.value = list[0].id;
+      selectedProviderId.value = firstEnabled.id;
     }
   },
   { immediate: true },
+);
+
+function isProviderDisabled(providerId: string): boolean {
+  const found = providers.value.find((p) => p.id === providerId);
+  return found?.enabled === false;
+}
+
+function isEntryEffectivelyEnabled(entry: AiRouteEntry): boolean {
+  return entry.enabled !== false && !isProviderDisabled(entry.provider_id);
+}
+
+const selectedProviderDisabled = computed<boolean>(() =>
+  Boolean(selectedProviderId.value && isProviderDisabled(selectedProviderId.value)),
 );
 
 const discoveredForSelected = computed<AiDiscoveredModel[]>(() => {
@@ -273,6 +287,13 @@ function scenarioCount(scenario: AiScenarioKey): number {
   return Array.isArray(arr) ? arr.length : 0;
 }
 
+function scenarioActiveCount(scenario: AiScenarioKey): number {
+  const routes = store.config?.ai_routes as Record<string, unknown> | undefined;
+  const arr = routes?.[scenario];
+  if (!Array.isArray(arr)) return 0;
+  return (arr as AiRouteEntry[]).filter((e) => isEntryEffectivelyEnabled(e)).length;
+}
+
 const activeTabMeta = computed(
   () => SCENARIO_TABS.find((t) => t.key === activeScenario.value) ?? SCENARIO_TABS[0],
 );
@@ -303,7 +324,7 @@ async function handleQuickFetchModels() {
 function addRouteEntry() {
   const pid = selectedProviderId.value.trim();
   const model = (customModelInput.value.trim() || selectedDiscoveredModel.value.trim());
-  if (!pid || !model) return;
+  if (!pid || !model || isProviderDisabled(pid)) return;
   const list = ensureRouteList(activeScenario.value);
   list.push({
     provider_id: pid,
@@ -482,7 +503,13 @@ function onDragEnd() {
         @click="activeScenario = tab.key"
       >
         <span>{{ tab.label }}</span>
-        <span class="font-mono text-[10px] opacity-80">({{ scenarioCount(tab.key) }})</span>
+        <span class="font-mono text-[10px] opacity-80">
+          ({{
+            scenarioActiveCount(tab.key) < scenarioCount(tab.key)
+              ? `${scenarioActiveCount(tab.key)}/${scenarioCount(tab.key)}`
+              : scenarioCount(tab.key)
+          }})
+        </span>
       </button>
     </div>
 
@@ -577,7 +604,7 @@ function onDragEnd() {
         draggable="true"
         class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition select-none"
         :class="[
-          entry.enabled === false ? 'opacity-60' : '',
+          !isEntryEffectivelyEnabled(entry) ? 'opacity-55' : '',
           draggingIdx === idx ? 'opacity-40' : '',
           dragOverIdx === idx && draggingIdx !== null && draggingIdx > idx
             ? 'border-t-2 border-t-[var(--skin-accent)]'
@@ -606,7 +633,21 @@ function onDragEnd() {
           >
             {{ providerDisplayName(entry.provider_id) }}
           </span>
-          <span class="font-mono font-semibold truncate">{{ entry.model }}</span>
+          <span
+            class="font-mono font-semibold truncate"
+            :class="{ 'line-through text-[var(--skin-muted)]': isProviderDisabled(entry.provider_id) }"
+          >
+            {{ entry.model }}
+          </span>
+          <span
+            v-if="isProviderDisabled(entry.provider_id)"
+            :data-testid="`ai-route-provider-disabled-${idx}`"
+            class="px-1.5 py-0.5 text-[10px] bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0"
+            style="border-radius: var(--skin-radius-sm);"
+            title="所属渠道已在「渠道仓库」中关闭，该模型当前不会参与任何请求"
+          >
+            渠道已关闭
+          </span>
           <button
             v-if="routeTestResults[routeKeyFor(entry.provider_id, entry.model)]"
             type="button"
@@ -630,8 +671,12 @@ function onDragEnd() {
             :data-testid="`ai-route-test-${idx}`"
             class="inline-flex items-center gap-0.5 px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[10px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
-            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model)"
-            title="仅对该模型发一次轻量测活，确认当前 Key 是否有配额"
+            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
+            :title="
+              isProviderDisabled(entry.provider_id)
+                ? '所属渠道已关闭，无法测活'
+                : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
+            "
             @click="testSingleRoute(entry)"
           >
             <Activity class="w-3 h-3" :class="{ 'animate-pulse': testingRouteKey === routeKeyFor(entry.provider_id, entry.model) }" />
@@ -641,8 +686,9 @@ function onDragEnd() {
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
             aria-label="思考档位"
-            class="px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
+            class="px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
+            :disabled="isProviderDisabled(entry.provider_id)"
             @change="setThinking(idx, ($event.target as HTMLSelectElement).value)"
           >
             <option v-for="opt in THINKING_OPTIONS" :key="opt.value" :value="opt.value">
@@ -650,11 +696,16 @@ function onDragEnd() {
             </option>
           </select>
 
-          <label class="inline-flex items-center gap-1 cursor-pointer text-[11px]">
+          <label
+            class="inline-flex items-center gap-1 text-[11px]"
+            :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+            :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
+          >
             <input
               :data-testid="`ai-route-enabled-${idx}`"
               type="checkbox"
-              :checked="entry.enabled !== false"
+              :checked="isEntryEffectivelyEnabled(entry)"
+              :disabled="isProviderDisabled(entry.provider_id)"
               class="accent-[var(--skin-accent)]"
               @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
             />
@@ -725,7 +776,7 @@ function onDragEnd() {
             style="border-radius: var(--skin-radius-sm);"
           >
             <option v-for="p in providers" :key="p.id" :value="p.id">
-              {{ p.name || p.id }} ({{ p.id }})
+              {{ p.name || p.id }} ({{ p.id }}){{ p.enabled === false ? " [已关闭]" : "" }}
             </option>
           </select>
 
@@ -784,7 +835,7 @@ function onDragEnd() {
             class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
             style="border-radius: var(--skin-radius-sm);"
             title="先测一次该模型在当前渠道下是否有可用配额"
-            :disabled="testingNewModel || !selectedProviderId || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
+            :disabled="testingNewModel || !selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
             @click="testCandidateBeforeAdd"
           >
             <Activity class="w-3.5 h-3.5" :class="{ 'animate-pulse': testingNewModel }" />
@@ -795,12 +846,18 @@ function onDragEnd() {
             data-testid="ai-route-add-btn"
             class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
             style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            :disabled="!selectedProviderId || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
+            :disabled="!selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
             @click="addRouteEntry"
           >
             <Plus class="w-3.5 h-3.5" />
             <span>添加</span>
           </button>
+        </div>
+        <div
+          v-if="selectedProviderDisabled"
+          class="text-[11px] text-amber-600 dark:text-amber-400"
+        >
+          所选渠道已关闭，请先在「渠道仓库」中重新开启后再添加或测活其模型。
         </div>
         <div
           v-if="newModelTestFeedback"

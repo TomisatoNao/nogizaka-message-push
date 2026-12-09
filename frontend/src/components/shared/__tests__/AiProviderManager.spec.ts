@@ -982,4 +982,96 @@ describe("AiScenarioRouter", () => {
     await flushPromises();
     expect(routes.blog[0].model).toBe("gemini-4-neon");
   });
+
+  it("toggles provider enabled switch directly on card and cascades disabled state to all routes", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "gemini_primary",
+          name: "Google Gemini (主用)",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_PRIMARY_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "deepseek",
+          name: "DeepSeek",
+          preset: "deepseek",
+          protocol: "anthropic_messages",
+          base_url: "https://api.deepseek.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_DEEPSEEK_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        blog: [
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+          { provider_id: "deepseek", model: "deepseek-chat", thinking: "auto", enabled: true },
+        ],
+        message: [
+          { provider_id: "gemini_primary", model: "gemini-4-neon", thinking: "auto", enabled: true },
+          { provider_id: "deepseek", model: "deepseek-chat", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    store.envStatus = {
+      ai_providers: {
+        gemini_primary: { configured: true, cooling_remaining: 0 },
+        deepseek: { configured: true, cooling_remaining: 0 },
+      },
+    };
+
+    const probedModels: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      mockFetchHandler((url, init) => {
+        if (url.includes("/api/ai/providers/test")) {
+          const body = JSON.parse(String(init?.body || "{}"));
+          probedModels.push(String(body.model || ""));
+          return new Response(
+            JSON.stringify({ ok: true, latency_ms: 200, model: body.model, message: "OK", error_code: "" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return null;
+      }),
+    );
+
+    // 1. Toggle gemini_primary OFF directly on card
+    const mgr = mount(AiProviderManager, { global: { stubs: { Teleport: true } } });
+    await flushPromises();
+    const toggleBtn = mgr.find("button[data-testid='ai-provider-toggle-gemini_primary']");
+    expect(toggleBtn.attributes("aria-checked")).toBe("true");
+    await toggleBtn.trigger("click");
+    await flushPromises();
+    expect(toggleBtn.attributes("aria-checked")).toBe("false");
+    expect((store.config.ai_providers as Array<{ id: string; enabled?: boolean }>)[0].enabled).toBe(false);
+    expect(mgr.text()).toContain("已停用 · 旗下模型暂停");
+
+    // 2. AiScenarioRouter reflects disabled provider on routes, skips it in batch test, and sinks it in smart sort
+    const router = mount(AiScenarioRouter);
+    await flushPromises();
+    expect(router.find("[data-testid='ai-route-provider-disabled-0']").exists()).toBe(true);
+    expect((router.find("input[data-testid='ai-route-enabled-0']").element as HTMLInputElement).disabled).toBe(true);
+    expect((router.find("input[data-testid='ai-route-enabled-0']").element as HTMLInputElement).checked).toBe(false);
+    expect((router.find("button[data-testid='ai-route-test-0']").element as HTMLButtonElement).disabled).toBe(true);
+    expect(router.find("button[data-testid='ai-scenario-tab-message']").text()).toContain("(1/2)");
+
+    await router.find("button[data-testid='ai-route-batch-test']").trigger("click");
+    await flushPromises();
+    expect(probedModels).toEqual(["deepseek-chat"]);
+
+    // Blog smart sort normally puts gemini-4-neon #1, but because gemini_primary is disabled, deepseek-chat must lead
+    await router.find("button[data-testid='ai-scenario-tab-blog']").trigger("click");
+    await flushPromises();
+    await router.find("button[data-testid='ai-route-smart-sort']").trigger("click");
+    await flushPromises();
+    const routes = store.config.ai_routes as Record<string, Array<{ model: string }>>;
+    expect(routes.blog[0].model).toBe("deepseek-chat");
+  });
 });
