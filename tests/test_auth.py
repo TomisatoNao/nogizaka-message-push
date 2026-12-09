@@ -221,9 +221,13 @@ def main() -> None:
                 self.headers = headers or {}
                 self.client_address = client_address
 
-        # X-Forwarded-For 列表
+        # X-Forwarded-For 列表（自右向左取第一个非可信代理 IP）
         h1 = DummyHandler(headers={"X-Forwarded-For": "203.0.113.195, 70.41.3.18"}, client_address=("172.20.0.1", 50000))
-        assert get_client_ip(h1) == "203.0.113.195", f"XFF 解析失败: {get_client_ip(h1)}"
+        assert get_client_ip(h1) == "70.41.3.18", f"XFF 解析失败: {get_client_ip(h1)}"
+
+        # X-Forwarded-For 右侧为内网可信代理时继续向左穿透
+        h1b = DummyHandler(headers={"X-Forwarded-For": "203.0.113.195, 10.0.0.2"}, client_address=("172.20.0.1", 50000))
+        assert get_client_ip(h1b) == "203.0.113.195", f"XFF 多跳穿透解析失败: {get_client_ip(h1b)}"
 
         # X-Forwarded-For 带端口
         h2 = DummyHandler(headers={"X-Forwarded-For": "203.0.113.195:8080"}, client_address=("172.20.0.1", 50000))

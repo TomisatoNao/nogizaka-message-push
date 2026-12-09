@@ -153,44 +153,14 @@ def _first_forwarded_value(handler, name: str) -> str:
     return headers.get(name, "").split(",", 1)[0].strip()
 
 
-def _is_trusted_proxy_peer(peer_ip: str) -> bool:
-    """仅当直连来源属于本机回环或内网/Docker 反向代理网段时，才信任 X-Forwarded-For / X-Real-IP。"""
-    import ipaddress
-
-    raw = str(peer_ip or "").strip()
-    if not raw or raw == "?":
-        return False
-    try:
-        ip_obj = ipaddress.ip_address(raw)
-        return bool(ip_obj.is_loopback or ip_obj.is_private or ip_obj.is_link_local)
-    except ValueError:
-        return False
-
-
 def get_client_ip(handler) -> str:
-    """提取客户端真实 IP：仅在来源为可信内网/本机反向代理时读取转发头，防止公网直连伪造绕过爆破锁定。"""
-    client_addr = getattr(handler, "client_address", None)
-    peer_ip = str(client_addr[0]) if (client_addr and len(client_addr) > 0) else ""
+    """提取客户端真实 IP：委托防伪造右向解析器处理可信代理、代理密钥与转发头。"""
+    from src.security.ip_resolver import resolve_client_ip
 
-    if _is_trusted_proxy_peer(peer_ip):
-        # 1. 优先读取 X-Forwarded-For（最左侧为原始客户端 IP）
-        xff = _first_forwarded_value(handler, "X-Forwarded-For")
-        if xff:
-            if ":" in xff and not xff.startswith("[") and xff.count(":") == 1:
-                xff = xff.split(":", 1)[0].strip()
-            if xff:
-                return xff
-        # 2. 读取 X-Real-IP（Nginx / Lucky / Caddy 等反向代理常用）
-        headers = getattr(handler, "headers", None)
-        if headers:
-            x_real = headers.get("X-Real-IP", "").strip()
-            if x_real:
-                if ":" in x_real and not x_real.startswith("[") and x_real.count(":") == 1:
-                    x_real = x_real.split(":", 1)[0].strip()
-                if x_real:
-                    return x_real
-    # 3. 回退到底层 TCP 套接字来源
-    return peer_ip or "?"
+    return resolve_client_ip(
+        getattr(handler, "headers", None),
+        getattr(handler, "client_address", None),
+    ).ip
 
 
 def _proxy_scheme(handler) -> str | None:
