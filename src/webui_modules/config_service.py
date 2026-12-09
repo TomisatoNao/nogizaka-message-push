@@ -406,6 +406,227 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
                             f"security.ip_resolution.trusted_proxies[{idx}] 不是有效的 IP/CIDR: {cidr!r}"
                         )
 
+    errors.extend(validate_ai_config(raw))
+
+    return errors
+
+
+_AI_PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+_AI_PROVIDER_PRESETS = frozenset({
+    "openai", "claude", "gemini", "deepseek", "glm", "qwen",
+    "kimi", "grok", "minimax", "mimo", "hunyuan", "custom",
+})
+_AI_PROVIDER_PROTOCOLS = frozenset({
+    "openai_chat", "openai_responses", "anthropic_messages", "gemini",
+})
+_AI_PROVIDER_AUTH_MODES = frozenset({"api_key", "none"})
+_AI_PROVIDER_PROXY_MODES = frozenset({"auto", "true", "false"})
+_AI_ROUTE_SCENARIOS = frozenset({"message", "blog", "chat", "tagging", "voice"})
+_AI_ROUTE_THINKING_MODES = frozenset({"auto", "none", "low", "high"})
+_FORBIDDEN_AI_EXTRA_HEADERS = frozenset({
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "x-goog-api-key",
+    "api-key",
+    "cookie",
+    "set-cookie",
+    "host",
+    "content-length",
+    "transfer-encoding",
+})
+
+
+def default_provider_api_key_env(provider_id: str) -> str:
+    """根据 AI 渠道 ID 生成默认的 .env API Key 变量名。"""
+    slug = re.sub(r"[^A-Z0-9]+", "_", str(provider_id or "").upper()).strip("_")
+    if not slug:
+        return ""
+    return f"AI_PROVIDER_{slug}_API_KEY"
+
+
+def _validate_ai_base_url(base_url: object, label: str) -> str | None:
+    if not isinstance(base_url, str) or not base_url.strip():
+        return f"AI 渠道 {label} 的 base_url 不能为空"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in base_url):
+        return f"AI 渠道 {label} 的 base_url 不能包含空白或控制字符"
+    try:
+        parsed = urlsplit(base_url)
+        _ = parsed.port
+    except ValueError as exc:
+        return f"AI 渠道 {label} 的 base_url 无效: {exc}"
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return f"AI 渠道 {label} 的 base_url 必须是有效的 http(s) 地址"
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return f"AI 渠道 {label} 的 base_url 不能内嵌账号密码凭据"
+    return None
+
+
+def _validate_ai_endpoint_override(value: object, field_name: str, label: str) -> str | None:
+    """校验可选的 ``models_endpoint`` / ``chat_path`` 覆盖值（允许相对路径或安全 http(s) URL）。"""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return f"AI 渠道 {label} 的 {field_name} 必须是字符串"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in value):
+        return f"AI 渠道 {label} 的 {field_name} 不能包含空白或控制字符"
+    if value.startswith("//"):
+        return f"AI 渠道 {label} 的 {field_name} 不允许使用协议相对 URL"
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError as exc:
+        return f"AI 渠道 {label} 的 {field_name} 无效: {exc}"
+    if parsed.scheme:
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return f"AI 渠道 {label} 的 {field_name} 必须是有效的 http(s) 地址或相对路径"
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            return f"AI 渠道 {label} 的 {field_name} 不能内嵌账号密码凭据"
+    elif parsed.netloc:
+        return f"AI 渠道 {label} 的 {field_name} 格式无效"
+    return None
+
+
+def validate_ai_config(raw: dict) -> list[str]:
+    """校验多 AI 渠道仓库 (ai_providers) 与场景路由 (ai_routes) 约束。"""
+    errors: list[str] = []
+    if not isinstance(raw, dict):
+        return errors
+
+    providers = raw.get("ai_providers")
+    provider_ids: set[str] = set()
+    if providers is not None:
+        if not isinstance(providers, list):
+            errors.append("ai_providers 必须是数组")
+        else:
+            for idx, item in enumerate(providers):
+                if not isinstance(item, dict):
+                    errors.append(f"ai_providers[{idx}] 必须是对象")
+                    continue
+                pid = str(item.get("id") or "").strip()
+                label = pid or f"#{idx}"
+                if not pid or not _AI_PROVIDER_ID_RE.fullmatch(pid):
+                    errors.append(
+                        f"AI 渠道 {label} 的 id 无效（仅允许小写字母/数字开头，含 a-z/0-9/_/-，最长 48 位）"
+                    )
+                elif pid in provider_ids:
+                    errors.append(f"AI 渠道 id 重复: {pid!r}")
+                else:
+                    provider_ids.add(pid)
+
+                if item.get("api_key"):
+                    errors.append(f"AI 渠道 {label} 不允许在 config.json 中直接存放 api_key，请使用 api_key_env 引用 .env")
+
+                preset = str(item.get("preset") or "").strip()
+                if preset not in _AI_PROVIDER_PRESETS:
+                    errors.append(f"AI 渠道 {label} 的 preset 不受支持: {preset!r}")
+
+                protocol = str(item.get("protocol") or "").strip()
+                if protocol not in _AI_PROVIDER_PROTOCOLS:
+                    errors.append(f"AI 渠道 {label} 的 protocol 不受支持: {protocol!r}")
+
+                url_err = _validate_ai_base_url(item.get("base_url"), label)
+                if url_err:
+                    errors.append(url_err)
+
+                models_ep_err = _validate_ai_endpoint_override(
+                    item.get("models_endpoint"), "models_endpoint", label
+                )
+                if models_ep_err:
+                    errors.append(models_ep_err)
+
+                chat_path_err = _validate_ai_endpoint_override(
+                    item.get("chat_path"), "chat_path", label
+                )
+                if chat_path_err:
+                    errors.append(chat_path_err)
+
+                auth_mode = str(item.get("auth_mode") or "api_key").strip()
+                if auth_mode not in _AI_PROVIDER_AUTH_MODES:
+                    errors.append(f"AI 渠道 {label} 的 auth_mode 无效: {auth_mode!r}")
+                elif auth_mode == "none" and preset != "custom":
+                    errors.append(
+                        f"AI 渠道 {label} 的 auth_mode='none'（免密钥模式）仅允许在 preset='custom' 时使用"
+                    )
+
+                api_key_env = str(item.get("api_key_env") or "").strip()
+                if auth_mode == "api_key":
+                    if not api_key_env or api_key_env in _FORBIDDEN_ENV_KEYS or not _SECRET_KEY_RE.match(api_key_env):
+                        errors.append(
+                            f"AI 渠道 {label} 的 api_key_env 不在允许的密钥白名单中: {api_key_env!r}"
+                        )
+                elif api_key_env:
+                    if api_key_env in _FORBIDDEN_ENV_KEYS or not _SECRET_KEY_RE.match(api_key_env):
+                        errors.append(
+                            f"AI 渠道 {label} 的 api_key_env 不在允许的密钥白名单中: {api_key_env!r}"
+                        )
+
+                if "use_proxy" in item and item["use_proxy"] is not None:
+                    raw_proxy = item["use_proxy"]
+                    if isinstance(raw_proxy, bool):
+                        use_proxy: str | None = "true" if raw_proxy else "false"
+                    elif isinstance(raw_proxy, str):
+                        use_proxy = raw_proxy.strip().lower()
+                    else:
+                        use_proxy = None
+                    if use_proxy not in _AI_PROVIDER_PROXY_MODES:
+                        errors.append(f"AI 渠道 {label} 的 use_proxy 无效: {item['use_proxy']!r}")
+
+                extra_headers = item.get("extra_headers")
+                if extra_headers is not None:
+                    if not isinstance(extra_headers, dict):
+                        errors.append(f"AI 渠道 {label} 的 extra_headers 必须是对象")
+                    else:
+                        for h_name, h_val in extra_headers.items():
+                            if not isinstance(h_name, str) or not isinstance(h_val, str):
+                                errors.append(f"AI 渠道 {label} 的 extra_headers 键值必须都是字符串")
+                                continue
+                            normalized_header = h_name.strip().lower()
+                            if not normalized_header:
+                                errors.append(f"AI 渠道 {label} 的 extra_headers 包含空请求头名称")
+                                continue
+                            if normalized_header in _FORBIDDEN_AI_EXTRA_HEADERS:
+                                errors.append(
+                                    f"AI 渠道 {label} 的 extra_headers 禁止配置受限请求头: {h_name!r}"
+                                )
+                            if any(c in h_name or c in h_val for c in "\r\n\x00"):
+                                errors.append(
+                                    f"AI 渠道 {label} 的 extra_headers[{h_name!r}] 包含非法控制字符"
+                                )
+
+    routes = raw.get("ai_routes")
+    if routes is not None:
+        if not isinstance(routes, dict):
+            errors.append("ai_routes 必须是对象")
+        else:
+            for scenario, entries in routes.items():
+                if scenario not in _AI_ROUTE_SCENARIOS:
+                    errors.append(f"ai_routes 包含未知场景: {scenario!r}")
+                    continue
+                if not isinstance(entries, list):
+                    errors.append(f"ai_routes.{scenario} 必须是数组")
+                    continue
+                for idx, entry in enumerate(entries):
+                    if not isinstance(entry, dict):
+                        errors.append(f"ai_routes.{scenario}[{idx}] 必须是对象")
+                        continue
+                    ref_id = str(entry.get("provider_id") or "").strip()
+                    if not ref_id:
+                        errors.append(f"ai_routes.{scenario}[{idx}] 的 provider_id 不能为空")
+                    elif ref_id not in provider_ids:
+                        errors.append(
+                            f"ai_routes.{scenario}[{idx}] 引用了未定义的 AI 渠道: {ref_id!r}"
+                        )
+                    model = str(entry.get("model") or "").strip()
+                    if not model:
+                        errors.append(f"ai_routes.{scenario}[{idx}] 的 model 不能为空")
+                    if "thinking" in entry and entry["thinking"] is not None:
+                        thinking = str(entry["thinking"]).strip()
+                        if thinking not in _AI_ROUTE_THINKING_MODES:
+                            errors.append(
+                                f"ai_routes.{scenario}[{idx}] 的 thinking 模式无效: {entry['thinking']!r}"
+                            )
+
     return errors
 
 
@@ -426,7 +647,14 @@ _SECTIONS: list[tuple[str, list[str]]] = [
     ("── 推送节奏 ──",  ["day_interval", "night_interval", "sleep_hours", "alert_cooldown"]),
     ("── 全局监控调度（JST）──", ["monitor_schedule"]),
 ]
-_OPTIONAL_ORDER = ["qq_send_interval", "napcat_send_timeout_seconds", "translate", "enable_voice_transcription", "image_tagging", "gemini_primary_models", "gemini_primary_blog_models", "gemini_models", "gemini_blog_models", "gemini_min_interval", "translate_timeout", "translate_total_timeout"]
+_OPTIONAL_ORDER = [
+    "qq_send_interval", "napcat_send_timeout_seconds", "translate",
+    "enable_voice_transcription", "image_tagging",
+    "ai_providers", "ai_routes",
+    "gemini_primary_models", "gemini_primary_blog_models",
+    "gemini_models", "gemini_blog_models", "gemini_min_interval",
+    "translate_timeout", "translate_total_timeout",
+]
 _OPTIONAL_COMMENT = "── 可选覆盖 ──（不写则用内置默认值）"
 
 
@@ -439,11 +667,11 @@ def _render_value(key: str, val) -> str:
     if key == "accounts" and isinstance(val, dict) and val:
         rows = [f"    {_dump(k)}: {_dump(v)}" for k, v in val.items()]
         return "{\n" + ",\n".join(rows) + "\n  }"
-    if key in ("monitor", "gemini_primary_models", "gemini_primary_blog_models", "gemini_models", "gemini_blog_models", "qq_official_bots", "napcat_routes", "tg_bots") \
+    if key in ("monitor", "ai_providers", "gemini_primary_models", "gemini_primary_blog_models", "gemini_models", "gemini_blog_models", "qq_official_bots", "napcat_routes", "tg_bots") \
             and isinstance(val, list) and val:
         rows = [f"    {_dump(item)}" for item in val]
         return "[\n" + ",\n".join(rows) + "\n  ]"
-    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat") \
+    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "ai_routes") \
             and isinstance(val, dict) and val:
         rows = [f"    {_dump(k)}: {_dump(v)}" for k, v in val.items()]
         return "{\n" + ",\n".join(rows) + "\n  }"
@@ -762,6 +990,7 @@ def _trigger_reload_report() -> dict:
 
 _SECRET_KEY_RE = re.compile(
     r"^(?:[A-Z][A-Z0-9_]*_(?:TOKEN|COOKIE|REFRESH_TOKEN|CLIENT_SECRET|APP_ID|TARGET_OPENID|SESSIONID|USER_ID)"
+    r"|AI_PROVIDER_[A-Z0-9_]+_API_KEY"
     r"|GEMINI_PRIMARY_API_KEY|GEMINI_API_KEY|ZHIPU_API_KEY|INSTAGRAM_SESSIONID|INSTAGRAM_DS_USER_ID|X_AUTH_TOKEN|TIKTOK_SESSIONID"
     r"|CPA_API_KEY|NAPCAT_EVENT_TOKEN|WEBUI_PROXY_SECRET)$"
 )
@@ -1176,6 +1405,11 @@ def redact_sensitive_config(config_dict: dict) -> dict:
                     new_allow.append(item)
             qq_cmds["allow_openids"] = new_allow
 
+    # 5. 历史 napcat_ai_chat.cpa_api_key 脱敏
+    ai_chat = redacted.get("napcat_ai_chat")
+    if isinstance(ai_chat, dict) and ai_chat.get("cpa_api_key"):
+        ai_chat["cpa_api_key"] = mask_secret_value(ai_chat["cpa_api_key"])
+
     return redacted
 
 
@@ -1274,5 +1508,15 @@ def restore_sensitive_config(submitted_raw: dict, existing_raw: dict) -> dict:
                 else:
                     new_allow.append(item)
             sub_qq["allow_openids"] = new_allow
+
+    # 5. 历史 napcat_ai_chat.cpa_api_key 还原
+    sub_ai_chat = restored.get("napcat_ai_chat")
+    old_ai_chat = existing_raw.get("napcat_ai_chat") or {}
+    if isinstance(sub_ai_chat, dict) and isinstance(old_ai_chat, dict):
+        if "cpa_api_key" in sub_ai_chat:
+            sub_val = sub_ai_chat["cpa_api_key"]
+            old_val = old_ai_chat.get("cpa_api_key")
+            if (is_masked_secret(sub_val) or (isinstance(sub_val, str) and "***" in sub_val)) and old_val:
+                sub_ai_chat["cpa_api_key"] = old_val
 
     return restored

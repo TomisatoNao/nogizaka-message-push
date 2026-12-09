@@ -11,6 +11,7 @@ import httpx
 
 import src.config.config as cfg
 from src.logger import log_all
+from src.translation.presets import gemini_thinking_config
 from src.translation.prompts import (
     _extract_text_gemini,
     _parse_json_response,
@@ -204,6 +205,7 @@ def _build_gemini_generation_config(
     max_output_tokens: int,
     temperature: float = 0.3,
     json_mode: bool = False,
+    thinking: str = "none",
 ) -> dict:
     gen_cfg: dict = {
         "temperature": temperature,
@@ -212,9 +214,9 @@ def _build_gemini_generation_config(
     key = (model_name or "").strip().lower()
     if json_mode and key not in _UNSUPPORTED_JSON_MODE_MODELS:
         gen_cfg["responseMimeType"] = "application/json"
-    budget = _default_thinking_budget(model_name)
-    if budget is not None and key not in _UNSUPPORTED_THINKING_MODELS:
-        gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
+    thinking_cfg = gemini_thinking_config(model_name, thinking)
+    if thinking_cfg is not None and key not in _UNSUPPORTED_THINKING_MODELS:
+        gen_cfg["thinkingConfig"] = thinking_cfg
     return gen_cfg
 
 

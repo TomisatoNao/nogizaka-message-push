@@ -49,6 +49,56 @@ export interface ChannelSummary {
 
 export type AdminConfigResponse = ApiSchemas["ConfigGetResponse"];
 
+export interface AiPresetInfo {
+  id: string;
+  name: string;
+  default_protocol: string;
+  default_base_url: string;
+  default_chat_path?: string;
+  default_models_path: string;
+  supports_vision?: boolean;
+  supports_audio?: boolean;
+  description?: string;
+}
+
+export interface AiDiscoveredModel {
+  id: string;
+  display_name: string;
+}
+
+export interface AiProviderConfig {
+  id: string;
+  name?: string;
+  preset: string;
+  protocol: string;
+  base_url: string;
+  models_endpoint?: string;
+  chat_path?: string;
+  auth_mode?: "api_key" | "none";
+  api_key_env?: string;
+  enabled?: boolean;
+  use_proxy?: "auto" | "true" | "false";
+  extra_headers?: Record<string, string>;
+}
+
+export type AiScenarioKey = "message" | "blog" | "chat" | "tagging" | "voice";
+export type AiThinkingMode = "auto" | "none" | "low" | "high";
+
+export interface AiRouteEntry {
+  provider_id: string;
+  model: string;
+  thinking?: AiThinkingMode;
+  enabled?: boolean;
+}
+
+export interface AiProviderTestResult {
+  ok: boolean;
+  latency_ms: number;
+  model: string;
+  message: string;
+  error_code?: string;
+}
+
 function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
   const flags = {} as Record<SubscriptionKey, boolean>;
   for (const def of SUBSCRIPTION_KEYS) {
@@ -117,6 +167,8 @@ export const useAdminStore = defineStore("admin", () => {
   const credStatus = ref<Record<string, unknown>>({});
   const qqBotStatus = ref<Record<string, unknown> | Record<string, unknown>[]>({});
   const envStatus = ref<Record<string, unknown>>({});
+  const aiPresets = ref<AiPresetInfo[]>([]);
+  const aiDiscoveredModels = ref<Record<string, AiDiscoveredModel[]>>({});
   const canRestart = ref(false);
   const canPoll = ref(false);
   const canTestPush = ref(false);
@@ -275,15 +327,24 @@ export const useAdminStore = defineStore("admin", () => {
     saving.value = true;
     saveFeedback.value = null;
     try {
-      const res = await apiRequest<{ ok: boolean; revision?: string }>("/api/config/commit", {
+      const res = await apiRequest<{
+        ok: boolean;
+        revision?: string;
+        cred_status?: Record<string, unknown>;
+        qq_bot_status?: Record<string, unknown>;
+        env_status?: Record<string, unknown>;
+      }>("/api/config/commit", {
         method: "PUT",
         body: {
           config: config.value,
-          secrets,
+          secret_updates: secrets,
           expected_revision: revision.value || undefined,
         },
       });
       if (res.revision) revision.value = res.revision;
+      if (res.cred_status) credStatus.value = res.cred_status;
+      if (res.qq_bot_status) qqBotStatus.value = res.qq_bot_status;
+      if (res.env_status) envStatus.value = res.env_status;
       savedSnapshotJson.value = JSON.stringify(config.value);
       saveFeedback.value = { type: "ok", text: "配置与凭证已原子提交并触发热重载" };
       showToast("配置与凭证已原子提交");
@@ -303,6 +364,123 @@ export const useAdminStore = defineStore("admin", () => {
       return false;
     } finally {
       saving.value = false;
+    }
+  }
+
+  async function fetchAiPresets(force = false): Promise<AiPresetInfo[]> {
+    if (!force && aiPresets.value.length > 0) {
+      return aiPresets.value;
+    }
+    try {
+      const res = await apiRequest<{ ok: boolean; presets?: AiPresetInfo[] }>("/api/ai/presets");
+      if (Array.isArray(res.presets)) {
+        aiPresets.value = res.presets;
+      }
+      return aiPresets.value;
+    } catch {
+      return aiPresets.value;
+    }
+  }
+
+  async function fetchAiProviderModels(
+    payload: Record<string, unknown>,
+    cacheKey?: string,
+  ): Promise<{ ok: boolean; models: AiDiscoveredModel[]; total_raw: number; error?: string }> {
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        models?: AiDiscoveredModel[];
+        total_raw?: number;
+      }>("/api/ai/providers/models", {
+        method: "POST",
+        body: payload,
+      });
+      const list = Array.isArray(res.models) ? res.models : [];
+      const key = (cacheKey ?? String(payload.provider_id ?? "")).trim();
+      if (key) {
+        aiDiscoveredModels.value = {
+          ...aiDiscoveredModels.value,
+          [key]: list,
+        };
+      }
+      return {
+        ok: true,
+        models: list,
+        total_raw: Number(res.total_raw ?? list.length),
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        models: [],
+        total_raw: 0,
+        error: message,
+      };
+    }
+  }
+
+  async function testAiProvider(payload: Record<string, unknown>): Promise<AiProviderTestResult> {
+    try {
+      const res = await apiRequest<AiProviderTestResult>("/api/ai/providers/test", {
+        method: "POST",
+        body: payload,
+      });
+      return {
+        ok: Boolean(res.ok),
+        latency_ms: Number(res.latency_ms ?? 0),
+        model: String(res.model ?? ""),
+        message: String(res.message ?? "连通成功"),
+        error_code: String(res.error_code ?? ""),
+      };
+    } catch (err) {
+      if (err instanceof ApiError && err.payload) {
+        const p = err.payload;
+        return {
+          ok: false,
+          latency_ms: Number(p.latency_ms ?? 0),
+          model: String(p.model ?? ""),
+          message: String(p.message || err.message || "连通性测试失败"),
+          error_code: String(p.error_code ?? err.code ?? ""),
+        };
+      }
+      return {
+        ok: false,
+        latency_ms: 0,
+        model: String(payload.model ?? ""),
+        message: err instanceof Error ? err.message : String(err),
+        error_code: "request_error",
+      };
+    }
+  }
+
+  async function removeSecretKeys(keys: string[]): Promise<boolean> {
+    const clean = keys.map((k) => k.trim()).filter(Boolean);
+    if (!clean.length) return true;
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        revision?: string;
+        cred_status?: Record<string, unknown>;
+        qq_bot_status?: Record<string, unknown>;
+        env_status?: Record<string, unknown>;
+      }>("/api/secrets", {
+        method: "POST",
+        body: {
+          remove: clean,
+          expected_revision: revision.value || undefined,
+        },
+      });
+      if (res.revision) revision.value = res.revision;
+      if (res.cred_status) credStatus.value = res.cred_status;
+      if (res.qq_bot_status) qqBotStatus.value = res.qq_bot_status;
+      if (res.env_status) envStatus.value = res.env_status;
+      return true;
+    } catch (err) {
+      saveFeedback.value = {
+        type: "err",
+        text: err instanceof Error ? err.message : String(err),
+      };
+      return false;
     }
   }
 
@@ -436,6 +614,8 @@ export const useAdminStore = defineStore("admin", () => {
     credStatus,
     qqBotStatus,
     envStatus,
+    aiPresets,
+    aiDiscoveredModels,
     canRestart,
     canPoll,
     canTestPush,
@@ -472,6 +652,10 @@ export const useAdminStore = defineStore("admin", () => {
     upsertChannelDraft,
     deleteChannelDraft,
     commitConfigWithSecrets,
+    fetchAiPresets,
+    fetchAiProviderModels,
+    testAiProvider,
+    removeSecretKeys,
     discardChanges,
     saveConfig,
   };

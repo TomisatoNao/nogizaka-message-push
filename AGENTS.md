@@ -41,3 +41,21 @@ Before adding or modifying tests under `tests/` or workflows under `.github/work
 - **Always mark Playwright tests**: Any test using `chromium_browser` or real Playwright rendering must carry `@pytest.mark.browser` (or module-level `pytestmark = pytest.mark.browser`) so the Playwright-free `test` matrix job (`pytest -m "not browser" -n auto`) stays fast and isolated.
 - **No real external network probes or multi-second `sleep`s in unit tests**: Mock outbound HTTP probes and rate-limit/backoff delays; use `tmp_path`, `port=0`, and `monkeypatch` for `pytest-xdist` safety.
 - **No duplicate CI steps or silent-pass assertions**: Never add standalone `python tests/test_*.py` steps to `.github/workflows/ci.yml`, and always fail via real `assert` / `pytest.raises` rather than counter-only `check()` helpers.
+
+## Production Release & Synology NAS Deployment Policy
+
+When releasing changes to production on the Synology NAS, always follow this 4-stage pipeline end-to-end (do not cut corners by deploying unverified `:latest` tags or local unbuilt code):
+
+1. **Sync `main` & pass local CI parity checks**:
+   - Merge latest `origin/main` into the feature branch and resolve any conflicts cleanly.
+   - Pass `ruff check .`, `pyright`, `python -m compileall -q src config tools tests main.py`, `pytest -m "not browser"`, and (when frontend changed) `vue-tsc` + Vitest + Vite build with fresh `src/webui_static/dist/` committed.
+2. **PR & GitHub Actions CI → immutable `sha-xxxxxxx` image**:
+   - Push the branch and confirm all 4 CI jobs (`lint-typecheck`, `test` 3.10/3.12, `browser-tests`, `frontend`) are green before merging into `main`.
+   - After merging to `main` (and deleting the merged remote feature branch so PR events cannot cancel the `main` push concurrency group), wait for `build-and-push` to publish the verified immutable image `ghcr.io/tomisatonao/nogizaka-message-push:sha-<7-char-sha>`.
+3. **Pre-deploy lightweight NAS backup + atomic rollout via `tools/deploy_release.py`**:
+   - Before replacing the container on `/volume1/docker/nogizaka-push`, back up only the small stateful files (`config/config.json`, `.env`, `data/*.db`, plus the currently running image tag/digest) into `deploy-backups/pre-<tag>-<timestamp>/` — never copy large media directories.
+   - Deploy strictly with `python tools/deploy_release.py --host <NAS_HOST> --user <NAS_USER> --remote-dir /volume1/docker/nogizaka-push --docker-bin /usr/local/bin/docker --tag sha-<7-char-sha>` (passwordless SSH key only; handles `.deploy-lock`, `docker-compose.yml` pinning, `/api/health/status` verification, `.deploy-state`, and automatic rollback on failure).
+   - Never commit private NAS LAN IPs, SSH usernames, or secrets into git-tracked files; resolve `<NAS_HOST>` and `<NAS_USER>` from machine-local rules (`~/.gemini/config/GEMINI.md`) or `NAS_HOST` / `NAS_USER` environment variables.
+4. **Baseline verification before enabling new features**:
+   - Confirm `docker ps` shows `sakamichi-push` on the target `sha-<7-char-sha>` image in `(healthy)` state, `http://127.0.0.1:46046/api/health/status` returns healthy, and `docker logs --tail 80 sakamichi-push` has zero startup/config/import errors with existing production `config/config.json` and `.env` untouched.
+   - Only after baseline stability is verified should new features or AI provider routing changes be enabled incrementally.

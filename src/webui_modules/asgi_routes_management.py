@@ -16,6 +16,11 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from src import webui
+from src.webui_modules.ai_handlers import (
+    handle_ai_presets,
+    handle_ai_providers_models,
+    handle_ai_providers_test,
+)
 from src.webui_modules.asgi_deps import (
     head_json_response,
     json_response,
@@ -552,6 +557,40 @@ async def route_member_delivery_resolve(request: Request) -> Response:
         return json_response({"ok": changed}, 200 if changed else 409)
 
     return await run_in_threadpool(_apply)
+
+
+# ── 5. 多渠道 AI 预设、模型发现与连通性测试 ────────────────────────────────────
+@router.get("/api/ai/presets", operation_id="get_ai_presets")
+def route_ai_presets_get(request: Request) -> Response:
+    _, rejected = require_guard(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    payload, status = handle_ai_presets()
+    return json_response(payload, status)
+
+
+@router.post("/api/ai/providers/models", operation_id="post_ai_providers_models")
+async def route_ai_providers_models(request: Request) -> Response:
+    _, rejected = require_guard(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    body, err_resp = await read_json_body(request)
+    if err_resp is not None or body is None:
+        return err_resp or json_response({"ok": False, "errors": ["请求体格式错误"]}, 400)
+    payload, status = await handle_ai_providers_models(body)
+    return json_response(payload, status)
+
+
+@router.post("/api/ai/providers/test", operation_id="post_ai_providers_test")
+async def route_ai_providers_test(request: Request) -> Response:
+    _, rejected = require_guard(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    body, err_resp = await read_json_body(request)
+    if err_resp is not None or body is None:
+        return err_resp or json_response({"ok": False, "errors": ["请求体格式错误"]}, 400)
+    payload, status = await handle_ai_providers_test(body)
+    return json_response(payload, status)
 
 
 __all__ = ["router"]

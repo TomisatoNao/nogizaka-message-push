@@ -55,6 +55,9 @@ _DEFAULTS: dict = {
     # AI 翻译（双引擎：Google Gemini + 智谱 GLM-4 智能分场景调度与容灾）
     "gemini_api_key":           "",
     "zhipu_api_key":            "",
+    # 统一多 AI 渠道与场景路由（为空时自动回退至旧版 Gemini / 智谱配置）
+    "ai_providers":             [],
+    "ai_routes":                {},
     # 消息翻译（Message：高频次短内容，速度与推送时效优先，兼顾 500 RPD 海量配额保活）
     "gemini_models": [
         {"name": "gemini-2.5-flash-lite",  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"},
@@ -811,6 +814,8 @@ _KEY_TO_VAR: dict[str, str] = {
     "debug_log_qq_payload":         "DEBUG_LOG_QQ_PAYLOAD",
     "gemini_api_key":               "GEMINI_API_KEY",
     "zhipu_api_key":                "ZHIPU_API_KEY",
+    "ai_providers":                 "AI_PROVIDERS",
+    "ai_routes":                    "AI_ROUTES",
     "gemini_models":                "GEMINI_MODELS",
     "gemini_blog_models":           "GEMINI_BLOG_MODELS",
     "gemini_primary_api_key":       "GEMINI_PRIMARY_API_KEY",
@@ -846,6 +851,7 @@ _KEY_TO_VAR: dict[str, str] = {
 # 注意：tuple 不可变（如 day_interval），不在其中
 _CONTAINER_KEYS = frozenset({
     "accounts", "monitor_list", "qq_official_bots",
+    "ai_providers", "ai_routes",
     "gemini_models", "gemini_blog_models", "gemini_primary_models", "gemini_primary_blog_models", "gemini_tag_models",
     "skip_publish_types", "media_type_map",
     "platforms", "blog_monitor", "blog_records",
@@ -1306,6 +1312,8 @@ def reload() -> bool:
                         _translator.clear_primary_key_cooldown()
                     if hasattr(_translator, "clear_all_model_cooldowns"):
                         _translator.clear_all_model_cooldowns()
+                    if hasattr(_translator, "clear_provider_auth_cooldown"):
+                        _translator.clear_provider_auth_cooldown()
             except Exception:  # nosec B110
                 pass
 

@@ -171,8 +171,9 @@ def test_member_tiktok_binding_is_shared_with_live_and_legacy_live_is_kept():
     assert live.member_name("legacy_live") == "成员 B"
 
 
-def test_ig_session_check_session_fallback_proxy(monkeypatch):
+def test_ig_session_check_session_fallback_proxy(monkeypatch, tmp_path):
     from src.social import ig_session
+    monkeypatch.setattr(ig_session, "DB_PATH", str(tmp_path / "social.db"))
     monkeypatch.setattr(cfg, "PROXY", "http://127.0.0.1:9999")
     called_proxies = []
 

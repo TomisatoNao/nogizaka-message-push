@@ -220,8 +220,11 @@
     }
   },
 
-  // ── AI 翻译配置（默认关闭，需在 .env 配置 GEMINI_API_KEY）──
+  // ── AI 翻译配置（默认关闭，需在 .env 配置 GEMINI_API_KEY 或在管理端添加多 AI 渠道）──
   "translate": false,
+  // 统一多 AI 渠道仓库与 5 类场景接力路由（留空时自动沿用下方旧版 Gemini / 智谱配置）
+  "ai_providers": [],
+  "ai_routes": {},
   // 消息翻译（Message：高频次短内容，速度与推送时效优先，利用 500 RPD 蓄水池保护限额）
   "gemini_models": [
     {"name": "gemini-2.5-flash-lite", "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"},

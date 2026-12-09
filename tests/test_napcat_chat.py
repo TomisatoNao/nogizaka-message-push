@@ -527,3 +527,56 @@ async def test_process_job_includes_native_reply_quote_segment():
     _, chain = sent[0]
     assert chain[0] == {"type": "reply", "data": {"id": "-12345678"}}
     assert chain[1] == {"type": "at", "data": {"qq": "999"}}
+
+
+@pytest.mark.asyncio
+async def test_explicit_ai_providers_do_not_force_compact_memory_prompt(monkeypatch):
+    import src.config.config as cfg
+    from src.platforms import napcat_chat_memory
+
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
+    monkeypatch.setenv("AI_PROVIDER_OPENAI_CHAT_API_KEY", "sk-explicit-chat-key")
+    monkeypatch.setattr(
+        cfg,
+        "AI_PROVIDERS",
+        [
+            {
+                "id": "openai_chat",
+                "name": "OpenAI Chat",
+                "preset": "openai",
+                "protocol": "openai_responses",
+                "base_url": "https://api.openai.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_OPENAI_CHAT_API_KEY",
+                "enabled": True,
+            }
+        ],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {"chat": [{"provider_id": "openai_chat", "model": "gpt-5", "thinking": "none", "enabled": True}]},
+        raising=False,
+    )
+
+    seen_compact: list[bool] = []
+
+    def _fake_memory_prompt(query: str, *, compact: bool = False) -> str:
+        seen_compact.append(compact)
+        return ""
+
+    monkeypatch.setattr(napcat_chat_memory, "build_persona_memory_prompt", _fake_memory_prompt)
+
+    service = NapCatChatService(config_provider=lambda: _chat_config())
+
+    async def _fake_call_unified(_sys: str, _hist: list, _q: str):
+        return "奈央今天超开心哒～", "openai_chat/gpt-5"
+
+    monkeypatch.setattr(service, "_call_unified_models", _fake_call_unified)
+    reply = await service.call_cpa("123456", "999", "今天开心吗？")
+    assert "开心" in reply
+    assert seen_compact == [False]
+

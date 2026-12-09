@@ -407,7 +407,10 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 })
                 if cover:
                     thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"
-                    blog_img_path = Path("data/archive/blogs") / first_img.lstrip("/")
+                    clean_first = first_img.lstrip("/")
+                    if clean_first.lower().startswith("data/blog_images/"):
+                        clean_first = clean_first[len("data/blog_images/"):].lstrip("/")
+                    blog_img_path = Path(_archive_common.BLOG_IMAGE_DIR) / clean_first
                     b_size = _probe_image_size(blog_img_path)
                     blog_pics.append({
                         "type": "blog", "id": bp["id"], "group_key": bp["group_key"], "member": bp["author"],
