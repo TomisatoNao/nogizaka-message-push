@@ -243,16 +243,26 @@ def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySetting
 
 
 def init_security(db_path: Path | None = None) -> None:
-    """初始化安全子系统（Task 1 阶段同步配置并记录数据库路径占位）。"""
+    """初始化安全子系统：加载配置、预热存储与拦截引擎，并启动异步访问采集器。"""
     global _db_path
     with _lock:
         _db_path = Path(db_path) if db_path is not None else None
         reload_security_config(None)
+    from src.security.collector import get_collector
+    from src.security.limiter import get_enforcer
+    from src.security.store import get_store
+
+    get_store(_db_path)
+    get_enforcer()
+    get_collector().start()
 
 
 def shutdown_security(timeout: float = 3.0) -> None:
-    """安全关闭安全子系统后台写入/清理任务（Task 1 占位入口）。"""
-    _ = timeout
+    """安全关闭安全子系统后台写入任务并排空队列中的访问事件。"""
+    if "src.security.collector" in sys.modules:
+        from src.security.collector import get_collector
+
+        get_collector().shutdown(timeout=timeout)
 
 
 __all__ = [

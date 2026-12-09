@@ -32,6 +32,8 @@ from starlette.middleware.gzip import GZipMiddleware
 import uvicorn
 
 from src import webui
+from src.security import init_security, shutdown_security
+from src.security.collector import get_collector
 from src.security.ip_resolver import resolve_client_ip
 from src.security.limiter import get_enforcer, is_probe_path
 from src.webui_modules import auth_handlers
@@ -368,7 +370,11 @@ async def _fastapi_lifespan(_app: FastAPI):
         limiter.total_tokens = _resolve_threadpool_tokens()
     except Exception:
         pass
-    yield
+    init_security()
+    try:
+        yield
+    finally:
+        shutdown_security()
 
 
 def _render_404_response(request: Request, message: str = "未知路径") -> Response:
@@ -425,8 +431,10 @@ def _extract_header_values(
     return cookies, x_auth_token, authorization, user_agent
 
 
-def _is_authenticated_request(raw_headers: Sequence[tuple[bytes, bytes]]) -> bool:
-    """纯内存校验当前请求是否携带有效管理会话 Cookie 或 WEB_ADMIN_TOKEN（零 auth.db 访问）。"""
+def _resolve_actor_from_headers(
+    raw_headers: Sequence[tuple[bytes, bytes]],
+) -> tuple[bool, str, str]:
+    """纯内存解析当前请求的认证状态与 ``(actor, role)``（零 auth.db 访问，不做滑动续期）。"""
     from src import auth as _auth
 
     cookies, x_auth_token, authorization, _ = _extract_header_values(raw_headers)
@@ -445,7 +453,11 @@ def _is_authenticated_request(raw_headers: Sequence[tuple[bytes, bytes]]) -> boo
         with _auth._lock:
             sess = _auth._sessions.get(session_token)
             if sess is not None and float(sess.get("expires_at", 0) or 0) > now_ts:
-                return True
+                return (
+                    True,
+                    str(sess.get("username") or ""),
+                    str(sess.get("role") or ""),
+                )
 
     admin_token = os.getenv("WEB_ADMIN_TOKEN", "").strip()
     if admin_token:
@@ -453,8 +465,48 @@ def _is_authenticated_request(raw_headers: Sequence[tuple[bytes, bytes]]) -> boo
         if not supplied and authorization.startswith("Bearer "):
             supplied = authorization[7:].strip()
         if supplied and hmac.compare_digest(supplied, admin_token):
-            return True
-    return False
+            return True, "(api-token)", "admin"
+    return False, "", ""
+
+
+def _is_authenticated_request(raw_headers: Sequence[tuple[bytes, bytes]]) -> bool:
+    """纯内存校验当前请求是否携带有效管理会话 Cookie 或 WEB_ADMIN_TOKEN（零 auth.db 访问）。"""
+    authenticated, _, _ = _resolve_actor_from_headers(raw_headers)
+    return authenticated
+
+
+def _enqueue_access_event(
+    *,
+    ip: str,
+    raw_headers: Sequence[tuple[bytes, bytes]],
+    user_agent: str,
+    method: str,
+    raw_path: str,
+    status: int,
+    latency_ms: float,
+    bytes_sent: int,
+    request_id: str,
+    blocked_reason: str = "",
+) -> None:
+    try:
+        _, actor, role = _resolve_actor_from_headers(raw_headers)
+        get_collector().enqueue(
+            {
+                "ip": ip,
+                "actor": actor,
+                "role": role,
+                "method": method,
+                "raw_path": raw_path,
+                "status": status,
+                "latency_ms": latency_ms,
+                "bytes_sent": bytes_sent,
+                "user_agent": user_agent,
+                "request_id": request_id,
+                "blocked_reason": blocked_reason,
+            }
+        )
+    except Exception:
+        pass
 
 
 class _SecurityAndLimitsMiddleware:
@@ -468,6 +520,7 @@ class _SecurityAndLimitsMiddleware:
             await self.app(scope, receive, send)
             return
 
+        started_at = time.monotonic()
         method = str(scope.get("method", "GET")).upper()
         raw_path_bytes = scope.get("raw_path")
         if isinstance(raw_path_bytes, (bytes, bytearray)) and raw_path_bytes:
@@ -479,6 +532,7 @@ class _SecurityAndLimitsMiddleware:
         client = scope.get("client")
         client_addr = (str(client[0] or ""), int(client[1] or 0)) if client else ("", 0)
         raw_headers: list[tuple[bytes, bytes]] = list(scope.get("headers") or ())
+        _, _, _, user_agent = _extract_header_values(raw_headers)
 
         req_id = uuid.uuid4().hex[:12]
         state = scope.setdefault("state", {})
@@ -507,6 +561,18 @@ class _SecurityAndLimitsMiddleware:
                 headers=resp_headers,
             )
             await resp(scope, receive, send)
+            _enqueue_access_event(
+                ip=resolved.ip,
+                raw_headers=raw_headers,
+                user_agent=user_agent,
+                method=method,
+                raw_path=full_path,
+                status=decision.status_code,
+                latency_ms=round((time.monotonic() - started_at) * 1000.0, 1),
+                bytes_sent=len(getattr(resp, "body", b"") or b""),
+                request_id=req_id,
+                blocked_reason=decision.reason,
+            )
             return
 
         probe = ASGIHandlerAdapter(
@@ -519,48 +585,78 @@ class _SecurityAndLimitsMiddleware:
         if not auth_handlers.check_host(probe, webui._enforce_host_check):
             resp = probe.to_starlette_response()
             await resp(scope, receive, send)
+            _enqueue_access_event(
+                ip=resolved.ip,
+                raw_headers=raw_headers,
+                user_agent=user_agent,
+                method=method,
+                raw_path=full_path,
+                status=resp.status_code,
+                latency_ms=round((time.monotonic() - started_at) * 1000.0, 1),
+                bytes_sent=len(getattr(resp, "body", b"") or b""),
+                request_id=req_id,
+                blocked_reason="host_rejected",
+            )
             return
         if method in _MUTATING_METHODS:
             if not auth_handlers.check_origin(probe):
                 resp = probe.to_starlette_response()
                 await resp(scope, receive, send)
+                _enqueue_access_event(
+                    ip=resolved.ip,
+                    raw_headers=raw_headers,
+                    user_agent=user_agent,
+                    method=method,
+                    raw_path=full_path,
+                    status=resp.status_code,
+                    latency_ms=round((time.monotonic() - started_at) * 1000.0, 1),
+                    bytes_sent=len(getattr(resp, "body", b"") or b""),
+                    request_id=req_id,
+                    blocked_reason="origin_rejected",
+                )
                 return
             max_bytes = _max_body_bytes_for_path(path_part)
             raw_cl = probe.headers.get("content-length")
             if raw_cl is not None:
+                err_resp: JSONResponse | None = None
                 try:
                     cl_val = int(raw_cl)
                 except (TypeError, ValueError):
-                    resp = JSONResponse(
-                        {"ok": False, "errors": ["Content-Length 必须是非负整数"]},
-                        status_code=400,
-                        headers={"Server": _SERVER_HEADER_VALUE},
-                    )
-                    await resp(scope, receive, send)
-                    return
+                    cl_val = -1
                 if cl_val < 0:
-                    resp = JSONResponse(
+                    err_resp = JSONResponse(
                         {"ok": False, "errors": ["Content-Length 必须是非负整数"]},
                         status_code=400,
                         headers={"Server": _SERVER_HEADER_VALUE},
                     )
-                    await resp(scope, receive, send)
-                    return
-                if cl_val > max_bytes:
-                    resp = JSONResponse(
+                elif cl_val > max_bytes:
+                    err_resp = JSONResponse(
                         {"ok": False, "errors": [f"请求体过大（上限 {max_bytes // (1024 * 1024)}MB）"]},
                         status_code=413,
                         headers={"Server": _SERVER_HEADER_VALUE},
                     )
-                    await resp(scope, receive, send)
+                if err_resp is not None:
+                    await err_resp(scope, receive, send)
+                    _enqueue_access_event(
+                        ip=resolved.ip,
+                        raw_headers=raw_headers,
+                        user_agent=user_agent,
+                        method=method,
+                        raw_path=full_path,
+                        status=err_resp.status_code,
+                        latency_ms=round((time.monotonic() - started_at) * 1000.0, 1),
+                        bytes_sent=len(getattr(err_resp, "body", b"") or b""),
+                        request_id=req_id,
+                    )
                     return
 
-        started_at = time.monotonic()
         response_status = 0
+        bytes_sent = 0
 
         async def _send_with_standard_headers(message) -> None:
-            nonlocal response_status
-            if message.get("type") == "http.response.start":
+            nonlocal response_status, bytes_sent
+            msg_type = message.get("type")
+            if msg_type == "http.response.start":
                 response_status = int(message.get("status", 0) or 0)
                 headers: list[tuple[bytes, bytes]] = list(message.get("headers") or ())
                 if not any(k.lower() == b"server" for k, _ in headers):
@@ -568,13 +664,31 @@ class _SecurityAndLimitsMiddleware:
                 if not any(k.lower() == b"x-request-id" for k, _ in headers):
                     headers.append((b"X-Request-Id", req_id.encode("latin-1")))
                 message = {**message, "headers": headers}
+            elif msg_type == "http.response.body":
+                body = message.get("body")
+                if body:
+                    bytes_sent += len(body)
             await send(message)
 
-        await self.app(scope, receive, _send_with_standard_headers)
+        try:
+            await self.app(scope, receive, _send_with_standard_headers)
+        finally:
+            elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
+            recorded_status = response_status or int(state.get("effective_status") or 500)
+            _enqueue_access_event(
+                ip=resolved.ip,
+                raw_headers=raw_headers,
+                user_agent=user_agent,
+                method=method,
+                raw_path=full_path,
+                status=recorded_status,
+                latency_ms=elapsed_ms,
+                bytes_sent=bytes_sent,
+                request_id=req_id,
+            )
 
         effective_status = int(state.get("effective_status") or response_status)
         if effective_status in (401, 403, 404):
-            _, _, _, user_agent = _extract_header_values(raw_headers)
             enforcer.record_response(
                 resolved.ip,
                 path_part,
@@ -583,7 +697,6 @@ class _SecurityAndLimitsMiddleware:
                 user_agent=user_agent,
             )
 
-        elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 1)
         is_expected_health_503 = response_status == 503 and path_part in (
             "/api/health",
             "/api/health/status",
