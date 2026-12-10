@@ -39,3 +39,12 @@ describe("Sakamichi mobile footer & bottom spacing contract", () => {
     expect(adminViewVue).toMatch(/:class="\(adminStore\.isDirty \|\| adminStore\.saveFeedback\) \? 'pb-20' : ''"/);
   });
 });
+
+describe("Sakamichi .hidden scope isolation", () => {
+  it("scopes .hidden !important to .sakamichi-skin-root so Tailwind responsive hidden classes work in Admin", () => {
+    expect(sakamichiCss).not.toMatch(/^html\[data-skin="sakamichi"\]\s+\.hidden\s*\{/m);
+    expect(sakamichiCss).toMatch(
+      /html\[data-skin="sakamichi"\]\s+\.sakamichi-skin-root\s+\.hidden\s*\{\s*display:\s*none\s*!important;\s*\}/,
+    );
+  });
+});

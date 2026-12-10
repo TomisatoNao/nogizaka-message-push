@@ -213,6 +213,14 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             q = f"skin={skin}" if tab == "overview" else (f"tab={tab}&sub={sub}&skin={skin}" if sub else f"tab={tab}&skin={skin}")
             page.goto(f"{base_url}/v2/admin?{q}", wait_until="domcontentloaded")
             page.get_by_text(expected_text).first.wait_for(state="visible")
+            if tab == "monitor" and sub == "accounts":
+                page.get_by_text("监控成员列表（1）").wait_for(state="visible")
+                if viewport_name == "desktop":
+                    page.locator("table tbody tr", has_text="遠藤さくら").first.wait_for(state="visible")
+                    assert not page.locator("div.sm\\:hidden", has_text="遠藤さくら").first.is_visible()
+                else:
+                    page.locator("div.sm\\:hidden", has_text="遠藤さくら").first.wait_for(state="visible")
+                    assert not page.locator("table", has_text="遠藤さくら").first.is_visible()
             if tab == "ai" and sub == "providers":
                 assert page.get_by_role("button", name="渠道仓库", exact=True).count() == 1
                 assert page.get_by_role("button", name="场景路由", exact=True).count() == 1
@@ -274,5 +282,33 @@ def test_admin_legacy_tab_redirects(admin_v2_server: tuple[str, str], chromium_b
         for query, expected_text in legacy_cases:
             page.goto(f"{base_url}/v2/admin?{query}", wait_until="domcontentloaded")
             page.get_by_text(expected_text).first.wait_for(state="visible")
+    finally:
+        context.close()
+
+
+def test_sakamichi_archive_hidden_modals_stay_hidden(
+    admin_v2_server: tuple[str, str],
+    chromium_browser,
+):
+    base_url, session_token = admin_v2_server
+    context = chromium_browser.new_context(viewport=VIEWPORTS["desktop"], locale="zh-CN")
+    context.add_cookies(
+        [
+            {
+                "name": "sakamichi_session",
+                "value": session_token,
+                "url": base_url,
+                "httpOnly": True,
+                "sameSite": "Strict",
+            }
+        ]
+    )
+    try:
+        page = context.new_page()
+        page.set_default_timeout(8000)
+        page.goto(f"{base_url}/v2/archive?skin=sakamichi", wait_until="domcontentloaded")
+        page.locator(".sakamichi-skin-root").wait_for(state="visible")
+        for selector in ("#blogModal", "#calModal", "#searchModal", "#lightbox", "#appToast"):
+            assert page.locator(selector).is_visible() is False, f"{selector} should remain hidden"
     finally:
         context.close()
