@@ -373,9 +373,16 @@ html[data-skin="sakamichi"] .sk-ov-log-msg {
   }
   html[data-skin="sakamichi"] .sk-admin-subtab {
     height: 36px;
-    padding: 0 13px;
+    padding: 0 12px;
+  }
+  @media (max-width: 420px) {
+    html[data-skin="sakamichi"] .sk-admin-subtab {
+      padding: 0 9px;
+      font-size: 12px;
+    }
   }
   html[data-skin="sakamichi"] .sk-admin-main {
     overflow-x: hidden;
+    padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -118,7 +118,7 @@ onMounted(async () => {
       <div v-if="!isSakamichiSkin" class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
         <div
           ref="adminTabBarEl"
-          class="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar px-4 sm:px-8 md:px-0 pb-2.5 pr-10 md:pr-0 text-xs"
+          class="flex flex-nowrap md:flex-wrap items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar px-3 sm:px-8 md:px-0 pb-2.5 text-xs"
           style="-webkit-overflow-scrolling: touch;"
         >
           <button
@@ -126,7 +126,7 @@ onMounted(async () => {
             :key="t.id"
             type="button"
             :data-active="activeTab === t.id"
-            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-3.5 py-1.5 border transition"
+            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-2.5 sm:px-3.5 py-1.5 border transition"
             style="border-radius: var(--skin-radius-sm);"
             :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="switchTab(t.id)"

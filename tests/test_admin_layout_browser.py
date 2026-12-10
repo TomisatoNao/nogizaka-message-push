@@ -43,6 +43,35 @@ def admin_v2_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 "napcat_routes": [{"group_id": 12345678, "remark": "测试群", "push_message": True}],
                 "tg_bots": [],
                 "qq_official_bots": [],
+                "ai_providers": [
+                    {
+                        "id": "gemini_default",
+                        "name": "Google Gemini",
+                        "preset": "gemini",
+                        "protocol": "gemini",
+                        "base_url": "https://generativelanguage.googleapis.com",
+                        "auth_mode": "api_key",
+                        "api_key_env": "GEMINI_API_KEY",
+                        "enabled": True,
+                    },
+                    {
+                        "id": "deepseek",
+                        "name": "DeepSeek",
+                        "preset": "deepseek",
+                        "protocol": "anthropic_messages",
+                        "base_url": "https://api.deepseek.com",
+                        "auth_mode": "api_key",
+                        "api_key_env": "AI_PROVIDER_DEEPSEEK_API_KEY",
+                        "enabled": False,
+                    },
+                ],
+                "ai_routes": {
+                    "message": [
+                        {"provider_id": "deepseek", "model": "deepseek-chat", "thinking": "auto", "enabled": True},
+                        {"provider_id": "gemini_default", "model": "gemini-3.5-flash-lite", "thinking": "auto", "enabled": True},
+                        {"provider_id": "gemini_default", "model": "gemini-2.5-flash-lite", "thinking": "auto", "enabled": True},
+                    ],
+                },
                 "web_admin": {"enabled": True, "host": "127.0.0.1", "port": 0},
                 "auth": {"archive_public": False, "session_hours": 12},
                 "archive": {"enabled": False, "media": True, "dir": str(tmp_path / "archive")},
@@ -191,6 +220,24 @@ def test_admin_seven_two_char_modules_and_no_overflow(
                 "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
             )
             assert overflow, f"Horizontal overflow on {skin}/{viewport_name} at {q}"
+            if viewport_name == "mobile":
+                clipped = page.evaluate(
+                    """() => {
+                        const vw = document.documentElement.clientWidth;
+                        const bad = [];
+                        for (const el of document.querySelectorAll('button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])')) {
+                            const st = window.getComputedStyle(el);
+                            if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+                            const r = el.getBoundingClientRect();
+                            if (r.width === 0 || r.height === 0) continue;
+                            if (r.right > vw + 1) {
+                                bad.push((el.innerText || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 24));
+                            }
+                        }
+                        return bad;
+                    }"""
+                )
+                assert not clipped, f"Mobile clipped controls on {skin} at {q}: {clipped}"
 
         assert not page_errors, f"Unexpected pageerrors: {page_errors}"
         assert not console_errors, f"Unexpected console errors: {console_errors}"

@@ -295,7 +295,7 @@ onMounted(() => {
               {{ taskKindLabel(t.kind) }} · <span class="text-[var(--skin-accent)] font-mono">{{ t.status }}</span>
               <span class="text-[var(--skin-muted)] font-mono ml-1">({{ t.done }}/{{ t.total }}, 失败 {{ t.failure_count }})</span>
             </div>
-            <div class="text-[11px] text-[var(--skin-muted)] truncate">
+            <div class="text-[11px] text-[var(--skin-muted)] break-words sm:truncate">
               编号 {{ t.id }} {{ t.phase ? `· ${t.phase}` : "" }} {{ t.error ? `· ${t.error}` : "" }}
             </div>
           </div>

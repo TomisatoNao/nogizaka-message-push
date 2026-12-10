@@ -19,19 +19,19 @@ const store = useAdminStore();
         存在未保存的配置改动（修订号 <span class="font-mono">{{ store.revision ? store.revision.slice(0, 8) : "-" }}</span>）
       </span>
     </div>
-    <div v-if="store.isDirty" class="flex items-center gap-2 shrink-0">
+    <div v-if="store.isDirty" class="w-full sm:w-auto flex items-center gap-2 shrink-0">
       <button
         type="button"
-        class="px-3 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] disabled:opacity-50"
+        class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] disabled:opacity-50"
         style="border-radius: var(--skin-radius-sm);"
         :disabled="store.saving"
         @click="store.discardChanges()"
       >
-        放弃修改并重新载入
+        放弃修改<span class="hidden sm:inline">并重新载入</span>
       </button>
       <button
         type="button"
-        class="px-4 py-1.5 text-white font-medium disabled:opacity-45 transition"
+        class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-4 py-1.5 text-white font-medium disabled:opacity-45 transition"
         style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
         :disabled="store.saving"
         @click="store.saveConfig()"

@@ -833,7 +833,7 @@ async function confirmDeleteProvider() {
                 已停用 · 旗下模型暂停
               </span>
             </div>
-            <div class="text-[11px] font-mono text-[var(--skin-muted)] truncate">
+            <div class="text-[11px] font-mono text-[var(--skin-muted)] break-all sm:truncate">
               {{ p.base_url }}
               <template v-if="store.aiDiscoveredModels[p.id]?.length">
                 · 已缓存 {{ store.aiDiscoveredModels[p.id].length }} 个模型
@@ -867,10 +867,10 @@ async function confirmDeleteProvider() {
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-1">
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-50"
+              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-50"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="cardBusyModels[p.id]"
               @click="handleCardFetchModels(p)"
@@ -880,7 +880,7 @@ async function confirmDeleteProvider() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-50"
+              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-50"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="cardBusyTest[p.id]"
               @click="handleCardTest(p)"
@@ -891,7 +891,7 @@ async function confirmDeleteProvider() {
             <button
               type="button"
               :data-testid="`ai-provider-edit-${p.id}`"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
+              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
               style="border-radius: var(--skin-radius-sm);"
               @click="openEditModal(p)"
             >
@@ -901,7 +901,7 @@ async function confirmDeleteProvider() {
             <button
               type="button"
               :data-testid="`ai-provider-delete-${p.id}`"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-rose-500/30 text-rose-500 text-[11px]"
+              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-rose-500/30 text-rose-500 text-[11px]"
               style="border-radius: var(--skin-radius-sm);"
               @click="openDeleteModal(p)"
             >
@@ -931,18 +931,20 @@ async function confirmDeleteProvider() {
         @click.self="closeModal"
       >
         <div
-          class="w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
+          class="w-full max-w-2xl max-h-[90dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl text-xs overflow-hidden"
           style="border-radius: var(--skin-radius);"
         >
-          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-3">
-            <h3 class="text-base font-semibold flex items-center gap-1.5">
-              <Cpu class="w-4 h-4" />
-              <span>{{ modalMode === "create" ? "新增 AI 渠道" : `编辑渠道：${form.name || form.id}` }}</span>
+          <div class="flex items-center justify-between border-b border-[var(--skin-border)] px-4 sm:px-5 py-3 shrink-0">
+            <h3 class="text-base font-semibold flex items-center gap-1.5 min-w-0 truncate">
+              <Cpu class="w-4 h-4 shrink-0" />
+              <span class="truncate">{{ modalMode === "create" ? "新增 AI 渠道" : `编辑渠道：${form.name || form.id}` }}</span>
             </h3>
-            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="closeModal">
+            <button type="button" class="p-2 sm:p-1 text-[var(--skin-muted)] shrink-0" aria-label="关闭弹窗" @click="closeModal">
               <X class="w-4 h-4" />
             </button>
           </div>
+
+          <div class="overflow-y-auto flex-1 min-h-0 px-4 sm:px-5 py-4 space-y-4">
 
           <!-- Preset Quick-Pick Grid -->
           <div class="space-y-2">
@@ -1191,7 +1193,7 @@ async function confirmDeleteProvider() {
                   v-model="form.test_model"
                   type="text"
                   placeholder="可选测活模型名"
-                  class="w-36 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono text-[11px]"
+                  class="w-full sm:w-40 px-2 py-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono text-[11px]"
                   style="border-radius: var(--skin-radius-sm);"
                 />
                 <button
@@ -1254,11 +1256,12 @@ async function confirmDeleteProvider() {
           <div v-if="modalError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px]" style="border-radius: var(--skin-radius-sm);">
             {{ modalError }}
           </div>
+          </div>
 
-          <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--skin-border)]">
+          <div class="flex items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-[var(--skin-border)] shrink-0">
             <button
               type="button"
-              class="px-3 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)]"
+              class="min-h-[40px] sm:min-h-0 px-3 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)]"
               style="border-radius: var(--skin-radius-sm);"
               @click="closeModal"
             >
@@ -1267,7 +1270,7 @@ async function confirmDeleteProvider() {
             <button
               type="button"
               data-testid="ai-provider-save"
-              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
+              class="min-h-[40px] sm:min-h-0 px-4 py-1.5 text-white font-medium disabled:opacity-50"
               style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
               :disabled="modalSaving"
               @click="handleSaveProvider"

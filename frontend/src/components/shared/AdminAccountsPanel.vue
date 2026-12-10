@@ -813,40 +813,83 @@ onMounted(() => {
         </button>
       </div>
 
-      <div v-if="monitorList.length" class="overflow-x-auto">
-        <table class="w-full text-left border-collapse">
-          <thead>
-            <tr class="border-b border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)]">
-              <th class="py-2 pr-3 font-normal">成员姓名</th>
-              <th class="py-2 pr-3 font-normal">MESSAGE 账号</th>
-              <th class="py-2 pr-3 font-normal">订阅状态</th>
-              <th class="py-2 pr-3 font-normal">社媒账号绑定</th>
-              <th class="py-2 font-normal text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-[var(--skin-border)]">
-            <tr v-for="(m, idx) in monitorList" :key="idx" class="hover:bg-[var(--skin-surface-2)]/60">
-              <td class="py-2 pr-3 font-medium whitespace-nowrap">{{ memberEntryName(m) }}</td>
-              <td class="py-2 pr-3 font-mono text-[11px] text-[var(--skin-muted)] whitespace-nowrap">{{ memberEntryAccount(m) }}</td>
-              <td class="py-2 pr-3 text-[11px] whitespace-nowrap" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</td>
-              <td class="py-2 pr-3 text-[11px] text-[var(--skin-muted)] max-w-[260px] truncate">{{ memberSocialSummary(m) }}</td>
-              <td class="py-2 text-right whitespace-nowrap space-x-2">
-                <button
-                  v-if="typeof m === 'object'"
-                  type="button"
-                  class="text-[11px] text-[var(--skin-accent)] hover:underline"
-                  @click="openMemberSocial(idx)"
-                >
-                  社媒绑定
-                </button>
-                <button type="button" class="text-[11px] text-rose-500 hover:underline" @click="removeMonitorMember(idx)">
-                  删除
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <template v-if="monitorList.length">
+        <!-- Mobile Stacked Cards (zero horizontal clipping, comfortable touch targets) -->
+        <div class="sm:hidden space-y-2">
+          <div
+            v-for="(m, idx) in monitorList"
+            :key="`mcard-${idx}`"
+            class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold text-[13px] truncate">{{ memberEntryName(m) }}</div>
+                <div class="font-mono text-[11px] text-[var(--skin-muted)] truncate">{{ memberEntryAccount(m) }}</div>
+              </div>
+              <span class="text-[11px] shrink-0" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</span>
+            </div>
+            <div class="text-[11px] text-[var(--skin-muted)] break-words">
+              社媒：{{ memberSocialSummary(m) }}
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button
+                v-if="typeof m === 'object'"
+                type="button"
+                class="flex-1 min-h-[38px] px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] text-[var(--skin-accent)] font-medium"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="openMemberSocial(idx)"
+              >
+                社媒绑定
+              </button>
+              <button
+                type="button"
+                class="min-h-[38px] px-3 py-1.5 border border-rose-500/30 bg-[var(--skin-surface)] text-[11px] text-rose-500"
+                style="border-radius: var(--skin-radius-sm);"
+                @click="removeMonitorMember(idx)"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="hidden sm:block overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--skin-border)] text-[11px] text-[var(--skin-muted)]">
+                <th class="py-2 pr-3 font-normal">成员姓名</th>
+                <th class="py-2 pr-3 font-normal">MESSAGE 账号</th>
+                <th class="py-2 pr-3 font-normal">订阅状态</th>
+                <th class="py-2 pr-3 font-normal">社媒账号绑定</th>
+                <th class="py-2 font-normal text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--skin-border)]">
+              <tr v-for="(m, idx) in monitorList" :key="idx" class="hover:bg-[var(--skin-surface-2)]/60">
+                <td class="py-2 pr-3 font-medium whitespace-nowrap">{{ memberEntryName(m) }}</td>
+                <td class="py-2 pr-3 font-mono text-[11px] text-[var(--skin-muted)] whitespace-nowrap">{{ memberEntryAccount(m) }}</td>
+                <td class="py-2 pr-3 text-[11px] whitespace-nowrap" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</td>
+                <td class="py-2 pr-3 text-[11px] text-[var(--skin-muted)] max-w-[260px] truncate">{{ memberSocialSummary(m) }}</td>
+                <td class="py-2 text-right whitespace-nowrap space-x-2">
+                  <button
+                    v-if="typeof m === 'object'"
+                    type="button"
+                    class="text-[11px] text-[var(--skin-accent)] hover:underline"
+                    @click="openMemberSocial(idx)"
+                  >
+                    社媒绑定
+                  </button>
+                  <button type="button" class="text-[11px] text-rose-500 hover:underline" @click="removeMonitorMember(idx)">
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
       <div v-else class="text-[var(--skin-muted)] py-3">暂无监控成员</div>
 
       <!-- Inline Member Social Binding Editor -->

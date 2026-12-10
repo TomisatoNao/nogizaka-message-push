@@ -595,14 +595,14 @@ function onDragEnd() {
       </div>
     </div>
 
-    <!-- Ordered Route Entries (draggable + scrollable when list is long) -->
-    <div class="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
+    <!-- Ordered Route Entries (flow layout on mobile to avoid scroll traps; bounded scroll on desktop) -->
+    <div class="space-y-2 sm:space-y-1.5 sm:max-h-[420px] sm:overflow-y-auto sm:pr-1">
       <div
         v-for="(entry, idx) in currentEntries"
         :key="`${entry.provider_id}-${entry.model}-${idx}`"
         :data-testid="`ai-route-item-${idx}`"
         draggable="true"
-        class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition select-none"
+        class="p-2.5 sm:px-3 sm:py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 transition select-none"
         :class="[
           !isEntryEffectivelyEnabled(entry) ? 'opacity-55' : '',
           draggingIdx === idx ? 'opacity-40' : '',
@@ -619,14 +619,14 @@ function onDragEnd() {
         @drop="onDrop(idx, $event)"
         @dragend="onDragEnd"
       >
-        <div class="flex items-center gap-2 min-w-0 flex-1">
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <span
-            class="cursor-grab active:cursor-grabbing text-[var(--skin-muted)] hover:text-[var(--skin-fg)] shrink-0"
+            class="hidden sm:inline-flex cursor-grab active:cursor-grabbing text-[var(--skin-muted)] hover:text-[var(--skin-fg)] shrink-0"
             title="按住拖拽调整顺序"
           >
             <GripVertical class="w-3.5 h-3.5" />
           </span>
-          <span class="font-mono text-[11px] text-[var(--skin-muted)] w-5 text-right shrink-0">{{ idx + 1 }}.</span>
+          <span class="font-mono text-[11px] text-[var(--skin-muted)] sm:w-5 sm:text-right shrink-0">{{ idx + 1 }}.</span>
           <span
             class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0"
             style="border-radius: var(--skin-radius-sm);"
@@ -634,7 +634,7 @@ function onDragEnd() {
             {{ providerDisplayName(entry.provider_id) }}
           </span>
           <span
-            class="font-mono font-semibold truncate"
+            class="font-mono font-semibold break-all sm:truncate min-w-0"
             :class="{ 'line-through text-[var(--skin-muted)]': isProviderDisabled(entry.provider_id) }"
           >
             {{ entry.model }}
@@ -665,28 +665,12 @@ function onDragEnd() {
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            :data-testid="`ai-route-test-${idx}`"
-            class="inline-flex items-center gap-0.5 px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[10px] disabled:opacity-40"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
-            :title="
-              isProviderDisabled(entry.provider_id)
-                ? '所属渠道已关闭，无法测活'
-                : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
-            "
-            @click="testSingleRoute(entry)"
-          >
-            <Activity class="w-3 h-3" :class="{ 'animate-pulse': testingRouteKey === routeKeyFor(entry.provider_id, entry.model) }" />
-            <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
-          </button>
+        <div class="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 min-w-0 shrink-0">
           <select
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
             aria-label="思考档位"
-            class="px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
+            class="flex-1 sm:flex-none min-w-0 max-w-full px-2 py-1.5 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="isProviderDisabled(entry.provider_id)"
             @change="setThinking(idx, ($event.target as HTMLSelectElement).value)"
@@ -696,54 +680,76 @@ function onDragEnd() {
             </option>
           </select>
 
-          <label
-            class="inline-flex items-center gap-1 text-[11px]"
-            :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
-            :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
-          >
-            <input
-              :data-testid="`ai-route-enabled-${idx}`"
-              type="checkbox"
-              :checked="isEntryEffectivelyEnabled(entry)"
-              :disabled="isProviderDisabled(entry.provider_id)"
-              class="accent-[var(--skin-accent)]"
-              @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
-            />
-            <span>启用</span>
-          </label>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              :data-testid="`ai-route-test-${idx}`"
+              class="inline-flex items-center justify-center gap-0.5 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] sm:text-[10px] disabled:opacity-40"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
+              :title="
+                isProviderDisabled(entry.provider_id)
+                  ? '所属渠道已关闭，无法测活'
+                  : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
+              "
+              @click="testSingleRoute(entry)"
+            >
+              <Activity class="w-3.5 h-3.5 sm:w-3 sm:h-3" :class="{ 'animate-pulse': testingRouteKey === routeKeyFor(entry.provider_id, entry.model) }" />
+              <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
+            </button>
 
-          <button
-            type="button"
-            :data-testid="`ai-route-move-up-${idx}`"
-            class="p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="idx === 0"
-            title="上移"
-            @click="moveEntry(idx, -1)"
-          >
-            <ArrowUp class="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            :data-testid="`ai-route-move-down-${idx}`"
-            class="p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
-            style="border-radius: var(--skin-radius-sm);"
-            :disabled="idx === currentEntries.length - 1"
-            title="下移"
-            @click="moveEntry(idx, 1)"
-          >
-            <ArrowDown class="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            :data-testid="`ai-route-delete-${idx}`"
-            class="p-1 border border-rose-500/30 text-rose-500"
-            style="border-radius: var(--skin-radius-sm);"
-            title="移除"
-            @click="removeEntry(idx)"
-          >
-            <Trash2 class="w-3 h-3" />
-          </button>
+            <label
+              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-1 text-[11px]"
+              :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+              :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
+            >
+              <input
+                :data-testid="`ai-route-enabled-${idx}`"
+                type="checkbox"
+                :checked="isEntryEffectivelyEnabled(entry)"
+                :disabled="isProviderDisabled(entry.provider_id)"
+                class="accent-[var(--skin-accent)]"
+                @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
+              />
+              <span>启用</span>
+            </label>
+
+            <button
+              type="button"
+              :data-testid="`ai-route-move-up-${idx}`"
+              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="idx === 0"
+              title="上移"
+              aria-label="上移"
+              @click="moveEntry(idx, -1)"
+            >
+              <ArrowUp class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+            </button>
+            <button
+              type="button"
+              :data-testid="`ai-route-move-down-${idx}`"
+              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="idx === currentEntries.length - 1"
+              title="下移"
+              aria-label="下移"
+              @click="moveEntry(idx, 1)"
+            >
+              <ArrowDown class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+            </button>
+            <button
+              type="button"
+              :data-testid="`ai-route-delete-${idx}`"
+              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-rose-500/30 text-rose-500"
+              style="border-radius: var(--skin-radius-sm);"
+              title="移除"
+              aria-label="移除"
+              @click="removeEntry(idx)"
+            >
+              <Trash2 class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -809,49 +815,51 @@ function onDragEnd() {
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-1.5">
           <input
             v-model="customModelInput"
             data-testid="ai-route-model-input"
             type="text"
             placeholder="或直接输入模型 ID，如 gpt-5-mini / deepseek-chat / gemini-2.5-flash"
-            class="flex-1 min-w-[160px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+            class="w-full sm:flex-1 sm:min-w-[180px] px-2.5 py-2 sm:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
             style="border-radius: var(--skin-radius-sm);"
             @keyup.enter="addRouteEntry"
           />
-          <select
-            v-model="newThinking"
-            aria-label="新增模型思考档位"
-            class="px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px]"
-            style="border-radius: var(--skin-radius-sm);"
-          >
-            <option v-for="opt in THINKING_OPTIONS" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-          <button
-            type="button"
-            data-testid="ai-route-new-test-btn"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
-            style="border-radius: var(--skin-radius-sm);"
-            title="先测一次该模型在当前渠道下是否有可用配额"
-            :disabled="testingNewModel || !selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
-            @click="testCandidateBeforeAdd"
-          >
-            <Activity class="w-3.5 h-3.5" :class="{ 'animate-pulse': testingNewModel }" />
-            <span>{{ testingNewModel ? "测活中..." : "先测活" }}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="ai-route-add-btn"
-            class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            :disabled="!selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
-            @click="addRouteEntry"
-          >
-            <Plus class="w-3.5 h-3.5" />
-            <span>添加</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select
+              v-model="newThinking"
+              aria-label="新增模型思考档位"
+              class="flex-1 sm:flex-none min-w-0 px-2 py-2 sm:py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px]"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <option v-for="opt in THINKING_OPTIONS" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+            <button
+              type="button"
+              data-testid="ai-route-new-test-btn"
+              class="inline-flex items-center justify-center gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] shrink-0 disabled:opacity-50"
+              style="border-radius: var(--skin-radius-sm);"
+              title="先测一次该模型在当前渠道下是否有可用配额"
+              :disabled="testingNewModel || !selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
+              @click="testCandidateBeforeAdd"
+            >
+              <Activity class="w-3.5 h-3.5" :class="{ 'animate-pulse': testingNewModel }" />
+              <span>{{ testingNewModel ? "测活中..." : "先测活" }}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="ai-route-add-btn"
+              class="inline-flex items-center justify-center gap-1 min-h-[38px] sm:min-h-0 px-3 py-1.5 text-white font-medium shrink-0 disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="!selectedProviderId || selectedProviderDisabled || !(customModelInput.trim() || selectedDiscoveredModel.trim())"
+              @click="addRouteEntry"
+            >
+              <Plus class="w-3.5 h-3.5" />
+              <span>添加</span>
+            </button>
+          </div>
         </div>
         <div
           v-if="selectedProviderDisabled"

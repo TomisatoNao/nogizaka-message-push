@@ -740,7 +740,7 @@ onUnmounted(() => {
           role="tab"
           :data-subtab="t.id"
           :aria-selected="subTab === t.id"
-          class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3.5 py-2 md:py-1.5 transition"
+          class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-2 sm:px-3.5 py-2 md:py-1.5 text-[11.5px] sm:text-xs transition"
           :class="
             subTab === t.id
               ? 'bg-[var(--skin-accent)] text-white font-medium'

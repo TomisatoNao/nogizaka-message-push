@@ -442,16 +442,16 @@ async function manualPushSocial() {
                 {{ ch.protocol }}
               </span>
             </div>
-            <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 truncate">
+            <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 break-words sm:truncate">
               订阅：{{ ch.subscriptions.join(" · ") || "无" }}
               <span v-if="ch.members.length"> | 白名单：{{ ch.members.length }} 人</span>
               <span v-if="ch.blogGroups.length"> | 博客团：{{ ch.blogGroups.join("/") }}</span>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div class="w-full sm:w-auto flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              class="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
               @click="store.openSubFilter(ch.id)"
             >
@@ -460,7 +460,7 @@ async function manualPushSocial() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              class="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
               @click="store.openEditChannel(ch.id)"
             >
@@ -469,8 +469,9 @@ async function manualPushSocial() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
+              class="inline-flex items-center justify-center gap-1 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
+              aria-label="删除通道"
               @click="store.deleteChannelDraft(ch.id)"
             >
               <Trash2 class="w-3 h-3" />
