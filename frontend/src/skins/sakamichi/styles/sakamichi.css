@@ -52,7 +52,8 @@ html[data-skin="sakamichi"] .sakamichi-skin-root {
 }
 html[data-skin="sakamichi"] a { color: inherit; text-decoration: none; }
 html[data-skin="sakamichi"] button, html[data-skin="sakamichi"] input, html[data-skin="sakamichi"] select { font-family: inherit; }
-html[data-skin="sakamichi"] .hidden { display: none !important; }
+/* Scope !important .hidden to the archive SPA root so Tailwind responsive hidden utilities (e.g. hidden sm:block) work in Admin & shared views */
+html[data-skin="sakamichi"] .sakamichi-skin-root .hidden { display: none !important; }
 
 /* Preview Banner */
 html[data-skin="sakamichi"] .preview-banner {
