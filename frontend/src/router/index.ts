@@ -1,6 +1,12 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
+import {
+  clearChunkRecoveryGuard,
+  isChunkLoadError,
+  recoverFromChunkError,
+  setPendingNavigationTarget,
+} from "@/core/utils/chunkRecovery";
 
 const router = createRouter({
   history: createWebHistory("/v2/"),
@@ -36,6 +42,7 @@ function toLoginRedirect(fullPath: string) {
 }
 
 router.beforeEach(async (to) => {
+  setPendingNavigationTarget(null);
   if (to.name === "archive") {
     const authStore = useAuthStore();
     if (!authStore.loaded) {
@@ -70,7 +77,22 @@ router.beforeEach(async (to) => {
       return { path: "/archive", replace: true };
     }
   }
+  setPendingNavigationTarget(to.fullPath);
   return true;
+});
+
+router.afterEach((to, _from, failure) => {
+  setPendingNavigationTarget(null);
+  if (!failure) {
+    clearChunkRecoveryGuard(to.fullPath);
+  }
+});
+
+router.onError((error, to) => {
+  setPendingNavigationTarget(null);
+  if (isChunkLoadError(error)) {
+    recoverFromChunkError(to?.fullPath ?? null);
+  }
 });
 
 export default router;
