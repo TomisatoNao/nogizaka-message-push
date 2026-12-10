@@ -30,8 +30,20 @@ const router = createRouter({
   ],
 });
 
+function toLoginRedirect(fullPath: string) {
+  const next = fullPath.startsWith("/v2") ? fullPath : `/v2${fullPath}`;
+  return { path: "/login", query: { next }, replace: true };
+}
+
 router.beforeEach(async (to) => {
   if (to.name === "archive") {
+    const authStore = useAuthStore();
+    if (!authStore.loaded) {
+      await authStore.fetchMe();
+    }
+    if (!authStore.canAccessArchive) {
+      return toLoginRedirect(to.fullPath);
+    }
     const skinStore = useSkinStore();
     if (!skinStore.themes.length) {
       await skinStore.loadServerThemes();
@@ -47,6 +59,9 @@ router.beforeEach(async (to) => {
       await authStore.fetchMe();
     }
     if (!authStore.isAdmin) {
+      if (!authStore.canAccessArchive) {
+        return toLoginRedirect(to.fullPath);
+      }
       const skinStore = useSkinStore();
       if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
         window.location.replace("/v2/archive");

@@ -132,6 +132,7 @@ class AuthUserInfo(_FlexibleModel):
 class AuthMeResponse(_FlexibleModel):
     ok: bool
     auth_enabled: bool | None = None
+    archive_public: bool | None = None
     user: AuthUserInfo | None = None
     capabilities: list[str] | None = None
     refresh_available: bool | None = None

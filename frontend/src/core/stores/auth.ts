@@ -10,6 +10,7 @@ type AuthMeResponse = ApiSchemas["AuthMeResponse"];
 
 export const useAuthStore = defineStore("auth", () => {
   const authEnabled = ref<boolean>(false);
+  const archivePublic = ref<boolean>(false);
   const user = ref<AuthUser | null>(null);
   const capabilities = ref<string[]>([]);
   const loaded = ref<boolean>(false);
@@ -20,6 +21,9 @@ export const useAuthStore = defineStore("auth", () => {
   const isLoggedIn = computed(() => Boolean(user.value?.username));
   const isAdmin = computed(
     () => !authEnabled.value || user.value?.role === "admin",
+  );
+  const canAccessArchive = computed(
+    () => !authEnabled.value || archivePublic.value || isLoggedIn.value,
   );
   const canTranslateBlog = computed(
     () =>
@@ -46,6 +50,7 @@ export const useAuthStore = defineStore("auth", () => {
           }
         }
         authEnabled.value = Boolean(data.auth_enabled);
+        archivePublic.value = Boolean(data.archive_public);
         user.value = data.user ?? null;
         capabilities.value = Array.isArray(data.capabilities)
           ? data.capabilities
@@ -80,12 +85,14 @@ export const useAuthStore = defineStore("auth", () => {
 
   return {
     authEnabled,
+    archivePublic,
     user,
     capabilities,
     loaded,
     loading,
     isLoggedIn,
     isAdmin,
+    canAccessArchive,
     canTranslateBlog,
     fetchMe,
     logout,

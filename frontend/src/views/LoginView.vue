@@ -19,6 +19,9 @@ const errorMsg = ref("");
 
 onMounted(() => {
   skinStore.applyDomSkin();
+  if (!authStore.loaded) {
+    void authStore.fetchMe();
+  }
 });
 
 async function handleLogin() {
@@ -130,7 +133,13 @@ async function handleLogin() {
       </button>
 
       <div class="sk-auth-footer">
-        <RouterLink to="/archive" class="sk-auth-link">← 返回归档首页</RouterLink>
+        <RouterLink
+          v-if="authStore.loaded && authStore.canAccessArchive"
+          to="/archive"
+          class="sk-auth-link"
+        >
+          ← 返回归档首页
+        </RouterLink>
         <span class="sk-auth-foot-note">乃木坂46 · 櫻坂46 · 日向坂46</span>
       </div>
     </form>
@@ -404,6 +413,9 @@ async function handleLogin() {
 .sk-auth-foot-note {
   color: var(--sk-muted);
   opacity: 0.78;
+}
+.sk-auth-foot-note:only-child {
+  margin-inline: auto;
 }
 
 @media (max-width: 480px) {
