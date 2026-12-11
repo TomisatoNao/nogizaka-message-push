@@ -185,12 +185,7 @@ html[data-skin="sakamichi"] .sk-ov-pill {
   color: var(--skin-text);
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
-}
-html[data-skin="sakamichi"] .sk-ov-pill:hover {
-  border-color: var(--skin-accent);
-  color: var(--skin-accent);
+  cursor: default;
 }
 
 html[data-skin="sakamichi"] .sk-ov-actions {
