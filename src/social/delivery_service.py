@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+from pathlib import Path
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -238,6 +239,8 @@ class DeliveryService:
         media: list[MediaItem],
         *,
         post: Post | None = None,
+        shared_cards: dict[str, Path | None] | None = None,
+        shared_card_locks: dict[str, asyncio.Lock] | None = None,
     ) -> _RouteAttempt:
         """调用适配器，不让一个路由的异常中断其它路由。"""
         request_id = getattr(post, "request_id", "") if post else ""
@@ -252,6 +255,7 @@ class DeliveryService:
         async def _invoke_adapter() -> bool:
             send_post = getattr(route.adapter, "send_post", None)
             card_path: str = ""
+            owns_card = False
             effective_target = route.target
             if callable(send_post) and post is not None:
                 card_mode = ""
@@ -265,12 +269,25 @@ class DeliveryService:
                     from src.social.card_renderer import render_social_card_png_async
 
                     render_mode = "overview" if card_mode == "overview_card_and_media" else "header"
-                    rendered = await render_social_card_png_async(
-                        post,
-                        translated=post.extra.get("_translated"),
-                        alt_translations=post.extra.get("_alt_translated"),
-                        mode=render_mode,
-                    )
+                    if shared_cards is not None and shared_card_locks is not None:
+                        lock = shared_card_locks.setdefault(render_mode, asyncio.Lock())
+                        async with lock:
+                            if render_mode not in shared_cards:
+                                shared_cards[render_mode] = await render_social_card_png_async(
+                                    post,
+                                    translated=post.extra.get("_translated"),
+                                    alt_translations=post.extra.get("_alt_translated"),
+                                    mode=render_mode,
+                                )
+                            rendered = shared_cards[render_mode]
+                    else:
+                        rendered = await render_social_card_png_async(
+                            post,
+                            translated=post.extra.get("_translated"),
+                            alt_translations=post.extra.get("_alt_translated"),
+                            mode=render_mode,
+                        )
+                        owns_card = rendered is not None
                     if rendered is not None:
                         card_path = str(rendered)
                         if isinstance(runtime_obj, Mapping):
@@ -319,7 +336,7 @@ class DeliveryService:
                             break
                 return bool(sent)
             finally:
-                if card_path:
+                if card_path and owns_card:
                     from src.social.card_renderer import cleanup_temp_card
 
                     cleanup_temp_card(card_path)
@@ -412,12 +429,29 @@ class DeliveryService:
         held = (unconfirmed_routes or set()) & {route.route_id for route in routes}
         pending = [route for route in routes if route.route_id not in delivered_routes | held]
         skipped_routes = len(routes) - len(pending)
-        attempts = await asyncio.gather(
-            *(
-                self._send_route(route, full_text, post.media, post=post)
-                for route in pending
+        shared_cards: dict[str, Path | None] = {}
+        shared_card_locks: dict[str, asyncio.Lock] = {}
+        try:
+            attempts = await asyncio.gather(
+                *(
+                    self._send_route(
+                        route,
+                        full_text,
+                        post.media,
+                        post=post,
+                        shared_cards=shared_cards,
+                        shared_card_locks=shared_card_locks,
+                    )
+                    for route in pending
+                )
             )
-        )
+        finally:
+            if shared_cards:
+                from src.social.card_renderer import cleanup_temp_card
+
+                for card_file in shared_cards.values():
+                    if card_file is not None:
+                        cleanup_temp_card(card_file)
 
         errors: list[str] = [f"{route_id}: delivery_unconfirmed" for route_id in sorted(held)]
         state_failures = 0

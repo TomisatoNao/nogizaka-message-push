@@ -12,14 +12,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import OrderedDict
 import html as html_lib
 import os
 from pathlib import Path
+import re
+import shutil
+import subprocess  # nosec B404
 import tempfile
+import threading
 import time
 
 from src.logger import log_all
-from src.social.formatter import clean_social_url, collect_alts, fmt_ts
+from src.social.formatter import (
+    clean_social_url,
+    collect_alts,
+    normalize_social_timestamp,
+)
 from src.social.models import MediaItem, Post
 
 _PLATFORM_THEMES: dict[str, dict[str, str]] = {
@@ -112,6 +121,151 @@ def _file_data_uri(path: str, *, max_dim: int = 760) -> str | None:
         return None
 
 
+_VIDEO_PREVIEW_LOCK = threading.Lock()
+_VIDEO_PREVIEW_CACHE: OrderedDict[tuple[str, int, int], tuple[str | None, str]] = OrderedDict()
+_VIDEO_PREVIEW_CACHE_MAX = 64
+_TRAILING_X_TCO_RE = re.compile(r"(?:\s+https?://t\.co/[A-Za-z0-9]+)+\s*$")
+_STANDALONE_X_TCO_RE = re.compile(r"^https?://t\.co/[A-Za-z0-9]+\s*$")
+_PLAY_SVG = (
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">'
+    '<path d="M8 5.14v14l11-7-11-7z"/>'
+    "</svg>"
+)
+_STRIP_PLAY_SVG = (
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">'
+    '<path d="M8 5.14v14l11-7-11-7z"/>'
+    "</svg>"
+)
+
+
+def _format_video_duration(seconds: float) -> str:
+    """将秒数格式化为 MM:SS 或 H:MM:SS。"""
+    if not isinstance(seconds, (int, float)) or seconds <= 0:
+        return ""
+    total = int(round(seconds))
+    if total <= 0:
+        return ""
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
+def _probe_video_duration(path: str) -> float | None:
+    """调用 ffprobe 读取本地视频时长（秒），失败静默返回 None。"""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        proc = subprocess.run(  # nosec B603
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        val = float((proc.stdout or "").strip())
+        return val if val > 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _extract_video_preview(path: str, *, max_dim: int = 760) -> tuple[str | None, str]:
+    """抽取本地视频 1 帧缩略图 (data URI) 与时长标签，带进程内有界缓存。"""
+    if not path or not os.path.isfile(path):
+        return None, ""
+    try:
+        st = os.stat(path)
+        cache_key = (os.path.abspath(path), int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return None, ""
+
+    with _VIDEO_PREVIEW_LOCK:
+        cached = _VIDEO_PREVIEW_CACHE.get(cache_key)
+        if cached is not None:
+            _VIDEO_PREVIEW_CACHE.move_to_end(cache_key)
+            return cached
+
+    duration = _probe_video_duration(path)
+    duration_label = _format_video_duration(duration) if duration is not None else ""
+    poster_uri: str | None = None
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        seek_candidates = ["0"] if (duration is not None and duration < 0.6) else ["0.5", "0"]
+        for seek_sec in seek_candidates:
+            try:
+                proc = subprocess.run(  # nosec B603
+                    [
+                        ffmpeg,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-threads",
+                        "1",
+                        "-ss",
+                        seek_sec,
+                        "-i",
+                        path,
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        f"scale='min({max_dim},iw)':-2",
+                        "-q:v",
+                        "4",
+                        "-f",
+                        "image2pipe",
+                        "-vcodec",
+                        "mjpeg",
+                        "pipe:1",
+                    ],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+                if (
+                    proc.returncode == 0
+                    and proc.stdout
+                    and proc.stdout.startswith(b"\xff\xd8\xff")
+                    and len(proc.stdout) > 256
+                ):
+                    b64 = base64.b64encode(proc.stdout).decode("ascii")
+                    poster_uri = f"data:image/jpeg;base64,{b64}"
+                    break
+            except (OSError, subprocess.SubprocessError):
+                break
+
+    result = (poster_uri, duration_label)
+    with _VIDEO_PREVIEW_LOCK:
+        _VIDEO_PREVIEW_CACHE[cache_key] = result
+        _VIDEO_PREVIEW_CACHE.move_to_end(cache_key)
+        while len(_VIDEO_PREVIEW_CACHE) > _VIDEO_PREVIEW_CACHE_MAX:
+            _VIDEO_PREVIEW_CACHE.popitem(last=False)
+    return result
+
+
+def _strip_trailing_x_media_urls(text: str, *, platform: str, has_media: bool) -> str:
+    """移除 X 媒体推文末尾不可点击的 t.co 媒体短链。"""
+    cleaned = text.strip()
+    if not cleaned or platform != "x" or not has_media:
+        return cleaned
+    if _STANDALONE_X_TCO_RE.fullmatch(cleaned):
+        return ""
+    return _TRAILING_X_TCO_RE.sub("", cleaned).strip()
+
+
 def _nl2br_escaped(text: str) -> str:
     return html_lib.escape(text.strip()).replace("\n", "<br/>")
 
@@ -139,7 +293,9 @@ def build_social_card_html(
 
     author_raw = (post.author or "").strip()
     member_name = str(post.extra.get("member_name") or "").strip()
-    extra_username = str(post.extra.get("username") or "").strip().lstrip("@")
+    extra_username = str(
+        post.extra.get("username") or post.extra.get("screen_name") or ""
+    ).strip().lstrip("@")
     handle = author_raw.lstrip("@")
     if member_name:
         display_name = member_name
@@ -157,15 +313,15 @@ def build_social_card_html(
     avatar_source = (member_name or (display_name if not display_name.startswith("@") else handle) or theme["name"]).lstrip("@_.")
     avatar_char = html_lib.escape((avatar_source or "坂")[0].upper())
 
-    ts_str = (post.timestamp or "").strip() or fmt_ts(time.time())
-    if not (ts_str.endswith("JST") or ts_str.endswith("CST") or ts_str.endswith("UTC")):
-        ts_str = f"{ts_str} JST"
+    ts_str = normalize_social_timestamp(post.timestamp)
 
     kind = str(post.extra.get("kind") or "").strip()
     kind_badge = f" · {html_lib.escape(kind.upper())}" if kind and kind not in ("post", "feed", "photo") else ""
 
-    orig_text = (post.text or "").strip()
-    trans_text = (translated or "").strip()
+    plat_lower = (post.platform or "").lower()
+    has_media = bool(post.media)
+    orig_text = _strip_trailing_x_media_urls(post.text or "", platform=plat_lower, has_media=has_media)
+    trans_text = _strip_trailing_x_media_urls(translated or "", platform=plat_lower, has_media=has_media)
     if trans_text == orig_text:
         trans_text = ""
 
@@ -227,15 +383,55 @@ def build_social_card_html(
                     f'<div class="tile"><img src="{uri}" alt="" />'
                     f'<span class="tile-tag">#{idx + 1}</span>{extra_overlay}</div>'
                 )
-        for v_idx, _v in enumerate(videos[: max(0, max_tiles - len(tiles))]):
-            tiles.append(
-                f'<div class="tile tile-video"><div class="play-icon">▶</div>'
-                f'<span class="tile-tag">视频 #{v_idx + 1}</span></div>'
-            )
-        if tiles:
-            cols = 1 if len(tiles) == 1 else (2 if len(tiles) in (2, 4) else 3)
-            grid_cls = f"media-grid cols-{cols}" + (" grid-five" if len(tiles) == 5 else "")
-            grid_html = f'<div class="{grid_cls}">{"".join(tiles)}</div>'
+
+        remaining_slots = max(0, max_tiles - len(tiles))
+        video_previews = [
+            (v_idx, _extract_video_preview(v_item.local_path))
+            for v_idx, v_item in enumerate(videos[:remaining_slots])
+        ]
+        if not tiles and video_previews and all(uri is None for _i, (uri, _dur) in video_previews):
+            # 无可用视频封面帧且无图片时，改为紧凑横向信息条，避免大块空白占位
+            strip_rows = []
+            for v_idx, (_uri, dur) in video_previews:
+                dur_html = f'<span class="video-strip-dur">{html_lib.escape(dur)}</span>' if dur else ""
+                strip_rows.append(
+                    f'<div class="video-strip">'
+                    f'<div class="video-strip-left">'
+                    f'<span class="video-strip-icon">{_STRIP_PLAY_SVG}</span>'
+                    f'<span class="video-strip-title">视频 #{v_idx + 1}</span>'
+                    f'<span class="video-strip-sub">原视频文件附在下方</span>'
+                    f'</div>'
+                    f'{dur_html}'
+                    f'</div>'
+                )
+            grid_html = f'<div class="video-strip-list">{"".join(strip_rows)}</div>'
+        else:
+            for pos, (v_idx, (poster_uri, dur)) in enumerate(video_previews):
+                tile_pos = len(tiles)
+                extra_overlay = ""
+                if tile_pos == max_tiles - 1 and total_media > max_tiles and pos == len(video_previews) - 1:
+                    extra_overlay = f'<div class="tile-more">+{total_media - max_tiles}</div>'
+                dur_pill = f'<span class="tile-duration">{html_lib.escape(dur)}</span>' if dur else ""
+                if poster_uri:
+                    tiles.append(
+                        f'<div class="tile tile-video-poster">'
+                        f'<img src="{poster_uri}" alt="" />'
+                        f'<div class="video-scrim"></div>'
+                        f'<div class="play-badge">{_PLAY_SVG}</div>'
+                        f'<span class="tile-tag">视频 #{v_idx + 1}</span>'
+                        f'{dur_pill}{extra_overlay}</div>'
+                    )
+                else:
+                    tiles.append(
+                        f'<div class="tile tile-video">'
+                        f'<div class="play-badge">{_PLAY_SVG}</div>'
+                        f'<span class="tile-tag">视频 #{v_idx + 1}</span>'
+                        f'{dur_pill}{extra_overlay}</div>'
+                    )
+            if tiles:
+                cols = 1 if len(tiles) == 1 else (2 if len(tiles) in (2, 4) else 3)
+                grid_cls = f"media-grid cols-{cols}" + (" grid-five" if len(tiles) == 5 else "")
+                grid_html = f'<div class="{grid_cls}">{"".join(tiles)}</div>'
 
     clean_url = clean_social_url(str(post.extra.get("url") or ""))
     url_display = clean_url.replace("https://", "").replace("http://", "")
@@ -431,21 +627,106 @@ def build_social_card_html(
     display: block;
   }}
   .tile-video {{
-    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+    background: linear-gradient(135deg, #18181b 0%, #27272a 100%);
     display: flex;
     align-items: center;
     justify-content: center;
     color: #ffffff;
   }}
-  .play-icon {{
-    width: 44px;
-    height: 44px;
+  .tile-video-poster {{
+    background: #09090b;
+  }}
+  .video-scrim {{
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(9, 9, 11, 0.24) 0%, rgba(9, 9, 11, 0.06) 45%, rgba(9, 9, 11, 0.42) 100%);
+    pointer-events: none;
+  }}
+  .play-badge {{
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(9, 9, 11, 0.56);
+    border: 1.5px solid rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(6px);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
+    color: #ffffff;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  }}
+  .tile-duration {{
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+    background: rgba(9, 9, 11, 0.72);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }}
+  .video-strip-list {{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+  }}
+  .video-strip {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid #e4e4e7;
+    background: #f4f4f5;
+  }}
+  .video-strip-left {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }}
+  .video-strip-icon {{
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: {theme['accent']};
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }}
+  .video-strip-title {{
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #18181b;
+    flex-shrink: 0;
+  }}
+  .video-strip-sub {{
+    font-size: 12.5px;
+    color: #71717a;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }}
+  .video-strip-dur {{
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #27272a;
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    padding: 2px 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
   }}
   .tile-tag {{
     position: absolute;
