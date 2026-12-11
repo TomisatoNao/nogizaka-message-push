@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
+import LoginView from "@/views/LoginView.vue";
 import {
   clearChunkRecoveryGuard,
   isChunkLoadError,
@@ -26,7 +27,7 @@ const router = createRouter({
     {
       path: "/login",
       name: "login",
-      component: () => import("@/views/LoginView.vue"),
+      component: LoginView,
     },
     {
       path: "/:pathMatch(.*)*",

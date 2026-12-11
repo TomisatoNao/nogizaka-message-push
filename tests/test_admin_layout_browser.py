@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import urllib.request
 
 import pytest
 
@@ -410,5 +411,43 @@ def test_sakamichi_archive_hidden_modals_stay_hidden(
         page.locator(".sakamichi-skin-root").wait_for(state="visible")
         for selector in ("#blogModal", "#calModal", "#searchModal", "#lightbox", "#appToast"):
             assert page.locator(selector).is_visible() is False, f"{selector} should remain hidden"
+    finally:
+        context.close()
+
+
+def test_v2_login_has_no_editorial_boot_skeleton_flash(
+    admin_v2_server: tuple[str, str],
+    chromium_browser,
+):
+    base_url, _session_token = admin_v2_server
+    with urllib.request.urlopen(f"{base_url}/v2/login", timeout=5) as resp:
+        raw_html = resp.read().decode("utf-8")
+
+    assert "SAKAMICHI ARCHIVE JOURNAL" not in raw_html
+    assert "坂道通信与博客手账" not in raw_html
+    assert "boot-bar" not in raw_html
+
+    context = chromium_browser.new_context(viewport=VIEWPORTS["desktop"], locale="zh-CN")
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    try:
+        page = context.new_page()
+        page.set_default_timeout(8000)
+        page.set_default_navigation_timeout(12000)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
+
+        page.goto(f"{base_url}/v2/login", wait_until="domcontentloaded")
+        page.locator("#loginUsername").wait_for(state="visible")
+        page.locator("#loginPassword").wait_for(state="visible")
+
+        body_text = page.evaluate("() => document.body.innerText")
+        assert "SAKAMICHI ARCHIVE JOURNAL" not in body_text
+        assert "坂道通信与博客手账" not in body_text
+        assert not page_errors, f"Unexpected pageerrors: {page_errors}"
+        assert not console_errors, f"Unexpected console errors: {console_errors}"
     finally:
         context.close()
