@@ -286,6 +286,106 @@ def test_admin_legacy_tab_redirects(admin_v2_server: tuple[str, str], chromium_b
         context.close()
 
 
+@pytest.mark.parametrize("skin", ["sakamichi", "editorial"])
+@pytest.mark.parametrize("viewport_name", ["desktop", "mobile"])
+def test_admin_revision_pill_is_static_and_zero_layout_shift(
+    admin_v2_server: tuple[str, str],
+    chromium_browser,
+    skin: str,
+    viewport_name: str,
+):
+    base_url, session_token = admin_v2_server
+    viewport = VIEWPORTS[viewport_name]
+    context = chromium_browser.new_context(
+        viewport=viewport,
+        color_scheme="light",
+        locale="zh-CN",
+    )
+    context.add_cookies(
+        [
+            {
+                "name": "sakamichi_session",
+                "value": session_token,
+                "url": base_url,
+                "httpOnly": True,
+                "sameSite": "Strict",
+            }
+        ]
+    )
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    try:
+        page = context.new_page()
+        page.set_default_timeout(8000)
+        page.set_default_navigation_timeout(12000)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
+
+        page.goto(f"{base_url}/v2/admin?skin={skin}", wait_until="domcontentloaded")
+        pill = page.locator('[data-testid="admin-rev-pill"]')
+        pill.wait_for(state="visible")
+
+        tag_name = pill.evaluate("el => el.tagName")
+        assert tag_name == "SPAN"
+        pill_text_before = pill.inner_text().strip()
+        assert pill_text_before.startswith("rev: ")
+        short_hash = pill_text_before.removeprefix("rev:").strip()
+        assert 1 <= len(short_hash) <= 8
+
+        title_attr = pill.get_attribute("title") or ""
+        full_hash = title_attr.split("：", 1)[-1].strip()
+        assert len(full_hash) >= 32
+        assert full_hash.startswith(short_hash)
+
+        pill_before = pill.bounding_box()
+        assert pill_before is not None
+
+        if skin == "sakamichi":
+            hero = page.locator(".sk-ov-hero")
+            actions = page.locator(".sk-ov-actions")
+            hero_before = hero.bounding_box()
+            actions_before = actions.bounding_box()
+            assert hero_before is not None and actions_before is not None
+        else:
+            header = page.locator("div.border-b").first
+            header_before = header.bounding_box()
+            assert header_before is not None
+
+        pill.click()
+        assert page.locator('[data-testid="admin-rev-popover"]').count() == 0
+
+        pill_text_after = pill.inner_text().strip()
+        assert pill_text_after == pill_text_before
+        pill_after = pill.bounding_box()
+        assert pill_after is not None
+        assert abs(pill_after["width"] - pill_before["width"]) < 1
+
+        if skin == "sakamichi":
+            hero_after = page.locator(".sk-ov-hero").bounding_box()
+            actions_after = page.locator(".sk-ov-actions").bounding_box()
+            assert hero_after is not None and actions_after is not None
+            assert abs(hero_after["height"] - hero_before["height"]) < 1
+            assert abs(actions_after["y"] - actions_before["y"]) < 1
+        else:
+            header_after = page.locator("div.border-b").first.bounding_box()
+            assert header_after is not None
+            assert abs(header_after["height"] - header_before["height"]) < 1
+
+        no_overflow = page.evaluate(
+            "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+        )
+        assert no_overflow, f"Horizontal overflow on {skin}/{viewport_name}"
+
+        assert not page_errors, f"Unexpected pageerrors: {page_errors}"
+        assert not console_errors, f"Unexpected console errors: {console_errors}"
+    finally:
+        context.close()
+
+
+
 def test_sakamichi_archive_hidden_modals_stay_hidden(
     admin_v2_server: tuple[str, str],
     chromium_browser,

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import AdminRevisionPill from "@/components/shared/AdminRevisionPill.vue";
 
 const store = useAdminStore();
 const router = useRouter();
@@ -13,8 +14,6 @@ interface DiagSummary {
 }
 const diagSummary = ref<DiagSummary | null>(null);
 const storageHuman = ref<string>("—");
-const revExpanded = ref(false);
-const revCopied = ref(false);
 const polling = ref(false);
 
 async function triggerQuickPoll() {
@@ -26,36 +25,6 @@ async function triggerQuickPoll() {
     store.showToast(err instanceof Error ? err.message : "触发巡查失败");
   } finally {
     polling.value = false;
-  }
-}
-
-const fullRevision = computed(() => String(store.revision || "").trim());
-const shortRevision = computed(() => {
-  if (!fullRevision.value) return "readonly";
-  return fullRevision.value.length > 8 ? fullRevision.value.slice(0, 8) : fullRevision.value;
-});
-
-async function copyRevision() {
-  if (!fullRevision.value) return;
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(fullRevision.value);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = fullRevision.value;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
-    revCopied.value = true;
-    setTimeout(() => {
-      revCopied.value = false;
-    }, 1500);
-  } catch {
-    // Ignore copy error.
   }
 }
 
@@ -187,30 +156,7 @@ onMounted(() => {
       <div class="min-w-0 flex-1 space-y-1">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tracking-[0.14em] md:tracking-[0.2em] uppercase text-[var(--skin-muted)]">
           <span>EDITION CONTROL · 运行状态总览</span>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)] normal-case tracking-normal transition"
-            style="border-radius: var(--skin-radius-sm);"
-            :title="fullRevision ? '点击展开或收起完整 REV 哈希' : ''"
-            @click="revExpanded = !revExpanded"
-          >
-            <span>rev: {{ shortRevision }}</span>
-          </button>
-          <button
-            v-if="fullRevision"
-            type="button"
-            class="text-[10px] underline normal-case tracking-normal text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
-            @click="copyRevision"
-          >
-            {{ revCopied ? "已复制" : "复制" }}
-          </button>
-        </div>
-        <div
-          v-if="revExpanded && fullRevision"
-          class="font-mono text-[10px] text-[var(--skin-muted)] bg-[var(--skin-surface-2)] px-2 py-1 border border-[var(--skin-border)] break-all"
-          style="border-radius: var(--skin-radius-sm);"
-        >
-          {{ fullRevision }}
+          <AdminRevisionPill :revision="store.revision" variant="editorial" show-empty />
         </div>
       </div>
       <div class="flex items-center gap-2 shrink-0">

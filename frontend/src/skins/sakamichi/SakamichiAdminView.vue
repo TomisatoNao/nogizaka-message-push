@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import AdminRevisionPill from "@/components/shared/AdminRevisionPill.vue";
 import triSlashUrl from "./assets/tri-slash.svg";
 
 const store = useAdminStore();
@@ -14,40 +15,8 @@ interface DiagSummary {
 }
 const diagSummary = ref<DiagSummary | null>(null);
 const storageHuman = ref<string>("—");
-const revExpanded = ref(false);
-const revCopied = ref(false);
 const refreshing = ref(false);
 const polling = ref(false);
-
-const fullRevision = computed(() => String(store.revision || "").trim());
-const shortRevision = computed(() => {
-  if (!fullRevision.value) return "readonly";
-  return fullRevision.value.length > 8 ? fullRevision.value.slice(0, 8) : fullRevision.value;
-});
-
-async function copyRevision() {
-  if (!fullRevision.value) return;
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(fullRevision.value);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = fullRevision.value;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
-    revCopied.value = true;
-    setTimeout(() => {
-      revCopied.value = false;
-    }, 1500);
-  } catch {
-    // Ignore copy error.
-  }
-}
 
 function formatRemaining(sec: number | null | undefined): string {
   if (sec === null || sec === undefined || Number.isNaN(sec)) return "—";
@@ -237,16 +206,7 @@ onMounted(() => {
         <h1 class="sk-ov-title">运行状态总览</h1>
         <div class="sk-ov-sub">
           <span>统一监控坂道三团账号凭证、推送通道、归档存储与路由健康</span>
-          <button
-            v-if="fullRevision"
-            type="button"
-            class="sk-ov-pill"
-            :title="revExpanded ? '点击复制完整版本号' : '点击展开或复制版本号'"
-            @click="revExpanded ? copyRevision() : (revExpanded = true)"
-          >
-            <span>rev: {{ revExpanded ? fullRevision : shortRevision }}</span>
-            <span v-if="revCopied" class="text-emerald-500">已复制</span>
-          </button>
+          <AdminRevisionPill :revision="store.revision" variant="sakamichi" />
         </div>
       </div>
 
