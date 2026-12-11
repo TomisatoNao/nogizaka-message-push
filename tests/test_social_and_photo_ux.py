@@ -284,3 +284,164 @@ async def test_playwright_social_card_png_smoke_if_available():
             assert out.is_file() and out.stat().st_size > 1000
         finally:
             out.unlink(missing_ok=True)
+
+
+def test_extract_video_preview_uses_ffmpeg_pipe_fallback_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src.social import card_renderer
+
+    card_renderer._VIDEO_PREVIEW_CACHE.clear()
+    vid = tmp_path / "sample.mp4"
+    vid.write_bytes(b"fake-mp4-bytes")
+
+    calls: list[list[str]] = []
+
+    def fake_which(name: str):
+        return f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
+
+    class _Proc:
+        def __init__(self, returncode: int, stdout):
+            self.returncode = returncode
+            self.stdout = stdout
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        if cmd[0].endswith("ffprobe"):
+            return _Proc(0, "24.2\n")
+        # 第一次 -ss 0.5 模拟无输出，回退到 -ss 0 成功产出 JPEG
+        ss_idx = cmd.index("-ss") + 1
+        if cmd[ss_idx] == "0.5":
+            return _Proc(0, b"")
+        return _Proc(0, b"\xff\xd8\xff\xe0" + b"J" * 300)
+
+    monkeypatch.setattr(card_renderer.shutil, "which", fake_which)
+    monkeypatch.setattr(card_renderer.subprocess, "run", fake_run)
+
+    uri1, dur1 = card_renderer._extract_video_preview(str(vid))
+    assert uri1 is not None and uri1.startswith("data:image/jpeg;base64,")
+    assert dur1 == "00:24"
+    assert len(calls) == 3  # 1 ffprobe + 2 ffmpeg (-ss 0.5 then -ss 0)
+
+    # 第二次命中缓存，不再触发 ffprobe/ffmpeg
+    uri2, dur2 = card_renderer._extract_video_preview(str(vid))
+    assert uri2 == uri1 and dur2 == "00:24"
+    assert len(calls) == 3
+
+    assert card_renderer._format_video_duration(3723.0) == "1:02:03"
+
+
+def test_social_card_html_renders_video_poster_duration_and_fixes_x_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src.social import card_renderer
+
+    vid = tmp_path / "x_clip.mp4"
+    vid.write_bytes(b"fake-video")
+    monkeypatch.setattr(
+        card_renderer,
+        "_extract_video_preview",
+        lambda path: ("data:image/jpeg;base64,ZmFrZQ==", "00:24") if path == str(vid) else (None, ""),
+    )
+
+    post = Post(
+        platform="x",
+        post_id="2130904550731391206",
+        author="Jezus 🇪🇺🇵🇱🇪🇺",
+        text="Dzień Dobry 😁 https://t.co/xmgNmNao7z",
+        timestamp="2026-12-10T05:56:49.000Z",
+        media=[MediaItem(type="video", url="https://video.twimg.com/clip.mp4", local_path=str(vid))],
+        extra={
+            "screen_name": "TweeetyJezusa",
+            "url": "https://x.com/TweeetyJezusa/status/2130904550731391206",
+        },
+    )
+    html = build_social_card_html(post, mode="overview")
+    assert "tile-video-poster" in html
+    assert "data:image/jpeg;base64,ZmFrZQ==" in html
+    assert '<span class="tile-duration">00:24</span>' in html
+    assert "2026-12-10 14:56:49 JST" in html
+    assert '<span class="display-name">Jezus 🇪🇺🇵🇱🇪🇺</span>' in html
+    assert '<span class="handle">@TweeetyJezusa</span>' in html
+    assert "https://t.co/xmgNmNao7z" not in html
+
+
+def test_social_card_html_video_only_without_poster_uses_compact_strip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src.social import card_renderer
+
+    vid = tmp_path / "no_poster.mp4"
+    vid.write_bytes(b"fake-video")
+    monkeypatch.setattr(card_renderer, "_extract_video_preview", lambda _path: (None, "01:15"))
+
+    post = Post(
+        platform="x",
+        post_id="no_poster_1",
+        author="tester",
+        text="video post",
+        timestamp="2026-12-10T00:00:00Z",
+        media=[MediaItem(type="video", url="", local_path=str(vid))],
+        extra={"screen_name": "tester", "url": "https://x.com/tester/status/1"},
+    )
+    html = build_social_card_html(post, mode="overview")
+    assert '<div class="video-strip">' in html
+    assert "原视频文件附在下方" in html
+    assert '<span class="video-strip-dur">01:15</span>' in html
+    assert '<div class="media-grid' not in html
+
+
+@pytest.mark.asyncio
+async def test_delivery_service_reuses_rendered_card_across_multiple_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src.social import card_renderer
+    from src.social.delivery_service import DeliveryService
+    from src.social.route_planner import PlannedRoute
+
+    card_dir = tmp_path / "sakamichi_social_cards"
+    card_dir.mkdir(parents=True, exist_ok=True)
+    rendered_card = card_dir / "shared_card.png"
+    rendered_card.write_bytes(b"\x89PNG\r\n\x1a\nshared")
+
+    render_calls = 0
+
+    async def fake_render(*_args, **_kwargs):
+        nonlocal render_calls
+        render_calls += 1
+        return rendered_card
+
+    monkeypatch.setattr(card_renderer, "render_social_card_png_async", fake_render)
+
+    seen_card_paths: list[str] = []
+    seen_exists_during_send: list[bool] = []
+
+    class _FakeAdapter:
+        async def send_post(self, target, _text, _media):
+            card_path = str(target.runtime.get("card_path") or "")
+            seen_card_paths.append(card_path)
+            seen_exists_during_send.append(Path(card_path).is_file())
+            return True
+
+    adapter = _FakeAdapter()
+    t1 = DeliveryTarget("napcat", "111", "groups").bind_runtime(
+        {"group_id": 111, "social_card_mode": "overview_card_and_media"},
+        route_id="napcat:111",
+    )
+    t2 = DeliveryTarget("napcat", "222", "groups").bind_runtime(
+        {"group_id": 222, "social_card_mode": "overview_card_and_media"},
+        route_id="napcat:222",
+    )
+    routes = [
+        PlannedRoute("napcat:111", adapter, t1),  # type: ignore[arg-type]
+        PlannedRoute("napcat:222", adapter, t2),  # type: ignore[arg-type]
+    ]
+    service = DeliveryService({"channels": {"napcat": True}})
+    post = Post(platform="x", post_id="shared_1", author="tester", text="hi")
+
+    res = await service._deliver_routes(post, "hi", routes, set(), persist=False)
+    assert res.success_routes == 2
+    assert render_calls == 1
+    assert seen_card_paths == [str(rendered_card), str(rendered_card)]
+    assert seen_exists_during_send == [True, True]
+    assert not rendered_card.exists()

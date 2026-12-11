@@ -18,6 +18,7 @@ social/formatter.py — 社交平台 QQ 推送格式化
 """
 
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -144,6 +145,37 @@ def fmt_ts(ts: float | int | None, tz=_JST, suffix: str = "JST") -> str:
         return ""
 
 
+def normalize_social_timestamp(raw: str | None) -> str:
+    """将 ISO-8601 / RFC 2822 等原始社媒时间戳统一转换为 JST 展示格式。"""
+    ts_str = str(raw or "").strip()
+    if not ts_str:
+        return fmt_ts(time.time())
+
+    # 1. ISO-8601（兼容 Python 3.10 的 Z 结尾格式）
+    iso_candidate = f"{ts_str[:-1]}+00:00" if ts_str.endswith(("Z", "z")) else ts_str
+    if "T" in ts_str or "+" in ts_str[10:] or ts_str.endswith(("Z", "z")):
+        try:
+            dt = datetime.fromisoformat(iso_candidate)
+            if dt.tzinfo is not None:
+                return dt.astimezone(_JST).strftime("%Y-%m-%d %H:%M:%S JST")
+            return dt.strftime("%Y-%m-%d %H:%M:%S JST")
+        except ValueError:
+            pass
+
+    # 2. RFC 2822（如 Twitter/X 旧接口返回的 "Thu Dec 10 05:56:49 +0000 2026"）
+    if any(ch.isalpha() for ch in ts_str) and not ts_str.endswith(("JST", "CST", "UTC")):
+        try:
+            dt = parsedate_to_datetime(ts_str)
+            if dt is not None and dt.tzinfo is not None:
+                return dt.astimezone(_JST).strftime("%Y-%m-%d %H:%M:%S JST")
+        except (TypeError, ValueError, IndexError):
+            pass
+
+    if ts_str.endswith(("JST", "CST", "UTC")):
+        return ts_str
+    return f"{ts_str} JST"
+
+
 def fmt_now_cst() -> str:
     return datetime.now(_CST).strftime("%Y-%m-%d %H:%M:%S CST")
 
@@ -218,11 +250,7 @@ def build_post_message(post: Post, translated: str | None = None,
     header_parts = [plat_str]
     if display_author:
         header_parts.append(display_author)
-    ts_str = (post.timestamp or "").strip()
-    if not ts_str:
-        ts_str = fmt_ts(time.time())
-    elif not (ts_str.endswith("JST") or ts_str.endswith("CST") or ts_str.endswith("UTC")):
-        ts_str = f"{ts_str} JST"
+    ts_str = normalize_social_timestamp(post.timestamp)
 
     header_parts.append(ts_str)
     header = " · ".join(header_parts)
