@@ -1,12 +1,13 @@
 """
-src/security/geoip.py — 离线 GeoIP 查询（基于 py-ip2region v3）
+src/security/geoip.py — 离线 GeoIP 双库融合查询（ip2region v3 + GeoLite2 MMDB）
 
-提供线程安全的惰性 vectorIndex 加载、LRU 缓存与优雅降级：
+提供线程安全的惰性库加载、LRU 缓存与优雅降级：
   - 内网 / 回环 / 链路本地地址直接返回 ``GeoInfo(label="内网 / 局域网")``；
-  - 优先搜索 ``data/geoip/ip2region_v4.xdb``，其次 ``assets/geoip/ip2region_v4.xdb`` 及
-    ``/app/assets/geoip/ip2region_v4.xdb``（支持可选 ``ip2region_v6.xdb``）；
-  - 缺失 ``.xdb`` 或解析异常时静默降级返回空 ``GeoInfo()``；
-  - 保留结构化 ``GeoInfo`` 字段供后续扩展（本次不实施按国家/地区封锁规则）。
+  - 优先搜索 ``data/geoip/``，其次 ``assets/geoip/`` 及 ``/app/assets/geoip/``：
+      * ``ip2region_v4.xdb`` / ``ip2region_v6.xdb``（强项：国内省/市/运营商精细信息）
+      * ``GeoLite2-Country.mmdb`` / ``Country.mmdb`` / ``GeoLite2-City.mmdb``（强项：海外 Geofeed 路由与代理 IP 国家码）
+  - 融合规则：国内（``CN``）保留 ``ip2region`` 省市运营商明细；海外国家码冲突时以 MMDB 为准；
+  - 缺失库文件、未安装可选引擎或解析异常时静默降级，绝不影响主流程。
 """
 from __future__ import annotations
 
@@ -189,12 +190,28 @@ def _candidate_dirs(db_dir: Path | None) -> list[Path]:
     return deduped
 
 
+_MMDB_FILENAMES: tuple[str, ...] = (
+    "GeoLite2-Country.mmdb",
+    "Country.mmdb",
+    "GeoLite2-City.mmdb",
+)
+
+
 def _resolve_xdb_path(version: int, db_dir: Path | None) -> Path | None:
     filename = "ip2region_v6.xdb" if version == 6 else "ip2region_v4.xdb"
     for directory in _candidate_dirs(db_dir):
         candidate = directory / filename
         if candidate.is_file():
             return candidate
+    return None
+
+
+def _resolve_mmdb_path(db_dir: Path | None) -> Path | None:
+    for directory in _candidate_dirs(db_dir):
+        for filename in _MMDB_FILENAMES:
+            candidate = directory / filename
+            if candidate.is_file():
+                return candidate
     return None
 
 
@@ -219,8 +236,30 @@ class _SearcherSlot:
                     pass
 
 
+class _MmdbSlot:
+    """Thread-safe wrapper around a single ``maxminddb.Reader`` instance."""
+
+    def __init__(self, reader: Any) -> None:
+        self.reader = reader
+        self.lock = threading.Lock()
+
+    def get(self, ip_str: str) -> Any:
+        with self.lock:
+            return self.reader.get(ip_str)
+
+    def close(self) -> None:
+        with self.lock:
+            close_fn = getattr(self.reader, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
+
+
 _geo_lock = threading.Lock()
 _searchers: dict[tuple[int, str], _SearcherSlot | None] = {}
+_mmdb_slots: dict[str, _MmdbSlot | None] = {}
 
 
 def _get_searcher_slot(version: int, db_dir: Path | None) -> _SearcherSlot | None:
@@ -249,17 +288,125 @@ def _get_searcher_slot(version: int, db_dir: Path | None) -> _SearcherSlot | Non
         return slot
 
 
+def _get_mmdb_slot(db_dir: Path | None) -> _MmdbSlot | None:
+    mmdb_path = _resolve_mmdb_path(db_dir)
+    if mmdb_path is None:
+        return None
+
+    cache_key = str(mmdb_path)
+    with _geo_lock:
+        if cache_key in _mmdb_slots:
+            return _mmdb_slots[cache_key]
+
+        try:
+            import maxminddb
+
+            reader = maxminddb.open_database(cache_key)
+            slot = _MmdbSlot(reader)
+        except Exception:
+            _mmdb_slots[cache_key] = None
+            return None
+
+        _mmdb_slots[cache_key] = slot
+        return slot
+
+
+def _pick_localized_name(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    names = node.get("names")
+    if isinstance(names, dict):
+        for lang in ("zh-CN", "zh", "en"):
+            val = str(names.get(lang) or "").strip()
+            if val:
+                return val
+    return ""
+
+
+def _parse_mmdb_record(record: Any) -> GeoInfo:
+    if not isinstance(record, dict):
+        return _EMPTY_GEO
+
+    country_node = record.get("country")
+    reg_node = record.get("registered_country")
+
+    country_code = ""
+    chosen_node: Any = None
+    for candidate_node in (country_node, reg_node):
+        if not isinstance(candidate_node, dict):
+            continue
+        raw_iso = str(candidate_node.get("iso_code") or "").strip().upper()
+        if _COUNTRY_CODE_RE.fullmatch(raw_iso):
+            country_code = raw_iso
+            chosen_node = candidate_node
+            break
+
+    if not country_code:
+        return _EMPTY_GEO
+
+    country = _pick_localized_name(chosen_node) or country_code
+    province = ""
+    subdivisions = record.get("subdivisions")
+    if isinstance(subdivisions, (list, tuple)) and subdivisions:
+        province = _pick_localized_name(subdivisions[0])
+    city = _pick_localized_name(record.get("city"))
+
+    label_parts: list[str] = []
+    for item in (country, province, city, country_code):
+        if item and item not in label_parts:
+            label_parts.append(item)
+
+    return GeoInfo(
+        country=country,
+        province=province,
+        city=city,
+        isp="",
+        label=" · ".join(label_parts),
+        country_code=country_code,
+    )
+
+
+def _merge_geo_info(ip2_info: GeoInfo, mmdb_info: GeoInfo) -> GeoInfo:
+    has_mmdb = bool(mmdb_info.country_code or mmdb_info.label)
+    has_ip2 = bool(ip2_info.country_code or ip2_info.label)
+    if not has_mmdb:
+        return ip2_info
+    if not has_ip2:
+        return mmdb_info
+
+    # Both agree on the country code: keep ip2region if it has richer province/city/ISP detail (especially CN)
+    if ip2_info.country_code and ip2_info.country_code == mmdb_info.country_code:
+        if ip2_info.province or ip2_info.city or (ip2_info.isp and ip2_info.isp != ip2_info.country_code):
+            return ip2_info
+        return mmdb_info
+
+    # Overseas mismatch (e.g. reassigned / anycast / proxy blocks like 82.40.42.174): prefer Geofeed-backed MMDB
+    if mmdb_info.country_code:
+        return mmdb_info
+    return ip2_info
+
+
 @lru_cache(maxsize=4096)
 def _lookup_public_cached(norm_ip: str, version: int, db_dir_str: str | None) -> GeoInfo:
     db_dir = Path(db_dir_str) if db_dir_str is not None else None
+
+    ip2_info = _EMPTY_GEO
     slot = _get_searcher_slot(version, db_dir)
-    if slot is None:
-        return _EMPTY_GEO
-    try:
-        raw_region = slot.search(norm_ip)
-    except Exception:
-        return _EMPTY_GEO
-    return parse_region_string(raw_region)
+    if slot is not None:
+        try:
+            ip2_info = parse_region_string(slot.search(norm_ip))
+        except Exception:
+            ip2_info = _EMPTY_GEO
+
+    mmdb_info = _EMPTY_GEO
+    mmdb_slot = _get_mmdb_slot(db_dir)
+    if mmdb_slot is not None:
+        try:
+            mmdb_info = _parse_mmdb_record(mmdb_slot.get(norm_ip))
+        except Exception:
+            mmdb_info = _EMPTY_GEO
+
+    return _merge_geo_info(ip2_info, mmdb_info)
 
 
 def lookup_ip(ip: str, *, db_dir: Path | None = None) -> GeoInfo:
@@ -287,14 +434,19 @@ def lookup_ip(ip: str, *, db_dir: Path | None = None) -> GeoInfo:
 
 
 def reset_geoip_cache() -> None:
-    """清空 GeoIP 查询 LRU 缓存并关闭已加载的 xdb 检索句柄（测试/热更新隔离）。"""
+    """清空 GeoIP 查询 LRU 缓存并关闭已加载的 xdb/mmdb 检索句柄（测试/热更新隔离）。"""
     _lookup_public_cached.cache_clear()
     with _geo_lock:
         slots = list(_searchers.values())
         _searchers.clear()
+        mmdb_slots = list(_mmdb_slots.values())
+        _mmdb_slots.clear()
     for slot in slots:
         if slot is not None:
             slot.close()
+    for mslot in mmdb_slots:
+        if mslot is not None:
+            mslot.close()
 
 
 __all__ = [

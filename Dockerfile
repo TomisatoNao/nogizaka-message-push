@@ -47,7 +47,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # 预置离线 GeoIP 数据库到 /app/assets/geoip（位于 VOLUME /app/data 之外，缺失时运行期优雅降级）
 RUN mkdir -p /app/assets/geoip && \
-    (curl -fsSL https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb -o /app/assets/geoip/ip2region_v4.xdb || true)
+    (curl -fsSL https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb -o /app/assets/geoip/ip2region_v4.xdb || true) && \
+    (curl -fsSL https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-Country.mmdb -o /app/assets/geoip/GeoLite2-Country.mmdb || curl -fsSL https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb -o /app/assets/geoip/GeoLite2-Country.mmdb || true)
 
 # 注入版本与构建元数据（放在依赖安装之后，确保基础环境与浏览器层 100% 缓存命中，日常代码更新仅拉取 1~2MB 源码层）
 ARG APP_VERSION=dev

@@ -259,3 +259,86 @@ def test_asgi_end_to_end_waf_blocks_turkey_scanner_and_exempts_session(monkeypat
     finally:
         with _auth._lock:
             _auth._sessions.pop(tok, None)
+
+
+def test_dual_geoip_fusion_prefers_mmdb_overseas_and_keeps_cn_detail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import ip2region.searcher as ip2_searcher
+    import ip2region.util as ip2_util
+    import maxminddb
+
+    (tmp_path / "ip2region_v4.xdb").write_bytes(b"fake-xdb")
+    (tmp_path / "GeoLite2-Country.mmdb").write_bytes(b"fake-mmdb")
+
+    class _FakeXdbSearcher:
+        def search(self, ip: str) -> str:
+            if ip == "82.40.42.174":
+                return "United Kingdom|England|London|0|GB"
+            if ip == "117.153.156.198":
+                return "中国|湖北省|恩施|移动|CN"
+            return "0|0|0|0|0"
+
+        def close(self) -> None:
+            pass
+
+    class _FakeMmdbReader:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def get(self, ip: str):
+            if ip == "82.40.42.174":
+                return {
+                    "country": {"iso_code": "JP", "names": {"zh-CN": "日本", "en": "Japan"}},
+                    "registered_country": {"iso_code": "GB"},
+                }
+            if ip == "117.153.156.198":
+                return {
+                    "country": {"iso_code": "CN", "names": {"zh-CN": "中国", "en": "China"}},
+                }
+            if ip == "2001:db8::1":
+                return {
+                    "country": {"iso_code": "JP", "names": {"en": "Japan"}},
+                }
+            return None
+
+        def close(self) -> None:
+            self.closed = True
+
+    fake_mmdb = _FakeMmdbReader()
+    monkeypatch.setattr(ip2_util, "load_vector_index_from_file", lambda p: b"vec")
+    monkeypatch.setattr(ip2_searcher, "new_with_vector_index", lambda v, p, idx: _FakeXdbSearcher())
+    monkeypatch.setattr(maxminddb, "open_database", lambda p: fake_mmdb)
+
+    sec_geoip.reset_geoip_cache()
+    try:
+        # 1. Overseas mismatch (reassigned 82.40.42.174): MMDB overrides stale GB -> JP
+        anycast_jp = sec_geoip.lookup_ip("82.40.42.174", db_dir=tmp_path)
+        assert anycast_jp.country_code == "JP"
+        assert anycast_jp.country == "日本"
+        assert anycast_jp.label == "日本 · JP"
+
+        # 2. Both agree on CN: retain ip2region's province/city/ISP detail
+        cn_info = sec_geoip.lookup_ip("117.153.156.198", db_dir=tmp_path)
+        assert cn_info.country_code == "CN"
+        assert cn_info.province == "湖北省"
+        assert cn_info.city == "恩施"
+        assert cn_info.isp == "移动"
+
+        # 3. IPv6 without ip2region_v6.xdb falls back seamlessly to MMDB
+        v6_jp = sec_geoip.lookup_ip("2001:db8::1", db_dir=tmp_path)
+        assert v6_jp.country_code == "JP"
+        assert v6_jp.label == "Japan · JP"
+    finally:
+        sec_geoip.reset_geoip_cache()
+        assert fake_mmdb.closed is True
+
+    # 4. End-to-end geo_block blocks reassigned IP when dual resolver outputs JP
+    from src.security import limiter as sec_limiter
+
+    monkeypatch.setattr(sec_limiter, "lookup_ip", lambda ip: anycast_jp if ip == "82.40.42.174" else sec_geoip.GeoInfo())
+    reload_security_config({"security": {"geo_block": {"enabled": True, "blocked_countries": ["JP"], "exempt_authenticated": True}}})
+    enforcer = SecurityEnforcer(store=SecurityStore(tmp_path / "dual_geo.db"))
+    dec = enforcer.check_request("82.40.42.174", "/v2/archive")
+    assert dec.allowed is False and dec.status_code == 403 and dec.reason == "geo_block"
