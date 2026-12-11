@@ -5,8 +5,6 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   Globe,
@@ -177,7 +175,6 @@ let countdownTimer: ReturnType<typeof setInterval> | null = null;
 const diagLoading = ref(false);
 const diagError = ref("");
 const diag = ref<SecurityIpDiagnosticResponse | null>(null);
-const guideOpen = ref(false);
 
 const proxySecretInput = ref("");
 const proxySecretShow = ref(false);
@@ -2223,7 +2220,7 @@ onUnmounted(() => {
         <p class="text-[11px] text-[var(--skin-muted)]">
           启用后仅当反向代理同时发送匹配的
           <span class="font-mono">{{ String(ipResCfg.proxy_secret_header || "X-Proxy-Secret") }}</span>
-          请求头时，后端才采信转发 IP，防止局域网/frp 旁路伪造。密钥仅写入服务端
+          请求头时，后端才采信转发 IP，防止代理旁路伪造。密钥仅写入服务端
           <span class="font-mono">.env</span>，绝不回显或存入浏览器存储。
         </p>
         <div class="flex flex-wrap items-center gap-2">
@@ -2274,40 +2271,6 @@ onUnmounted(() => {
           :class="proxySecretMsg.type === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'"
         >
           {{ proxySecretMsg.text }}
-        </div>
-      </section>
-
-      <!-- Collapsible GCP Lucky + frps Configuration Reference -->
-      <section
-        class="border border-[var(--skin-border)] bg-[var(--skin-surface)] overflow-hidden"
-        style="border-radius: var(--skin-radius);"
-      >
-        <button
-          type="button"
-          class="w-full px-4 py-3 flex items-center justify-between gap-2 text-left font-semibold hover:bg-[var(--skin-surface-2)]/60 transition"
-          :aria-expanded="guideOpen"
-          @click="guideOpen = !guideOpen"
-        >
-          <span>《GCP Lucky + frps 配置参考》</span>
-          <ChevronUp v-if="guideOpen" class="w-4 h-4 text-[var(--skin-muted)]" />
-          <ChevronDown v-else class="w-4 h-4 text-[var(--skin-muted)]" />
-        </button>
-        <div v-if="guideOpen" class="px-4 pb-4 pt-1 border-t border-[var(--skin-border)] space-y-2.5 text-[11px] leading-relaxed">
-          <p class="text-[var(--skin-muted)]">
-            典型链路：公网访客 → GCP Lucky（TLS 终结 + 反代）→ frps / frpc 内网穿透 → NAS Docker WebUI。
-          </p>
-          <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono whitespace-pre-wrap break-all" style="border-radius: var(--skin-radius-sm);">
-# 1. Lucky 反向代理自定义请求头
-X-Real-IP: $remote_addr
-X-Forwarded-For: $proxy_add_x_forwarded_for
-X-Forwarded-Proto: https
-X-Proxy-Secret: &lt;与上方 WEBUI_PROXY_SECRET 一致&gt;
-
-# 2. 若 frpc 仅转发 HTTP 到 NAS：
-#    - trusted_proxies 保留内网/frps 网段（如 127.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16）
-#    - trusted_hops 设为 1（若中间多加了一层 Nginx/Caddy 则设为 2）
-#    - header_mode 建议 auto 或 x_forwarded_for
-          </div>
         </div>
       </section>
     </div>
