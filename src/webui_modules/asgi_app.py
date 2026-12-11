@@ -529,7 +529,8 @@ class _SecurityAndLimitsMiddleware:
         else:
             path_part = str(scope.get("path", "/"))
         qs_bytes = scope.get("query_string") or b""
-        full_path = f"{path_part}?{qs_bytes.decode('latin-1')}" if qs_bytes else path_part
+        query_string = qs_bytes.decode("latin-1") if qs_bytes else ""
+        full_path = f"{path_part}?{query_string}" if query_string else path_part
         client = scope.get("client")
         client_addr = (str(client[0] or ""), int(client[1] or 0)) if client else ("", 0)
         raw_headers: list[tuple[bytes, bytes]] = list(scope.get("headers") or ())
@@ -542,9 +543,16 @@ class _SecurityAndLimitsMiddleware:
 
         resolved = resolve_client_ip(raw_headers, client_addr)
         state["client_ip_info"] = resolved
+        is_auth = _is_authenticated_request(raw_headers)
 
         enforcer = get_enforcer()
-        decision = enforcer.check_request(resolved.ip, path_part)
+        decision = enforcer.check_request(
+            resolved.ip,
+            path_part,
+            query_string=query_string,
+            user_agent=user_agent,
+            is_authenticated=is_auth,
+        )
         if not decision.allowed:
             state["security_blocked_reason"] = decision.reason
             resp_headers = {

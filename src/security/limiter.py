@@ -22,7 +22,9 @@ from typing import Any
 
 from src.audit import record_event
 from src.security import get_security_settings
+from src.security.geoip import lookup_ip
 from src.security.store import SecurityStore, get_store
+from src.security.waf import inspect_request, is_sensitive_probe_path
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -36,34 +38,6 @@ _AUTH_RATE_LIMIT_PATHS = frozenset({
     "/api/auth/refresh",
     "/api/auth/token-session",
 })
-
-_PROBE_EXACT_OR_SUBPATH = (
-    "/.git",
-    "/.aws",
-    "/.svn",
-    "/.hg",
-    "/wp-admin",
-    "/wp-content",
-    "/wp-includes",
-    "/phpmyadmin",
-    "/pma",
-    "/actuator",
-    "/cgi-bin",
-    "/vendor/phpunit",
-)
-
-_PROBE_PREFIXES = (
-    "/.env",
-    "/.ds_store",
-    "/.htaccess",
-    "/.htpasswd",
-    "/wp-login.php",
-    "/xmlrpc.php",
-    "/eval-stdin.php",
-    "/shell.php",
-    "/admin.php",
-    "/config.php",
-)
 
 
 @dataclass(frozen=True)
@@ -138,16 +112,15 @@ def _is_rate_limit_skipped(clean_path: str) -> bool:
     return clean_path.startswith(_RATE_LIMIT_SKIP_PREFIXES)
 
 
+def _is_private_or_link_local(ip_obj: IPAddress | None) -> bool:
+    if ip_obj is None:
+        return False
+    return bool(ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_private)
+
+
 def is_probe_path(path: str) -> bool:
     """判断路径是否属于常见扫描器高危探测路径（如 ``/.env``、``/.git/``、``/wp-login.php``）。"""
-    low = _clean_path(path).lower()
-    for prefix in _PROBE_PREFIXES:
-        if low.startswith(prefix):
-            return True
-    for base in _PROBE_EXACT_OR_SUBPATH:
-        if low == base or low.startswith(base + "/"):
-            return True
-    return False
+    return is_sensitive_probe_path(path)
 
 
 def _evict_expired(dq: deque[float], cutoff: float) -> None:
@@ -182,6 +155,7 @@ class SecurityEnforcer:
         self._rate_windows: dict[tuple[str, str], deque[float]] = {}
         self._scan_windows: dict[str, deque[float]] = {}
         self._probe_windows: dict[str, deque[float]] = {}
+        self._waf_windows: dict[str, deque[float]] = {}
         self.reload_rules()
 
     def _get_store(self) -> SecurityStore:
@@ -245,19 +219,47 @@ class SecurityEnforcer:
         with self._lock:
             return self._matches_rules(self._allow_rules, ip_obj, now_ts)
 
-    def _evaluate_request_locked(
+    def _record_waf_hit_locked(
+        self,
+        norm_ip: str,
+        now_ts: float,
+        threshold: int,
+        ban_seconds: int,
+    ) -> float | None:
+        """在持有 ``self._lock`` 时累计 WAF 命中次数，达到阈值则写入内存封禁表并返回过期时间。"""
+        window_seconds = 300.0
+        cutoff = now_ts - window_seconds
+        dq = self._waf_windows.get(norm_ip)
+        if dq is None:
+            _prune_tracker(self._waf_windows, cutoff)
+            dq = deque()
+            self._waf_windows[norm_ip] = dq
+        else:
+            _evict_expired(dq, cutoff)
+        dq.append(now_ts)
+        if len(dq) >= max(1, int(threshold)):
+            expires_at = now_ts + float(max(1, int(ban_seconds)))
+            self._auto_bans[norm_ip] = expires_at
+            self._waf_windows.pop(norm_ip, None)
+            self._probe_windows.pop(norm_ip, None)
+            self._scan_windows.pop(norm_ip, None)
+            return expires_at
+        return None
+
+    def _evaluate_access_gate_locked(
         self,
         ip_obj: IPAddress | None,
         norm_ip: str,
         clean: str,
         now_ts: float,
-    ) -> tuple[EnforcementDecision, tuple[str, str, str, dict[str, Any]] | None]:
-        """在持有 ``self._lock`` 时评估准入决策并返回待落盘的审计载荷。"""
+    ) -> tuple[bool, EnforcementDecision | None, tuple[str, str, str, dict[str, Any]] | None]:
+        """在持有 ``self._lock`` 时先评估白名单/黑名单/生效中自动封禁。"""
         if self._matches_rules(self._allow_rules, ip_obj, now_ts):
-            return EnforcementDecision(allowed=True), None
+            return True, EnforcementDecision(allowed=True), None
 
         if self._matches_rules(self._block_rules, ip_obj, now_ts):
             return (
+                False,
                 EnforcementDecision(allowed=False, status_code=403, reason="blocklist"),
                 ("security.ip_blocked", "blocked", clean, {"reason": "blocklist"}),
             )
@@ -266,11 +268,21 @@ class SecurityEnforcer:
         if ban_exp is not None:
             if ban_exp > now_ts:
                 return (
+                    False,
                     EnforcementDecision(allowed=False, status_code=403, reason="auto_ban"),
                     ("security.ip_blocked", "blocked", clean, {"reason": "auto_ban"}),
                 )
             self._auto_bans.pop(norm_ip, None)
 
+        return False, None, None
+
+    def _evaluate_rate_limit_locked(
+        self,
+        norm_ip: str,
+        clean: str,
+        now_ts: float,
+    ) -> tuple[EnforcementDecision, tuple[str, str, str, dict[str, Any]] | None]:
+        """在持有 ``self._lock`` 时评估分级频率限流并返回待落盘审计载荷。"""
         rl_cfg = get_security_settings().rate_limit
         if not rl_cfg.enabled or _is_rate_limit_skipped(clean):
             return EnforcementDecision(allowed=True), None
@@ -314,15 +326,34 @@ class SecurityEnforcer:
         dq.append(now_ts)
         return EnforcementDecision(allowed=True), None
 
+    def _emit_audit_event(
+        self,
+        pending_audit: tuple[str, str, str, dict[str, Any]] | None,
+        norm_ip: str,
+    ) -> None:
+        if pending_audit is None:
+            return
+        event_name, outcome, target, details = pending_audit
+        record_event(
+            event_name,
+            outcome=outcome,
+            source_ip=norm_ip,
+            target=target,
+            details=details,
+        )
+
     def check_request(
         self,
         ip: str,
         path: str,
         *,
+        query_string: str = "",
+        user_agent: str = "",
+        is_authenticated: bool = False,
         is_allowlisted_override: bool = False,
         now: float | None = None,
     ) -> EnforcementDecision:
-        """执行请求准入检查：回环/白名单放行 → 黑名单/自动封禁 403 → 分级限流 429。"""
+        """执行请求准入检查：回环/白名单放行 → 黑名单/自动封禁 403 → GeoIP 封禁 403 → 前置 WAF 403 → 分级限流 429。"""
         if self.is_enforcement_disabled():
             return EnforcementDecision(allowed=True)
 
@@ -334,19 +365,121 @@ class SecurityEnforcer:
             return EnforcementDecision(allowed=True)
 
         with self._lock:
-            decision, pending_audit = self._evaluate_request_locked(
+            allowlisted, gate_decision, pending_audit = self._evaluate_access_gate_locked(
                 ip_obj, norm_ip, clean, now_ts
             )
 
-        if pending_audit is not None:
-            event_name, outcome, target, details = pending_audit
-            record_event(
-                event_name,
-                outcome=outcome,
-                source_ip=norm_ip,
-                target=target,
-                details=details,
+        if allowlisted:
+            return EnforcementDecision(allowed=True)
+        if gate_decision is not None:
+            self._emit_audit_event(pending_audit, norm_ip)
+            return gate_decision
+
+        settings = get_security_settings()
+        is_private_ip = _is_private_or_link_local(ip_obj)
+
+        geo_cfg = settings.geo_block
+        if (
+            geo_cfg.enabled
+            and geo_cfg.blocked_countries
+            and ip_obj is not None
+            and not is_private_ip
+            and (not is_authenticated or not geo_cfg.exempt_authenticated)
+        ):
+            geo = lookup_ip(norm_ip)
+            if geo.country_code and geo.country_code in geo_cfg.blocked_countries:
+                record_event(
+                    "security.geo_blocked",
+                    outcome="blocked",
+                    source_ip=norm_ip,
+                    target=clean,
+                    details={
+                        "country_code": geo.country_code,
+                        "geo_label": geo.label,
+                    },
+                )
+                return EnforcementDecision(
+                    allowed=False,
+                    status_code=403,
+                    reason="geo_block",
+                )
+
+        waf_cfg = settings.waf
+        if waf_cfg.enabled and not is_authenticated and not is_private_ip:
+            waf_hit = inspect_request(
+                clean,
+                query_string,
+                user_agent,
+                block_scanner_ua=waf_cfg.block_scanner_ua,
             )
+            if waf_hit is not None:
+                if waf_cfg.mode == "observe":
+                    record_event(
+                        "security.waf_observed",
+                        outcome="observed",
+                        source_ip=norm_ip,
+                        target=clean,
+                        details={
+                            "rule": waf_hit.rule,
+                            "detail": waf_hit.detail,
+                        },
+                    )
+                else:
+                    ban_expires_at: float | None = None
+                    if waf_cfg.auto_ban_on_hit and settings.auto_ban.enabled and ip_obj is not None:
+                        with self._lock:
+                            ban_expires_at = self._record_waf_hit_locked(
+                                norm_ip,
+                                now_ts,
+                                waf_cfg.ban_threshold,
+                                waf_cfg.ban_seconds,
+                            )
+                    if ban_expires_at is not None:
+                        self._get_store().upsert_auto_ban(
+                            norm_ip,
+                            waf_hit.rule,
+                            now_ts,
+                            ban_expires_at,
+                            clean,
+                            str(user_agent or "")[:256],
+                        )
+                        record_event(
+                            "security.auto_ban",
+                            outcome="blocked",
+                            source_ip=norm_ip,
+                            target=clean,
+                            details={
+                                "reason": waf_hit.rule,
+                                "detail": waf_hit.detail,
+                                "ban_seconds": int(waf_cfg.ban_seconds),
+                            },
+                        )
+                        try:
+                            from src.security.alerts import notify_auto_ban
+
+                            notify_auto_ban(norm_ip, waf_hit.rule, clean, int(waf_cfg.ban_seconds))
+                        except Exception:
+                            pass
+
+                    record_event(
+                        "security.waf_blocked",
+                        outcome="blocked",
+                        source_ip=norm_ip,
+                        target=clean,
+                        details={
+                            "rule": waf_hit.rule,
+                            "detail": waf_hit.detail,
+                        },
+                    )
+                    return EnforcementDecision(
+                        allowed=False,
+                        status_code=403,
+                        reason=waf_hit.rule,
+                    )
+
+        with self._lock:
+            decision, rate_audit = self._evaluate_rate_limit_locked(norm_ip, clean, now_ts)
+        self._emit_audit_event(rate_audit, norm_ip)
         return decision
 
     def record_response(

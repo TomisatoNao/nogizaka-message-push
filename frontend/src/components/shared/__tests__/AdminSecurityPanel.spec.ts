@@ -440,4 +440,40 @@ describe("AdminSecurityPanel", () => {
     ).length;
     expect(postRuleCountAfter).toBe(postRuleCountBefore);
   });
+
+  it("configures lightweight WAF mode and GeoIP country blocking presets/input into store.config.security", async () => {
+    installFetchMock();
+    const adminStore = useAdminStore();
+    adminStore.config = {
+      security: {
+        enabled: true,
+        waf: { enabled: true, mode: "block", auto_ban_on_hit: true, ban_threshold: 1, ban_seconds: 1800, block_scanner_ua: true },
+        geo_block: { enabled: false, blocked_countries: [], exempt_authenticated: true },
+      },
+    };
+    adminStore.revision = "rev-waf-1";
+
+    const wrapper = mount(AdminSecurityPanel);
+    await flushPromises();
+
+    await wrapper.find("button[data-subtab='diagnostic']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='security-waf-policy']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='security-geoblock-policy']").exists()).toBe(true);
+
+    // Switch WAF mode to observe
+    await wrapper.find("select[data-test='sec-waf-mode']").setValue("observe");
+    expect((adminStore.config?.security as Record<string, Record<string, unknown>>).waf.mode).toBe("observe");
+
+    // Enable GeoIP blocking and toggle JP preset + enter TR
+    await wrapper.find("input[data-test='sec-geoblock-enabled']").setValue(true);
+    await wrapper.find("button[data-geo-country='JP']").trigger("click");
+    expect((adminStore.config?.security as Record<string, Record<string, unknown>>).geo_block.enabled).toBe(true);
+    expect((adminStore.config?.security as Record<string, Record<string, unknown>>).geo_block.blocked_countries).toEqual(["JP"]);
+
+    const geoInput = wrapper.find("input[data-test='sec-geo-countries']");
+    await geoInput.setValue("jp, tr");
+    expect((adminStore.config?.security as Record<string, Record<string, unknown>>).geo_block.blocked_countries).toEqual(["JP", "TR"]);
+  });
 });

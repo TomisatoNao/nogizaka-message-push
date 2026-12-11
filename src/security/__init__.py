@@ -29,6 +29,8 @@ VALID_HEADER_MODES: frozenset[str] = frozenset({
     "cf_connecting_ip",
 })
 
+VALID_WAF_MODES: frozenset[str] = frozenset({"block", "observe"})
+
 _SECURITY_TOP_KEYS: frozenset[str] = frozenset({
     "enabled",
     "analytics_enabled",
@@ -37,6 +39,8 @@ _SECURITY_TOP_KEYS: frozenset[str] = frozenset({
     "auto_ban",
     "retention",
     "alerts",
+    "waf",
+    "geo_block",
     "daily_summary_stats",
 })
 
@@ -92,6 +96,27 @@ class AlertSettings:
 
 
 @dataclass(frozen=True)
+class WafSettings:
+    """前置轻量 WAF 规则配置。"""
+
+    enabled: bool = True
+    mode: str = "block"
+    auto_ban_on_hit: bool = True
+    ban_threshold: int = 1
+    ban_seconds: int = 1800
+    block_scanner_ua: bool = True
+
+
+@dataclass(frozen=True)
+class GeoBlockSettings:
+    """按国家 / 地区封禁策略配置（基于离线 GeoIP）。"""
+
+    enabled: bool = False
+    blocked_countries: tuple[str, ...] = ()
+    exempt_authenticated: bool = True
+
+
+@dataclass(frozen=True)
 class SecuritySettings:
     """访客 IP 安全与访问分析完整运行时配置。"""
 
@@ -102,6 +127,8 @@ class SecuritySettings:
     auto_ban: AutoBanSettings = field(default_factory=AutoBanSettings)
     retention: RetentionSettings = field(default_factory=RetentionSettings)
     alerts: AlertSettings = field(default_factory=AlertSettings)
+    waf: WafSettings = field(default_factory=WafSettings)
+    geo_block: GeoBlockSettings = field(default_factory=GeoBlockSettings)
     daily_summary_stats: bool = True
 
 
@@ -186,6 +213,35 @@ def _build_security_settings(sec: dict[str, Any]) -> SecuritySettings:
         cooldown_seconds=_as_int(alert_raw, "cooldown_seconds", 1800, minimum=0),
     )
 
+    waf_raw = _as_dict(sec, "waf")
+    waf_mode = _as_str(waf_raw, "mode", "block").lower()
+    if waf_mode not in VALID_WAF_MODES:
+        waf_mode = "block"
+    waf = WafSettings(
+        enabled=_as_bool(waf_raw, "enabled", True),
+        mode=waf_mode,
+        auto_ban_on_hit=_as_bool(waf_raw, "auto_ban_on_hit", True),
+        ban_threshold=_as_int(waf_raw, "ban_threshold", 1, minimum=1),
+        ban_seconds=_as_int(waf_raw, "ban_seconds", 1800, minimum=1),
+        block_scanner_ua=_as_bool(waf_raw, "block_scanner_ua", True),
+    )
+
+    geo_raw = _as_dict(sec, "geo_block")
+    raw_countries = geo_raw.get("blocked_countries")
+    countries: list[str] = []
+    seen_countries: set[str] = set()
+    if isinstance(raw_countries, (list, tuple)):
+        for item in raw_countries:
+            code = str(item or "").strip().upper()
+            if len(code) == 2 and code.isascii() and code.isalpha() and code not in seen_countries:
+                seen_countries.add(code)
+                countries.append(code)
+    geo_block = GeoBlockSettings(
+        enabled=_as_bool(geo_raw, "enabled", False),
+        blocked_countries=tuple(countries),
+        exempt_authenticated=_as_bool(geo_raw, "exempt_authenticated", True),
+    )
+
     return SecuritySettings(
         enabled=_as_bool(sec, "enabled", True),
         analytics_enabled=_as_bool(sec, "analytics_enabled", True),
@@ -194,6 +250,8 @@ def _build_security_settings(sec: dict[str, Any]) -> SecuritySettings:
         auto_ban=auto_ban,
         retention=retention,
         alerts=alerts,
+        waf=waf,
+        geo_block=geo_block,
         daily_summary_stats=_as_bool(sec, "daily_summary_stats", True),
     )
 

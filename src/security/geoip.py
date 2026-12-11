@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import ipaddress
 from pathlib import Path
+import re
 import threading
 from typing import Any
 
@@ -28,17 +29,73 @@ _PRIVATE_LAN_NETWORKS = (
 )
 
 _EMPTY_REGION_TOKENS = frozenset({"", "0"})
+_COUNTRY_CODE_RE = re.compile(r"^[A-Za-z]{2}$")
+_COUNTRY_NAME_TO_CODE: dict[str, str] = {
+    "中国": "CN",
+    "china": "CN",
+    "香港": "HK",
+    "hong kong": "HK",
+    "台湾": "TW",
+    "taiwan": "TW",
+    "澳门": "MO",
+    "macao": "MO",
+    "macau": "MO",
+    "日本": "JP",
+    "japan": "JP",
+    "韩国": "KR",
+    "south korea": "KR",
+    "korea": "KR",
+    "美国": "US",
+    "united states": "US",
+    "usa": "US",
+    "土耳其": "TR",
+    "türkiye": "TR",
+    "turkey": "TR",
+    "俄罗斯": "RU",
+    "russia": "RU",
+    "英国": "GB",
+    "united kingdom": "GB",
+    "uk": "GB",
+    "新加坡": "SG",
+    "singapore": "SG",
+    "德国": "DE",
+    "germany": "DE",
+    "法国": "FR",
+    "france": "FR",
+    "加拿大": "CA",
+    "canada": "CA",
+    "澳大利亚": "AU",
+    "australia": "AU",
+    "荷兰": "NL",
+    "netherlands": "NL",
+    "印度": "IN",
+    "india": "IN",
+    "尼日利亚": "NG",
+    "nigeria": "NG",
+    "巴西": "BR",
+    "brazil": "BR",
+}
+
+
+def _infer_country_code(country: str) -> str:
+    text = str(country or "").strip()
+    if not text:
+        return ""
+    if _COUNTRY_CODE_RE.fullmatch(text):
+        return text.upper()
+    return _COUNTRY_NAME_TO_CODE.get(text.lower(), "")
 
 
 @dataclass(frozen=True)
 class GeoInfo:
-    """结构化 IP 归属地信息（预留扩展，不用于国家/地区封锁）。"""
+    """结构化 IP 归属地信息（支持国家码解析与离线地区拦截）。"""
 
     country: str = ""
     province: str = ""
     city: str = ""
     isp: str = ""
     label: str = ""
+    country_code: str = ""
 
 
 _PRIVATE_GEO = GeoInfo(label="内网 / 局域网")
@@ -53,27 +110,42 @@ def _clean_region_part(value: str) -> str:
 
 
 def parse_region_string(raw: str) -> GeoInfo:
-    """解析 ip2region 竖线分隔文本（如 ``中国|0|上海市|上海市|电信``）为去重后的 ``GeoInfo``。"""
+    """解析 ip2region 竖线分隔文本（兼容传统格式 ``中国|0|上海市|上海市|电信`` 与 v3 格式 ``Japan|Tokyo|0|0|JP``）。"""
     text = str(raw or "").strip()
     if not text:
         return _EMPTY_GEO
 
     parts = text.split("|")
-    if len(parts) >= 5:
+    country_code = ""
+    is_v3_with_iso = len(parts) >= 5 and bool(_COUNTRY_CODE_RE.fullmatch(parts[4].strip()))
+    if is_v3_with_iso:
+        country = _clean_region_part(parts[0])
+        province = _clean_region_part(parts[1])
+        city = _clean_region_part(parts[2])
+        isp = _clean_region_part(parts[3])
+        country_code = parts[4].strip().upper()
+    elif len(parts) >= 5:
         country = _clean_region_part(parts[0])
         province = _clean_region_part(parts[2])
         city = _clean_region_part(parts[3])
         isp = _clean_region_part(parts[4])
+        country_code = _infer_country_code(country)
     elif len(parts) == 4:
         country = _clean_region_part(parts[0])
         province = _clean_region_part(parts[1])
         city = _clean_region_part(parts[2])
         isp = _clean_region_part(parts[3])
+        country_code = _infer_country_code(country)
     else:
         return _EMPTY_GEO
 
+    label_candidates = (
+        (country, province, city, isp, country_code)
+        if is_v3_with_iso
+        else (country, province, city, isp)
+    )
     label_parts: list[str] = []
-    for item in (country, province, city, isp):
+    for item in label_candidates:
         if item and item not in label_parts:
             label_parts.append(item)
 
@@ -86,6 +158,7 @@ def parse_region_string(raw: str) -> GeoInfo:
         city=city,
         isp=isp,
         label=" · ".join(label_parts),
+        country_code=country_code,
     )
 
 

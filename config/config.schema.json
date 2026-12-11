@@ -1270,6 +1270,62 @@
             }
           }
         },
+        "waf": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "block",
+                "observe"
+              ],
+              "default": "block"
+            },
+            "auto_ban_on_hit": {
+              "type": "boolean",
+              "default": true
+            },
+            "ban_threshold": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "ban_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1800
+            },
+            "block_scanner_ua": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "geo_block": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "blocked_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "default": []
+            },
+            "exempt_authenticated": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
         "daily_summary_stats": {
           "type": "boolean",
           "default": true

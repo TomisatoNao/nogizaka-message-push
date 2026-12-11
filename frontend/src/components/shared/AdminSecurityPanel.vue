@@ -78,6 +78,32 @@ const MODULE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "other", label: "其他 (other)" },
 ];
 
+const BLOCKED_REASON_LABELS: Record<string, string> = {
+  waf_probe: "WAF 高危探测 (waf_probe)",
+  waf_ssrf: "WAF SSRF 探针 (waf_ssrf)",
+  waf_traversal: "WAF 路径穿越 (waf_traversal)",
+  waf_injection: "WAF 注入探针 (waf_injection)",
+  waf_scanner_ua: "WAF 扫描器指纹 (waf_scanner_ua)",
+  geo_block: "地区访问拦截 (geo_block)",
+  scan_404: "404 高频扫描 (scan_404)",
+  probe_path: "高危路径探测 (probe_path)",
+  probe_404: "高危路径探测 (probe_404)",
+  auto_ban: "自动封禁 (auto_ban)",
+  blocklist: "黑名单封禁 (blocklist)",
+  rate_limit: "触发限流 (rate_limit)",
+};
+
+const COMMON_COUNTRY_PRESETS: Array<{ code: string; name: string }> = [
+  { code: "JP", name: "日本" },
+  { code: "US", name: "美国" },
+  { code: "TR", name: "土耳其" },
+  { code: "RU", name: "俄罗斯" },
+  { code: "KR", name: "韩国" },
+  { code: "GB", name: "英国" },
+  { code: "SG", name: "新加坡" },
+  { code: "DE", name: "德国" },
+];
+
 const DEFAULT_TRUSTED_PROXIES = [
   "127.0.0.0/8",
   "::1/128",
@@ -199,6 +225,12 @@ function formatCountdown(expiresAt: number | undefined | null): string {
 function moduleLabel(mod: string): string {
   const hit = MODULE_OPTIONS.find((m) => m.value === mod);
   return hit ? hit.label.split(" ")[0] : mod || "other";
+}
+
+function blockedReasonLabel(reason: string): string {
+  const key = String(reason || "").trim();
+  if (!key) return "";
+  return BLOCKED_REASON_LABELS[key] ?? key;
 }
 
 function statusBadgeClass(status: number): string {
@@ -591,6 +623,57 @@ const rateCfg = computed(() => readNestedSection("rate_limit"));
 const autoBanCfg = computed(() => readNestedSection("auto_ban"));
 const retentionCfg = computed(() => readNestedSection("retention"));
 const alertsCfg = computed(() => readNestedSection("alerts"));
+const wafCfg = computed(() => readNestedSection("waf"));
+const geoBlockCfg = computed(() => readNestedSection("geo_block"));
+
+function parseCountryCodes(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[\s,;，；]+/)) {
+    const code = part.trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(code) && !seen.has(code)) {
+      seen.add(code);
+      out.push(code);
+    }
+  }
+  return out;
+}
+
+const blockedCountryList = computed<string[]>(() => {
+  const raw = geoBlockCfg.value.blocked_countries;
+  if (!Array.isArray(raw)) return [];
+  return parseCountryCodes(raw.map(String).join(","));
+});
+
+const blockedCountriesFocused = ref(false);
+const blockedCountriesDraft = ref(blockedCountryList.value.join(", "));
+
+watch(
+  [blockedCountryList, () => adminStore.revision],
+  ([list]) => {
+    if (blockedCountriesFocused.value) return;
+    const currentParsed = parseCountryCodes(blockedCountriesDraft.value);
+    const same =
+      currentParsed.length === list.length && currentParsed.every((v, i) => v === list[i]);
+    if (!same) {
+      blockedCountriesDraft.value = list.join(", ");
+    }
+  },
+  { immediate: true },
+);
+
+function updateBlockedCountries(raw: string) {
+  setSecurityNested("geo_block", "blocked_countries", parseCountryCodes(raw));
+}
+
+function toggleBlockedCountry(code: string) {
+  const norm = code.trim().toUpperCase();
+  const next = blockedCountryList.value.includes(norm)
+    ? blockedCountryList.value.filter((c) => c !== norm)
+    : [...blockedCountryList.value, norm];
+  setSecurityNested("geo_block", "blocked_countries", next);
+  blockedCountriesDraft.value = next.join(", ");
+}
 
 function parseTrustedProxies(raw: string): string[] {
   return raw
@@ -1349,7 +1432,7 @@ onUnmounted(() => {
                       v-if="ev.blocked_reason"
                       class="px-1.5 py-0.5 text-[10.5px] rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
                     >
-                      {{ ev.blocked_reason }}
+                      {{ blockedReasonLabel(ev.blocked_reason) }}
                     </span>
                   </div>
                 </td>
@@ -1533,7 +1616,7 @@ onUnmounted(() => {
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-mono font-semibold">{{ b.ip }}</span>
                 <span class="px-2 py-0.5 text-[10.5px] rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                  {{ b.reason }} · 命中 {{ b.hit_count }} 次
+                  {{ blockedReasonLabel(b.reason) }} · 命中 {{ b.hit_count }} 次
                 </span>
                 <span class="px-2 py-0.5 text-[10.5px] rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono">
                   剩余 {{ formatCountdown(b.expires_at) }}
@@ -1927,6 +2010,156 @@ onUnmounted(() => {
                 class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
                 style="border-radius: var(--skin-radius-sm);"
                 @input="setSecurityNestedInt('retention', 'detail_days', ($event.target as HTMLInputElement).value, 1)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Lightweight Pre-Routing WAF -->
+        <div class="pt-3 border-t border-[var(--skin-border)] space-y-3" data-testid="security-waf-policy">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-semibold">轻量 WAF 前置防护</div>
+            <span class="text-[11px] text-[var(--skin-muted)]">
+              已登录用户、内网与白名单默认豁免，零误伤正常浏览与搜索
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-4">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-test="sec-waf-enabled"
+                :checked="wafCfg.enabled !== false"
+                class="accent-[var(--skin-accent)]"
+                @change="setSecurityNested('waf', 'enabled', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>启用前置 WAF 规则（SSRF / 路径穿越 / 敏感探测 / 注入）</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-test="sec-waf-auto-ban"
+                :checked="wafCfg.auto_ban_on_hit !== false"
+                class="accent-[var(--skin-accent)]"
+                @change="setSecurityNested('waf', 'auto_ban_on_hit', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>命中 WAF 规则自动封禁 IP</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-test="sec-waf-scanner-ua"
+                :checked="wafCfg.block_scanner_ua !== false"
+                class="accent-[var(--skin-accent)]"
+                @change="setSecurityNested('waf', 'block_scanner_ua', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>拦截常见漏洞扫描器 User-Agent</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">WAF 处置模式</label>
+              <select
+                data-test="sec-waf-mode"
+                :value="String(wafCfg.mode || 'block')"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="setSecurityNested('waf', 'mode', ($event.target as HTMLSelectElement).value)"
+              >
+                <option value="block">block（立即拦截 403）</option>
+                <option value="observe">observe（仅记审计放行）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">命中几枪触发封禁</label>
+              <input
+                type="number"
+                min="1"
+                data-test="sec-waf-threshold"
+                :value="Number(wafCfg.ban_threshold ?? 1)"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setSecurityNestedInt('waf', 'ban_threshold', ($event.target as HTMLInputElement).value, 1)"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">WAF 自动封禁时长（秒）</label>
+              <input
+                type="number"
+                min="1"
+                data-test="sec-waf-ban-seconds"
+                :value="Number(wafCfg.ban_seconds ?? 1800)"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @input="setSecurityNestedInt('waf', 'ban_seconds', ($event.target as HTMLInputElement).value, 1)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- GeoIP Country Blocking -->
+        <div class="pt-3 border-t border-[var(--skin-border)] space-y-3" data-testid="security-geoblock-policy">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-semibold">按国家 / 地区封禁（离线 GeoIP）</div>
+            <span class="text-[11px] text-[var(--skin-muted)]">
+              白名单与内网始终优先放行；开启国家封禁前请确认自己未挂对应地区代理
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-4">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-test="sec-geoblock-enabled"
+                :checked="Boolean(geoBlockCfg.enabled)"
+                class="accent-[var(--skin-accent)]"
+                @change="setSecurityNested('geo_block', 'enabled', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>启用按国家 / 地区访问拦截</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-test="sec-geoblock-exempt-auth"
+                :checked="geoBlockCfg.exempt_authenticated !== false"
+                class="accent-[var(--skin-accent)]"
+                @change="setSecurityNested('geo_block', 'exempt_authenticated', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>豁免已登录用户（仍允许海外登录账号访问）</span>
+            </label>
+          </div>
+          <div class="space-y-2">
+            <div class="text-[11px] text-[var(--skin-muted)]">常用国家 / 地区快捷勾选：</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="item in COMMON_COUNTRY_PRESETS"
+                :key="item.code"
+                type="button"
+                :data-geo-country="item.code"
+                class="px-2.5 py-1 border text-[11px] transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="
+                  blockedCountryList.includes(item.code)
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-600 dark:text-rose-300 font-semibold'
+                    : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+                "
+                @click="toggleBlockedCountry(item.code)"
+              >
+                {{ item.code }} {{ item.name }}
+              </button>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">
+                已封禁国家 / 地区代码（2 位 ISO 代码，逗号或空格分隔，如 JP, US）
+              </label>
+              <input
+                v-model="blockedCountriesDraft"
+                data-test="sec-geo-countries"
+                type="text"
+                placeholder="留空不封禁任何国家；例如 JP, TR"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono uppercase"
+                style="border-radius: var(--skin-radius-sm);"
+                @focus="blockedCountriesFocused = true"
+                @blur="blockedCountriesFocused = false"
+                @input="updateBlockedCountries(blockedCountriesDraft)"
               />
             </div>
           </div>

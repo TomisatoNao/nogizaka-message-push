@@ -405,6 +405,25 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
                         errors.append(
                             f"security.ip_resolution.trusted_proxies[{idx}] 不是有效的 IP/CIDR: {cidr!r}"
                         )
+        waf_cfg = sec_cfg.get("waf")
+        if isinstance(waf_cfg, dict) and "mode" in waf_cfg and waf_cfg["mode"] is not None:
+            waf_mode = str(waf_cfg["mode"]).strip()
+            if waf_mode not in {"block", "observe"}:
+                errors.append(
+                    f"security.waf.mode 仅支持 'block' 或 'observe': {waf_cfg['mode']!r}"
+                )
+        geo_cfg = sec_cfg.get("geo_block")
+        if isinstance(geo_cfg, dict) and "blocked_countries" in geo_cfg and geo_cfg["blocked_countries"] is not None:
+            blocked_countries = geo_cfg["blocked_countries"]
+            if not isinstance(blocked_countries, list):
+                errors.append("security.geo_block.blocked_countries 必须是数组")
+            else:
+                for idx, code in enumerate(blocked_countries):
+                    norm = str(code or "").strip()
+                    if not (len(norm) == 2 and norm.isascii() and norm.isalpha()):
+                        errors.append(
+                            f"security.geo_block.blocked_countries[{idx}] 必须是 2 位国家/地区代码（如 JP）: {code!r}"
+                        )
 
     errors.extend(validate_ai_config(raw))
 
