@@ -1,29 +1,60 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { User, LogOut, KeyRound, X } from "lucide-vue-next";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 
 const authStore = useAuthStore();
 const menuRoot = ref<HTMLElement | null>(null);
+const oldPwdInput = ref<HTMLInputElement | null>(null);
 const openMenu = ref(false);
 const showPwdModal = ref(false);
 const oldPassword = ref("");
 const newPassword = ref("");
+const confirmPassword = ref("");
 const pwdMsg = ref<string>("");
+const pwdOk = ref(false);
 const pwdBusy = ref(false);
+let closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+const avatarLetter = computed(() => (authStore.user?.username || "A").slice(0, 1).toUpperCase());
 
 const roleLabel = computed(() => {
   const r = authStore.user?.role;
   if (r === "admin") return "系统管理员";
   if (r === "viewer") return "只读访客";
-  return r || "";
+  return r || "已登录";
 });
+
+function clearCloseTimer() {
+  if (closeTimer) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+}
+
+function closePasswordModal() {
+  clearCloseTimer();
+  showPwdModal.value = false;
+}
+
+function openPasswordModal() {
+  openMenu.value = false;
+  clearCloseTimer();
+  oldPassword.value = "";
+  newPassword.value = "";
+  confirmPassword.value = "";
+  pwdMsg.value = "";
+  pwdOk.value = false;
+  showPwdModal.value = true;
+  void nextTick(() => {
+    oldPwdInput.value?.focus();
+  });
+}
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     openMenu.value = false;
-    showPwdModal.value = false;
+    closePasswordModal();
   }
 }
 
@@ -39,33 +70,66 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearCloseTimer();
   window.removeEventListener("keydown", onKeydown);
   document.removeEventListener("click", onDocClick);
 });
 
 async function doLogout() {
   openMenu.value = false;
-  const ok = await authStore.logout();
-  if (ok) window.location.href = "/login";
+  try {
+    localStorage.removeItem("sakamichi_time_spa_home_v1");
+  } catch {
+    // Ignore storage access errors in restricted browsers.
+  }
+  await authStore.logout();
+  if (window.location.pathname.startsWith("/v2/admin") || window.location.pathname.startsWith("/admin")) {
+    window.location.href = "/v2/login";
+  } else {
+    window.location.reload();
+  }
 }
 
 async function submitPassword() {
   if (!oldPassword.value || !newPassword.value) {
-    pwdMsg.value = "请填写原密码与新密码";
+    pwdOk.value = false;
+    pwdMsg.value = "请填写当前密码与新密码";
+    return;
+  }
+  if (newPassword.value.length < 8) {
+    pwdOk.value = false;
+    pwdMsg.value = "新密码至少 8 位";
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    pwdOk.value = false;
+    pwdMsg.value = "两次输入的新密码不一致";
     return;
   }
   pwdBusy.value = true;
   pwdMsg.value = "";
+  pwdOk.value = false;
   try {
-    await apiRequest("/api/auth/change_password", {
+    const res = await apiRequest<{ message?: string }>("/api/auth/change_password", {
       method: "POST",
-      body: { old_password: oldPassword.value, new_password: newPassword.value },
+      body: {
+        old_password: oldPassword.value,
+        new_password: newPassword.value,
+        confirm_password: confirmPassword.value,
+      },
     });
-    pwdMsg.value = "密码修改成功";
+    pwdOk.value = true;
+    pwdMsg.value = res?.message || "密码修改成功";
     oldPassword.value = "";
     newPassword.value = "";
-    setTimeout(() => { showPwdModal.value = false; }, 800);
+    confirmPassword.value = "";
+    clearCloseTimer();
+    closeTimer = setTimeout(() => {
+      showPwdModal.value = false;
+      closeTimer = null;
+    }, 900);
   } catch (err) {
+    pwdOk.value = false;
     pwdMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
     pwdBusy.value = false;
@@ -74,91 +138,325 @@ async function submitPassword() {
 </script>
 
 <template>
-  <div v-if="authStore.isLoggedIn" ref="menuRoot" class="relative inline-flex items-center text-xs">
+  <div v-if="authStore.isLoggedIn" ref="menuRoot" class="user-menu-wrap">
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:opacity-85 transition"
-      style="border-radius: var(--skin-radius-sm);"
+      class="user-pill"
+      aria-haspopup="menu"
+      :aria-expanded="openMenu ? 'true' : 'false'"
+      title="账号菜单（更改密码 / 退出登录）"
       @click="openMenu = !openMenu"
     >
-      <User class="w-3.5 h-3.5" />
-      <span class="hidden sm:inline">{{ authStore.user?.username }}</span>
-      <span v-if="roleLabel" class="hidden md:inline text-[10px] text-[var(--skin-muted)]">· {{ roleLabel }}</span>
+      <span class="user-avatar" aria-hidden="true">{{ avatarLetter }}</span>
+      <span class="user-name">{{ authStore.user?.username }}</span>
+      <span class="user-caret" aria-hidden="true">▾</span>
     </button>
 
-    <div
-      v-if="openMenu"
-      class="absolute right-0 top-full mt-2 w-44 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-xl z-50"
-      style="border-radius: var(--skin-radius-sm);"
-    >
-      <div v-if="roleLabel" class="px-2.5 py-1.5 border-b border-[var(--skin-border)] text-[10px] text-[var(--skin-muted)]">
-        {{ authStore.user?.username }} · {{ roleLabel }}
+    <div v-if="openMenu" class="user-menu" role="menu">
+      <div class="user-menu-hd">
+        <div class="user-menu-name">{{ authStore.user?.username }}</div>
+        <div class="user-menu-role">{{ roleLabel }}</div>
       </div>
-      <button
-        type="button"
-        class="w-full text-left px-2.5 py-1.5 hover:bg-[var(--skin-surface-2)] flex items-center gap-2"
-        @click="openMenu = false; showPwdModal = true"
-      >
-        <KeyRound class="w-3.5 h-3.5" />
-        <span>修改密码</span>
+      <button type="button" class="user-menu-item" role="menuitem" @click="openPasswordModal">
+        🔑 更改密码
       </button>
-      <button
-        type="button"
-        class="w-full text-left px-2.5 py-1.5 hover:bg-[var(--skin-surface-2)] text-red-500 flex items-center gap-2"
-        @click="doLogout"
-      >
-        <LogOut class="w-3.5 h-3.5" />
-        <span>退出登录</span>
+      <button type="button" class="user-menu-item danger" role="menuitem" @click="doLogout">
+        🚪 退出登录
       </button>
     </div>
 
     <Teleport to="body">
       <div
         v-if="showPwdModal"
-        class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        class="modal-mask"
         role="dialog"
         aria-modal="true"
-        @click.self="showPwdModal = false"
+        aria-label="更改密码"
+        @click.self="closePasswordModal"
       >
-        <div
-          class="w-full max-w-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-3 shadow-2xl text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2">
-            <h3 class="text-sm font-semibold">修改个人密码</h3>
-            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="showPwdModal = false">
-              <X class="w-4 h-4" />
+        <div class="modal-card pw-card">
+          <div class="modal-head">
+            <div>
+              <div class="modal-kicker">账号安全</div>
+              <h3 class="modal-title">更改登录密码</h3>
+            </div>
+            <button type="button" class="icon-btn" aria-label="关闭" @click="closePasswordModal">
+              ✕
             </button>
           </div>
-          <input
-            v-model="oldPassword"
-            type="password"
-            placeholder="原密码"
-            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <input
-            v-model="newPassword"
-            type="password"
-            placeholder="新密码（至少 8 位）"
-            class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <div v-if="pwdMsg" class="text-[11px] text-[var(--skin-muted)]">{{ pwdMsg }}</div>
-          <div class="flex justify-end gap-2 pt-1">
-            <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="showPwdModal = false">取消</button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium"
-              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-              :disabled="pwdBusy"
-              @click="submitPassword"
-            >
-              确认修改
-            </button>
-          </div>
+          <form class="pw-form" @submit.prevent="submitPassword">
+            <div class="pw-field">
+              <label for="authPwOld">当前密码</label>
+              <input
+                id="authPwOld"
+                ref="oldPwdInput"
+                v-model="oldPassword"
+                type="password"
+                autocomplete="current-password"
+                required
+                placeholder="请输入当前密码"
+              />
+            </div>
+            <div class="pw-field">
+              <label for="authPwNew">新密码</label>
+              <input
+                id="authPwNew"
+                v-model="newPassword"
+                type="password"
+                autocomplete="new-password"
+                required
+                minlength="8"
+                placeholder="请输入新密码（至少 8 位）"
+              />
+            </div>
+            <div class="pw-field">
+              <label for="authPwConfirm">确认新密码</label>
+              <input
+                id="authPwConfirm"
+                v-model="confirmPassword"
+                type="password"
+                autocomplete="new-password"
+                required
+                minlength="8"
+                placeholder="再次输入新密码"
+              />
+            </div>
+            <div v-if="pwdMsg" class="pw-msg" :class="pwdOk ? 'ok' : 'err'">{{ pwdMsg }}</div>
+            <div class="pw-actions">
+              <button type="button" class="btn-ghost" @click="closePasswordModal">取消</button>
+              <button type="submit" class="btn-primary" :disabled="pwdBusy">
+                {{ pwdBusy ? "提交中…" : "确认修改" }}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </Teleport>
   </div>
 </template>
+
+<style>
+/* Zero-specificity token defaults for non-sakamichi skins (e.g. editorial & custom themes).
+   html[data-skin="sakamichi"] rules in sakamichi.css override these cleanly. */
+:where(.user-menu-wrap) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+:where(.user-pill) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 5px;
+  border-radius: var(--skin-radius-sm, 999px);
+  border: 1px solid var(--skin-border);
+  background: var(--skin-surface-2);
+  color: var(--skin-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+}
+:where(.user-pill:hover) {
+  border-color: var(--skin-accent);
+  background: var(--skin-surface);
+}
+:where(.user-avatar) {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--skin-accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:where(.user-caret) {
+  font-size: 10px;
+  opacity: 0.65;
+  margin-left: -2px;
+}
+:where(.user-menu) {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--skin-radius-sm, 14px);
+  border: 1px solid var(--skin-border);
+  background: var(--skin-surface);
+  color: var(--skin-text);
+  box-shadow: 0 14px 36px rgba(15, 12, 24, 0.18);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+:where(.user-menu-hd) {
+  padding: 8px 10px 9px;
+  border-bottom: 1px solid var(--skin-border);
+  margin-bottom: 4px;
+}
+:where(.user-menu-name) {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--skin-text);
+  word-break: break-all;
+}
+:where(.user-menu-role) {
+  font-size: 11px;
+  color: var(--skin-muted);
+  margin-top: 2px;
+}
+:where(.user-menu-item) {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--skin-text);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 9px 10px;
+  border-radius: var(--skin-radius-sm, 9px);
+  cursor: pointer;
+  transition: background 0.14s;
+}
+:where(.user-menu-item:hover) {
+  background: var(--skin-surface-2);
+}
+:where(.user-menu-item.danger) {
+  color: #dc2626;
+}
+:where(.modal-mask) {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 12, 24, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+:where(.modal-card.pw-card) {
+  width: 100%;
+  max-width: 420px;
+  background: var(--skin-surface);
+  color: var(--skin-text);
+  border: 1px solid var(--skin-border);
+  border-radius: var(--skin-radius, 16px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+:where(.pw-card .modal-head) {
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--skin-border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+:where(.pw-card .modal-kicker) {
+  font-size: 12px;
+  color: var(--skin-muted);
+  margin-bottom: 4px;
+}
+:where(.pw-card .modal-title) {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+:where(.pw-card .icon-btn) {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--skin-radius-sm, 10px);
+  border: 1px solid var(--skin-border);
+  background: var(--skin-surface-2);
+  color: var(--skin-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+:where(.pw-form) {
+  padding: 18px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+:where(.pw-field) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+:where(.pw-field label) {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--skin-text);
+}
+:where(.pw-field input) {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--skin-radius-sm, 10px);
+  border: 1px solid var(--skin-border);
+  background: var(--skin-surface-2);
+  color: var(--skin-text);
+  font-size: 14px;
+  outline: none;
+}
+:where(.pw-field input:focus) {
+  border-color: var(--skin-accent);
+  background: var(--skin-surface);
+}
+:where(.pw-msg) {
+  font-size: 12.5px;
+  padding: 9px 12px;
+  border-radius: var(--skin-radius-sm, 10px);
+}
+:where(.pw-msg.err) {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+}
+:where(.pw-msg.ok) {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+:where(.pw-actions) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+:where(.pw-actions .btn-ghost) {
+  border: 1px solid var(--skin-border);
+  background: var(--skin-surface-2);
+  color: var(--skin-text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: var(--skin-radius-sm, 10px);
+  cursor: pointer;
+}
+:where(.pw-actions .btn-primary) {
+  border: 0;
+  background: var(--skin-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: var(--skin-radius-sm, 10px);
+  cursor: pointer;
+}
+:where(.pw-actions .btn-primary:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+</style>
