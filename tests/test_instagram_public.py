@@ -319,12 +319,16 @@ def test_monitor_reloads_cookie_session_after_webui_update(tmp_path: Path, monke
 
 def test_invalid_cookie_source_reports_discovery_unavailable(tmp_path: Path, monkeypatch):
     """An invalid session must not turn broken anonymous discovery into a false empty scan."""
+    from src.social.ig_safety import get_guard
+
+    get_guard().reset()
     config = {
         "platforms": {
             "instagram": {
                 "enabled": True,
                 "accounts": ["public_user"],
                 "cookies_file": str(tmp_path / "missing.cookies.txt"),
+                "safety": {"quiet_hours": [0, 0], "max_requests_per_hour": 100000},
                 "download_dir": str(tmp_path / "media"),
             }
         }
@@ -345,9 +349,14 @@ def test_invalid_cookie_source_reports_discovery_unavailable(tmp_path: Path, mon
     )
     fetcher._dl.extract_info = lambda *_args, **_kwargs: (
         _ for _ in ()).throw(AssertionError("不应再轮询 yt-dlp 用户主页"))
+    shell_resp = type("Resp", (), {"status_code": 200, "url": "https://www.instagram.com/public_user/", "text": "<html><body>shell</body></html>"})()
+    monkeypatch.setattr(fetcher._session, "get", lambda *_args, **_kwargs: shell_resp)
 
-    with pytest.raises(InstagramDiscoveryUnavailable, match="匿名主页发现源暂不可用"):
-        fetcher._list_feed_entries("public_user")
+    try:
+        with pytest.raises(InstagramDiscoveryUnavailable, match="匿名主页发现源暂不可用"):
+            fetcher._list_feed_entries("public_user")
+    finally:
+        get_guard().reset()
 
 
 def test_anonymous_session_setup_does_not_preheat_instagram(tmp_path: Path, monkeypatch):
@@ -570,3 +579,242 @@ def test_card_renderer_display_name_and_underscore_avatar_initial():
     )
     html2 = build_social_card_html(p2)
     assert '<div class="avatar">M</div>' in html2
+
+
+def test_anonymous_ssr_discovers_feed_entries_with_snowflake_timestamps(
+    tmp_path: Path, monkeypatch
+):
+    import json
+    from src.social.ig_safety import get_guard
+
+    get_guard().reset()
+    config = {
+        "platforms": {
+            "instagram": {
+                "enabled": True,
+                "accounts": ["nao.tomisato_official"],
+                "safety": {"quiet_hours": [0, 0], "max_requests_per_hour": 100000},
+                "download_dir": str(tmp_path / "media"),
+            }
+        }
+    }
+    fetcher = InstagramFetcher(config, SocialStore(str(tmp_path / "social.db")), _FeedDownloader())
+    monkeypatch.setattr(ig_session, "read_cookie_file", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "resolve_cookies", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "cookie_store_version", lambda *_args: ("sqlite", 0.0))
+    monkeypatch.setattr(
+        fetcher,
+        "_api_feed_entries",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("匿名 SSR 不应调用登录态 API")),
+    )
+    fetcher._dl.extract_info = lambda *_args, **_kwargs: (
+        _ for _ in ()).throw(AssertionError("发现阶段不应调用 yt-dlp"))
+
+    ssr_payload = {
+        "require": [[{
+            "polaris_ordered_timeline_connection": {
+                "edges": [
+                    {
+                        "node": {
+                            "code": "DfUB_I_Nr93",
+                            "pk": "3758000000000000000",
+                            "media_type": 1,
+                            "caption": {"text": "pinned old post"},
+                        }
+                    },
+                    {
+                        "node": {
+                            "code": "Dg4Ol9_GysW",
+                            "pk": "4047657529405097644",
+                            "media_type": 8,
+                            "carousel_media_count": 6,
+                            "caption": {"text": "carousel caption"},
+                        }
+                    },
+                    {
+                        "node": {
+                            "code": "Dg2Ko39z4l_",
+                            "pk": "4047657529405097644",
+                            "media_type": 2,
+                            "product_type": "clips",
+                            "caption": {"text": "reel caption"},
+                        }
+                    },
+                ]
+            }
+        }]]
+    }
+    html = (
+        '<html><head></head><body>'
+        f'<script type="application/json">{json.dumps(ssr_payload)}</script>'
+        "</body></html>"
+    )
+    resp = type("Resp", (), {
+        "status_code": 200,
+        "url": "https://www.instagram.com/nao.tomisato_official/",
+        "text": html,
+    })()
+    monkeypatch.setattr(fetcher._session, "get", lambda *_args, **_kwargs: resp)
+
+    try:
+        entries = fetcher._list_feed_entries("nao.tomisato_official")
+        assert len(entries) == 3
+        assert entries[0]["id"] == "DfUB_I_Nr93"
+        assert entries[0]["kind"] == "post"
+        assert entries[0]["url"] == "https://www.instagram.com/p/DfUB_I_Nr93/"
+        assert entries[0]["timestamp"] > 0
+        assert entries[1]["kind"] == "carousel"
+        assert entries[1]["source"] == "anonymous_ssr"
+        assert entries[2]["kind"] == "reel"
+        assert entries[2]["url"] == "https://www.instagram.com/reel/Dg2Ko39z4l_/"
+    finally:
+        get_guard().reset()
+
+
+def test_anonymous_ssr_429_triggers_safety_cooldown_and_raises_unavailable(
+    tmp_path: Path, monkeypatch
+):
+    from src.social.ig_safety import get_guard
+
+    get_guard().reset()
+    config = {
+        "platforms": {
+            "instagram": {
+                "enabled": True,
+                "accounts": ["public_user"],
+                "safety": {
+                    "quiet_hours": [0, 0],
+                    "max_requests_per_hour": 100000,
+                    "rate_limit_cooldown_seconds": 600,
+                },
+                "download_dir": str(tmp_path / "media"),
+            }
+        }
+    }
+    fetcher = InstagramFetcher(config, SocialStore(str(tmp_path / "social.db")), _FeedDownloader())
+    monkeypatch.setattr(ig_session, "read_cookie_file", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "resolve_cookies", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "cookie_store_version", lambda *_args: ("sqlite", 0.0))
+    resp_429 = type("Resp", (), {"status_code": 429, "url": "https://www.instagram.com/public_user/", "text": ""})()
+    monkeypatch.setattr(fetcher._session, "get", lambda *_args, **_kwargs: resp_429)
+
+    try:
+        with pytest.raises(InstagramDiscoveryUnavailable, match="429"):
+            fetcher._list_feed_entries("public_user")
+        assert get_guard().status(config)["blocked"] is True
+    finally:
+        get_guard().reset()
+
+
+def test_anonymous_ssr_can_be_disabled_via_config(tmp_path: Path, monkeypatch):
+    config = {
+        "platforms": {
+            "instagram": {
+                "enabled": True,
+                "accounts": ["public_user"],
+                "anonymous_ssr_enabled": False,
+                "download_dir": str(tmp_path / "media"),
+            }
+        }
+    }
+    fetcher = InstagramFetcher(config, SocialStore(str(tmp_path / "social.db")), _FeedDownloader())
+    monkeypatch.setattr(ig_session, "read_cookie_file", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "resolve_cookies", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "cookie_store_version", lambda *_args: ("sqlite", 0.0))
+    monkeypatch.setattr(
+        fetcher._session,
+        "get",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("禁用 SSR 时不应请求主页")),
+    )
+
+    with pytest.raises(InstagramDiscoveryUnavailable, match="匿名主页发现源暂不可用"):
+        fetcher._list_feed_entries("public_user")
+
+
+def test_build_feed_post_parses_embed_jst_timestamp_and_skips_ytdlp_for_anonymous_carousel(
+    tmp_path: Path, monkeypatch
+):
+    config = {
+        "platforms": {
+            "instagram": {
+                "enabled": True,
+                "accounts": ["kaede_sato.official"],
+                "download_dir": str(tmp_path / "media"),
+            }
+        }
+    }
+    downloader = _FeedDownloader()
+    downloader.extract_info = lambda *_args, **_kwargs: (
+        _ for _ in ()).throw(AssertionError("匿名轮播帖子 Embed 成功时不应再调用 yt-dlp"))
+    fetcher = InstagramFetcher(config, SocialStore(str(tmp_path / "social.db")), downloader)
+    monkeypatch.setattr(ig_session, "read_cookie_file", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "resolve_cookies", lambda *_args: {})
+    monkeypatch.setattr(ig_session, "cookie_store_version", lambda *_args: ("sqlite", 0.0))
+
+    expected = Post(
+        platform="instagram",
+        post_id="Dg4Ol9_GysW",
+        author="kaede_sato.official",
+        text="carousel body",
+        media=[MediaItem(type="image", url="https://scontent.cdninstagram.com/p1.jpg")],
+        timestamp="2026-12-13 15:24:18 JST",
+        extra={"username": "kaede_sato.official"},
+    )
+    monkeypatch.setattr(
+        "src.social.instagram_embed.fetch_public_post",
+        lambda *_args, **_kwargs: expected,
+    )
+
+    post = fetcher._build_feed_post(
+        "kaede_sato.official",
+        {
+            "id": "Dg4Ol9_GysW",
+            "url": "https://www.instagram.com/p/Dg4Ol9_GysW/",
+            "kind": "carousel",
+        },
+    )
+    assert post is not None
+    assert post.timestamp == "2026-12-13 15:24:18 JST"
+    assert len(post.media) == 1
+
+
+def test_ig_session_check_reads_jsonc_proxy_fallback(tmp_path: Path, monkeypatch):
+    import sys
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text(
+        '{\n  // JSONC comment\n  "proxy": "http://127.0.0.1:7890"\n}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("ALL_PROXY", raising=False)
+    import src.config.config as cfg
+
+    monkeypatch.setattr(cfg, "PROXY", "", raising=False)
+    monkeypatch.setattr(cfg, "SOCIAL_CONFIG", {}, raising=False)
+    monkeypatch.setitem(sys.modules, "curl_cffi", None)
+    monkeypatch.setitem(sys.modules, "curl_cffi.requests", None)
+
+    seen_proxies: list[object] = []
+
+    class _FakeResp:
+        status_code = 200
+        text = '{"form_data": {"username": "demo_user"}}'
+
+        @staticmethod
+        def json():
+            return {"form_data": {"username": "demo_user"}}
+
+    def fake_get(*_args, **kwargs):
+        seen_proxies.append(kwargs.get("proxy"))
+        return _FakeResp()
+
+    monkeypatch.setattr(ig_session.httpx, "get", fake_get)
+
+    res = ig_session.check_session({"sessionid": "12345%3Aabc", "csrftoken": "csrf1"})
+    assert res["valid"] is True
+    assert res["username"] == "demo_user"
+    assert seen_proxies == ["http://127.0.0.1:7890"]
