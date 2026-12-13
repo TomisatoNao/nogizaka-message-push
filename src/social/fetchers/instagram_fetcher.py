@@ -33,7 +33,9 @@ from datetime import datetime, timezone, timedelta
 
 import httpx
 
+from src.monitor_schedule import MonitorSchedule
 from src.social.fetchers.social_base import SocialFetcher
+from src.social.http_client import new_social_http_client
 from src.social.instagram_embed import snowflake_epoch_seconds
 from src.social.models import Post
 
@@ -176,7 +178,7 @@ class InstagramFetcher(SocialFetcher):
             or ""
         )
         self._proxy = str(proxy or "")
-        self._session = httpx.Client(
+        self._session = new_social_http_client(
             headers={
                 "User-Agent": _UA,
                 "X-IG-App-ID": _IG_APP_ID,
@@ -231,6 +233,8 @@ class InstagramFetcher(SocialFetcher):
         登录：路径可能失效、浏览器读取可能失败。Feed 的匿名路径应在这种
         情况下继续工作，而 Story 则应明确跳过。
         """
+        if self._warmed and self._session_source_fingerprint(self.cfg) != self._session_fingerprint:
+            self._warm_session()
         if self._session.cookies.get("sessionid"):
             return True
         if self._warmed:
@@ -243,6 +247,27 @@ class InstagramFetcher(SocialFetcher):
             return bool(ig_session.resolve_cookies(cfile, browser).get("sessionid"))
         except Exception:
             return False
+
+    def get_interval(self) -> int:
+        """Dual-mode polling interval: isolate anonymous SSR frequency from logged-in Cookies."""
+        cfg = self.cfg
+        if not self.has_cookies and cfg.get("anonymous_ssr_enabled", True) is not False:
+            now = datetime.now(timezone.utc)
+            schedule = MonitorSchedule.from_config(self._config)
+            is_night = schedule.interval_phase(now) == "night"
+            rng = (
+                cfg.get("anonymous_night_interval_range_seconds") if is_night else None
+            ) or cfg.get("anonymous_interval_range_seconds")
+            if isinstance(rng, (list, tuple)) and len(rng) == 2:
+                try:
+                    lo, hi = int(rng[0]), int(rng[1])
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    if lo > 0:
+                        return max(5, random.randint(lo, hi))  # nosec B311
+                except (TypeError, ValueError):
+                    pass
+        return super().get_interval()
 
     @staticmethod
     def _cookie_file_marker(cfile: str) -> tuple:
@@ -373,6 +398,9 @@ class InstagramFetcher(SocialFetcher):
             return posts
 
         guard = get_guard()
+        ssr_ok = 0
+        ssr_fail = 0
+        ssr_paused = 0
         for idx, account in enumerate(accounts):
             # 1. 检查是否处于熔断、静默时段或达到每小时上限；若是则直接中断整轮，不再继续请求后续账号
             try:
@@ -381,6 +409,7 @@ class InstagramFetcher(SocialFetcher):
                 if self.cfg.get("include_feed", True):
                     for pending_account in accounts[idx:]:
                         self._record_feed_status(pending_account, "paused", str(e))
+                ssr_paused += len(accounts) - idx
                 now = time.time()
                 if now - self._last_blocked_log > 60:
                     self._last_blocked_log = now
@@ -399,6 +428,14 @@ class InstagramFetcher(SocialFetcher):
                             _safe_feed_reason(e))
                 got = []
 
+            state = self.discovery_status().get(account, {}).get("state")
+            if state == "ok":
+                ssr_ok += 1
+            elif state == "paused":
+                ssr_paused += 1
+            elif state in ("unavailable", "error"):
+                ssr_fail += 1
+
             if got:
                 m_name = self.member_name(account)
                 for p in got:
@@ -408,7 +445,6 @@ class InstagramFetcher(SocialFetcher):
                 log.info("[%s] 🆕 @%s 发现 %s 条新内容", self.platform_name, account, len(got))
                 posts.extend(got)
             else:
-                state = self.discovery_status().get(account, {}).get("state")
                 if state in ("error", "unavailable", "paused"):
                     log.debug("[%s] @%s 未取得新内容（Feed 检查状态：%s）",
                               self.platform_name, account, state)
@@ -418,6 +454,25 @@ class InstagramFetcher(SocialFetcher):
             # 2. 若不是最后一个账号，在账号间增加 2.0 ~ 4.5 秒的随机休眠，模拟真人浏览节奏
             if idx < len(accounts) - 1:
                 time.sleep(random.uniform(2.0, 4.5))  # nosec B311
+
+        if (
+            not self.has_cookies
+            and self.cfg.get("include_feed", True)
+            and self.cfg.get("anonymous_ssr_enabled", True) is not False
+        ):
+            alert_msg = guard.record_ssr_round_result(
+                self._config,
+                ok_count=ssr_ok,
+                fail_count=ssr_fail,
+                paused_count=ssr_paused,
+            )
+            if alert_msg:
+                log.warning("[instagram] ⚠️ %s", alert_msg)
+                if self._on_session_lost:
+                    try:
+                        self._on_session_lost(f"【社媒告警】{alert_msg}")
+                    except Exception as exc:  # nosec B110
+                        log.debug("[instagram] 匿名 SSR 告警推送失败: %s", exc)
 
         return posts
 
@@ -694,7 +749,8 @@ class InstagramFetcher(SocialFetcher):
         """无登录态时的公开主页 HTML SSR 发现源（仅限公开 Feed，不含 Story）。"""
         from src.social.ig_safety import get_guard
 
-        get_guard().check(self._config, what="anonymous SSR feed")
+        guard = get_guard()
+        guard.check(self._config, what="anonymous SSR feed")
         url = USER_URL.format(account=account)
         headers = {
             "Accept": (
@@ -712,29 +768,35 @@ class InstagramFetcher(SocialFetcher):
         try:
             r = self._session.get(url, headers=headers, timeout=timeout)
         except (httpx.HTTPError, OSError) as exc:
+            guard.record_ssr_outcome("error")
             raise InstagramDiscoveryUnavailable(
                 "未配置有效登录态；匿名主页发现源网络异常，未进行 Feed 检查"
             ) from exc
 
         if r.status_code == 429:
-            get_guard().record_failure(self._config, 429, has_session=False)
+            guard.record_ssr_outcome("rate_limit")
+            guard.record_failure(self._config, 429, has_session=False)
             raise InstagramDiscoveryUnavailable(
                 "未配置有效登录态；匿名主页发现源被限流 (HTTP 429)，已自动退避"
             )
         if r.status_code != 200:
+            guard.record_ssr_outcome("error")
             raise InstagramDiscoveryUnavailable(
                 f"未配置有效登录态；匿名主页发现源暂不可用 (HTTP {r.status_code})"
             )
         if "/accounts/login" in str(getattr(r, "url", "")):
+            guard.record_ssr_outcome("shell")
             raise InstagramDiscoveryUnavailable(
                 "未配置有效登录态；匿名主页触发登录墙，未进行 Feed 检查"
             )
 
         entries = _extract_ssr_entries_from_html(getattr(r, "text", "") or "")
         if not entries:
+            guard.record_ssr_outcome("shell")
             raise InstagramDiscoveryUnavailable(
                 "未配置有效登录态；匿名主页发现源暂不可用，未进行 Feed 检查"
             )
+        guard.record_ssr_outcome("ok")
         log.debug("[instagram] 匿名 SSR 发现 @%s 的 %s 条公开帖子", account, len(entries))
         return entries
 

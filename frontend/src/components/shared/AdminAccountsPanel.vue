@@ -571,7 +571,7 @@ const filteredCatalog = computed(() => {
 
 // Member Social Binding Editor (Phase R2: monitor[i].social)
 const editingSocialIdx = ref<number | null>(null);
-const socialDraft = ref({ x: "", instagram: "", tiktok: "" });
+const socialDraft = ref({ x: "", instagram: "", tiktok: "", showroom: "" });
 
 function openMemberSocial(idx: number) {
   const item = monitorList.value[idx];
@@ -581,6 +581,7 @@ function openMemberSocial(idx: number) {
     x: String(soc.x || ""),
     instagram: String(soc.instagram || ""),
     tiktok: String(soc.tiktok || soc.tiktok_live || ""),
+    showroom: String(soc.showroom || soc.live || ""),
   };
   editingSocialIdx.value = idx;
 }
@@ -594,6 +595,7 @@ function saveMemberSocial() {
   if (cleanHandle(socialDraft.value.x)) nextSocial.x = cleanHandle(socialDraft.value.x);
   if (cleanHandle(socialDraft.value.instagram)) nextSocial.instagram = cleanHandle(socialDraft.value.instagram);
   if (cleanHandle(socialDraft.value.tiktok)) nextSocial.tiktok = cleanHandle(socialDraft.value.tiktok);
+  if (cleanHandle(socialDraft.value.showroom)) nextSocial.showroom = cleanHandle(socialDraft.value.showroom);
   (item as Record<string, unknown>).social = nextSocial;
   editingSocialIdx.value = null;
   store.showToast("成员社媒绑定已更新到草稿（点击底部保存生效）");
@@ -897,10 +899,11 @@ onMounted(() => {
           <span>编辑成员社媒账号绑定（{{ memberEntryName(monitorList[editingSocialIdx]) }}）</span>
           <button type="button" class="text-[var(--skin-muted)]" @click="editingSocialIdx = null">关闭</button>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input v-model="socialDraft.x" type="text" placeholder="X / Twitter 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
           <input v-model="socialDraft.instagram" type="text" placeholder="Instagram 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
           <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名（短视频与 Live 共用）" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.showroom" type="text" placeholder="SHOWROOM 房间名或链接" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
         </div>
         <button type="button" class="px-3 py-1 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" @click="saveMemberSocial">
           应用社媒绑定到草稿

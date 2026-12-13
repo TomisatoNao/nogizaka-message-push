@@ -13,13 +13,14 @@ export const BLOG_CARD_MODE_OPTIONS = [
   { value: "text_and_images", label: "传统纯文本 + 高清原图" },
 ] as const;
 
-export type SocialPlatformId = "x" | "instagram" | "tiktok" | "tiktok_live";
+export type SocialPlatformId = "x" | "instagram" | "tiktok" | "tiktok_live" | "showroom";
 
 export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatformId, string> = {
   x: "X / Twitter",
   instagram: "Instagram",
   tiktok: "TikTok",
   tiktok_live: "TikTok Live",
+  showroom: "SHOWROOM",
 };
 
 const GROUP_LABELS: Record<string, string> = {
@@ -206,15 +207,24 @@ export function extractMonitoredSocialAccounts(config: Record<string, unknown> |
     if (soc.tiktok_live) {
       pushEntry("tiktok_live", soc.tiktok_live, member.name, "member");
     }
+    if (soc.showroom || soc.live) {
+      pushEntry("showroom", soc.showroom || soc.live, member.name, "member");
+    }
   }
 
   // Merge standalone accounts under platforms.<plat>.accounts
-  const platformIds: SocialPlatformId[] = ["x", "instagram", "tiktok", "tiktok_live"];
+  const platformIds: SocialPlatformId[] = ["x", "instagram", "tiktok", "tiktok_live", "showroom"];
   for (const plat of platformIds) {
     const rawAccounts = platforms[plat]?.accounts;
-    if (!Array.isArray(rawAccounts)) continue;
-    for (const acc of rawAccounts) {
-      pushEntry(plat, acc, null, "platform");
+    if (Array.isArray(rawAccounts)) {
+      for (const acc of rawAccounts) {
+        pushEntry(plat, acc, null, "platform");
+      }
+    }
+    if (plat === "showroom" && Array.isArray(platforms[plat]?.room_slugs)) {
+      for (const acc of platforms[plat].room_slugs as unknown[]) {
+        pushEntry(plat, acc, null, "platform");
+      }
     }
   }
 
@@ -282,7 +292,9 @@ export function matchChannelsForSocial(
   account: MonitoredSocialAccount,
 ): ChannelSummary[] {
   const flagKey: SubscriptionKey =
-    account.platform === "tiktok_live" ? "push_live" : (`push_${account.platform}` as SubscriptionKey);
+    account.platform === "tiktok_live" || account.platform === "showroom"
+      ? "push_live"
+      : (`push_${account.platform}` as SubscriptionKey);
   return channels.filter((ch) => {
     if (!ch.enabled || !isProtocolEnabled(config, ch.sectionKey)) return false;
     if (!ch.subFlags[flagKey]) return false;

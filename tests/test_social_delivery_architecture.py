@@ -139,7 +139,7 @@ def test_social_napcat_route_timeout_is_bounded(monkeypatch):
     assert timed_out_targets == ["123"]
 
 
-@pytest.mark.parametrize("platform", ["x", "instagram", "tiktok", "tiktok_live"])
+@pytest.mark.parametrize("platform", ["x", "instagram", "tiktok", "tiktok_live", "showroom"])
 def test_route_planner_respects_per_platform_subscription_switch(platform):
     """自动社媒路由必须由对应的 push_* 开关控制，不能把关闭误当成全量订阅。"""
     target = {f"push_{platform}": False}
@@ -167,12 +167,24 @@ def test_route_planner_empty_filters_match_all_and_nonmatching_filters_are_skipp
 
 
 def test_route_planner_push_live_and_explicit_social_filter_precedence():
-    # push_live=False 必须拦截 tiktok_live，同时兼容旧字段 push_tiktok_live
+    # push_live=False 必须拦截 tiktok_live 和 showroom，同时兼容旧字段
     assert not RoutePlanner._matches_filters(
         {"push_live": False},
         "tiktok_live",
         "冨里 奈央",
         "nao_tt",
+    )
+    assert not RoutePlanner._matches_filters(
+        {"push_live": False},
+        "showroom",
+        "冨里 奈央",
+        "46_tomisatonao",
+    )
+    assert RoutePlanner._matches_filters(
+        {"push_live": True},
+        "showroom",
+        "冨里 奈央",
+        "46_tomisatonao",
     )
     assert RoutePlanner._matches_filters(
         {"push_live": True},

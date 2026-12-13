@@ -81,7 +81,10 @@ class TokenHealthItem(_FlexibleModel):
 
 class SocialMonitorSnapshot(_FlexibleModel):
     running: bool | None = None
+    mode: str | None = None
     accounts: dict[str, Any] | None = None
+    safety: dict[str, Any] | None = None
+    ssr_health: dict[str, Any] | None = None
 
 
 class TranslatorCooldownModelItem(_FlexibleModel):
@@ -106,6 +109,7 @@ class StatusResponse(_FlexibleModel):
     tokens: dict[str, TokenHealthItem] | None = None
     instagram_monitor: SocialMonitorSnapshot | None = None
     x_monitor: SocialMonitorSnapshot | None = None
+    showroom_monitor: SocialMonitorSnapshot | None = None
     translator_cooldowns: TranslatorCooldownSnapshot | None = None
     channels: dict[str, Any] | None = None
     config_application: dict[str, Any] | None = None
