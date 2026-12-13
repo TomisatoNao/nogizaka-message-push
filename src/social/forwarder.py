@@ -20,8 +20,10 @@ from src.social.contracts import DeliveryResult, SocialDeliveryResult
 from src.social.models import Post, PreparedSocialPost
 from src.social.preparation import MessagePreparationService
 from src.social.qq_delivery import QQDirectDelivery
+from src.social.route_planner import RoutePlanner
 from src.social.settings import RuntimeConfig, social_settings
 from src.social.targeting import normalize_delivery_targets
+from src.utils import match_member_filter
 
 log = logging.getLogger("social.forwarder")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -175,17 +177,35 @@ class SocialForwarder:
         )
 
         acc_name = getattr(result, "account", "") or result.display_name
+        member_name = getattr(result, "member_name", None)
+
+        def _matches_recording_route(target) -> bool:
+            if isinstance(target, dict):
+                if not target.get("push_live", True):
+                    return False
+                social_filter = target.get("social_filter") or []
+                member_filter = target.get("member_filter") or []
+            else:
+                if not getattr(target, "push_live", True):
+                    return False
+                social_filter = getattr(target, "social_filter", None) or []
+                member_filter = getattr(target, "member_filter", None) or []
+            if social_filter:
+                return RoutePlanner._matches_social_filter(
+                    social_filter, acc_name, member_name
+                )
+            if member_name and member_filter and not match_member_filter(
+                member_name, member_filter
+            ):
+                return False
+            return True
 
         async def _do_send() -> tuple[int, int]:
             attempted = 0
             failed = 0
             if self._runtime.channel_enabled("tg"):
                 for bot in tgbot.get_configured_bots():
-                    if not bot.target_chat or not getattr(bot, "push_live", True):
-                        continue
-                    if bot.social_filter and acc_name not in bot.social_filter and (
-                        result.display_name not in bot.social_filter
-                    ):
+                    if not bot.target_chat or not _matches_recording_route(bot):
                         continue
                     attempted += 1
                     if not await bot._post_message(bot.target_chat, msg):
@@ -194,12 +214,7 @@ class SocialForwarder:
             if self._runtime.channel_enabled("napcat"):
                 for route in self._runtime.list("NAPCAT_ROUTES"):
                     group_id = route.get("group_id")
-                    if not group_id or not route.get("push_live", True):
-                        continue
-                    social_filter = route.get("social_filter") or []
-                    if social_filter and acc_name not in social_filter and (
-                        result.display_name not in social_filter
-                    ):
+                    if not group_id or not _matches_recording_route(route):
                         continue
                     attempted += 1
                     if not await napcat.send_qq_message(
@@ -210,11 +225,7 @@ class SocialForwarder:
 
             if self._runtime.channel_enabled("qq_official"):
                 for bot in qq_official.get_configured_bots():
-                    if not getattr(bot, "push_live", True):
-                        continue
-                    if bot.social_filter and acc_name not in bot.social_filter and (
-                        result.display_name not in bot.social_filter
-                    ):
+                    if not _matches_recording_route(bot):
                         continue
                     if bot.target_openid:
                         attempted += 1

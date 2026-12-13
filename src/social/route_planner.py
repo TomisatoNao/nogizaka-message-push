@@ -276,29 +276,66 @@ class RoutePlanner:
         return routes
 
     @staticmethod
+    def _platform_switch_enabled(target: Any, platform: str) -> bool:
+        keys = (
+            ("push_live", "push_tiktok_live")
+            if platform == "tiktok_live"
+            else (f"push_{platform}",)
+        )
+        if isinstance(target, Mapping):
+            for key in keys:
+                if key in target and target[key] is not None:
+                    return bool(target[key])
+            return True
+        for key in keys:
+            if hasattr(target, key):
+                val = getattr(target, key)
+                if val is not None:
+                    return bool(val)
+        return True
+
+    @staticmethod
+    def _matches_social_filter(
+        social_filter: Iterable[Any] | None,
+        account_name: str,
+        member_name: str | None,
+    ) -> bool:
+        filters = [str(f).strip() for f in (social_filter or ()) if str(f).strip()]
+        if not filters:
+            return True
+        account_norm = str(account_name or "").strip().lstrip("@").lower()
+        handle_filters = {f.lstrip("@").lower() for f in filters}
+        if account_norm and account_norm in handle_filters:
+            return True
+        if member_name and match_member_filter(member_name, filters):
+            return True
+        return False
+
+    @staticmethod
     def _matches_filters(
         target: Any,
         platform: str,
         member_name: str | None,
         account_name: str,
     ) -> bool:
+        if not RoutePlanner._platform_switch_enabled(target, platform):
+            return False
+
         if isinstance(target, Mapping):
-            if not target.get(f"push_{platform}", True):
-                return False
             member_filter = target.get("member_filter") or []
             social_filter = target.get("social_filter") or []
         else:
-            if not getattr(target, f"push_{platform}", True):
-                return False
             member_filter = getattr(target, "member_filter", None) or []
             social_filter = getattr(target, "social_filter", None) or []
 
+        # 显式填写社媒白名单时以社媒白名单为准，避免被消息成员白名单交叉误杀；
+        # 仅在社媒白名单留空时，对成员名下账号回退继承 member_filter。
+        if social_filter:
+            return RoutePlanner._matches_social_filter(
+                social_filter, account_name, member_name
+            )
         if member_name and member_filter and not match_member_filter(
             member_name, member_filter
-        ):
-            return False
-        if social_filter and account_name not in social_filter and (
-            not member_name or member_name not in social_filter
         ):
             return False
         return True

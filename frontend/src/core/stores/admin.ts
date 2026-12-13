@@ -44,6 +44,7 @@ export interface ChannelSummary {
   subFlags: Record<SubscriptionKey, boolean>;
   members: string[];
   blogGroups: string[];
+  socialFilters: string[];
   raw: Record<string, unknown>;
 }
 
@@ -139,6 +140,9 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
         : Array.isArray(item.blog_groups)
           ? item.blog_groups.map(String)
           : [];
+      const rawSocialFilters = Array.isArray(item.social_filter)
+        ? item.social_filter.map(String)
+        : [];
       out.push({
         id: `${m.prefix}-${idx}`,
         sectionKey: m.sectionKey,
@@ -150,6 +154,7 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
         subFlags,
         members: rawMembers,
         blogGroups: rawBlogGroups,
+        socialFilters: rawSocialFilters,
         raw: item,
       });
     });
@@ -251,6 +256,7 @@ export const useAdminStore = defineStore("admin", () => {
     members?: string[],
     blogGroups?: string[],
     blogCardMode?: string,
+    socialFilters?: string[],
   ): void {
     const raw = getRawChannel(id);
     if (!raw) return;
@@ -265,8 +271,15 @@ export const useAdminStore = defineStore("admin", () => {
       raw.blog_filter = blogGroups;
       delete raw.blog_groups;
     }
+    if (socialFilters !== undefined) {
+      raw.social_filter = socialFilters;
+    }
     if (blogCardMode !== undefined) {
-      raw.blog_card_mode = blogCardMode;
+      if (blogCardMode === "") {
+        delete raw.blog_card_mode;
+      } else {
+        raw.blog_card_mode = blogCardMode;
+      }
     }
     editingChannelId.value = null;
     saveFeedback.value = null;
