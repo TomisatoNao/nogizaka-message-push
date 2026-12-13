@@ -191,6 +191,16 @@ def test_route_planner_push_live_and_explicit_social_filter_precedence():
     assert RoutePlanner._matches_filters(target, "x", None, "NOGIZAKA46")
     assert not RoutePlanner._matches_filters(target, "x", "遠藤さくら", "other_x")
 
+    # social_filter 留空且配置了 member_filter 时，仅推送白名单成员名下的社媒账号，公共账号不穿透
+    member_scoped = {
+        "push_instagram": True,
+        "member_filter": ["冨里 奈央"],
+        "social_filter": [],
+    }
+    assert RoutePlanner._matches_filters(member_scoped, "instagram", "冨里 奈央", "nao.tomisato_official")
+    assert not RoutePlanner._matches_filters(member_scoped, "instagram", None, "rei_inoue.official")
+    assert not RoutePlanner._matches_filters(member_scoped, "instagram", "池田 瑛紗", "teresa.official")
+
 
 def test_tiktok_live_start_post_attaches_member_name():
     from src.social.fetchers.tiktok_live_fetcher import TikTokLiveFetcher

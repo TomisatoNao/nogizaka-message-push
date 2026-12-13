@@ -270,6 +270,12 @@ export function matchChannelsForBlog(
   });
 }
 
+export function formatProtocolShortLabel(protocol: ChannelSummary["protocol"]): string {
+  if (protocol === "QQ_OFFICIAL") return "QQ官方";
+  if (protocol === "ONEBOT_V11") return "OneBot";
+  return "TG";
+}
+
 export function matchChannelsForSocial(
   config: Record<string, unknown> | null,
   channels: ChannelSummary[],
@@ -283,8 +289,8 @@ export function matchChannelsForSocial(
     if (ch.socialFilters.length > 0) {
       return matchSocialFilter(ch.socialFilters, account.handle, account.memberName);
     }
-    if (account.memberName && ch.members.length > 0) {
-      return matchMemberFilter(account.memberName, ch.members);
+    if (ch.members.length > 0) {
+      return Boolean(account.memberName && matchMemberFilter(account.memberName, ch.members));
     }
     return true;
   });
@@ -295,21 +301,30 @@ export interface ChannelPreviewSummary {
   inactiveLabels: string[];
 }
 
+export interface ChannelPreviewOptions {
+  memberMode?: "all" | "selected";
+  blogMode?: "all" | "selected";
+  socialMode?: "all" | "selected";
+}
+
 export function buildChannelSubscriptionPreview(
   subFlags: Record<SubscriptionKey, boolean>,
   members: string[],
   blogGroups: string[],
   socialFilters: string[],
   blogCardMode: string,
+  options?: ChannelPreviewOptions,
 ): ChannelPreviewSummary {
   const activeParts: string[] = [];
   const inactiveLabels: string[] = [];
 
   if (subFlags.push_message) {
     const scope =
-      members.length > 0
-        ? `仅 ${members.slice(0, 3).join("、")}${members.length > 3 ? ` 等 ${members.length} 人` : ""}`
-        : "全部监控成员";
+      options?.memberMode === "selected" && members.length === 0
+        ? "待勾选（至少选 1 位成员）"
+        : members.length > 0
+          ? `仅 ${members.slice(0, 3).join("、")}${members.length > 3 ? ` 等 ${members.length} 人` : ""}`
+          : "全部监控成员";
     activeParts.push(`成员消息（${scope}）`);
   } else {
     inactiveLabels.push("成员消息");
@@ -317,7 +332,12 @@ export function buildChannelSubscriptionPreview(
 
   if (subFlags.push_blog) {
     const groupLabels = BLOG_GROUP_OPTIONS.filter((g) => blogGroups.includes(g.id)).map((g) => g.label);
-    const scope = groupLabels.length > 0 ? groupLabels.join(" / ") : "全部三坂";
+    const scope =
+      options?.blogMode === "selected" && blogGroups.length === 0
+        ? "待勾选（至少选 1 个团体）"
+        : groupLabels.length > 0
+          ? groupLabels.join(" / ")
+          : "全部三坂";
     const modeLabel =
       blogCardMode === "card_only"
         ? "·仅卡片"
@@ -343,14 +363,16 @@ export function buildChannelSubscriptionPreview(
 
   if (enabledSocials.length > 0) {
     const socialScope =
-      socialFilters.length > 0
-        ? `仅 ${socialFilters
-            .slice(0, 3)
-            .map((h) => (h.includes("@") ? h : `@${normalizeSocialHandle(h)}`))
-            .join("、")}${socialFilters.length > 3 ? ` 等 ${socialFilters.length} 项` : ""}`
-        : members.length > 0
-          ? "跟随成员白名单（含公共账号）"
-          : "全部监控账号";
+      options?.socialMode === "selected" && socialFilters.length === 0
+        ? "待勾选（至少选 1 个账号）"
+        : socialFilters.length > 0
+          ? `仅 ${socialFilters
+              .slice(0, 3)
+              .map((h) => (h.includes("@") ? h : `@${normalizeSocialHandle(h)}`))
+              .join("、")}${socialFilters.length > 3 ? ` 等 ${socialFilters.length} 项` : ""}`
+          : members.length > 0
+            ? "仅跟随成员社媒"
+            : "全部监控账号";
     activeParts.push(`${enabledSocials.join(" / ")}（${socialScope}）`);
   }
 

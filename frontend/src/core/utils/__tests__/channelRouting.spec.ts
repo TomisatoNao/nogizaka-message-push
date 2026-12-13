@@ -3,6 +3,7 @@ import {
   buildChannelSubscriptionPreview,
   extractMonitoredSocialAccounts,
   extractMonitorMembers,
+  formatProtocolShortLabel,
   matchChannelsForBlog,
   matchChannelsForMessage,
   matchChannelsForSocial,
@@ -135,6 +136,54 @@ describe("channelRouting helpers", () => {
     expect(matchChannelsForSocial(sampleConfig, channels, nogiX).map((c) => c.id)).toEqual(["napcat-0"]);
     expect(matchChannelsForSocial(sampleConfig, channels, sakuraIg).map((c) => c.id)).toEqual(["napcat-0"]);
     expect(matchChannelsForSocial(sampleConfig, channels, sakuraLive)).toEqual([]);
+
+    // When socialFilters is empty and members is non-empty, unbound public accounts (memberName=null) are blocked
+    const memberScopedChannel = makeChannel({
+      id: "qq-0",
+      sectionKey: "qq_official_bots",
+      protocol: "QQ_OFFICIAL",
+      name: "个人bot",
+      subFlags: {
+        push_message: true,
+        push_blog: false,
+        push_x: true,
+        push_instagram: true,
+        push_tiktok: true,
+        push_live: true,
+        push_alert: false,
+      },
+      members: ["遠藤さくら"],
+      socialFilters: [],
+    });
+    expect(matchChannelsForSocial(sampleConfig, [memberScopedChannel], sakuraX).map((c) => c.id)).toEqual(["qq-0"]);
+    expect(matchChannelsForSocial(sampleConfig, [memberScopedChannel], nogiX)).toEqual([]);
+  });
+
+  it("formats protocol short labels and pending preview placeholders cleanly", () => {
+    expect(formatProtocolShortLabel("QQ_OFFICIAL")).toBe("QQ官方");
+    expect(formatProtocolShortLabel("ONEBOT_V11")).toBe("OneBot");
+    expect(formatProtocolShortLabel("TG_BOT")).toBe("TG");
+
+    const pendingPreview = buildChannelSubscriptionPreview(
+      {
+        push_message: true,
+        push_blog: false,
+        push_x: false,
+        push_instagram: true,
+        push_tiktok: false,
+        push_live: false,
+        push_alert: false,
+      },
+      ["冨里 奈央"],
+      [],
+      [],
+      "",
+      { memberMode: "selected", socialMode: "selected" },
+    );
+    expect(pendingPreview.activeParts).toEqual([
+      "成员消息（仅 冨里 奈央）",
+      "Instagram（待勾选（至少选 1 个账号））",
+    ]);
   });
 
   it("normalizes legacy blog card modes and builds preview summary", () => {

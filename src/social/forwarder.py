@@ -194,10 +194,10 @@ class SocialForwarder:
                 return RoutePlanner._matches_social_filter(
                     social_filter, acc_name, member_name
                 )
-            if member_name and member_filter and not match_member_filter(
-                member_name, member_filter
-            ):
-                return False
+            if member_filter:
+                return bool(
+                    member_name and match_member_filter(member_name, member_filter)
+                )
             return True
 
         async def _do_send() -> tuple[int, int]:

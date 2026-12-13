@@ -12,6 +12,7 @@ import {
   normalizeBlogCardMode,
   normalizeSocialHandle,
   type MonitorMemberInfo,
+  type SocialPlatformId,
 } from "@/core/utils/channelRouting";
 
 const store = useAdminStore();
@@ -29,7 +30,6 @@ const draft = reactive<Record<SubscriptionKey, boolean>>({
 const memberMode = ref<"all" | "selected">("all");
 const selectedMembers = ref<string[]>([]);
 const memberSearch = ref("");
-const customMemberInput = ref("");
 
 const blogMode = ref<"all" | "selected">("all");
 const selectedBlogGroups = ref<string[]>([]);
@@ -38,7 +38,6 @@ const blogCardMode = ref<string>("");
 const socialMode = ref<"all" | "selected">("all");
 const selectedSocials = ref<string[]>([]);
 const socialSearch = ref("");
-const customSocialInput = ref("");
 
 const validationError = ref("");
 
@@ -57,7 +56,6 @@ watch(
     selectedMembers.value = [...ch.members];
     memberMode.value = ch.members.length > 0 ? "selected" : "all";
     memberSearch.value = "";
-    customMemberInput.value = "";
 
     selectedBlogGroups.value = [...ch.blogGroups];
     blogMode.value = ch.blogGroups.length > 0 ? "selected" : "all";
@@ -66,7 +64,6 @@ watch(
     selectedSocials.value = [...ch.socialFilters];
     socialMode.value = ch.socialFilters.length > 0 ? "selected" : "all";
     socialSearch.value = "";
-    customSocialInput.value = "";
 
     validationError.value = "";
   },
@@ -144,21 +141,6 @@ function clearMembers() {
   selectedMembers.value = [];
 }
 
-function addCustomMember() {
-  const tokens = customMemberInput.value
-    .split(/[,，\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (!tokens.length) return;
-  const next = [...selectedMembers.value];
-  for (const t of tokens) {
-    if (!next.includes(t)) next.push(t);
-  }
-  selectedMembers.value = next;
-  customMemberInput.value = "";
-  validationError.value = "";
-}
-
 // ── 官方博客团体勾选 ─────────────────────────────────────────
 function toggleBlogGroup(id: string) {
   validationError.value = "";
@@ -169,7 +151,7 @@ function toggleBlogGroup(id: string) {
   }
 }
 
-// ── 社媒账号勾选模型 ─────────────────────────────────────────
+// ── 社媒账号勾选模型（仅展示已勾选平台对应的监控账号）──────────
 interface SocialPickerOption {
   key: string;
   platformGroup: string;
@@ -177,12 +159,17 @@ interface SocialPickerOption {
   memberName: string | null;
 }
 
-const groupedSocialOptions = computed(() => {
-  const rawList = extractMonitoredSocialAccounts(store.config);
-  const q = socialSearch.value.trim().replace(/^@/, "").toLowerCase();
-  const dedupByPlatformAndHandle = new Map<string, SocialPickerOption>();
+function isSocialPlatformEnabled(platform: SocialPlatformId): boolean {
+  if (platform === "x") return draft.push_x;
+  if (platform === "instagram") return draft.push_instagram;
+  return draft.push_tiktok || draft.push_live;
+}
 
+const enabledSocialOptions = computed(() => {
+  const rawList = extractMonitoredSocialAccounts(store.config);
+  const dedup = new Map<string, SocialPickerOption>();
   for (const item of rawList) {
+    if (!isSocialPlatformEnabled(item.platform)) continue;
     const platGroup =
       item.platform === "x"
         ? "X / Twitter"
@@ -190,21 +177,25 @@ const groupedSocialOptions = computed(() => {
           ? "Instagram"
           : "TikTok / Live";
     const key = `${platGroup}:${item.handle.toLowerCase()}`;
-    if (dedupByPlatformAndHandle.has(key)) continue;
-    if (q) {
-      const hay = `${item.handle} ${item.memberName ?? ""} ${platGroup}`.toLowerCase();
-      if (!hay.includes(q)) continue;
-    }
-    dedupByPlatformAndHandle.set(key, {
+    if (dedup.has(key)) continue;
+    dedup.set(key, {
       key,
       platformGroup: platGroup,
       handle: item.handle,
       memberName: item.memberName,
     });
   }
+  return Array.from(dedup.values());
+});
 
+const groupedSocialOptions = computed(() => {
+  const q = socialSearch.value.trim().replace(/^@/, "").toLowerCase();
   const sections = new Map<string, SocialPickerOption[]>();
-  for (const opt of dedupByPlatformAndHandle.values()) {
+  for (const opt of enabledSocialOptions.value) {
+    if (q) {
+      const hay = `${opt.handle} ${opt.memberName ?? ""} ${opt.platformGroup}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
     const arr = sections.get(opt.platformGroup) ?? [];
     arr.push(opt);
     sections.set(opt.platformGroup, arr);
@@ -215,21 +206,23 @@ const groupedSocialOptions = computed(() => {
   }));
 });
 
-const allUniqueSocialHandles = computed(() => {
+const enabledSocialHandles = computed(() => {
   const seen = new Set<string>();
   const handles: string[] = [];
-  for (const item of extractMonitoredSocialAccounts(store.config)) {
-    const low = item.handle.toLowerCase();
+  for (const opt of enabledSocialOptions.value) {
+    const low = opt.handle.toLowerCase();
     if (!seen.has(low)) {
       seen.add(low);
-      handles.push(item.handle);
+      handles.push(opt.handle);
     }
   }
   return handles;
 });
 
 const extraCustomSocials = computed(() => {
-  const known = new Set(allUniqueSocialHandles.value.map((h) => h.toLowerCase()));
+  const known = new Set(
+    extractMonitoredSocialAccounts(store.config).map((item) => item.handle.toLowerCase()),
+  );
   return selectedSocials.value.filter(
     (tok) => !known.has(normalizeSocialHandle(tok).toLowerCase()),
   );
@@ -260,7 +253,7 @@ function selectAllSocials() {
   validationError.value = "";
   const next = [...selectedSocials.value];
   const existing = new Set(next.map((t) => normalizeSocialHandle(t).toLowerCase()));
-  for (const h of allUniqueSocialHandles.value) {
+  for (const h of enabledSocialHandles.value) {
     if (!existing.has(h.toLowerCase())) {
       next.push(h);
       existing.add(h.toLowerCase());
@@ -273,25 +266,6 @@ function clearSocials() {
   selectedSocials.value = [];
 }
 
-function addCustomSocial() {
-  const tokens = customSocialInput.value
-    .split(/[,，\n]/)
-    .map((s) => normalizeSocialHandle(s))
-    .filter(Boolean);
-  if (!tokens.length) return;
-  const next = [...selectedSocials.value];
-  const existing = new Set(next.map((t) => normalizeSocialHandle(t).toLowerCase()));
-  for (const t of tokens) {
-    if (!existing.has(t.toLowerCase())) {
-      next.push(t);
-      existing.add(t.toLowerCase());
-    }
-  }
-  selectedSocials.value = next;
-  customSocialInput.value = "";
-  validationError.value = "";
-}
-
 // ── 实时生效预览 ─────────────────────────────────────────────
 const effectivePreview = computed(() =>
   buildChannelSubscriptionPreview(
@@ -300,6 +274,11 @@ const effectivePreview = computed(() =>
     draft.push_blog && blogMode.value === "selected" ? selectedBlogGroups.value : [],
     anySocialEnabled.value && socialMode.value === "selected" ? selectedSocials.value : [],
     draft.push_blog ? blogCardMode.value : "",
+    {
+      memberMode: memberMode.value,
+      blogMode: blogMode.value,
+      socialMode: socialMode.value,
+    },
   ),
 );
 
@@ -387,7 +366,7 @@ function save() {
             <div v-if="showMemberFilterSection" class="pt-2.5 border-t border-[var(--skin-border)] space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-medium text-[var(--skin-muted)]">
-                  {{ draft.push_message ? "成员接收范围" : "成员范围（当前用于过滤继承成员的社媒）" }}
+                  {{ draft.push_message ? "成员接收范围" : "成员范围（用于限定下方跟随成员的社媒账号）" }}
                 </span>
                 <div class="inline-flex border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5" style="border-radius: var(--skin-radius-sm);">
                   <button
@@ -418,33 +397,36 @@ function save() {
               </div>
 
               <div v-else class="space-y-2.5" data-testid="member-picker-panel">
-                <div class="flex flex-wrap items-center gap-2">
-                  <div class="relative flex-1 min-w-[160px]">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div v-if="allMembers.length > 12" class="relative flex-1 min-w-[160px]">
                     <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       v-model="memberSearch"
+                      data-testid="member-search-input"
                       type="text"
-                      placeholder="搜索成员名 / 团体 / 编号..."
+                      placeholder="筛选下方列表：输入成员名或团体..."
                       class="w-full pl-8 pr-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
                       style="border-radius: var(--skin-radius-sm);"
                     />
                   </div>
-                  <button
-                    type="button"
-                    class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @click="selectAllMembers"
-                  >
-                    全选 ({{ allMembers.length }})
-                  </button>
-                  <button
-                    type="button"
-                    class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @click="clearMembers"
-                  >
-                    清空
-                  </button>
+                  <div class="flex items-center gap-1.5 ml-auto">
+                    <button
+                      type="button"
+                      class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
+                      style="border-radius: var(--skin-radius-sm);"
+                      @click="selectAllMembers"
+                    >
+                      全选 ({{ allMembers.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+                      style="border-radius: var(--skin-radius-sm);"
+                      @click="clearMembers"
+                    >
+                      清空
+                    </button>
+                  </div>
                 </div>
 
                 <div v-if="groupedMembers.length" class="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -478,7 +460,7 @@ function save() {
                 </div>
 
                 <div v-if="extraCustomMembers.length" class="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span class="text-[10px] text-[var(--skin-muted)]">已保存自定义项：</span>
+                  <span class="text-[10px] text-[var(--skin-muted)]">已保存未匹配项（点击可移除）：</span>
                   <button
                     v-for="tok in extraCustomMembers"
                     :key="tok"
@@ -489,25 +471,6 @@ function save() {
                   >
                     <span>{{ tok }}</span>
                     <span>×</span>
-                  </button>
-                </div>
-
-                <div class="flex items-center gap-1.5">
-                  <input
-                    v-model="customMemberInput"
-                    type="text"
-                    placeholder="可选：手动追加成员名或 ID（逗号分隔）"
-                    class="flex-1 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @keydown.enter.prevent="addCustomMember"
-                  />
-                  <button
-                    type="button"
-                    class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @click="addCustomMember"
-                  >
-                    追加
                   </button>
                 </div>
               </div>
@@ -648,7 +611,7 @@ function save() {
                     :class="socialMode === 'all' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'text-[var(--skin-muted)]'"
                     @click="socialMode = 'all'; validationError = ''"
                   >
-                    跟随成员 / 全部账号
+                    {{ memberMode === "selected" ? "仅跟随上方成员社媒" : "全部监控社媒账号" }}
                   </button>
                   <button
                     type="button"
@@ -665,44 +628,48 @@ function save() {
 
               <div v-if="socialMode === 'all'" class="text-[11px] text-[var(--skin-muted)]">
                 <template v-if="memberMode === 'selected' && selectedMembers.length > 0">
-                  绑定在成员名下的账号将按上方成员白名单过滤；未绑定成员的公共官方号默认放行。
+                  仅推送上方成员白名单内成员绑定的社媒账号，公共账号不会推送。
                 </template>
                 <template v-else>
-                  将接收已开启平台下的全部监控社媒账号动态。
+                  将接收已开启平台下的全部监控社媒账号（含公共账号）。
                 </template>
               </div>
 
               <div v-else class="space-y-2.5" data-testid="social-picker-panel">
-                <div class="text-[11px] text-[var(--skin-muted)]">
-                  勾选具体账号后，社媒推送仅按此处选中的账号放行（不会被上方成员白名单拦截）。
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <div class="relative flex-1 min-w-[160px]">
-                    <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      v-model="socialSearch"
-                      type="text"
-                      placeholder="搜索社媒账号 @handle 或归属成员..."
-                      class="w-full pl-8 pr-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-[11px] text-[var(--skin-muted)]">
+                    勾选下方已开启平台中的监控账号（支持公共账号与成员账号）：
+                  </span>
+                  <div class="flex items-center gap-1.5 ml-auto">
+                    <button
+                      type="button"
+                      class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
                       style="border-radius: var(--skin-radius-sm);"
-                    />
+                      @click="selectAllSocials"
+                    >
+                      全选 ({{ enabledSocialHandles.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+                      style="border-radius: var(--skin-radius-sm);"
+                      @click="clearSocials"
+                    >
+                      清空
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
+                </div>
+
+                <div v-if="enabledSocialHandles.length > 12" class="relative">
+                  <Search class="w-3.5 h-3.5 text-[var(--skin-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    v-model="socialSearch"
+                    data-testid="social-search-input"
+                    type="text"
+                    placeholder="筛选下方列表：输入 @handle 或成员名..."
+                    class="w-full pl-8 pr-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
                     style="border-radius: var(--skin-radius-sm);"
-                    @click="selectAllSocials"
-                  >
-                    全选 ({{ allUniqueSocialHandles.length }})
-                  </button>
-                  <button
-                    type="button"
-                    class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @click="clearSocials"
-                  >
-                    清空
-                  </button>
+                  />
                 </div>
 
                 <div v-if="groupedSocialOptions.length" class="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -735,11 +702,11 @@ function save() {
                   </div>
                 </div>
                 <div v-else class="text-[11px] text-[var(--skin-muted)] py-2">
-                  {{ allUniqueSocialHandles.length ? "没有匹配的社媒账号" : "当前未配置任何社媒监控账号，可在「监控 → 账号与成员」绑定成员社媒或在「调度与社媒」添加公共账号" }}
+                  {{ enabledSocialHandles.length ? "没有匹配的社媒账号" : "已勾选的平台下暂无监控账号，请先在「监控」中绑定成员社媒或添加公共账号" }}
                 </div>
 
                 <div v-if="extraCustomSocials.length" class="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span class="text-[10px] text-[var(--skin-muted)]">已保存自定义项：</span>
+                  <span class="text-[10px] text-[var(--skin-muted)]">已保存未匹配项（点击可移除）：</span>
                   <button
                     v-for="tok in extraCustomSocials"
                     :key="tok"
@@ -750,25 +717,6 @@ function save() {
                   >
                     <span>@{{ normalizeSocialHandle(tok) }}</span>
                     <span>×</span>
-                  </button>
-                </div>
-
-                <div class="flex items-center gap-1.5">
-                  <input
-                    v-model="customSocialInput"
-                    type="text"
-                    placeholder="可选：手动追加账号名（自动去掉 @，逗号分隔）"
-                    class="flex-1 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @keydown.enter.prevent="addCustomSocial"
-                  />
-                  <button
-                    type="button"
-                    class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px]"
-                    style="border-radius: var(--skin-radius-sm);"
-                    @click="addCustomSocial"
-                  >
-                    追加
                   </button>
                 </div>
               </div>

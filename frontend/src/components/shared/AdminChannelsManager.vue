@@ -7,6 +7,7 @@ import {
   BLOG_GROUP_OPTIONS,
   extractMonitoredSocialAccounts,
   extractMonitorMembers,
+  formatProtocolShortLabel,
   matchChannelsForBlog,
   matchChannelsForMessage,
   matchChannelsForSocial,
@@ -610,7 +611,7 @@ async function manualPushSocial() {
               style="border-radius: var(--skin-radius-sm);"
               @click="store.openSubFilter(ch.id)"
             >
-              {{ ch.name }}
+              {{ formatProtocolShortLabel(ch.protocol) }} · {{ ch.name }}
             </button>
             <span v-if="!row.channels.length" class="text-[11px] text-amber-600 dark:text-amber-400">
               无命中通道（不会推送）
@@ -639,7 +640,7 @@ async function manualPushSocial() {
               style="border-radius: var(--skin-radius-sm);"
               @click="store.openSubFilter(ch.id)"
             >
-              {{ ch.name }}
+              {{ formatProtocolShortLabel(ch.protocol) }} · {{ ch.name }}
             </button>
             <span v-if="!row.channels.length" class="text-[11px] text-amber-600 dark:text-amber-400">
               无命中通道（仅归档不推送）
@@ -676,7 +677,7 @@ async function manualPushSocial() {
               style="border-radius: var(--skin-radius-sm);"
               @click="store.openSubFilter(ch.id)"
             >
-              {{ ch.name }}
+              {{ formatProtocolShortLabel(ch.protocol) }} · {{ ch.name }}
             </button>
             <span v-if="!row.channels.length" class="text-[11px] text-amber-600 dark:text-amber-400">
               无命中通道（不会推送）

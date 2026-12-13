@@ -329,15 +329,13 @@ class RoutePlanner:
             social_filter = getattr(target, "social_filter", None) or []
 
         # 显式填写社媒白名单时以社媒白名单为准，避免被消息成员白名单交叉误杀；
-        # 仅在社媒白名单留空时，对成员名下账号回退继承 member_filter。
+        # 仅在社媒白名单留空且配置了成员白名单时，才仅放行该白名单成员绑定的社媒账号（公共账号不穿透）。
         if social_filter:
             return RoutePlanner._matches_social_filter(
                 social_filter, account_name, member_name
             )
-        if member_name and member_filter and not match_member_filter(
-            member_name, member_filter
-        ):
-            return False
+        if member_filter:
+            return bool(member_name and match_member_filter(member_name, member_filter))
         return True
 
 
