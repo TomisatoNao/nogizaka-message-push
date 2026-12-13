@@ -169,11 +169,12 @@ def test_x_fetcher_only_queries_alts_for_fresh_unsent_tweets(monkeypatch, tmp_pa
             store=store,
         )
         store.mark_sent("x", "x_1", "demo", "post")
+        recent_ts = time.time()
         tweets = [
             _RawTweet(
                 tweet_id="1",
                 text="already sent",
-                created_ts=100.0,
+                created_ts=recent_ts - 120.0,
                 author="Demo",
                 screen_name="demo",
                 media=[{"type": "image", "url": "https://pbs.twimg.com/media/1.jpg", "alt": ""}],
@@ -181,7 +182,7 @@ def test_x_fetcher_only_queries_alts_for_fresh_unsent_tweets(monkeypatch, tmp_pa
             _RawTweet(
                 tweet_id="2",
                 text="brand new",
-                created_ts=200.0,
+                created_ts=recent_ts - 60.0,
                 author="Demo",
                 screen_name="demo",
                 media=[{"type": "image", "url": "https://pbs.twimg.com/media/2.jpg", "alt": ""}],

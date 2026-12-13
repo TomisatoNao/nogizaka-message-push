@@ -595,6 +595,7 @@ class InstagramFetcher(SocialFetcher):
     def _fetch_feed(self, account: str) -> list[Post]:
         entries = self._list_feed_entries(account)
         if not entries:
+            self._touch_polled_if_bootstrapped(account, kind="feed")
             return []
 
         ids = [f"instagram_{e['id']}" for e in entries]
@@ -603,6 +604,13 @@ class InstagramFetcher(SocialFetcher):
 
         fresh = [e for e in entries
                  if not self.is_sent(f"instagram_{e['id']}")]
+        fresh = self._filter_stale_posts(
+            fresh,
+            account,
+            id_fn=lambda e: f"instagram_{e['id']}",
+            ts_fn=lambda e: e.get("timestamp") or 0,
+            kind="feed",
+        )
         fresh.sort(key=lambda e: e.get("timestamp") or 0)
         if len(fresh) > self.max_items_per_poll:
             log.info("[instagram] @%s Feed 新内容 %s 条，本轮先处理最新 %s 条",

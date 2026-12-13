@@ -188,6 +188,8 @@ _SOCIAL_DEFAULTS = {
     "audit_log_max_bytes": 2 * 1024 * 1024,  # SSR 审计日志体积上限
     "cleanup_interval_seconds": 86400,       # 维护清理周期（秒）
     "skip_unrouted_archive": False,   # True 时无任何推送路由则跳过下载/翻译/归档
+    "resume_skip_after_hours": 24,    # 停机重开间隔超过该小时数时静默重建基点
+    "max_post_age_hours": 48,         # 超过该发布小时数的历史动态直接静默跳过
 }
 
 
