@@ -5,12 +5,16 @@ import { useAdminStore, type SubscriptionKey } from "@/core/stores/admin";
 import {
   BLOG_CARD_MODE_OPTIONS,
   BLOG_GROUP_OPTIONS,
+  SOCIAL_CARD_MODE_OPTIONS,
+  TRANSLATION_MODE_OPTIONS,
   buildChannelSubscriptionPreview,
   extractMonitoredSocialAccounts,
   extractMonitorMembers,
   matchMemberFilter,
   normalizeBlogCardMode,
+  normalizeSocialCardMode,
   normalizeSocialHandle,
+  normalizeTranslationMode,
   type MonitorMemberInfo,
   type SocialPlatformId,
 } from "@/core/utils/channelRouting";
@@ -23,7 +27,8 @@ const draft = reactive<Record<SubscriptionKey, boolean>>({
   push_x: false,
   push_instagram: false,
   push_tiktok: false,
-  push_live: false,
+  push_tiktok_live: false,
+  push_showroom: false,
   push_alert: false,
 });
 
@@ -38,6 +43,8 @@ const blogCardMode = ref<string>("");
 const socialMode = ref<"all" | "selected">("all");
 const selectedSocials = ref<string[]>([]);
 const socialSearch = ref("");
+const socialCardMode = ref<string>("");
+const translationMode = ref<string>("bilingual");
 
 const validationError = ref("");
 
@@ -50,7 +57,8 @@ watch(
     draft.push_x = ch.subFlags.push_x;
     draft.push_instagram = ch.subFlags.push_instagram;
     draft.push_tiktok = ch.subFlags.push_tiktok;
-    draft.push_live = ch.subFlags.push_live;
+    draft.push_tiktok_live = ch.subFlags.push_tiktok_live;
+    draft.push_showroom = ch.subFlags.push_showroom;
     draft.push_alert = ch.subFlags.push_alert;
 
     selectedMembers.value = [...ch.members];
@@ -64,6 +72,8 @@ watch(
     selectedSocials.value = [...ch.socialFilters];
     socialMode.value = ch.socialFilters.length > 0 ? "selected" : "all";
     socialSearch.value = "";
+    socialCardMode.value = normalizeSocialCardMode(ch.raw.social_card_mode);
+    translationMode.value = normalizeTranslationMode(ch.raw.translation_mode);
 
     validationError.value = "";
   },
@@ -71,7 +81,12 @@ watch(
 );
 
 const anySocialEnabled = computed(
-  () => draft.push_x || draft.push_instagram || draft.push_tiktok || draft.push_live,
+  () =>
+    draft.push_x ||
+    draft.push_instagram ||
+    draft.push_tiktok ||
+    draft.push_tiktok_live ||
+    draft.push_showroom,
 );
 
 const showMemberFilterSection = computed(
@@ -162,8 +177,9 @@ interface SocialPickerOption {
 function isSocialPlatformEnabled(platform: SocialPlatformId): boolean {
   if (platform === "x") return draft.push_x;
   if (platform === "instagram") return draft.push_instagram;
-  if (platform === "showroom") return draft.push_live;
-  return draft.push_tiktok || draft.push_live;
+  if (platform === "tiktok") return draft.push_tiktok;
+  if (platform === "tiktok_live") return draft.push_tiktok_live;
+  return draft.push_showroom;
 }
 
 const enabledSocialOptions = computed(() => {
@@ -178,7 +194,9 @@ const enabledSocialOptions = computed(() => {
           ? "Instagram"
           : item.platform === "showroom"
             ? "SHOWROOM 直播"
-            : "TikTok / Live";
+            : item.platform === "tiktok_live"
+              ? "TikTok Live"
+              : "TikTok";
     const key = `${platGroup}:${item.handle.toLowerCase()}`;
     if (dedup.has(key)) continue;
     dedup.set(key, {
@@ -281,6 +299,8 @@ const effectivePreview = computed(() =>
       memberMode: memberMode.value,
       blogMode: blogMode.value,
       socialMode: socialMode.value,
+      socialCardMode: anySocialEnabled.value ? socialCardMode.value : "",
+      translationMode: translationMode.value,
     },
   ),
 );
@@ -316,6 +336,8 @@ function save() {
     finalBlogGroups,
     draft.push_blog ? blogCardMode.value : undefined,
     finalSocials,
+    anySocialEnabled.value ? socialCardMode.value : undefined,
+    translationMode.value,
   );
 }
 </script>
@@ -597,9 +619,33 @@ function save() {
                 class="flex items-center justify-between px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer"
                 style="border-radius: var(--skin-radius-sm);"
               >
-                <span>直播提醒（Live）</span>
-                <input v-model="draft.push_live" type="checkbox" data-subkey="push_live" class="accent-[var(--skin-accent)] w-4 h-4" />
+                <span>TikTok Live</span>
+                <input v-model="draft.push_tiktok_live" type="checkbox" data-subkey="push_tiktok_live" class="accent-[var(--skin-accent)] w-4 h-4" />
               </label>
+              <label
+                class="flex items-center justify-between px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer col-span-2"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <span>SHOWROOM 直播（开播直链 + 录播完成通知）</span>
+                <input v-model="draft.push_showroom" type="checkbox" data-subkey="push_showroom" class="accent-[var(--skin-accent)] w-4 h-4" />
+              </label>
+            </div>
+
+            <div v-if="anySocialEnabled" class="space-y-1.5">
+              <label for="subSocialCardModeSelect" class="block font-medium text-[var(--skin-muted)]">
+                社媒推送展示模式
+              </label>
+              <select
+                id="subSocialCardModeSelect"
+                v-model="socialCardMode"
+                data-testid="social-card-mode-select"
+                class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+                style="border-radius: var(--skin-radius-sm);"
+              >
+                <option v-for="opt in SOCIAL_CARD_MODE_OPTIONS" :key="opt.value || 'default'" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
             </div>
 
             <div v-if="anySocialEnabled" class="pt-2.5 border-t border-[var(--skin-border)] space-y-2.5">
@@ -726,7 +772,29 @@ function save() {
             </div>
           </div>
 
-          <!-- Section 4: 系统告警 -->
+          <!-- Section 4: 单通道翻译展示模式 -->
+          <div
+            class="p-3.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]/60 space-y-2"
+            style="border-radius: var(--skin-radius-sm);"
+          >
+            <div>
+              <div class="font-semibold text-sm">翻译展示模式（Translation Display）</div>
+              <div class="text-[11px] text-[var(--skin-muted)]">对成员消息、博客、社媒生效，无需重复调用 AI</div>
+            </div>
+            <select
+              id="subTranslationModeSelect"
+              v-model="translationMode"
+              data-testid="translation-mode-select"
+              class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <option v-for="opt in TRANSLATION_MODE_OPTIONS" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Section 5: 系统告警 -->
           <div
             class="p-3.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]/60"
             style="border-radius: var(--skin-radius-sm);"

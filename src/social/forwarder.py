@@ -21,7 +21,7 @@ from src.social.models import Post, PreparedSocialPost
 from src.social.preparation import MessagePreparationService
 from src.social.qq_delivery import QQDirectDelivery
 from src.social.route_planner import RoutePlanner
-from src.social.settings import RuntimeConfig, social_settings
+from src.social.settings import RuntimeConfig, platform_settings, social_settings
 from src.social.targeting import normalize_delivery_targets
 from src.utils import match_member_filter
 
@@ -165,33 +165,45 @@ class SocialForwarder:
     def send_recording(self, result) -> None:
         """发送「直播录制完成」通知。"""
         result.delivery_succeeded = False
+        plat = getattr(result, "platform", "") or "tiktok_live"
         platform_label = getattr(result, "platform_label", "") or (
-            "SHOWROOM" if getattr(result, "platform", "") == "showroom" else "TikTok"
+            "SHOWROOM" if plat == "showroom" else "TikTok"
         )
+        plat_cfg = platform_settings(self._config, plat)
+        dl_base = str(plat_cfg.get("download_url_base") or "").strip().rstrip("/")
+        download_url = ""
+        if dl_base:
+            parts = list(getattr(result, "parts", None) or [])
+            if len(parts) == 1:
+                rel = os.path.basename(parts[0])
+                download_url = f"{dl_base}/{rel}" if rel else dl_base
+            elif getattr(result, "output_dir", ""):
+                rel = os.path.basename(str(result.output_dir).rstrip("/\\"))
+                download_url = f"{dl_base}/{rel}" if rel else dl_base
+
         msg = build_live_end_message(
             author=result.display_name,
             start_time=getattr(result, "start_str", ""),
             end_time=getattr(result, "end_str", ""),
             duration=getattr(result, "duration_str", ""),
             size=getattr(result, "size_str", ""),
-            save_path=result.output_dir,
+            save_path="" if download_url else getattr(result, "output_dir", ""),
             part_count=len(result.parts),
             note=result.note,
             platform=platform_label,
+            download_url=download_url,
         )
 
         acc_name = getattr(result, "account", "") or result.display_name
         member_name = getattr(result, "member_name", None)
 
         def _matches_recording_route(target) -> bool:
+            if not RoutePlanner._platform_switch_enabled(target, plat):
+                return False
             if isinstance(target, dict):
-                if not target.get("push_live", True):
-                    return False
                 social_filter = target.get("social_filter") or []
                 member_filter = target.get("member_filter") or []
             else:
-                if not getattr(target, "push_live", True):
-                    return False
                 social_filter = getattr(target, "social_filter", None) or []
                 member_filter = getattr(target, "member_filter", None) or []
             if social_filter:

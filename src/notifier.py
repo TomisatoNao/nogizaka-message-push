@@ -407,6 +407,19 @@ async def send_member_message_detailed(
             return _run_member_delivery_with_intent(intent_identity, *args, **kwargs)
         return _run_delivery(*args, **kwargs)
 
+    def _channel_chain(translation_mode: object) -> list[dict]:
+        from src.delivery_policy import resolve_channel_translation_mode
+
+        if resolve_channel_translation_mode({"translation_mode": translation_mode}) != "original_only":
+            return message_chain
+        from src.constants import ROLE_KEY, ROLE_TRANSLATION
+
+        return [
+            item
+            for item in message_chain
+            if not (isinstance(item, dict) and item.get(ROLE_KEY) == ROLE_TRANSLATION)
+        ]
+
     tasks: list[Awaitable[DeliveryAttempt]] = []
 
     # 1. NapCat QQ 路由并发任务
@@ -424,9 +437,10 @@ async def send_member_message_detailed(
                     if route_id in skip_route_ids or route_id in protected_route_ids:
                         continue
                     r_label = f"NapCat:{route['remark']}" if route.get("remark") else "NapCat"
+                    napcat_chain = _channel_chain(route.get("translation_mode"))
                     tasks.append(run_route(
                         "napcat", route_id, r_label, f"群 {gid}",
-                        lambda target_gid=gid: send_qq_message(target_gid, message_chain),
+                        lambda target_gid=gid, ch=napcat_chain: send_qq_message(target_gid, ch),
                         timeout_seconds=napcat_timeout,
                     ))
 
@@ -455,6 +469,7 @@ async def send_member_message_detailed(
                 media_error = "media_prepare_failed"
             for bot in bots:
                 b_label = f"官方Bot:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"官方Bot:{bot.name}"
+                official_chain = _channel_chain(getattr(bot, "translation_mode", "bilingual"))
                 # 单聊目标（target_openid）
                 if bot.target_openid and bot.push_message and match_member_filter(m_name, bot.member_filter, m_id):
                     route_id = f"official:{bot.name}:private"
@@ -463,8 +478,8 @@ async def send_member_message_detailed(
                     tasks.append(run_route(
                         f"official:{bot.name}", route_id, b_label,
                         f"用户 {bot.target_openid[:10]}...",
-                        lambda b=bot: b.send_message_chain(
-                            member, message_chain, media_payloads=media_payloads
+                        lambda b=bot, ch=official_chain: b.send_message_chain(
+                            member, ch, media_payloads=media_payloads
                         ),
                         known_error=media_error,
                     ))
@@ -477,8 +492,8 @@ async def send_member_message_detailed(
                     tasks.append(run_route(
                         f"official:{bot.name}:group", route_id, b_label,
                         f"群 {bot.group_openid[:10]}...",
-                        lambda b=bot: b.send_message_chain_to_group(
-                            b.group_openid, member, message_chain,
+                        lambda b=bot, ch=official_chain: b.send_message_chain_to_group(
+                            b.group_openid, member, ch,
                             media_payloads=media_payloads,
                         ),
                         known_error=media_error,
@@ -493,9 +508,10 @@ async def send_member_message_detailed(
                 if route_id in skip_route_ids or route_id in protected_route_ids:
                     continue
                 tg_label = f"TG:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"TG:{bot.name}"
+                tg_chain = _channel_chain(getattr(bot, "translation_mode", "bilingual"))
                 tasks.append(run_route(
                     f"tg:{bot.name}", route_id, tg_label, f"Chat {bot.target_chat}",
-                    lambda b=bot: _invoke_tg_member_send(b, message_chain, m_name),
+                    lambda b=bot, ch=tg_chain: _invoke_tg_member_send(b, ch, m_name),
                 ))
 
     if not tasks and not held_attempts:
@@ -689,6 +705,32 @@ def _extract_bilingual_pairs(html_or_text: str, media_urls: list[str] | None = N
 
 
 
+def _strip_blog_post_translation(post: dict) -> dict:
+    """构造仅保留日文原文的浅拷贝，用于 original_only 通道渲染纯原文卡片。"""
+    import json
+
+    stripped = dict(post)
+    stripped["title_zh"] = ""
+    stripped["translation"] = ""
+    stripped["translation_model"] = ""
+    raw_cj = post.get("content_json")
+    if isinstance(raw_cj, str) and raw_cj.strip():
+        try:
+            blocks = json.loads(raw_cj)
+            if isinstance(blocks, list):
+                stripped["content_json"] = json.dumps(
+                    [{**b, "zh": ""} if isinstance(b, dict) and "zh" in b else b for b in blocks],
+                    ensure_ascii=False,
+                )
+        except (TypeError, ValueError):
+            pass
+    elif isinstance(raw_cj, list):
+        stripped["content_json"] = [
+            {**b, "zh": ""} if isinstance(b, dict) and "zh" in b else b for b in raw_cj
+        ]
+    return stripped
+
+
 async def send_blog_post(post: dict) -> bool:
     """向配置的渠道推送一篇博客。
 
@@ -731,7 +773,7 @@ async def send_blog_post(post: dict) -> bool:
     trans_model = post.get("translation_model") or ""
     model_line = f"模型：{trans_model}\n" if trans_model else ""
 
-    # 1. 统一提醒头消息 (Header text)
+    # 1. 统一提醒头消息 (Header text) 与纯原文提醒头
     header_text = (
         f"{emoji} {group_name} ブログ更新\n\n"
         f"作者：{author}\n"
@@ -742,8 +784,17 @@ async def send_blog_post(post: dict) -> bool:
         f"照片：共 {len(media_urls)} 张\n\n"
         f"👉 博客链接：\n{blog_url}"
     )
+    orig_header_text = (
+        f"{emoji} {group_name} ブログ更新\n\n"
+        f"作者：{author}\n"
+        f"标题：{title}\n"
+        f"时间：{date}\n"
+        f"{footer_line}"
+        f"照片：共 {len(media_urls)} 张\n\n"
+        f"👉 博客链接：\n{blog_url}"
+    )
 
-    # 2. 提取双语段落 (Pairs)
+    # 2. 提取双语段落 (Pairs) 与纯原文段落
     trans_content = post.get("translation") or ""
     if not trans_content and (post.get("content_json") or post.get("body_html")):
         from src.blog_content import normalize_blog_content, blocks_to_interleaved_html
@@ -752,37 +803,64 @@ async def send_blog_post(post: dict) -> bool:
     if not trans_content:
         trans_content = post.get("body_text") or post.get("body") or ""
     pairs = _extract_bilingual_pairs(trans_content, media_urls=media_urls)
+    orig_content = ""
+    if post.get("content_json") or post.get("body_html"):
+        from src.blog_content import blocks_to_interleaved_html, normalize_blog_content
+
+        orig_norm = normalize_blog_content(_strip_blog_post_translation(post), mode="ja-only")
+        orig_content = blocks_to_interleaved_html(orig_norm.blocks)
+    if not orig_content:
+        orig_content = post.get("body_text") or post.get("body") or ""
+    orig_pairs = (
+        _extract_bilingual_pairs(orig_content, media_urls=media_urls)
+        if orig_content
+        else [(item[0], "") if isinstance(item, tuple) else item for item in pairs]
+    )
 
     # 3. 预渲染精美长图卡片（超长博客自动分页为多张安全卡片；若 Playwright 不可用则自动降级）
-    card_paths: list = []
-    try:
-        import src.blog_card_renderer as _card_mod
-        # 若调用方/测试显式替换了 render_blog_card，则兼容其单图返回；否则使用分页多图入口
-        _render_single = getattr(_card_mod, "render_blog_card", None)
-        _render_multi = getattr(_card_mod, "render_blog_cards", None)
-        if callable(_render_single) and getattr(_render_single, "__module__", "") != _card_mod.__name__:
-            single_res = await _render_single(post)
-            if single_res:
-                card_paths = [single_res]
-        elif callable(_render_multi):
-            card_paths = list(await _render_multi(post) or [])
-        elif callable(_render_single):
-            single_res = await _render_single(post)
-            if single_res:
-                card_paths = [single_res]
-    except Exception as e:
-        log_all(f"💡 长图卡片预渲染跳过或失败，自动降级为标准图文: {type(e).__name__}", is_debug=True)
-
-    valid_card_paths = [p for p in card_paths if p and p.exists()]
-    # 预先一次性读取各张卡片字节供多路官方 Bot 共享引用，避免 4+ 路并发重复读盘占内存
-    shared_card_bytes: list[bytes] = []
-    for cp in valid_card_paths:
+    async def _render_cards_for(target_post: dict) -> tuple[list, list[bytes]]:
+        rendered: list = []
         try:
-            with open(cp, "rb") as _cf:
-                shared_card_bytes.append(_cf.read())
-        except OSError:
-            shared_card_bytes = []
-            break
+            import src.blog_card_renderer as _card_mod
+            # 若调用方/测试显式替换了 render_blog_card，则兼容其单图返回；否则使用分页多图入口
+            _render_single = getattr(_card_mod, "render_blog_card", None)
+            _render_multi = getattr(_card_mod, "render_blog_cards", None)
+            if callable(_render_single) and getattr(_render_single, "__module__", "") != _card_mod.__name__:
+                single_res = await _render_single(target_post)
+                if single_res:
+                    rendered = [single_res]
+            elif callable(_render_multi):
+                rendered = list(await _render_multi(target_post) or [])
+            elif callable(_render_single):
+                single_res = await _render_single(target_post)
+                if single_res:
+                    rendered = [single_res]
+        except Exception as e:
+            log_all(f"💡 长图卡片预渲染跳过或失败，自动降级为标准图文: {type(e).__name__}", is_debug=True)
+        valid = [p for p in rendered if p and p.exists()]
+        raw_bytes: list[bytes] = []
+        for cp in valid:
+            try:
+                with open(cp, "rb") as _cf:
+                    raw_bytes.append(_cf.read())
+            except OSError:
+                raw_bytes = []
+                break
+        return valid, raw_bytes
+
+    valid_card_paths, shared_card_bytes = await _render_cards_for(post)
+    orig_card_paths: list = []
+    orig_card_bytes: list[bytes] = []
+    orig_cards_loaded = False
+
+    async def _get_orig_cards() -> tuple[list, list[bytes]]:
+        nonlocal orig_card_paths, orig_card_bytes, orig_cards_loaded
+        if not orig_cards_loaded:
+            orig_cards_loaded = True
+            orig_card_paths, orig_card_bytes = await _render_cards_for(
+                _strip_blog_post_translation(post)
+            )
+        return orig_card_paths, orig_card_bytes
 
     # 辅助函数：向 QQ 官方 Bot 发送全量原始写真
     async def _send_qq_official_raw_images(bot, scope, target):
@@ -852,47 +930,60 @@ async def send_blog_post(post: dict) -> bool:
     if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
         from src.platforms.qq_official import get_configured_bots
         for bot in get_configured_bots():
-            if not bot.target_openid and not bot.group_openid:
-                continue
             if not getattr(bot, "push_blog", False):
                 continue
             if bot.blog_filter and group_key not in bot.blog_filter:
                 continue
+            bot_targets: list[tuple[str, str]] = []
+            if getattr(bot, "target_openid", None):
+                bot_targets.append(("users", str(bot.target_openid)))
+            if getattr(bot, "group_openid", None):
+                bot_targets.append(("groups", str(bot.group_openid)))
+            if not bot_targets:
+                continue
 
-            async def _send_official_blog(b=bot):
-                try:
-                    scope = "groups" if b.group_openid else "users"
-                    target = b.group_openid if b.group_openid else b.target_openid
-                    ctx = BlogDeliveryContext(
-                        blog_url=blog_url,
-                        route_id=f"qq_official:{b.name}:{target}",
-                        mode=getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
-                        header_text=header_text,
-                        pairs=pairs,
-                        media_urls=media_urls,
-                        cards=shared_card_bytes,
-                        durable_enabled=durable_enabled,
-                    )
-                    return await deliver_blog_to_channel(
-                        ctx,
-                        send_header=lambda txt: (
-                            b.send_group_text(target, txt)
-                            if scope == "groups"
-                            else b.send_private_text(target, txt)
-                        ),
-                        send_card=lambda data: b.send_media_file(scope, target, "image", data),
-                        send_text=lambda p_list: b.send_translation_qq(scope, target, p_list),
-                        send_images=lambda _urls, _cap: _send_qq_official_raw_images(b, scope, target),
-                        get_receipts=get_blog_delivery_receipts,
-                        record_receipt=record_blog_delivery_receipt,
-                        sleep_fn=asyncio.sleep,
-                    )
-                except (OSError, httpx.HTTPError, ValueError, RuntimeError) as e:
-                    b_label = f"{b.remark} ({b.name})" if getattr(b, "remark", None) else b.name
-                    log_all(f"⚠️ 官方 QQ Bot 博客推送失败 [{b_label}]: {type(e).__name__}", is_error=True)
-                    return False
+            for scope_item, target_item in bot_targets:
+                async def _send_official_blog(b=bot, scope=scope_item, target=target_item):
+                    try:
+                        from src.delivery_policy import resolve_channel_translation_mode
 
-            tasks.append(_send_official_blog())
+                        mode = getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
+                        orig_only = resolve_channel_translation_mode(b) == "original_only"
+                        use_header = orig_header_text if orig_only else header_text
+                        use_pairs = orig_pairs if orig_only else pairs
+                        use_cards = shared_card_bytes
+                        if orig_only and mode in ("card_only", "card_and_images"):
+                            _, use_cards = await _get_orig_cards()
+                        ctx = BlogDeliveryContext(
+                            blog_url=blog_url,
+                            route_id=f"qq_official:{b.name}:{target}",
+                            mode=mode,
+                            header_text=use_header,
+                            pairs=use_pairs,
+                            media_urls=media_urls,
+                            cards=use_cards,
+                            durable_enabled=durable_enabled,
+                        )
+                        return await deliver_blog_to_channel(
+                            ctx,
+                            send_header=lambda txt: (
+                                b.send_group_text(target, txt)
+                                if scope == "groups"
+                                else b.send_private_text(target, txt)
+                            ),
+                            send_card=lambda data: b.send_media_file(scope, target, "image", data),
+                            send_text=lambda p_list: b.send_translation_qq(scope, target, p_list),
+                            send_images=lambda _urls, _cap: _send_qq_official_raw_images(b, scope, target),
+                            get_receipts=get_blog_delivery_receipts,
+                            record_receipt=record_blog_delivery_receipt,
+                            sleep_fn=asyncio.sleep,
+                        )
+                    except (OSError, httpx.HTTPError, ValueError, RuntimeError) as e:
+                        b_label = f"{b.remark} ({b.name})" if getattr(b, "remark", None) else b.name
+                        log_all(f"⚠️ 官方 QQ Bot 博客推送失败 [{b_label}]: {type(e).__name__}", is_error=True)
+                        return False
+
+                tasks.append(_send_official_blog())
 
     # ----------------------------------------------------
     # Channel 2: NapCat 并发分发
@@ -910,16 +1001,25 @@ async def send_blog_post(post: dict) -> bool:
                 continue
 
             async def _send_napcat_blog(r=route, target_gid=gid):
+                from src.delivery_policy import resolve_channel_translation_mode
                 from src.platforms.napcat import send_qq_message
+                from src.social.adapters import NapCatAdapter
                 try:
+                    mode = r.get("blog_card_mode") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
+                    orig_only = resolve_channel_translation_mode(r) == "original_only"
+                    use_header = orig_header_text if orig_only else header_text
+                    use_pairs = orig_pairs if orig_only else pairs
+                    use_cards = valid_card_paths
+                    if orig_only and mode in ("card_only", "card_and_images"):
+                        use_cards, _ = await _get_orig_cards()
                     ctx = BlogDeliveryContext(
                         blog_url=blog_url,
                         route_id=f"napcat:{target_gid}",
-                        mode=r.get("blog_card_mode") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
-                        header_text=header_text,
-                        pairs=pairs,
+                        mode=mode,
+                        header_text=use_header,
+                        pairs=use_pairs,
                         media_urls=media_urls,
-                        cards=valid_card_paths,
+                        cards=use_cards,
                         durable_enabled=durable_enabled,
                     )
 
@@ -928,6 +1028,20 @@ async def send_blog_post(post: dict) -> bool:
                         body_txt = "\n\n".join(blocks)
                         return await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}])
 
+                    async def _send_napcat_images(urls, _cap):
+                        img_chain = [{"type": "image", "data": {"file": u}} for u in urls]
+                        if len(img_chain) >= 2:
+                            custom_nick = f"{author} · 博客原图 ({len(img_chain)}张)"[:64] if author else ""
+                            sent = await NapCatAdapter.send_group_bundle(
+                                r,
+                                img_chain,
+                                group_id=int(target_gid),
+                                nickname_override=custom_nick,
+                                fallback_items=img_chain,
+                            )
+                            return bool(sent)
+                        return await send_qq_message(int(target_gid), img_chain)
+
                     return await deliver_blog_to_channel(
                         ctx,
                         send_header=lambda txt: send_qq_message(int(target_gid), [{"type": "text", "data": {"text": txt}}]),
@@ -935,9 +1049,7 @@ async def send_blog_post(post: dict) -> bool:
                             int(target_gid), [{"type": "image", "data": {"file": f"file:///{cp.resolve().as_posix()}"}}]
                         ),
                         send_text=_send_napcat_text,
-                        send_images=lambda urls, _cap: send_qq_message(
-                            int(target_gid), [{"type": "image", "data": {"file": u}} for u in urls]
-                        ),
+                        send_images=_send_napcat_images,
                         get_receipts=get_blog_delivery_receipts,
                         record_receipt=record_blog_delivery_receipt,
                         sleep_fn=asyncio.sleep,
@@ -979,16 +1091,22 @@ async def send_blog_post(post: dict) -> bool:
             async def _send_tg_blog(b=bot):
                 try:
                     mode = getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
+                    orig_only = str(getattr(b, "translation_mode", "bilingual") or "").strip().lower() == "original_only"
+                    use_header = orig_header_text if orig_only else header_text
+                    use_pairs = orig_pairs if orig_only else pairs
+                    use_cards = valid_card_paths
+                    if orig_only and mode in ("card_only", "card_and_images"):
+                        use_cards, _ = await _get_orig_cards()
                     ctx = BlogDeliveryContext(
                         blog_url=blog_url,
                         route_id=f"telegram:{b.name}:{b.target_chat}",
                         mode=mode,
-                        header_text=header_text,
-                        pairs=pairs,
+                        header_text=use_header,
+                        pairs=use_pairs,
                         media_urls=media_urls,
-                        cards=valid_card_paths,
+                        cards=use_cards,
                         durable_enabled=durable_enabled,
-                        inline_header_on_images=bool(tgbot.media_caption_fits(header_text)),
+                        inline_header_on_images=bool(tgbot.media_caption_fits(use_header)),
                         images_before_text=True,
                     )
                     return await deliver_blog_to_channel(

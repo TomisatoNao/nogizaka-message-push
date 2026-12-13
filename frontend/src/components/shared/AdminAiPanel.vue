@@ -39,6 +39,36 @@ const translateEnabled = computed({
   },
 });
 
+const blogTranslateEnabled = computed({
+  get: () => {
+    const bm = (store.config?.blog_monitor as Record<string, unknown> | undefined) ?? {};
+    if (bm.translate !== undefined && bm.translate !== null) return Boolean(bm.translate);
+    return store.config?.translate !== false;
+  },
+  set: (v: boolean) => {
+    if (!store.config) return;
+    if (!store.config.blog_monitor || typeof store.config.blog_monitor !== "object") {
+      store.config.blog_monitor = {};
+    }
+    (store.config.blog_monitor as Record<string, unknown>).translate = v;
+  },
+});
+
+const socialTranslateEnabled = computed({
+  get: () => {
+    const sc = (store.config?.social as Record<string, unknown> | undefined) ?? {};
+    if (sc.translate !== undefined && sc.translate !== null) return Boolean(sc.translate);
+    return store.config?.translate !== false;
+  },
+  set: (v: boolean) => {
+    if (!store.config) return;
+    if (!store.config.social || typeof store.config.social !== "object") {
+      store.config.social = {};
+    }
+    (store.config.social as Record<string, unknown>).translate = v;
+  },
+});
+
 const voiceTranscriptionEnabled = computed({
   get: () => store.config?.enable_voice_transcription !== false,
   set: (v: boolean) => {
@@ -83,7 +113,15 @@ function setNum(key: string, raw: string) {
       <div class="flex flex-wrap gap-4">
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input v-model="translateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
-          <span>开启 AI 自动翻译</span>
+          <span>全局 AI 自动翻译（总开关）</span>
+        </label>
+        <label class="inline-flex items-center gap-2 cursor-pointer">
+          <input v-model="blogTranslateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
+          <span>博客翻译</span>
+        </label>
+        <label class="inline-flex items-center gap-2 cursor-pointer">
+          <input v-model="socialTranslateEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
+          <span>社媒翻译</span>
         </label>
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input v-model="voiceTranscriptionEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
@@ -93,6 +131,9 @@ function setNum(key: string, raw: string) {
           <input v-model="imageTaggingEnabled" type="checkbox" class="accent-[var(--skin-accent)]" />
           <span>开启图片自动打标</span>
         </label>
+      </div>
+      <div class="text-[11px] text-[var(--skin-muted)]">
+        提示：全局/博客/社媒开关控制上游是否调用 AI 翻译；如需某个群或 Bot 仅接收日语原文，可在「通道 → 订阅规则 → 翻译展示模式」中切换。
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

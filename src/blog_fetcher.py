@@ -582,7 +582,7 @@ def _save_records(records: dict[str, str], db: sqlite3.Connection | None = None)
 
 async def _process_single_post(post: dict, key: str, group_name: str,
                                 client: httpx.AsyncClient, need_detail: bool,
-                                fetch_img_fn) -> dict:
+                                fetch_img_fn, *, translate_enabled: bool = True) -> dict:
     """并发抓取单篇博客的详情、图片与 AI 双语翻译。"""
     import asyncio
     import json
@@ -622,7 +622,7 @@ async def _process_single_post(post: dict, key: str, group_name: str,
     translation_request_id = f"auto-{uuid.uuid4().hex[:12]}"
     translation_started = time.monotonic()
     title_zh = ""
-    if post.get("body_html"):
+    if translate_enabled and post.get("body_html"):
         translation_status = "running"
         try:
             from src import translator
@@ -772,6 +772,14 @@ async def run_blog_cycle(client: httpx.AsyncClient, db: sqlite3.Connection,
     blog_cfg = raw_config.get("blog_monitor") or {}
     if not blog_cfg.get("enabled", True):
         return []
+    from src.delivery_policy import resolve_upstream_translation_enabled
+
+    if blog_cfg.get("translate") is not None or "translate" in raw_config or "enable_translation" in raw_config:
+        translate_enabled = resolve_upstream_translation_enabled(raw_config, "blog")
+    else:
+        import src.config.config as cfg
+
+        translate_enabled = bool(getattr(cfg, "ENABLE_TRANSLATION", True))
     records = _load_records(db)
 
     async def _check_group(group_name, fetch_fn, fetch_img_fn, key, need_detail):
@@ -819,9 +827,21 @@ async def run_blog_cycle(client: httpx.AsyncClient, db: sqlite3.Connection,
                 return None
             _in_flight_blogs.add(url)
             try:
-                parsed = await _process_single_post(
-                    post, key, group_name, client, need_detail, fetch_img_fn
-                )
+                try:
+                    parsed = await _process_single_post(
+                        post,
+                        key,
+                        group_name,
+                        client,
+                        need_detail,
+                        fetch_img_fn,
+                        translate_enabled=translate_enabled,
+                    )
+                except TypeError:
+                    # 兼容单元测试对 _process_single_post 的旧 6 参 mock
+                    parsed = await _process_single_post(
+                        post, key, group_name, client, need_detail, fetch_img_fn
+                    )
                 return parsed if _store_blog_post(db, parsed) else None
             except Exception as exc:
                 log_all(

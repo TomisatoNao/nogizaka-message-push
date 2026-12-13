@@ -56,8 +56,12 @@ class QQOfficialBot(QQOfficialClient):
                  push_instagram: bool = True,
                  push_tiktok: bool = True,
                  push_live: bool = True,
+                 push_tiktok_live: bool | None = None,
+                 push_showroom: bool | None = None,
                  push_alert: bool = False,
-                 blog_card_mode: str = "card_and_images"):
+                 blog_card_mode: str = "card_and_images",
+                 social_card_mode: str = "",
+                 translation_mode: str = "bilingual"):
         super().__init__(app_id=app_id, client_secret=client_secret, name=name, target_openid=target_openid)
         self.remark = remark
         self.group_openid = group_openid
@@ -69,9 +73,24 @@ class QQOfficialBot(QQOfficialClient):
         self.push_x: bool = push_x
         self.push_instagram: bool = push_instagram
         self.push_tiktok: bool = push_tiktok
-        self.push_live: bool = push_live
+        from src.delivery_policy import (
+            normalize_social_card_mode,
+            normalize_translation_mode,
+            resolve_live_flags,
+        )
+
+        resolved_live, resolved_tt_live, resolved_showroom = resolve_live_flags({
+            "push_live": push_live,
+            "push_tiktok_live": push_tiktok_live,
+            "push_showroom": push_showroom,
+        })
+        self.push_live: bool = resolved_live
+        self.push_tiktok_live: bool = resolved_tt_live
+        self.push_showroom: bool = resolved_showroom
         self.push_alert: bool = push_alert
         self.blog_card_mode: str = blog_card_mode
+        self.social_card_mode: str = normalize_social_card_mode(social_card_mode)
+        self.translation_mode: str = normalize_translation_mode(translation_mode)
 
     async def send_text(self, text: str, max_retries: int = 3) -> bool:
         """向配置的目标 openid 发送单聊纯文本消息。"""
@@ -332,8 +351,12 @@ def initialize(client: httpx.AsyncClient) -> None:
             push_instagram=bool(bot_cfg.get("push_instagram", True)),
             push_tiktok=bool(bot_cfg.get("push_tiktok", True)),
             push_live=bool(bot_cfg.get("push_live", True)),
+            push_tiktok_live=bot_cfg.get("push_tiktok_live"),
+            push_showroom=bot_cfg.get("push_showroom"),
             push_alert=bool(bot_cfg.get("push_alert", False)),
-            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
+            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images"),
+            social_card_mode=str(bot_cfg.get("social_card_mode") or ""),
+            translation_mode=str(bot_cfg.get("translation_mode") or "bilingual"),
         )
         bot.initialize(client, loop=_client_loop)
         _bots.append(bot)
@@ -365,8 +388,12 @@ def reload() -> None:
             push_instagram=bool(bot_cfg.get("push_instagram", True)),
             push_tiktok=bool(bot_cfg.get("push_tiktok", True)),
             push_live=bool(bot_cfg.get("push_live", True)),
+            push_tiktok_live=bot_cfg.get("push_tiktok_live"),
+            push_showroom=bot_cfg.get("push_showroom"),
             push_alert=bool(bot_cfg.get("push_alert", False)),
-            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
+            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images"),
+            social_card_mode=str(bot_cfg.get("social_card_mode") or ""),
+            translation_mode=str(bot_cfg.get("translation_mode") or "bilingual"),
         )
         bot.initialize(_client, loop=_client_loop)
         if bot.app_id in old_bots:

@@ -655,7 +655,16 @@ const igCooldownMinutesLeft = computed(() => {
                 :checked="activePlatformObj.record_enabled !== false"
                 @change="setPlatformField('showroom', 'record_enabled', ($event.target as HTMLInputElement).checked)"
               />
-              <span>自动无损录制直播（保存 MP4 到 NAS 目录，仅推送文字通知）</span>
+              <span>自动无损录制直播（保存 MP4 到 NAS 目录）</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                class="accent-[var(--skin-accent)]"
+                :checked="activePlatformObj.push_stream_url !== false"
+                @change="setPlatformField('showroom', 'push_stream_url', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>开播提醒附带直播网页与 HLS 直链（推荐）</span>
             </label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>

@@ -17,7 +17,8 @@ export const SUBSCRIPTION_KEYS = [
   { key: "push_x", label: "X / Twitter", defaultVal: true },
   { key: "push_instagram", label: "Instagram", defaultVal: true },
   { key: "push_tiktok", label: "TikTok", defaultVal: true },
-  { key: "push_live", label: "直播提醒", defaultVal: true },
+  { key: "push_tiktok_live", label: "TikTok Live", defaultVal: true },
+  { key: "push_showroom", label: "SHOWROOM 直播", defaultVal: true },
   { key: "push_alert", label: "系统告警", defaultVal: false },
 ] as const;
 
@@ -102,8 +103,13 @@ export interface AiProviderTestResult {
 
 function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
   const flags = {} as Record<SubscriptionKey, boolean>;
+  const legacyLive = raw.push_live === undefined ? true : Boolean(raw.push_live);
   for (const def of SUBSCRIPTION_KEYS) {
-    flags[def.key] = raw[def.key] === undefined ? def.defaultVal : Boolean(raw[def.key]);
+    if (def.key === "push_tiktok_live" || def.key === "push_showroom") {
+      flags[def.key] = raw[def.key] === undefined ? legacyLive : Boolean(raw[def.key]);
+    } else {
+      flags[def.key] = raw[def.key] === undefined ? def.defaultVal : Boolean(raw[def.key]);
+    }
   }
   return flags;
 }
@@ -257,12 +263,15 @@ export const useAdminStore = defineStore("admin", () => {
     blogGroups?: string[],
     blogCardMode?: string,
     socialFilters?: string[],
+    socialCardMode?: string,
+    translationMode?: string,
   ): void {
     const raw = getRawChannel(id);
     if (!raw) return;
     for (const def of SUBSCRIPTION_KEYS) {
       raw[def.key] = Boolean(flags[def.key]);
     }
+    raw.push_live = Boolean(flags.push_tiktok_live || flags.push_showroom);
     if (members !== undefined) {
       raw.member_filter = members;
       delete raw.members;
@@ -279,6 +288,20 @@ export const useAdminStore = defineStore("admin", () => {
         delete raw.blog_card_mode;
       } else {
         raw.blog_card_mode = blogCardMode;
+      }
+    }
+    if (socialCardMode !== undefined) {
+      if (socialCardMode === "") {
+        delete raw.social_card_mode;
+      } else {
+        raw.social_card_mode = socialCardMode;
+      }
+    }
+    if (translationMode !== undefined) {
+      if (!translationMode || translationMode === "bilingual") {
+        delete raw.translation_mode;
+      } else {
+        raw.translation_mode = translationMode;
       }
     }
     editingChannelId.value = null;
