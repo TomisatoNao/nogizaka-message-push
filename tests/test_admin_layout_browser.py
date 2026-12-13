@@ -488,6 +488,7 @@ def test_admin_channel_sub_filter_picker_and_route_matrix(
         page.goto(f"{base_url}/v2/admin?tab=channels&sub=routes&skin=sakamichi", wait_until="domcontentloaded")
         matrix = page.locator('[data-testid="route-matrix-card"]')
         matrix.wait_for(state="visible")
+        assert "OneBot · 测试群" in matrix.inner_text()
         assert "遠藤さくら" in matrix.inner_text()
 
         for tab_testid, expected_text in (

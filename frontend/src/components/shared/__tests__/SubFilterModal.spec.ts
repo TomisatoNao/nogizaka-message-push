@@ -68,6 +68,10 @@ describe("SubFilterModal picker & validation", () => {
     (modal!.querySelector('[data-testid="member-mode-selected"]') as HTMLButtonElement).click();
     await nextTick();
 
+    // Small lists (<= 12) keep UI uncluttered by hiding search and manual-add boxes
+    expect(modal!.querySelector('[data-testid="member-search-input"]')).toBeNull();
+    expect(modal!.textContent).not.toContain("手动追加");
+
     const memberCheckboxes = Array.from(
       modal!.querySelectorAll('[data-testid="member-picker-panel"] input[type="checkbox"]'),
     ) as HTMLInputElement[];
@@ -81,8 +85,14 @@ describe("SubFilterModal picker & validation", () => {
     pushX.dispatchEvent(new Event("change"));
     await nextTick();
 
+    // Unchecked social platforms' accounts must not clutter the social picker
+    expect(modal!.querySelector('[data-testid="social-mode-all"]')?.textContent).toContain("仅跟随上方成员社媒");
     (modal!.querySelector('[data-testid="social-mode-selected"]') as HTMLButtonElement).click();
     await nextTick();
+
+    expect(modal!.querySelector('[data-testid="social-search-input"]')).toBeNull();
+    expect(modal!.querySelector('[data-testid="sub-filter-preview"]')?.textContent).toContain("待勾选（至少选 1 个账号）");
+    expect(modal!.querySelector('[data-testid="social-picker-panel"]')?.textContent).not.toContain("@kaki.ig");
 
     const socialLabels = Array.from(
       modal!.querySelectorAll('[data-testid="social-picker-panel"] label'),
