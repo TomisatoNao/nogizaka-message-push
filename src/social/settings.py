@@ -148,6 +148,8 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "accounts": [],
         "display_names": {},
         "record_enabled": True,
+        "push_stream_url": True,
+        "download_url_base": "",
         "output_dir": "recordings/showroom",
         "format": "mp4",
         "remux_to_mp4": True,
@@ -176,6 +178,7 @@ _MEDIA_DEFAULTS = {
 # ── 社交模块总开关 ─────────────────────────────────────────
 _SOCIAL_DEFAULTS = {
     "async_enabled": True,            # watch 模式下每平台独立线程
+    "card_mode": "overview_card_and_media",  # 默认社媒卡片展示模式
     "hot_reload": True,               # 监听 config.json 变化并热更新
     "hot_reload_check_seconds": 20,   # 热更新检查间隔
     "max_text_chars": 1500,           # 单条 QQ 文本消息最大长度（超出自动分条）

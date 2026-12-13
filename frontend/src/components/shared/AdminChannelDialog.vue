@@ -114,6 +114,8 @@ async function handleSave() {
           push_x: false,
           push_instagram: false,
           push_tiktok: false,
+          push_tiktok_live: false,
+          push_showroom: false,
           push_live: false,
           push_alert: false,
           member_filter: [],

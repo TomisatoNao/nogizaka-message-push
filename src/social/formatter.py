@@ -302,20 +302,39 @@ def build_post_message(post: Post, translated: str | None = None,
 
 def build_live_start_message(*, author: str, start_time: str, live_url: str,
                              platform: str = "TikTok Live",
-                             recording: bool = True) -> str:
+                             recording: bool = True,
+                             stream_url: str = "") -> str:
     """开播提醒。"""
     status_line = "⏺️ 状态：已开启自动录制" if recording else "👀 状态：直播进行中"
-    return "\n\n".join([
+    sections = [
         f"🔴 {platform} 开播提醒 · {author}\n开播时间：{start_time}",
         status_line,
         f"🔗 直播链接：{live_url}",
-    ])
+    ]
+    clean_stream = str(stream_url or "").strip()
+    if clean_stream:
+        sections.append(f"📺 播放流直链（m3u8）：\n{clean_stream}")
+    return "\n\n".join(sections)
+
+
+def make_qq_official_link_safe_text(text: str) -> str:
+    """去除可能触发 QQ 官方 Bot 外链拦截的播放流段落与 URL 协议前缀。"""
+    import re
+
+    cleaned = re.sub(
+        r"\n*📺 播放流直链（m3u8）：\n[^\n]+",
+        "",
+        str(text or ""),
+    )
+    cleaned = re.sub(r"https?://", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
 
 
 def build_live_end_message(*, author: str, start_time: str, end_time: str,
-                           duration: str, size: str, save_path: str,
+                           duration: str, size: str, save_path: str = "",
                            part_count: int = 0, note: str = "",
-                           platform: str = "TikTok") -> str:
+                           platform: str = "TikTok",
+                           download_url: str = "") -> str:
     """直播录制完成通知。"""
     lines = [
         f"🔴 {platform} 直播录制完成 · {author}",
@@ -326,7 +345,11 @@ def build_live_end_message(*, author: str, start_time: str, end_time: str,
         lines.append(f"📦 分段数量：{part_count}")
     if note:
         lines.append(f"📝 备注：{note}")
-    lines.append(f"💾 保存路径：{save_path}")
+    clean_dl = str(download_url or "").strip()
+    if clean_dl:
+        lines.append(f"📥 下载/回放：{clean_dl}")
+    elif save_path:
+        lines.append(f"💾 保存路径：{save_path}")
     return "\n\n".join(lines)
 
 

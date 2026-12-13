@@ -14,13 +14,14 @@ import os
 from pathlib import Path
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, runtime_checkable
 
 from src.social.adapters import (
     ChannelAdapter,
     OfficialTarget,
     QQOfficialAdapter,
+    TelegramTarget,
 )
 from src.social.contracts import DeliveryResult, DeliveryTarget
 from src.social.errors import SocialDeliveryError, SocialDeliveryUnconfirmed
@@ -122,6 +123,41 @@ class ArchiveService:
                 is_debug=True,
             )
             return False
+
+
+def _attach_card_path(
+    target: DeliveryTarget,
+    runtime_obj: Any,
+    *,
+    card_path: str,
+    post: Post,
+    card_mode: str,
+    translation_mode: str,
+) -> DeliveryTarget:
+    """把已渲染卡片路径无副作用地绑定到目标运行时描述符上。"""
+    if isinstance(runtime_obj, Mapping):
+        updated: Any = dict(runtime_obj)
+        updated["card_path"] = card_path
+        author_label = str(post.extra.get("member_name") or post.author or "社媒").strip().lstrip("@")
+        updated.setdefault("photo_bundle_nickname", f"{author_label} · 无损原图")
+        updated.setdefault("video_bundle_nickname", f"{author_label} · 原始视频")
+    elif isinstance(runtime_obj, (OfficialTarget, TelegramTarget)):
+        updated = replace(runtime_obj, card_path=card_path)
+    elif runtime_obj is not None and target.channel == "tg":
+        updated = TelegramTarget(
+            bot=runtime_obj,
+            card_mode=card_mode,
+            card_path=card_path,
+            translation_mode=translation_mode,
+        )
+    else:
+        return target
+    return DeliveryTarget(
+        channel=target.channel,
+        target_id=target.target_id,
+        scope=target.scope,
+        bot_name=target.bot_name,
+    ).bind_runtime(updated, route_id=target.route_id)
 
 
 @dataclass(frozen=True)
@@ -253,79 +289,85 @@ class DeliveryService:
         napcat_progress = None
 
         async def _invoke_adapter() -> bool:
+            from src.delivery_policy import (
+                normalize_social_card_mode,
+                resolve_channel_translation_mode,
+            )
+
             send_post = getattr(route.adapter, "send_post", None)
             card_path: str = ""
             owns_card = False
             effective_target = route.target
-            if callable(send_post) and post is not None:
-                card_mode = ""
-                runtime_obj = getattr(route.target, "runtime", None)
-                if isinstance(runtime_obj, Mapping):
-                    card_mode = str(runtime_obj.get("social_card_mode") or "").strip().lower()
-                elif isinstance(runtime_obj, OfficialTarget):
-                    card_mode = str(runtime_obj.card_mode or "").strip().lower()
+            runtime_obj = getattr(route.target, "runtime", None)
+            raw_card_mode = (
+                runtime_obj.get("social_card_mode") or runtime_obj.get("card_mode")
+                if isinstance(runtime_obj, Mapping)
+                else getattr(runtime_obj, "card_mode", None)
+                or getattr(runtime_obj, "social_card_mode", None)
+            )
+            card_mode = normalize_social_card_mode(raw_card_mode)
+            translation_mode = resolve_channel_translation_mode(runtime_obj)
 
+            effective_text = full_text
+            translated_for_card = post.extra.get("_translated") if post is not None else None
+            alt_for_card = post.extra.get("_alt_translated") if post is not None else None
+            if (
+                post is not None
+                and not post.extra.get("raw_message")
+                and translation_mode == "original_only"
+            ):
+                from src.social.formatter import build_post_message
+
+                effective_text = build_post_message(post, translated=None, alt_translations={})
+                translated_for_card = None
+                alt_for_card = {}
+
+            is_live_or_raw = bool(
+                post is not None
+                and (post.extra.get("raw_message") or post.extra.get("kind") == "live_start")
+            )
+            if callable(send_post) and post is not None and not is_live_or_raw:
                 if card_mode in ("header_card_and_media", "overview_card_and_media"):
                     from src.social.card_renderer import render_social_card_png_async
 
                     render_mode = "overview" if card_mode == "overview_card_and_media" else "header"
+                    cache_key = f"{render_mode}:{translation_mode}"
                     if shared_cards is not None and shared_card_locks is not None:
-                        lock = shared_card_locks.setdefault(render_mode, asyncio.Lock())
+                        lock = shared_card_locks.setdefault(cache_key, asyncio.Lock())
                         async with lock:
-                            if render_mode not in shared_cards:
-                                shared_cards[render_mode] = await render_social_card_png_async(
+                            if cache_key not in shared_cards:
+                                shared_cards[cache_key] = await render_social_card_png_async(
                                     post,
-                                    translated=post.extra.get("_translated"),
-                                    alt_translations=post.extra.get("_alt_translated"),
+                                    translated=translated_for_card,
+                                    alt_translations=alt_for_card,
                                     mode=render_mode,
                                 )
-                            rendered = shared_cards[render_mode]
+                            rendered = shared_cards[cache_key]
                     else:
                         rendered = await render_social_card_png_async(
                             post,
-                            translated=post.extra.get("_translated"),
-                            alt_translations=post.extra.get("_alt_translated"),
+                            translated=translated_for_card,
+                            alt_translations=alt_for_card,
                             mode=render_mode,
                         )
                         owns_card = rendered is not None
                     if rendered is not None:
                         card_path = str(rendered)
-                        if isinstance(runtime_obj, Mapping):
-                            updated_rt = dict(runtime_obj)
-                            updated_rt["card_path"] = card_path
-                            author_label = str(post.extra.get("member_name") or post.author or "社媒").strip().lstrip("@")
-                            updated_rt.setdefault("photo_bundle_nickname", f"{author_label} · 无损原图")
-                            updated_rt.setdefault("video_bundle_nickname", f"{author_label} · 原始视频")
-                            effective_target = DeliveryTarget(
-                                channel=route.target.channel,
-                                target_id=route.target.target_id,
-                                scope=route.target.scope,
-                                bot_name=route.target.bot_name,
-                            ).bind_runtime(updated_rt, route_id=route.target.route_id)
-                        elif isinstance(runtime_obj, OfficialTarget):
-                            updated_ot = OfficialTarget(
-                                bot=runtime_obj.bot,
-                                scope=runtime_obj.scope,
-                                target_id=runtime_obj.target_id,
-                                send_private=runtime_obj.send_private,
-                                send_group=runtime_obj.send_group,
-                                allow_missing_media=runtime_obj.allow_missing_media,
-                                card_mode=runtime_obj.card_mode,
-                                card_path=card_path,
-                            )
-                            effective_target = DeliveryTarget(
-                                channel=route.target.channel,
-                                target_id=route.target.target_id,
-                                scope=route.target.scope,
-                                bot_name=route.target.bot_name,
-                            ).bind_runtime(updated_ot, route_id=route.target.route_id)
+                        effective_target = _attach_card_path(
+                            route.target,
+                            runtime_obj,
+                            card_path=card_path,
+                            post=post,
+                            card_mode=card_mode,
+                            translation_mode=translation_mode,
+                        )
             try:
                 if callable(send_post):
                     return bool(await self._maybe_await(
-                        send_post(effective_target, full_text, media)
+                        send_post(effective_target, effective_text, media)
                     ))
                 sent = await self._maybe_await(
-                    route.adapter.send_text(effective_target, full_text)
+                    route.adapter.send_text(effective_target, effective_text)
                 )
                 if sent:
                     for item in media:

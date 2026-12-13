@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from src.logger import log_all
 from src.social.formatter import build_post_message, collect_alts
@@ -25,6 +25,17 @@ class TranslationService:
 
     @property
     def enabled(self) -> bool:
+        from src.delivery_policy import resolve_upstream_translation_enabled
+
+        cfg = self._config if isinstance(self._config, Mapping) else {}
+        raw_social = cfg.get("social") if isinstance(cfg, Mapping) else None
+        has_explicit = (
+            (isinstance(raw_social, Mapping) and raw_social.get("translate") is not None)
+            or cfg.get("translate") is not None
+            or cfg.get("enable_translation") is not None
+        )
+        if has_explicit:
+            return resolve_upstream_translation_enabled(cfg, "social")
         return bool(social_settings(self._config).get("translate", True))
 
     def _run_translation(self, text: str) -> str | None:

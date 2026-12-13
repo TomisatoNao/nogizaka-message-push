@@ -13,6 +13,18 @@ export const BLOG_CARD_MODE_OPTIONS = [
   { value: "text_and_images", label: "传统纯文本 + 高清原图" },
 ] as const;
 
+export const SOCIAL_CARD_MODE_OPTIONS = [
+  { value: "", label: "跟随全局默认" },
+  { value: "overview_card_and_media", label: "总览长卡片 + 原图/视频（推荐）" },
+  { value: "header_card_and_media", label: "精简卡头 + 原图/视频" },
+  { value: "text_and_media", label: "传统纯文本 + 原图/视频" },
+] as const;
+
+export const TRANSLATION_MODE_OPTIONS = [
+  { value: "bilingual", label: "双语对照（原文 + AI 译文，默认）" },
+  { value: "original_only", label: "仅日语原文（不发送 AI 译文）" },
+] as const;
+
 export type SocialPlatformId = "x" | "instagram" | "tiktok" | "tiktok_live" | "showroom";
 
 export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatformId, string> = {
@@ -58,6 +70,22 @@ export function normalizeBlogCardMode(raw: unknown): string {
   if (s === "card") return "card_and_images";
   if (s === "text") return "text_and_images";
   return s;
+}
+
+export function normalizeSocialCardMode(raw: unknown): string {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "";
+  if (s === "text") return "text_and_media";
+  if (s === "header") return "header_card_and_media";
+  if (s === "overview") return "overview_card_and_media";
+  if (s === "overview_card_and_media" || s === "header_card_and_media" || s === "text_and_media") {
+    return s;
+  }
+  return "";
+}
+
+export function normalizeTranslationMode(raw: unknown): "bilingual" | "original_only" {
+  return String(raw ?? "").trim().toLowerCase() === "original_only" ? "original_only" : "bilingual";
 }
 
 export function normalizeMemberToken(val: unknown): string {
@@ -292,9 +320,11 @@ export function matchChannelsForSocial(
   account: MonitoredSocialAccount,
 ): ChannelSummary[] {
   const flagKey: SubscriptionKey =
-    account.platform === "tiktok_live" || account.platform === "showroom"
-      ? "push_live"
-      : (`push_${account.platform}` as SubscriptionKey);
+    account.platform === "tiktok_live"
+      ? "push_tiktok_live"
+      : account.platform === "showroom"
+        ? "push_showroom"
+        : (`push_${account.platform}` as SubscriptionKey);
   return channels.filter((ch) => {
     if (!ch.enabled || !isProtocolEnabled(config, ch.sectionKey)) return false;
     if (!ch.subFlags[flagKey]) return false;
@@ -317,6 +347,8 @@ export interface ChannelPreviewOptions {
   memberMode?: "all" | "selected";
   blogMode?: "all" | "selected";
   socialMode?: "all" | "selected";
+  socialCardMode?: string;
+  translationMode?: string;
 }
 
 export function buildChannelSubscriptionPreview(
@@ -367,7 +399,8 @@ export function buildChannelSubscriptionPreview(
     { key: "push_x", label: "X" },
     { key: "push_instagram", label: "Instagram" },
     { key: "push_tiktok", label: "TikTok" },
-    { key: "push_live", label: "直播提醒" },
+    { key: "push_tiktok_live", label: "TikTok Live" },
+    { key: "push_showroom", label: "SHOWROOM" },
   ];
   const enabledSocials = socialPlatforms.filter((p) => subFlags[p.key]).map((p) => p.label);
   const disabledSocials = socialPlatforms.filter((p) => !subFlags[p.key]).map((p) => p.label);
@@ -385,7 +418,20 @@ export function buildChannelSubscriptionPreview(
           : members.length > 0
             ? "仅跟随成员社媒"
             : "全部监控账号";
-    activeParts.push(`${enabledSocials.join(" / ")}（${socialScope}）`);
+    const sCardMode = normalizeSocialCardMode(options?.socialCardMode);
+    const sCardLabel =
+      sCardMode === "overview_card_and_media"
+        ? "·总览卡片"
+        : sCardMode === "header_card_and_media"
+          ? "·精简卡头"
+          : sCardMode === "text_and_media"
+            ? "·纯文本"
+            : "";
+    activeParts.push(`${enabledSocials.join(" / ")}（${socialScope}${sCardLabel}）`);
+  }
+
+  if (normalizeTranslationMode(options?.translationMode) === "original_only") {
+    activeParts.push("仅日语原文");
   }
 
   if (subFlags.push_alert) {

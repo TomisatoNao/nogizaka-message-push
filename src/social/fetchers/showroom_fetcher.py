@@ -176,6 +176,11 @@ class ShowroomFetcher(SocialFetcher):
             sess = self._store.get_live_session(session_key)
             if sess and not sess.get("notified_start"):
                 log.info("[showroom] %s 开播提醒尚未送达，补发一次", display)
+                retry_stream = (
+                    self._api.fetch_stream_url(room_id)
+                    if (room_id and self.cfg.get("push_stream_url", True) is not False)
+                    else ""
+                )
                 return self._build_start_post(
                     slug,
                     display,
@@ -186,6 +191,7 @@ class ShowroomFetcher(SocialFetcher):
                     float(sess.get("started_at") or started_at),
                     image_url=image_url,
                     recording=record_enabled,
+                    stream_url=retry_stream,
                 )
             return None
 
@@ -212,6 +218,12 @@ class ShowroomFetcher(SocialFetcher):
                 room_name=room_name,
             )
             return None
+
+        push_stream = self.cfg.get("push_stream_url", True) is not False
+        resolved_stream = ""
+        if room_id and (push_stream or record_enabled):
+            resolved_stream = self._api.fetch_stream_url(room_id)
+        delivered_stream = resolved_stream if push_stream else ""
 
         if not record_enabled:
             post_id = f"{session_key}_start"
@@ -243,6 +255,7 @@ class ShowroomFetcher(SocialFetcher):
                 started_at,
                 image_url=image_url,
                 recording=False,
+                stream_url=delivered_stream,
             )
 
         session = self._store.begin_live_session(
@@ -254,7 +267,7 @@ class ShowroomFetcher(SocialFetcher):
             output_dir="",
             started_at=started_at,
         )
-        initial_stream = self._api.fetch_stream_url(room_id) if room_id else ""
+        initial_stream = resolved_stream
         recorder = LiveRecorder(
             platform=self.platform_name,
             account=slug,
@@ -300,6 +313,7 @@ class ShowroomFetcher(SocialFetcher):
             started_at,
             image_url=image_url,
             recording=True,
+            stream_url=delivered_stream,
         )
 
     def _build_start_post(
@@ -314,6 +328,7 @@ class ShowroomFetcher(SocialFetcher):
         *,
         image_url: str = "",
         recording: bool = True,
+        stream_url: str = "",
     ) -> Post:
         extra: dict[str, Any] = {
             "account": slug,
@@ -324,6 +339,8 @@ class ShowroomFetcher(SocialFetcher):
             "room_id": room_id,
             "raw_message": True,
         }
+        if stream_url:
+            extra["stream_url"] = stream_url
         m_name = self.member_name(slug)
         if m_name:
             extra["member_name"] = m_name
@@ -340,6 +357,7 @@ class ShowroomFetcher(SocialFetcher):
                 live_url=live_url,
                 platform="SHOWROOM",
                 recording=recording,
+                stream_url=stream_url,
             ),
             media=media,
             timestamp="",

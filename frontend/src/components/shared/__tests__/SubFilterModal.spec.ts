@@ -41,7 +41,8 @@ describe("SubFilterModal picker & validation", () => {
           push_x: false,
           push_instagram: false,
           push_tiktok: false,
-          push_live: false,
+          push_tiktok_live: false,
+          push_showroom: false,
           push_alert: false,
           member_filter: [],
           blog_filter: [],
@@ -144,5 +145,38 @@ describe("SubFilterModal picker & validation", () => {
 
     const raw = (store.config!.qq_official_bots as Record<string, unknown>[])[0];
     expect(raw.blog_card_mode).toBeUndefined();
+  });
+
+  it("persists split push_tiktok_live / push_showroom, social_card_mode, and translation_mode", async () => {
+    const store = setupStore({ push_x: true, push_live: false });
+    wrapper = mount(SubFilterModal, { attachTo: document.body });
+    await nextTick();
+
+    const modal = document.body.querySelector('[data-testid="sub-filter-modal"]')!;
+    const srCheckbox = modal.querySelector('input[data-subkey="push_showroom"]') as HTMLInputElement;
+    srCheckbox.click();
+    await nextTick();
+
+    const socialCardSelect = modal.querySelector('[data-testid="social-card-mode-select"]') as HTMLSelectElement;
+    socialCardSelect.value = "header_card_and_media";
+    socialCardSelect.dispatchEvent(new Event("change"));
+
+    const transSelect = modal.querySelector('[data-testid="translation-mode-select"]') as HTMLSelectElement;
+    transSelect.value = "original_only";
+    transSelect.dispatchEvent(new Event("change"));
+    await nextTick();
+
+    expect(modal.querySelector('[data-testid="sub-filter-preview"]')?.textContent).toContain("SHOWROOM");
+    expect(modal.querySelector('[data-testid="sub-filter-preview"]')?.textContent).toContain("仅日语原文");
+
+    (modal.querySelector('[data-testid="sub-filter-apply"]') as HTMLButtonElement).click();
+    await nextTick();
+
+    const raw = (store.config!.qq_official_bots as Record<string, unknown>[])[0];
+    expect(raw.push_showroom).toBe(true);
+    expect(raw.push_tiktok_live).toBe(false);
+    expect(raw.push_live).toBe(true);
+    expect(raw.social_card_mode).toBe("header_card_and_media");
+    expect(raw.translation_mode).toBe("original_only");
   });
 });

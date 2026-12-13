@@ -15,6 +15,12 @@ from types import MappingProxyType as _MappingProxyType
 from typing import Any as _Any, Mapping as _Mapping
 from pathlib import Path as _Path
 
+from src.delivery_policy import (
+    normalize_social_card_mode as _normalize_social_card_mode,
+    normalize_translation_mode as _normalize_translation_mode,
+    resolve_live_flags as _resolve_live_flags,
+)
+
 # ── 路径常量（运行时推导，不放入 JSON）─────────────────────────
 _BASE_DIR = _Path(__file__).resolve().parent.parent.parent
 
@@ -136,6 +142,7 @@ _DEFAULTS: dict = {
     # 成员轮询或推送，避免把“尚未配置”误报成启动故障。
     "message_monitor_enabled":  False,
     "blog_card_mode":           "card_and_images",
+    "social_card_mode":         "overview_card_and_media",
     # 消息过滤
     "skip_publish_types":       ["birthday"],
     "media_type_map":           {"video": "video", "voice": "record", "image": "image", "picture": "image"},
@@ -350,6 +357,9 @@ def _split_napcat_api(raw_url: object) -> tuple[str, str]:
         return raw, ""
 
 
+# ── 路径与兼容辅助（由 src.delivery_policy 统一提供） ──────────────
+
+
 def _normalize_config(raw: dict) -> dict:
     """检测旧格式 config.json，转换为新格式内部表示。"""
     is_old = "enable_napcat_qq" in raw or "monitor_list" in raw
@@ -467,6 +477,17 @@ def _normalize_config(raw: dict) -> dict:
             if "card_mode" in cfg["blog_monitor"]:
                 cfg["blog_card_mode"] = cfg["blog_monitor"]["card_mode"]
 
+        # 社媒卡片推送模式（social.card_mode → social_card_mode）
+        if "social" in cfg and isinstance(cfg["social"], dict):
+            if "card_mode" in cfg["social"] and not cfg.get("social_card_mode"):
+                normalized_sm = _normalize_social_card_mode(cfg["social"]["card_mode"])
+                if normalized_sm:
+                    cfg["social_card_mode"] = normalized_sm
+        if cfg.get("social_card_mode"):
+            normalized_top_sm = _normalize_social_card_mode(cfg.get("social_card_mode"))
+            if normalized_top_sm:
+                cfg["social_card_mode"] = normalized_top_sm
+
         if "monitor" in cfg:
             accounts = cfg.get("accounts", {})
             normalized = []
@@ -532,25 +553,35 @@ def _normalize_config(raw: dict) -> dict:
                         "social_filter":  [],
                     })
 
-            if "napcat_routes" in cfg and isinstance(cfg["napcat_routes"], list):
-                n_routes = []
-                for r in cfg["napcat_routes"]:
-                    n_routes.append({
-                        "group_id":       r.get("group_id"),
-                        "remark":         r.get("remark", ""),
-                        "push_message":   bool(r.get("push_message", True)),
-                        "push_blog":      bool(r.get("push_blog", False)),
-                        "push_x":         bool(r.get("push_x", True)),
-                        "push_instagram": bool(r.get("push_instagram", True)),
-                        "push_tiktok":    bool(r.get("push_tiktok", True)),
-                        "push_live":      bool(r.get("push_live", True)),
-                        "push_alert":     bool(r.get("push_alert", False)),
-                        "member_filter":  r.get("member_filter") or [],
-                        "blog_filter":    r.get("blog_filter") or [],
-                        "social_filter":  r.get("social_filter") or [],
-                        "blog_card_mode": str(r.get("blog_card_mode") or ""),
-                    })
-                cfg["napcat_routes"] = n_routes
+        if "napcat_routes" in cfg and isinstance(cfg["napcat_routes"], list):
+            n_routes = []
+            for r in cfg["napcat_routes"]:
+                push_live, push_tiktok_live, push_showroom = _resolve_live_flags(r)
+                n_route = {
+                    "group_id":       r.get("group_id"),
+                    "remark":         r.get("remark", ""),
+                    "push_message":   bool(r.get("push_message", True)),
+                    "push_blog":      bool(r.get("push_blog", False)),
+                    "push_x":         bool(r.get("push_x", True)),
+                    "push_instagram": bool(r.get("push_instagram", True)),
+                    "push_tiktok":    bool(r.get("push_tiktok", True)),
+                    "push_live":      push_live,
+                    "push_tiktok_live": push_tiktok_live,
+                    "push_showroom":  push_showroom,
+                    "push_alert":     bool(r.get("push_alert", False)),
+                    "member_filter":  r.get("member_filter") or [],
+                    "blog_filter":    r.get("blog_filter") or [],
+                    "social_filter":  r.get("social_filter") or [],
+                    "blog_card_mode": str(r.get("blog_card_mode") or ""),
+                    "social_card_mode": _normalize_social_card_mode(r.get("social_card_mode")),
+                    "translation_mode": _normalize_translation_mode(r.get("translation_mode")),
+                }
+                if r.get("forward_user_id") is not None:
+                    n_route["forward_user_id"] = r.get("forward_user_id")
+                if r.get("forward_nickname") is not None:
+                    n_route["forward_nickname"] = r.get("forward_nickname")
+                n_routes.append(n_route)
+            cfg["napcat_routes"] = n_routes
 
         return cfg
 
@@ -631,6 +662,7 @@ def _build_qq_official_bots(cfg: dict) -> dict:
     if declared:
         for b in declared:
             prefix = str(b["name"]).upper()
+            push_live, push_tiktok_live, push_showroom = _resolve_live_flags(b)
             bots.append({
                 "name":           b["name"],
                 "remark":         b.get("remark", ""),
@@ -643,12 +675,16 @@ def _build_qq_official_bots(cfg: dict) -> dict:
                 "push_x":         bool(b.get("push_x", True)),
                 "push_instagram": bool(b.get("push_instagram", True)),
                 "push_tiktok":    bool(b.get("push_tiktok", True)),
-                "push_live":      bool(b.get("push_live", True)),
+                "push_live":      push_live,
+                "push_tiktok_live": push_tiktok_live,
+                "push_showroom":  push_showroom,
                 "push_alert":     bool(b.get("push_alert", False)),
                 "member_filter":  b.get("member_filter") or [],
                 "blog_filter":    b.get("blog_filter") or [],
                 "social_filter":  b.get("social_filter") or [],
                 "blog_card_mode": b.get("blog_card_mode", "card_and_images"),
+                "social_card_mode": _normalize_social_card_mode(b.get("social_card_mode")),
+                "translation_mode": _normalize_translation_mode(b.get("translation_mode")),
             })
     else:
         for i in range(1, 21):
@@ -667,11 +703,15 @@ def _build_qq_official_bots(cfg: dict) -> dict:
                 "push_instagram": True,
                 "push_tiktok":    True,
                 "push_live":      True,
+                "push_tiktok_live": True,
+                "push_showroom":  True,
                 "push_alert":     False,
                 "member_filter":  [],
                 "blog_filter":    [],
                 "social_filter":  [],
                 "blog_card_mode": "card_and_images",
+                "social_card_mode": "",
+                "translation_mode": "bilingual",
             })
 
     cfg["qq_official_bots"] = bots
@@ -714,6 +754,7 @@ def _build_tg_bots(cfg: dict) -> dict:
         name = str(b.get("name", "")).strip()
         token_env = tg_token_env_key(name)
         token = _env(token_env, "") if token_env else ""
+        push_live, push_tiktok_live, push_showroom = _resolve_live_flags(b)
         bots.append({
             "name":           b.get("name", ""),
             "remark":         b.get("remark", ""),
@@ -726,13 +767,17 @@ def _build_tg_bots(cfg: dict) -> dict:
             "push_x":         bool(b.get("push_x", True)),
             "push_instagram": bool(b.get("push_instagram", True)),
             "push_tiktok":    bool(b.get("push_tiktok", True)),
-            "push_live":      bool(b.get("push_live", True)),
+            "push_live":      push_live,
+            "push_tiktok_live": push_tiktok_live,
+            "push_showroom":  push_showroom,
             "push_alert":     bool(b.get("push_alert", False)),
             "push_security_alert": bool(b.get("push_security_alert", False)),
             "member_filter":  b.get("member_filter") or [],
             "blog_filter":    b.get("blog_filter") or [],
             "social_filter":  b.get("social_filter") or [],
             "blog_card_mode": b.get("blog_card_mode", "card_and_images"),
+            "social_card_mode": _normalize_social_card_mode(b.get("social_card_mode")),
+            "translation_mode": _normalize_translation_mode(b.get("translation_mode")),
         })
         
     cfg["tg_bots"] = bots
@@ -850,6 +895,7 @@ _KEY_TO_VAR: dict[str, str] = {
     "blog_monitor":                 "BLOG_MONITOR",
     "blog_records":                 "BLOG_RECORDS",
     "blog_card_mode":               "BLOG_CARD_MODE",
+    "social_card_mode":             "SOCIAL_CARD_MODE",
     "media":                        "MEDIA",
     "social":                       "SOCIAL",
     "napcat_routes":                "NAPCAT_ROUTES",
