@@ -32,9 +32,8 @@ import re
 import time
 from datetime import datetime, timezone, timedelta
 
-import httpx
-
 from src.social.fetchers.social_base import SocialFetcher
+from src.social.http_client import new_social_http_client
 from src.social.models import Post
 
 log = logging.getLogger("collink")
@@ -78,7 +77,7 @@ class TikTokFetcher(SocialFetcher):
             or os.environ.get("ALL_PROXY")
             or ""
         )
-        self._session = httpx.Client(
+        self._session = new_social_http_client(
             headers={
                 "User-Agent": _UA,
                 "Referer": "https://www.tiktok.com/",

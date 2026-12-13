@@ -162,6 +162,7 @@ interface SocialPickerOption {
 function isSocialPlatformEnabled(platform: SocialPlatformId): boolean {
   if (platform === "x") return draft.push_x;
   if (platform === "instagram") return draft.push_instagram;
+  if (platform === "showroom") return draft.push_live;
   return draft.push_tiktok || draft.push_live;
 }
 
@@ -175,7 +176,9 @@ const enabledSocialOptions = computed(() => {
         ? "X / Twitter"
         : item.platform === "instagram"
           ? "Instagram"
-          : "TikTok / Live";
+          : item.platform === "showroom"
+            ? "SHOWROOM 直播"
+            : "TikTok / Live";
     const key = `${platGroup}:${item.handle.toLowerCase()}`;
     if (dedup.has(key)) continue;
     dedup.set(key, {

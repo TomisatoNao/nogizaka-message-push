@@ -48,7 +48,7 @@ describe("channelRouting helpers", () => {
         id: "55",
         name: "遠藤さくら",
         account: "nogi_main",
-        social: { x: "@sakura_demo", instagram: "sakura.ig", tiktok: "sakura_tt" },
+        social: { x: "@sakura_demo", instagram: "sakura.ig", tiktok: "sakura_tt", showroom: "46_endosakura" },
       },
       {
         id: "71",
@@ -62,6 +62,7 @@ describe("channelRouting helpers", () => {
       instagram: { enabled: false, accounts: [] },
       tiktok: { enabled: true, accounts: [] },
       tiktok_live: { enabled: true, accounts: [] },
+      showroom: { enabled: true, accounts: [] },
     },
     channels: { napcat: true, qq_official: true, telegram: false },
   };
@@ -79,6 +80,7 @@ describe("channelRouting helpers", () => {
       "instagram:sakura.ig:遠藤さくら",
       "tiktok:sakura_tt:遠藤さくら",
       "tiktok_live:sakura_tt:遠藤さくら",
+      "showroom:46_endosakura:遠藤さくら",
       "x:nogizaka46:public",
     ]);
   });
@@ -130,12 +132,14 @@ describe("channelRouting helpers", () => {
     const nogiX = socials.find((s) => s.platform === "x" && s.handle === "nogizaka46")!;
     const sakuraIg = socials.find((s) => s.platform === "instagram")!;
     const sakuraLive = socials.find((s) => s.platform === "tiktok_live")!;
+    const sakuraShowroom = socials.find((s) => s.platform === "showroom")!;
 
     // napcat-0 has explicit socialFilters: ["@nogizaka46", "sakura.ig"]
     expect(matchChannelsForSocial(sampleConfig, channels, sakuraX)).toEqual([]);
     expect(matchChannelsForSocial(sampleConfig, channels, nogiX).map((c) => c.id)).toEqual(["napcat-0"]);
     expect(matchChannelsForSocial(sampleConfig, channels, sakuraIg).map((c) => c.id)).toEqual(["napcat-0"]);
     expect(matchChannelsForSocial(sampleConfig, channels, sakuraLive)).toEqual([]);
+    expect(matchChannelsForSocial(sampleConfig, channels, sakuraShowroom)).toEqual([]);
 
     // When socialFilters is empty and members is non-empty, unbound public accounts (memberName=null) are blocked
     const memberScopedChannel = makeChannel({

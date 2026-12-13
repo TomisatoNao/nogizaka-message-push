@@ -69,6 +69,8 @@ class SocialFetcher(BaseFetcher):
         """TikTok Live 与短视频共用成员身份，同时兼容旧的 Live 绑定。"""
         if self.platform_name == "tiktok_live":
             return ("tiktok", "tiktok_live")
+        if self.platform_name == "showroom":
+            return ("showroom", "live")
         return (self.platform_name,)
 
     def _member_accounts(self, member: dict) -> list[str]:

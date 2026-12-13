@@ -277,11 +277,12 @@ class RoutePlanner:
 
     @staticmethod
     def _platform_switch_enabled(target: Any, platform: str) -> bool:
-        keys = (
-            ("push_live", "push_tiktok_live")
-            if platform == "tiktok_live"
-            else (f"push_{platform}",)
-        )
+        if platform == "tiktok_live":
+            keys: tuple[str, ...] = ("push_live", "push_tiktok_live")
+        elif platform == "showroom":
+            keys = ("push_live", "push_showroom")
+        else:
+            keys = (f"push_{platform}",)
         if isinstance(target, Mapping):
             for key in keys:
                 if key in target and target[key] is not None:

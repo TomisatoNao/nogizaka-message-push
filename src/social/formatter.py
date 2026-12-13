@@ -69,6 +69,7 @@ PLATFORM_ICONS = {
     "instagram": "📷 Instagram",
     "tiktok": "🎵 TikTok",
     "tiktok_live": "🔴 TikTok Live",
+    "showroom": "📺 SHOWROOM",
 }
 
 PLATFORM_LABELS = {
@@ -76,6 +77,7 @@ PLATFORM_LABELS = {
     "instagram": "Instagram",
     "tiktok": "TikTok",
     "tiktok_live": "TikTok Live",
+    "showroom": "SHOWROOM",
 }
 
 # 内容形态展示名（附在平台后，如「📷 Instagram (Story)」）
@@ -90,6 +92,7 @@ KIND_LABELS = {
     "quote": "引用推文",
     "video": "",
     "live": "直播",
+    "live_start": "直播",
 }
 
 # ── 社交平台专用翻译提示词 ─────────────────────────────────
@@ -298,21 +301,24 @@ def build_post_message(post: Post, translated: str | None = None,
 
 
 def build_live_start_message(*, author: str, start_time: str, live_url: str,
-                             platform: str = "TikTok Live") -> str:
+                             platform: str = "TikTok Live",
+                             recording: bool = True) -> str:
     """开播提醒。"""
+    status_line = "⏺️ 状态：已开启自动录制" if recording else "👀 状态：直播进行中"
     return "\n\n".join([
         f"🔴 {platform} 开播提醒 · {author}\n开播时间：{start_time}",
-        "⏺️ 状态：已开启自动录制",
+        status_line,
         f"🔗 直播链接：{live_url}",
     ])
 
 
 def build_live_end_message(*, author: str, start_time: str, end_time: str,
                            duration: str, size: str, save_path: str,
-                           part_count: int = 0, note: str = "") -> str:
+                           part_count: int = 0, note: str = "",
+                           platform: str = "TikTok") -> str:
     """直播录制完成通知。"""
     lines = [
-        f"🔴 TikTok 直播录制完成 · {author}",
+        f"🔴 {platform} 直播录制完成 · {author}",
         f"⏱️ 直播时间：{start_time} ~ {end_time}（{duration}）",
         f"📁 录像大小：{size}",
     ]

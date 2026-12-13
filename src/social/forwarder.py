@@ -165,6 +165,9 @@ class SocialForwarder:
     def send_recording(self, result) -> None:
         """发送「直播录制完成」通知。"""
         result.delivery_succeeded = False
+        platform_label = getattr(result, "platform_label", "") or (
+            "SHOWROOM" if getattr(result, "platform", "") == "showroom" else "TikTok"
+        )
         msg = build_live_end_message(
             author=result.display_name,
             start_time=getattr(result, "start_str", ""),
@@ -174,6 +177,7 @@ class SocialForwarder:
             save_path=result.output_dir,
             part_count=len(result.parts),
             note=result.note,
+            platform=platform_label,
         )
 
         acc_name = getattr(result, "account", "") or result.display_name

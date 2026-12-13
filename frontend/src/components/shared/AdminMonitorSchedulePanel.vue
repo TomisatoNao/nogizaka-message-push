@@ -46,13 +46,15 @@ const monitorFlags = computed(() => {
   const ig = platforms.instagram ?? {};
   const tt = platforms.tiktok ?? {};
   const live = platforms.tiktok_live ?? {};
+  const sr = platforms.showroom ?? {};
   return [
     { id: "message", label: "Message 消息抓取", desc: `日间 ${formatInterval(cfg.day_interval, "60")}s`, val: msgMon.enabled !== false },
     { id: "blog", label: "官方博客抓取", desc: `日间 ${formatInterval(blogMon.day_interval, "60-120")}s`, val: blogMon.enabled !== false },
     { id: "x", label: "X / Twitter 监控", desc: `日间 ${formatInterval(x.interval_seconds, "60")}s · ${(Array.isArray(x.accounts) ? x.accounts.length : 0)} 账号`, val: Boolean(x.enabled) },
-    { id: "instagram", label: "Instagram 监控", desc: `日间 ${formatInterval(ig.interval_range_seconds ?? ig.interval_seconds, "1800-3600")}s · ${(Array.isArray(ig.accounts) ? ig.accounts.length : 0)} 账号`, val: Boolean(ig.enabled) },
+    { id: "instagram", label: "Instagram 监控", desc: `日间 ${formatInterval(ig.anonymous_interval_range_seconds ?? ig.interval_range_seconds ?? ig.interval_seconds, "600-1200")}s · ${(Array.isArray(ig.accounts) ? ig.accounts.length : 0)} 账号`, val: Boolean(ig.enabled) },
     { id: "tiktok", label: "TikTok 短视频", desc: `间隔 ${formatInterval(tt.interval_seconds, "120")}s · ${(Array.isArray(tt.accounts) ? tt.accounts.length : 0)} 账号`, val: Boolean(tt.enabled) },
     { id: "tiktok_live", label: "TikTok Live 直播", desc: `间隔 ${formatInterval(live.interval_seconds, "8")}s · ${(Array.isArray(live.accounts) ? live.accounts.length : 0)} 账号`, val: Boolean(live.enabled) },
+    { id: "showroom", label: "SHOWROOM 直播", desc: `间隔 ${formatInterval(sr.interval_seconds, "20")}s · ${(Array.isArray(sr.accounts) ? sr.accounts.length : 0)} 房间`, val: Boolean(sr.enabled) },
   ];
 });
 
@@ -71,14 +73,15 @@ function toggleMonitorFlag(id: string) {
   }
 }
 
-// Per-platform social monitor fine-grained editor (platforms.x / instagram / tiktok / tiktok_live)
-type SocialPlatformKey = "x" | "instagram" | "tiktok" | "tiktok_live";
+// Per-platform social monitor fine-grained editor (platforms.x / instagram / tiktok / tiktok_live / showroom)
+type SocialPlatformKey = "x" | "instagram" | "tiktok" | "tiktok_live" | "showroom";
 const activeSocialTab = ref<SocialPlatformKey>("x");
 const SOCIAL_TABS: Array<{ id: SocialPlatformKey; label: string }> = [
   { id: "x", label: "X / Twitter" },
   { id: "instagram", label: "Instagram" },
   { id: "tiktok", label: "TikTok" },
   { id: "tiktok_live", label: "TikTok Live" },
+  { id: "showroom", label: "SHOWROOM" },
 ];
 
 const activePlatformObj = computed<Record<string, unknown>>(() => {
@@ -241,6 +244,30 @@ async function confirmClearIgCookie() {
 
 onMounted(() => {
   void checkIgSession(false);
+});
+
+const igRuntimeSnapshot = computed(() => (store.statusSnapshot?.instagram_monitor as Record<string, unknown>) ?? {});
+const igSafetySnapshot = computed(() => (igRuntimeSnapshot.value.safety as Record<string, unknown>) ?? {});
+const igSsrHealthSnapshot = computed(() => (igRuntimeSnapshot.value.ssr_health as Record<string, unknown>) ?? {});
+
+const igRuntimeModeMeta = computed(() => {
+  const mode = String(igRuntimeSnapshot.value.mode || "");
+  if (mode === "cookies") {
+    return { label: "Cookies 登录态", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" };
+  }
+  if (mode === "anonymous_ssr") {
+    return { label: "匿名 SSR 模式", cls: "bg-[var(--skin-accent)]/15 text-[var(--skin-accent)]" };
+  }
+  if (mode === "paused_no_cookies") {
+    return { label: "无 Cookies 已暂停", cls: "bg-amber-500/15 text-amber-600 dark:text-amber-300" };
+  }
+  return { label: "未运行 / 已停用", cls: "bg-slate-500/15 text-[var(--skin-muted)]" };
+});
+
+const igCooldownMinutesLeft = computed(() => {
+  if (!igSafetySnapshot.value.blocked) return 0;
+  const secs = Number(igSafetySnapshot.value.blocked_seconds_left || 0);
+  return Math.max(1, Math.ceil(secs / 60));
 });
 </script>
 
@@ -480,6 +507,26 @@ onMounted(() => {
 
           <!-- Instagram Settings + Session Cookie -->
           <div v-else-if="activeSocialTab === 'instagram'" class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 font-mono text-[10px] rounded" :class="igRuntimeModeMeta.cls">
+                  {{ igRuntimeModeMeta.label }}
+                </span>
+                <span
+                  v-if="igCooldownMinutesLeft > 0"
+                  class="px-2 py-0.5 font-mono text-[10px] rounded bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                >
+                  429 冷却中 · 剩余 {{ igCooldownMinutesLeft }} 分
+                </span>
+              </div>
+              <span
+                v-if="Number(igSsrHealthSnapshot.total || 0) > 0"
+                class="text-[11px] font-mono text-[var(--skin-muted)]"
+              >
+                近24h SSR 成功率 {{ igSsrHealthSnapshot.success_rate }}% · 429: {{ igSsrHealthSnapshot.rate_limit ?? 0 }} · 空壳页: {{ igSsrHealthSnapshot.shell ?? 0 }}
+              </span>
+            </div>
+
             <div class="flex flex-wrap gap-4">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -500,9 +547,29 @@ onMounted(() => {
                 <span>抓取限时动态 (Stories)</span>
               </label>
             </div>
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">日间随机区间 (秒，如 1800-3600)</label>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">匿名日间随机区间 (秒，如 600-1200)</label>
+                <input
+                  type="text"
+                  :value="formatInterval(activePlatformObj.anonymous_interval_range_seconds, '600-1200')"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setPlatformIntervalRange('instagram', 'anonymous_interval_range_seconds', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">匿名夜间随机区间 (秒，如 1800-3600)</label>
+                <input
+                  type="text"
+                  :value="formatInterval(activePlatformObj.anonymous_night_interval_range_seconds, '1800-3600')"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setPlatformIntervalRange('instagram', 'anonymous_night_interval_range_seconds', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">登录态日间随机区间 (秒，如 1800-3600)</label>
                 <input
                   type="text"
                   :value="formatInterval(activePlatformObj.interval_range_seconds ?? activePlatformObj.interval_seconds, '1800-3600')"
@@ -512,7 +579,7 @@ onMounted(() => {
                 />
               </div>
               <div>
-                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">夜间随机区间 (秒，如 5400-10800)</label>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">登录态夜间随机区间 (秒，如 5400-10800)</label>
                 <input
                   type="text"
                   :value="formatInterval(activePlatformObj.night_interval_range_seconds ?? activePlatformObj.night_interval_seconds, '5400-10800')"
@@ -579,6 +646,53 @@ onMounted(() => {
             </div>
           </div>
 
+          <!-- SHOWROOM Live Settings -->
+          <div v-else-if="activeSocialTab === 'showroom'" class="space-y-3">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                class="accent-[var(--skin-accent)]"
+                :checked="activePlatformObj.record_enabled !== false"
+                @change="setPlatformField('showroom', 'record_enabled', ($event.target as HTMLInputElement).checked)"
+              />
+              <span>自动无损录制直播（保存 MP4 到 NAS 目录，仅推送文字通知）</span>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">开播探测间隔 (秒)</label>
+                <input
+                  type="number"
+                  min="5"
+                  :value="Number(activePlatformObj.interval_seconds ?? 20)"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @input="setPlatformField('showroom', 'interval_seconds', Number(($event.target as HTMLInputElement).value) || 20)"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">单段录制时长 (分钟)</label>
+                <input
+                  type="number"
+                  min="5"
+                  :value="Number(activePlatformObj.segment_minutes ?? 30)"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @input="setPlatformField('showroom', 'segment_minutes', Number(($event.target as HTMLInputElement).value) || 30)"
+                />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--skin-muted)] mb-1">录像保存目录</label>
+              <input
+                type="text"
+                :value="String(activePlatformObj.output_dir || 'recordings/showroom')"
+                class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="setPlatformField('showroom', 'output_dir', ($event.target as HTMLInputElement).value.trim() || 'recordings/showroom')"
+              />
+            </div>
+          </div>
+
           <!-- TikTok / TikTok Live Settings -->
           <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
@@ -599,12 +713,16 @@ onMounted(() => {
 
         <div class="lg:col-span-6 space-y-1.5">
           <label class="block text-[11px] text-[var(--skin-muted)]">
-            独立追踪账号列表（每行一个用户名，不含 @；成员专属社媒绑定请在「账号与成员」维护）
+            {{
+              activeSocialTab === "showroom"
+                ? "独立追踪房间列表（每行一个 room_url_key 或房间链接；成员专属绑定请在「账号与成员」维护）"
+                : "独立追踪账号列表（每行一个用户名，不含 @；成员专属社媒绑定请在「账号与成员」维护）"
+            }}
           </label>
           <textarea
             rows="5"
             :value="formatPlatformAccounts(activePlatformObj)"
-            placeholder="例如：nogizaka46_official"
+            :placeholder="activeSocialTab === 'showroom' ? '例如：46_tomisatonao 或 https://www.showroom-live.com/r/46_tomisatonao' : '例如：nogizaka46_official'"
             class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px]"
             style="border-radius: var(--skin-radius-sm);"
             @change="setPlatformAccounts(activeSocialTab, ($event.target as HTMLTextAreaElement).value)"
@@ -631,7 +749,7 @@ onMounted(() => {
             </button>
           </div>
           <div class="p-5 leading-relaxed">
-            确认清除已保存的 Instagram Cookie 吗？清空后将暂停 Feed 定时发现与 Story 抓取。
+            确认清除已保存的 Instagram Cookie 吗？清空后将自动回退至匿名 SSR 模式继续监控公开 Feed（限时动态 Stories 将暂停）。
           </div>
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
             <button
