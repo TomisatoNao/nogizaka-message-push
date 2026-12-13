@@ -438,7 +438,7 @@ async function manualPushSocial() {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="font-semibold truncate">{{ ch.name }}</span>
-              <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] text-[var(--skin-muted)]">
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]">
                 {{ ch.protocol }}
               </span>
             </div>
@@ -697,7 +697,7 @@ async function manualPushSocial() {
           <!-- Author, Platform, Time & Source Link -->
           <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-              <span class="px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono">
+              <span class="px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono">
                 {{ parsedPlatformLabel }}
               </span>
               <span class="font-semibold truncate">{{ parsedPost.author || "社媒作者" }}</span>
