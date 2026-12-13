@@ -319,6 +319,7 @@ class XFetcher(SocialFetcher):
     def _fetch_account(self, account: str) -> list[Post]:
         tweets = self._fetch_timeline(account)
         if not tweets:
+            self._touch_polled_if_bootstrapped(account)
             return []
 
         # 按配置过滤形态
@@ -346,6 +347,12 @@ class XFetcher(SocialFetcher):
             return []
 
         fresh = [t for t in filtered if not self.is_sent(self._pid(t))]
+        fresh = self._filter_stale_posts(
+            fresh,
+            account,
+            id_fn=self._pid,
+            ts_fn=lambda t: t.created_ts,
+        )
         # 时间升序，最多处理 N 条
         fresh.sort(key=lambda t: t.created_ts)
         if len(fresh) > self.max_items_per_poll:

@@ -97,6 +97,7 @@ class TikTokFetcher(SocialFetcher):
         self._play_addr_cache.pop(account, None)
         items = self._list_items(account)
         if not items:
+            self._touch_polled_if_bootstrapped(account)
             return []
 
         cfg = self.cfg
@@ -118,6 +119,12 @@ class TikTokFetcher(SocialFetcher):
             filtered, account, ts_key="timestamp")
 
         fresh = [i for i in filtered if not self.is_sent(i["post_id"])]
+        fresh = self._filter_stale_posts(
+            fresh,
+            account,
+            id_fn=lambda i: i["post_id"],
+            ts_fn=lambda i: i.get("timestamp") or 0,
+        )
         fresh.sort(key=lambda i: i.get("timestamp") or 0)
         if len(fresh) > self.max_items_per_poll:
             log.info("[tiktok] @%s 新内容 %s 条，本轮先处理最新 %s 条",

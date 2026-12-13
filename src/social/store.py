@@ -57,10 +57,11 @@ CREATE TABLE IF NOT EXISTS live_sessions (
 );
 
 CREATE TABLE IF NOT EXISTS account_bootstrap (
-    platform    TEXT NOT NULL,
-    account     TEXT NOT NULL,
-    kind        TEXT DEFAULT '',
-    done_at     REAL DEFAULT 0,
+    platform       TEXT NOT NULL,
+    account        TEXT NOT NULL,
+    kind           TEXT DEFAULT '',
+    done_at        REAL DEFAULT 0,
+    last_polled_at REAL DEFAULT 0,
     PRIMARY KEY (platform, account, kind)
 );
 
@@ -120,6 +121,15 @@ class SocialStore:
                 self._conn.execute(
                     "ALTER TABLE live_sessions "
                     "ADD COLUMN delivery_attempts INTEGER DEFAULT 0"
+                )
+            boot_cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(account_bootstrap)")
+            }
+            if "last_polled_at" not in boot_cols:
+                self._conn.execute(
+                    "ALTER TABLE account_bootstrap "
+                    "ADD COLUMN last_polled_at REAL DEFAULT 0"
                 )
             # WAL 提升并发读写表现，长期运行更稳
             try:
@@ -224,13 +234,59 @@ class SocialStore:
         return row is not None
 
     def mark_bootstrapped(self, platform: str, account: str, kind: str = "") -> None:
+        now = time.time()
         with self._lock:
             self._conn.execute(
-                "INSERT INTO account_bootstrap (platform, account, kind, done_at) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                (platform, account, kind, time.time()),
+                "INSERT INTO account_bootstrap (platform, account, kind, done_at, last_polled_at) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(platform, account, kind) DO UPDATE SET "
+                "done_at=excluded.done_at, last_polled_at=excluded.last_polled_at",
+                (platform, account, kind, now, now),
             )
             self._conn.commit()
+
+    def touch_polled(self, platform: str, account: str, kind: str = "",
+                     now: float | None = None) -> None:
+        """刷新已 bootstrap 账号的最近巡查时间（即使本轮无新动态）。"""
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE account_bootstrap SET last_polled_at=? "
+                "WHERE platform=? AND account=? AND kind=?",
+                (ts, platform, account, kind),
+            )
+            self._conn.commit()
+
+    def get_last_polled_time(self, platform: str, account: str, kind: str = "") -> float:
+        """返回该账号最近一次受监控检查的时间戳；未 bootstrap 返回 0.0。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT done_at, last_polled_at FROM account_bootstrap "
+                "WHERE platform=? AND account=? AND kind=?",
+                (platform, account, kind),
+            ).fetchone()
+            if not row:
+                return 0.0
+            last_polled = float(row["last_polled_at"] or 0.0)
+            if last_polled > 0:
+                return last_polled
+            done_at = float(row["done_at"] or 0.0)
+            # 兼容旧库迁移：若尚无 last_polled_at，参考 seen_items 最近记录时间，
+            # 防止刚升级时误将当前持续运行的活跃账号当成长期断更账号重打基点。
+            if kind == "story":
+                item_row = self._conn.execute(
+                    "SELECT MAX(MAX(seen_at), MAX(sent_at)) AS ts FROM seen_items "
+                    "WHERE platform=? AND account=? AND kind='story'",
+                    (platform, account),
+                ).fetchone()
+            else:
+                item_row = self._conn.execute(
+                    "SELECT MAX(MAX(seen_at), MAX(sent_at)) AS ts FROM seen_items "
+                    "WHERE platform=? AND account=? AND kind!='story'",
+                    (platform, account),
+                ).fetchone()
+            latest_item = float(item_row["ts"] or 0.0) if item_row else 0.0
+            return max(done_at, latest_item)
 
     def get_bootstrap_time(self, platform: str, account: str, kind: str = "") -> float:
         """返回该账号首次监控的时间戳，未 bootstrap 则返回 0。"""
