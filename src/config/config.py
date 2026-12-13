@@ -548,6 +548,7 @@ def _normalize_config(raw: dict) -> dict:
                         "member_filter":  r.get("member_filter") or [],
                         "blog_filter":    r.get("blog_filter") or [],
                         "social_filter":  r.get("social_filter") or [],
+                        "blog_card_mode": str(r.get("blog_card_mode") or ""),
                     })
                 cfg["napcat_routes"] = n_routes
 

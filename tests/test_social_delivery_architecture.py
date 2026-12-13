@@ -166,6 +166,73 @@ def test_route_planner_empty_filters_match_all_and_nonmatching_filters_are_skipp
     )
 
 
+def test_route_planner_push_live_and_explicit_social_filter_precedence():
+    # push_live=False 必须拦截 tiktok_live，同时兼容旧字段 push_tiktok_live
+    assert not RoutePlanner._matches_filters(
+        {"push_live": False},
+        "tiktok_live",
+        "冨里 奈央",
+        "nao_tt",
+    )
+    assert RoutePlanner._matches_filters(
+        {"push_live": True},
+        "tiktok_live",
+        "冨里 奈央",
+        "nao_tt",
+    )
+
+    # 显式 social_filter 存在时，不因 member_filter 只选了另一位成员而交叉误杀，且忽略 @ 与大小写
+    target = {
+        "push_x": True,
+        "member_filter": ["遠藤さくら"],
+        "social_filter": ["@Sakura_Demo", "nogizaka46"],
+    }
+    assert RoutePlanner._matches_filters(target, "x", "冨里 奈央", "sakura_demo")
+    assert RoutePlanner._matches_filters(target, "x", None, "NOGIZAKA46")
+    assert not RoutePlanner._matches_filters(target, "x", "遠藤さくら", "other_x")
+
+
+def test_tiktok_live_start_post_attaches_member_name():
+    from src.social.fetchers.tiktok_live_fetcher import TikTokLiveFetcher
+
+    fetcher = TikTokLiveFetcher(
+        config={
+            "platforms": {"tiktok_live": {"enabled": True, "accounts": []}},
+            "monitor": [{"id": "55", "name": "遠藤さくら", "social": {"tiktok": "@sakura_tt"}}],
+        }
+    )
+    post = fetcher._build_start_post(
+        account="sakura_tt",
+        display="遠藤さくら",
+        live_url="https://www.tiktok.com/@sakura_tt/live",
+        session_key="tiktok_live_sakura_tt_1",
+        room_id="1",
+        started_at=1700000000.0,
+    )
+    assert post.extra["member_name"] == "遠藤さくら"
+    assert post.extra["account"] == "sakura_tt"
+
+
+def test_normalize_config_preserves_napcat_blog_card_mode(tmp_path):
+    from src.config.config import _normalize_config
+
+    raw = {
+        "schema_version": 2,
+        "accounts": {},
+        "monitor": [],
+        "channels": {"napcat": True},
+        "napcat_routes": [
+            {
+                "group_id": 123456,
+                "push_blog": True,
+                "blog_card_mode": "card_only",
+            }
+        ],
+    }
+    normalized = _normalize_config(raw)
+    assert normalized["napcat_routes"][0]["blog_card_mode"] == "card_only"
+
+
 @pytest.mark.asyncio
 async def test_qq_official_adapter_supports_direct_target_and_official_target():
     from src.social.adapters import OfficialTarget, QQOfficialAdapter
