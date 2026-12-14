@@ -725,18 +725,21 @@ describe("AiScenarioRouter", () => {
     });
     await flushPromises();
 
-    const text = wrapper.text();
-    expect(text).toContain("AI 渠道仓库");
-    expect(text).toContain("自动翻译");
-    expect(text).toContain("语音自动转写");
-    expect(text).toContain("图片自动打标");
-    expect(text).toContain("翻译超时");
+    expect(wrapper.text()).toContain("AI 渠道仓库");
     expect(wrapper.findAll("button").filter((b) => b.text().trim() === "渠道仓库")).toHaveLength(0);
     expect(wrapper.findAll("button").filter((b) => b.text().trim() === "场景路由")).toHaveLength(0);
 
     await wrapper.setProps({ subTab: "routes" });
     await flushPromises();
     expect(wrapper.text()).toContain("各场景模型接力顺序");
+
+    await wrapper.setProps({ subTab: "capabilities" });
+    await flushPromises();
+    const capText = wrapper.text();
+    expect(capText).toContain("自动翻译");
+    expect(capText).toContain("语音转写");
+    expect(capText).toContain("图片自动打标");
+    expect(capText).toContain("翻译超时");
   });
 
   it("migrates full message model pool to chat scenario without truncating to 2 entries", async () => {

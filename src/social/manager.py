@@ -75,7 +75,7 @@ def start_social_service(config: dict) -> SocialScheduler | None:
                 try:
                     operation = _service.process_post(
                         p,
-                        translate=True,
+                        translate=None,
                         # Fetcher 通常已经完成媒体下载；下载器会跳过已有文件，
                         # 这里只补齐异常情况下仍缺失的媒体，
                         # 避免监控与手动入口各自维护一套翻译/投递编排。

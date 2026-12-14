@@ -98,7 +98,7 @@ class SocialForwarder:
         self,
         post: Post,
         *,
-        translate: bool = True,
+        translate: bool | None = None,
     ) -> PreparedSocialPost:
         return self._preparation.prepare(post, translate=translate)
 
@@ -123,7 +123,7 @@ class SocialForwarder:
         self._last_delivery_result = None
         prepared = prepared or self.prepare_post(
             post,
-            translate=not bool(post.extra.get("_skip_translate", False)),
+            translate=False if post.extra.get("_skip_translate", False) else None,
         )
         targets = normalize_delivery_targets(target_channels, allow_legacy=True)
         result = self._delivery_service.deliver_post(

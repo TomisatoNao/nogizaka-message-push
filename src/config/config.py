@@ -138,6 +138,7 @@ _DEFAULTS: dict = {
     "day_interval":             [120, 180],
     "night_interval":           [1500, 1800],
     "enable_translation":       True,
+    "enable_message_translation": True,
     # 首次运行默认只启动管理端/归档基础设施；未明确配置前不触发账号握手、
     # 成员轮询或推送，避免把“尚未配置”误报成启动故障。
     "message_monitor_enabled":  False,
@@ -460,11 +461,14 @@ def _normalize_config(raw: dict) -> dict:
         if "translate" in cfg:
             cfg["enable_translation"] = cfg.pop("translate")
 
-        # Message 监控开关（message_monitor.enabled → message_monitor_enabled）
+        # Message 监控与翻译开关（message_monitor.enabled / translate）
         if "message_monitor" in cfg:
             mm = cfg.pop("message_monitor")
-            if isinstance(mm, dict) and "enabled" in mm:
-                cfg["message_monitor_enabled"] = mm["enabled"]
+            if isinstance(mm, dict):
+                if "enabled" in mm:
+                    cfg["message_monitor_enabled"] = mm["enabled"]
+                if "translate" in mm and mm["translate"] is not None:
+                    cfg["enable_message_translation"] = bool(mm["translate"])
             elif isinstance(mm, bool):
                 cfg["message_monitor_enabled"] = mm
 
@@ -817,6 +821,7 @@ _KEY_TO_VAR: dict[str, str] = {
     "accounts":                     "ACCOUNTS",
     "monitor_list":                 "MONITOR_LIST",
     "enable_translation":           "ENABLE_TRANSLATION",
+    "enable_message_translation":   "ENABLE_MESSAGE_TRANSLATION",
     "enable_voice_transcription":   "ENABLE_VOICE_TRANSCRIPTION",
     "translate_voice_timeout":      "TRANSLATE_VOICE_TIMEOUT",
     "translate_voice_max_bytes":    "TRANSLATE_VOICE_MAX_BYTES",

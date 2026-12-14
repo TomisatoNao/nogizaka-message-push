@@ -88,16 +88,66 @@ def test_delivery_policy_live_flags_and_normalizers():
     assert resolve_channel_translation_mode({"translation_mode": "original_only"}) == "original_only"
 
 
-def test_upstream_translation_inheritance_for_social_and_blog():
-    assert resolve_upstream_translation_enabled({"translate": False}, "social") is False
-    assert resolve_upstream_translation_enabled({"translate": False, "social": {"translate": True}}, "social") is True
-    assert resolve_upstream_translation_enabled({"translate": True, "blog_monitor": {"translate": False}}, "blog") is False
-    assert resolve_upstream_translation_enabled({}, "blog") is True
+def test_upstream_translation_inheritance_for_social_and_blog(monkeypatch):
+    from src.social.preparation import MessagePreparationService
 
-    svc = TranslationService({"translate": False})
+    # 1. Master switch kill-switch semantics across all 4 background domains
+    killed_cfg = {
+        "translate": False,
+        "message_monitor": {"translate": True},
+        "enable_voice_transcription": True,
+        "blog_monitor": {"translate": True},
+        "social": {"translate": True},
+    }
+    for domain in ("message", "voice", "blog", "social"):
+        assert resolve_upstream_translation_enabled(killed_cfg, domain) is False
+
+    # 2. Per-domain toggles act independently when master switch is on
+    partial_cfg = {
+        "translate": True,
+        "message_monitor": {"translate": False},
+        "enable_voice_transcription": False,
+        "blog_monitor": {"translate": True},
+        "social": {"translate": False},
+    }
+    assert resolve_upstream_translation_enabled(partial_cfg, "message") is False
+    assert resolve_upstream_translation_enabled(partial_cfg, "voice") is False
+    assert resolve_upstream_translation_enabled(partial_cfg, "blog") is True
+    assert resolve_upstream_translation_enabled(partial_cfg, "social") is False
+    assert resolve_upstream_translation_enabled({}, "message") is True
+    assert resolve_upstream_translation_enabled({}, "voice") is True
+    assert resolve_upstream_translation_enabled({}, "blog") is True
+    assert resolve_upstream_translation_enabled({}, "social") is True
+
+    svc = TranslationService({"translate": False, "social": {"translate": True}})
     assert svc.enabled is False
-    svc_override = TranslationService({"translate": False, "social": {"translate": True}})
-    assert svc_override.enabled is True
+
+    # 3. Passive/manual explicit translate=True bypasses social.translate=False,
+    #    whereas active scheduled monitor (translate=None) respects social.translate=False
+    prep_cfg = {"translate": True, "social": {"translate": False}}
+    prep = MessagePreparationService(prep_cfg)
+    calls: list[str] = []
+
+    def fake_run_trans(text: str) -> str:
+        calls.append(text)
+        return f"译:{text}"
+
+    monkeypatch.setattr(prep.translation, "_run_translation", fake_run_trans)
+
+    post_auto = _make_social_post()
+    res_auto = prep.prepare(post_auto, translate=None)
+    assert res_auto.translated is None
+    assert calls == []
+
+    post_explicit = _make_social_post()
+    res_explicit = prep.prepare(post_explicit, translate=True)
+    assert res_explicit.translated == "译:おはよう\n今日も頑張ろう"
+    assert len(calls) == 1
+
+    post_off = _make_social_post()
+    res_off = prep.prepare(post_off, translate=False)
+    assert res_off.translated is None
+    assert len(calls) == 1
 
 
 def test_config_schema_and_modern_napcat_route_normalization():
@@ -110,6 +160,7 @@ def test_config_schema_and_modern_napcat_route_normalization():
         "accounts": {},
         "monitor": [],
         "social_card_mode": "overview_card_and_media",
+        "message_monitor": {"enabled": True, "translate": False},
         "blog_monitor": {"enabled": True, "translate": False},
         "napcat_routes": [
             {
@@ -133,6 +184,7 @@ def test_config_schema_and_modern_napcat_route_normalization():
     jsonschema.validate(instance=sample_cfg, schema=schema)
 
     normalized = cfg._normalize_config(sample_cfg)
+    assert normalized["enable_message_translation"] is False
     route = normalized["napcat_routes"][0]
     assert route["push_live"] is True
     assert route["push_tiktok_live"] is False
@@ -549,3 +601,45 @@ async def test_notifier_message_translation_filter_and_blog_dual_targets(monkeyp
     assert len(forward_calls) == 1
     assert forward_calls[0][0] == 2001
     assert len(forward_calls[0][1]) == 2
+
+
+@pytest.mark.asyncio
+async def test_fetcher_message_translation_switch_independent(monkeypatch):
+    import asyncio
+    from src import fetcher
+
+    monkeypatch.setenv("MEMBER_DELIVERY_INTENTS_ENABLED", "0")
+    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", True, raising=False)
+    monkeypatch.setattr(fetcher.cfg, "ENABLE_MESSAGE_TRANSLATION", False, raising=False)
+    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
+    monkeypatch.setattr(fetcher.archive, "archive_message", AsyncMock())
+    monkeypatch.setattr(fetcher, "build_message_chain", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(fetcher, "successful_routes", lambda *_args, **_kwargs: set())
+    monkeypatch.setattr(fetcher, "mark_successful_routes", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fetcher, "save_sent_id", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        fetcher,
+        "send_member_message_detailed",
+        AsyncMock(return_value=SimpleNamespace(attempts=[], failure_count=0, matched_route_ids=set())),
+    )
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    mock_translate = AsyncMock(return_value=("译文", "gemini-flash"))
+    monkeypatch.setattr(fetcher, "translate_text_with_model", mock_translate)
+
+    member = {"m_name": "遠藤さくら", "m_id": "55", "group_type": "nogizaka46"}
+    msg = {"id": "msg_100", "text": "おはよう", "updated_at": "2026-12-14T08:00:00+09:00", "type": "text"}
+    id_list: list = []
+    id_set: set = set()
+    l_time_ref = [""]
+
+    ok = await fetcher._handle_message(member, msg, id_list, id_set, l_time_ref)
+    assert ok is True
+    mock_translate.assert_not_awaited()
+
+    # Now enable message translation while master is True -> translator is invoked
+    monkeypatch.setattr(fetcher.cfg, "ENABLE_MESSAGE_TRANSLATION", True, raising=False)
+    msg2 = {"id": "msg_101", "text": "こんばんは", "updated_at": "2026-12-14T20:00:00+09:00", "type": "text"}
+    ok2 = await fetcher._handle_message(member, msg2, id_list, id_set, l_time_ref)
+    assert ok2 is True
+    mock_translate.assert_awaited_once_with("こんばんは", "遠藤さくら", "nogizaka46")

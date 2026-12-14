@@ -1060,6 +1060,10 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "translate": {
+          "type": "boolean",
+          "default": true
         }
       }
     },

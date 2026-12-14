@@ -773,13 +773,12 @@ async def run_blog_cycle(client: httpx.AsyncClient, db: sqlite3.Connection,
     if not blog_cfg.get("enabled", True):
         return []
     from src.delivery_policy import resolve_upstream_translation_enabled
+    import src.config.config as cfg
 
-    if blog_cfg.get("translate") is not None or "translate" in raw_config or "enable_translation" in raw_config:
-        translate_enabled = resolve_upstream_translation_enabled(raw_config, "blog")
-    else:
-        import src.config.config as cfg
-
-        translate_enabled = bool(getattr(cfg, "ENABLE_TRANSLATION", True))
+    effective_cfg = dict(raw_config)
+    if "translate" not in effective_cfg and "enable_translation" not in effective_cfg:
+        effective_cfg["translate"] = bool(getattr(cfg, "ENABLE_TRANSLATION", True))
+    translate_enabled = resolve_upstream_translation_enabled(effective_cfg, "blog")
     records = _load_records(db)
 
     async def _check_group(group_name, fetch_fn, fetch_img_fn, key, need_detail):

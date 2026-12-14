@@ -121,20 +121,35 @@ def resolve_upstream_translation_enabled(
     config: Mapping[str, Any] | None,
     domain: str,
 ) -> bool:
-    """解析上游翻译开关：``domain`` 显式布尔优先，未配置则继承全局 ``translate``。
+    """解析上游 AI 自动翻译/转写开关：全局 ``translate`` 为总闸，各域可独立关闭。
 
     Args:
         config: 运行时配置 dict。
-        domain: ``"blog"``（检查 ``blog_monitor.translate``）或 ``"social"``（检查 ``social.translate``）。
+        domain: ``"message"`` / ``"voice"`` / ``"blog"`` / ``"social"``。
     """
     cfg = config if isinstance(config, Mapping) else {}
-    domain_key = "blog_monitor" if domain == "blog" else "social"
-    sub = cfg.get(domain_key)
-    if isinstance(sub, Mapping) and "translate" in sub and sub["translate"] is not None:
-        return _as_bool_flag(sub["translate"], default=False)
     global_raw = cfg.get("translate")
     if global_raw is None:
         global_raw = cfg.get("enable_translation")
-    if global_raw is None:
-        return domain == "blog"
-    return _as_bool_flag(global_raw, default=(domain == "blog"))
+    if global_raw is not None and not _as_bool_flag(global_raw, default=True):
+        return False
+
+    norm_domain = str(domain or "").strip().lower()
+    if norm_domain == "message":
+        sub = cfg.get("message_monitor")
+        if isinstance(sub, Mapping) and "translate" in sub and sub["translate"] is not None:
+            return _as_bool_flag(sub["translate"], default=True)
+        if cfg.get("enable_message_translation") is not None:
+            return _as_bool_flag(cfg.get("enable_message_translation"), default=True)
+        return True
+
+    if norm_domain == "voice":
+        if cfg.get("enable_voice_transcription") is not None:
+            return _as_bool_flag(cfg.get("enable_voice_transcription"), default=True)
+        return True
+
+    domain_key = "blog_monitor" if norm_domain == "blog" else "social"
+    sub = cfg.get(domain_key)
+    if isinstance(sub, Mapping) and "translate" in sub and sub["translate"] is not None:
+        return _as_bool_flag(sub["translate"], default=True)
+    return True
