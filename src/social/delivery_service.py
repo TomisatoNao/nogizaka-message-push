@@ -246,8 +246,17 @@ class DeliveryService:
         except (TypeError, ValueError):
             return 45.0
 
-    @staticmethod
-    def _dispatch_async(coro):
+    def _dispatch_timeout_seconds(self) -> float:
+        """同步线程桥接等待超时，必须高于单条 NapCat 路由总预算。"""
+
+        raw = self._runtime.value("napcat_send_timeout_seconds", 45.0)
+        try:
+            budget = max(1.0, min(300.0, float(raw)))
+        except (TypeError, ValueError):
+            budget = 45.0
+        return max(150.0, budget + 30.0)
+
+    def _dispatch_async(self, coro):
         """兼容同步监控线程和已有 asyncio loop 的调用方。"""
         try:
             loop = asyncio.get_running_loop()
@@ -259,7 +268,7 @@ class DeliveryService:
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 future = pool.submit(asyncio.run, coro)
-                return future.result(timeout=60)
+                return future.result(timeout=self._dispatch_timeout_seconds())
         return asyncio.run(coro)
 
     @staticmethod
@@ -288,15 +297,15 @@ class DeliveryService:
         self._log(f"📤 [社媒推送] 开始投递 | {context}", is_debug=True)
         napcat_progress = None
 
-        async def _invoke_adapter() -> bool:
+        card_path: str = ""
+        owns_card = False
+        try:
             from src.delivery_policy import (
                 normalize_social_card_mode,
                 resolve_channel_translation_mode,
             )
 
             send_post = getattr(route.adapter, "send_post", None)
-            card_path: str = ""
-            owns_card = False
             effective_target = route.target
             runtime_obj = getattr(route.target, "runtime", None)
             raw_card_mode = (
@@ -361,7 +370,8 @@ class DeliveryService:
                             card_mode=card_mode,
                             translation_mode=translation_mode,
                         )
-            try:
+
+            async def _invoke_adapter() -> bool:
                 if callable(send_post):
                     return bool(await self._maybe_await(
                         send_post(effective_target, effective_text, media)
@@ -377,13 +387,7 @@ class DeliveryService:
                         if not sent:
                             break
                 return bool(sent)
-            finally:
-                if card_path and owns_card:
-                    from src.social.card_renderer import cleanup_temp_card
 
-                    cleanup_temp_card(card_path)
-
-        try:
             timeout = self._route_timeout_seconds(route)
             if timeout is None:
                 sent = await _invoke_adapter()
@@ -407,7 +411,7 @@ class DeliveryService:
         except SocialDeliveryUnconfirmed:
             self._log(
                 f"⚠️ [社媒推送] 路由送达未确认 | {context} | 禁止自动重发",
-                is_warning=True,
+                is_debug=True,
             )
             return _RouteAttempt(route.route_id, False, "delivery_unconfirmed")
         except asyncio.TimeoutError:
@@ -457,6 +461,11 @@ class DeliveryService:
                 is_error=True,
             )
             return _RouteAttempt(route.route_id, False, error)
+        finally:
+            if card_path and owns_card:
+                from src.social.card_renderer import cleanup_temp_card
+
+                cleanup_temp_card(card_path)
 
     async def _deliver_routes(
         self,
@@ -578,10 +587,11 @@ class DeliveryService:
         if result.errors:
             for error in result.errors:
                 route_id, _, detail = error.partition(": ")
+                is_unconfirmed = detail == "delivery_unconfirmed"
                 self._log(
                     f"⚠️ [社媒推送] {error} | {context} | route_id={route_id or '-'}",
-                    is_error=detail != "delivery_unconfirmed",
-                    is_warning=detail == "delivery_unconfirmed",
+                    is_error=not is_unconfirmed,
+                    is_debug=is_unconfirmed,
                 )
 
         if result.outcome == "no_route":

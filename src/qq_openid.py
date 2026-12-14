@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import re
 import time
 
@@ -25,7 +26,14 @@ import src.config.config as cfg
 GROUP_AND_C2C_EVENT_INTENT = 1 << 25
 
 SESSION_TIMEOUT = 300      # 无人发消息时 5 分钟自动结束，避免空转占用连接
+_RECONNECT_MIN_SECONDS = 1380  # 23 分钟
+_RECONNECT_MAX_SECONDS = 1560  # 26 分钟
 _seen_msg_ids: dict[str, float] = {}  # 消息 ID 去重缓存 (msg_id -> monotonic_time)
+
+
+def _next_reconnect_delay() -> float:
+    """在 23~26 分钟区间内随机错峰主动重连，避免多 Bot 同时请求 access_token。"""
+    return random.uniform(_RECONNECT_MIN_SECONDS, _RECONNECT_MAX_SECONDS)
 
 
 class OpenIdSession:
@@ -234,9 +242,9 @@ async def listen_forever(
                         log_all(f"🤖 官方 Bot {label}指令监听已平滑重连")
                     backoff = 5
                     # QQ WebSocket 网关约 30 分钟强制踢人（4009 Session timed out），
-                    # 被动等掉线再重连会有几秒~几十秒断口。主动在 25 分钟时
-                    # 平滑断开重连，保证指令监听始终在线。
-                    reconnect_at = time.monotonic() + 1500  # 25 分钟
+                    # 被动等掉线再重连会有几秒~几十秒断口。主动在 23~26 分钟时
+                    # 错峰平滑断开重连，保证指令监听始终在线并避免多 Bot 并发拿 token。
+                    reconnect_at = time.monotonic() + _next_reconnect_delay()
                     while True:
                         try:
                             raw = await asyncio.wait_for(
@@ -319,7 +327,7 @@ async def listen_forever(
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log_all(f"⚠️ 官方 Bot 指令监听断开（{type(e).__name__}: {e}），{backoff}s 后重连",
+            log_all(f"⚠️ 官方 Bot {label}指令监听断开（{type(e).__name__}: {e}），{backoff}s 后重连",
                     is_error=True)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 300)
