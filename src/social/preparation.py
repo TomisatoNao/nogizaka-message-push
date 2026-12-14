@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from src.logger import log_all
 from src.social.formatter import build_post_message, collect_alts
@@ -25,6 +25,17 @@ class TranslationService:
 
     @property
     def enabled(self) -> bool:
+        from src.delivery_policy import resolve_upstream_translation_enabled
+
+        cfg = self._config if isinstance(self._config, Mapping) else {}
+        raw_social = cfg.get("social") if isinstance(cfg, Mapping) else None
+        has_explicit = (
+            (isinstance(raw_social, Mapping) and raw_social.get("translate") is not None)
+            or cfg.get("translate") is not None
+            or cfg.get("enable_translation") is not None
+        )
+        if has_explicit:
+            return resolve_upstream_translation_enabled(cfg, "social")
         return bool(social_settings(self._config).get("translate", True))
 
     def _run_translation(self, text: str) -> str | None:
@@ -46,9 +57,9 @@ class TranslationService:
                 return future.result(timeout=40)
         return asyncio.run(translator.translate_text(text, "社媒", "偶像"))
 
-    def translate(self, text: str) -> str | None:
-        """翻译单段文本，返回空值表示未产生有效译文。"""
-        if not text or not text.strip() or not self.enabled:
+    def translate(self, text: str, *, force: bool = False) -> str | None:
+        """翻译单段文本；``force=True`` 用于显式单贴入口，绕过定时社媒翻译总开关。"""
+        if not text or not text.strip() or (not force and not self.enabled):
             return None
         try:
             out = self._run_translation(text)
@@ -72,14 +83,18 @@ class AltTextService:
     def __init__(self, translator: TranslationService):
         self._translator = translator
 
-    def prepare(self, post: Post, *, translate: bool = True) -> dict[int, str]:
+    def prepare(self, post: Post, *, translate: bool = True, force: bool = False) -> dict[int, str]:
         if not translate:
             return {}
 
         alt_translations: dict[int, str] = {}
         alts = collect_alts(post)
         for idx, text in alts:
-            translated = self._translator.translate(text)
+            translated = (
+                self._translator.translate(text, force=True)
+                if force
+                else self._translator.translate(text)
+            )
             if translated:
                 alt_translations[idx] = translated
 
@@ -124,24 +139,36 @@ class MessagePreparationService:
         self.alt_text = alt_text or AltTextService(self.translation)
         self.formatter = formatter or MessageFormatter()
 
-    def prepare(self, post: Post, *, translate: bool = True) -> PreparedSocialPost:
-        """生成可跨多个通道复用的准备结果。"""
-        if not translate:
+    def prepare(self, post: Post, *, translate: bool | None = None) -> PreparedSocialPost:
+        """生成可跨多个通道复用的准备结果。
+
+        ``translate=None`` 表示跟随 ``social.translate``（受全局 ``translate`` 约束）；
+        显式传入 ``True``（入站群解析、QQ 指令、WebUI 手动推送等单贴入口）时遵循各自
+        独立开关而不被 ``social.translate=False`` 拦截；传入 ``False`` 强制跳过。
+        """
+        if translate is False:
             post.extra["_skip_translate"] = True
 
         skip_translate = bool(post.extra.get("_skip_translate", False))
+        force_translate = (translate is True) and not skip_translate
+        should_translate = (not skip_translate) and (force_translate or self.translation.enabled)
         translated: str | None = None
-        if not skip_translate:
+        if should_translate:
             existing = post.extra.get("_translated")
             translated = str(existing).strip() if existing else None
             if translated is None and post.text:
-                translated = self.translation.translate(post.text)
+                translated = (
+                    self.translation.translate(post.text, force=True)
+                    if force_translate
+                    else self.translation.translate(post.text)
+                )
                 if translated:
                     post.extra["_translated"] = translated
 
         alt_translations = self.alt_text.prepare(
             post,
-            translate=not skip_translate,
+            translate=should_translate,
+            force=force_translate,
         )
         full_text = self.formatter.format(post, translated, alt_translations)
         return PreparedSocialPost(

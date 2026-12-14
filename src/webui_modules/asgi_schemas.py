@@ -81,7 +81,10 @@ class TokenHealthItem(_FlexibleModel):
 
 class SocialMonitorSnapshot(_FlexibleModel):
     running: bool | None = None
+    mode: str | None = None
     accounts: dict[str, Any] | None = None
+    safety: dict[str, Any] | None = None
+    ssr_health: dict[str, Any] | None = None
 
 
 class TranslatorCooldownModelItem(_FlexibleModel):
@@ -106,6 +109,7 @@ class StatusResponse(_FlexibleModel):
     tokens: dict[str, TokenHealthItem] | None = None
     instagram_monitor: SocialMonitorSnapshot | None = None
     x_monitor: SocialMonitorSnapshot | None = None
+    showroom_monitor: SocialMonitorSnapshot | None = None
     translator_cooldowns: TranslatorCooldownSnapshot | None = None
     channels: dict[str, Any] | None = None
     config_application: dict[str, Any] | None = None
@@ -220,8 +224,19 @@ class SecurityGeoStatItem(_FlexibleModel):
     geo_country: str = ""
     geo_province: str = ""
     geo_city: str = ""
+    label: str = ""
     hits: int = 0
     unique_ips: int = 0
+
+
+class SecuritySessionContext(_FlexibleModel):
+    resolved_ip: str = ""
+    peer_ip: str = ""
+
+
+class SecurityFilterState(_FlexibleModel):
+    scope: str = "all"
+    exclude_private: bool = False
 
 
 class SecurityActiveUserItem(_FlexibleModel):
@@ -250,6 +265,9 @@ class SecurityTopBlockedIpItem(_FlexibleModel):
 class SecurityOverviewResponse(_FlexibleModel):
     ok: bool = True
     days: int = 7
+    filters: SecurityFilterState | None = None
+    data_source: str = "aggregated"
+    session_context: SecuritySessionContext | None = None
     summary: SecurityOverviewSummary = Field(default_factory=SecurityOverviewSummary)
     trend: SecurityTrendData = Field(default_factory=SecurityTrendData)
     modules: list[SecurityModuleStatItem] = Field(default_factory=list)
@@ -290,6 +308,7 @@ class SecurityVisitorsResponse(_FlexibleModel):
     total: int = 0
     page: int = 1
     limit: int = 50
+    session_context: SecuritySessionContext | None = None
     items: list[SecurityVisitorEventItem] = Field(default_factory=list)
 
 
@@ -352,6 +371,7 @@ __all__ = [
     "SecurityAutoBanItem",
     "SecurityBansResponse",
     "SecurityDailyTrendItem",
+    "SecurityFilterState",
     "SecurityGeoStatItem",
     "SecurityHourlyTrendItem",
     "SecurityIpDiagnosticResponse",
@@ -361,6 +381,7 @@ __all__ = [
     "SecurityOverviewSummary",
     "SecurityRuleItem",
     "SecurityRulesResponse",
+    "SecuritySessionContext",
     "SecurityTopBlockedIpItem",
     "SecurityTopIpItem",
     "SecurityTrendData",

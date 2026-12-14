@@ -209,20 +209,39 @@ def test_query_param_redaction_preserves_member():
     assert len(mem_b) == 64
 
     # All module classifications
+    assert classify_path("/")[1] == "home"
+    assert classify_path("/index.html")[1] == "home"
     assert classify_path("/v2/archive")[1] == "home"
     assert classify_path("/archive")[1] == "home"
     assert classify_path("/api/archive/home")[1] == "home"
+    assert classify_path("/api/archive/members")[1] == "home"
+    assert classify_path("/api/archive/months")[1] == "home"
     assert classify_path("/api/archive/calendar")[1] == "messages"
+    assert classify_path("/api/archive/message/star")[1] == "messages"
+    assert classify_path("/v2/archive/messages")[1] == "messages"
     assert classify_path("/api/archive/blog_detail")[1] == "blogs"
+    assert classify_path("/v2/archive/blogs")[1] == "blogs"
     assert classify_path("/api/archive/gallery/items")[1] == "gallery"
+    assert classify_path("/v2/archive/gallery")[1] == "gallery"
     assert classify_path("/api/archive/letters")[1] == "letters"
     assert classify_path("/api/archive/search?q=test")[1] == "search"
     assert classify_path("/v2/admin/security")[1] == "admin"
     assert classify_path("/api/config")[1] == "admin"
     assert classify_path("/api/security/overview")[1] == "admin"
+    assert classify_path("/api/ai/presets")[1] == "admin"
+    assert classify_path("/api/ai/providers/models")[1] == "admin"
+    assert classify_path("/api/users")[1] == "admin"
+    assert classify_path("/api/reload")[1] == "admin"
+    assert classify_path("/api/archive/tasks/t1")[1] == "admin"
+    assert classify_path("/api/archive/integrity")[1] == "admin"
+    assert classify_path("/api/archive/blogs/purge_local_images")[1] == "admin"
     assert classify_path("/api/auth/login")[1] == "auth"
     assert classify_path("/v2/login")[1] == "auth"
     assert classify_path("/unknown/route")[1] == "other"
+
+    from src.security.collector import _is_ignored_path
+
+    assert _is_ignored_path("/v2/themes/hinata-sky/tokens.css") is True
 
     # UA parsing
     assert parse_user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36") == (

@@ -148,12 +148,18 @@ def build_status_payload(reload_id: str | None = None, on_poll_cb=None) -> dict:
     snap = get_tracker().snapshot()
     snap["config_application"] = get_reload_report(reload_id)
     try:
-        from src.social.manager import get_instagram_monitor_status, get_x_monitor_status
+        from src.social.manager import (
+            get_instagram_monitor_status,
+            get_showroom_monitor_status,
+            get_x_monitor_status,
+        )
         snap["instagram_monitor"] = get_instagram_monitor_status()
         snap["x_monitor"] = get_x_monitor_status()
+        snap["showroom_monitor"] = get_showroom_monitor_status()
     except Exception:
         snap["instagram_monitor"] = {"running": False, "accounts": {}}
         snap["x_monitor"] = {"running": False, "accounts": {}}
+        snap["showroom_monitor"] = {"running": False, "accounts": {}}
 
     # 路由 lane 的待补偿状态来自持久化投递表，不混入内存通道成功率；
     # 即使服务重启，状态页也能显示仍有多少消息/路由等待恢复。

@@ -9,11 +9,11 @@ const store = useAdminStore();
 
 function formatHealthLabel(raw?: string): { text: string; cls: string } {
   const s = (raw || "").toLowerCase();
-  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "text-emerald-500 border-emerald-500/30" };
-  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "text-amber-500 border-amber-500/30" };
-  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效", cls: "text-rose-500 border-rose-500/30" };
-  if (s === "configured") return { text: "已配置", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
-  return { text: "待检测", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
+  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" };
+  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30" };
+  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效", cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30" };
+  if (s === "configured") return { text: "已配置", cls: "bg-[var(--skin-surface)] text-[var(--skin-muted)] border-[var(--skin-border)]" };
+  return { text: "待检测", cls: "bg-[var(--skin-surface)] text-[var(--skin-muted)] border-[var(--skin-border)]" };
 }
 
 function formatTokenRemaining(sec?: number | null): string {
@@ -786,7 +786,7 @@ const filteredCatalog = computed(() => {
 
 // Member Social Binding Editor (Phase R2: monitor[i].social)
 const editingSocialIdx = ref<number | null>(null);
-const socialDraft = ref({ x: "", instagram: "", tiktok: "", live: "" });
+const socialDraft = ref({ x: "", instagram: "", tiktok: "", showroom: "" });
 
 function openMemberSocial(idx: number) {
   const item = monitorList.value[idx];
@@ -795,8 +795,8 @@ function openMemberSocial(idx: number) {
   socialDraft.value = {
     x: String(soc.x || ""),
     instagram: String(soc.instagram || ""),
-    tiktok: String(soc.tiktok || ""),
-    live: String(soc.live || ""),
+    tiktok: String(soc.tiktok || soc.tiktok_live || ""),
+    showroom: String(soc.showroom || soc.live || ""),
   };
   editingSocialIdx.value = idx;
 }
@@ -805,11 +805,12 @@ function saveMemberSocial() {
   if (editingSocialIdx.value === null || !Array.isArray(store.config?.monitor)) return;
   const item = store.config.monitor[editingSocialIdx.value];
   if (!item || typeof item !== "object") return;
+  const cleanHandle = (v: string) => v.trim().replace(/^@+/, "");
   const nextSocial: Record<string, string> = {};
-  if (socialDraft.value.x.trim()) nextSocial.x = socialDraft.value.x.trim();
-  if (socialDraft.value.instagram.trim()) nextSocial.instagram = socialDraft.value.instagram.trim();
-  if (socialDraft.value.tiktok.trim()) nextSocial.tiktok = socialDraft.value.tiktok.trim();
-  if (socialDraft.value.live.trim()) nextSocial.live = socialDraft.value.live.trim();
+  if (cleanHandle(socialDraft.value.x)) nextSocial.x = cleanHandle(socialDraft.value.x);
+  if (cleanHandle(socialDraft.value.instagram)) nextSocial.instagram = cleanHandle(socialDraft.value.instagram);
+  if (cleanHandle(socialDraft.value.tiktok)) nextSocial.tiktok = cleanHandle(socialDraft.value.tiktok);
+  if (cleanHandle(socialDraft.value.showroom)) nextSocial.showroom = cleanHandle(socialDraft.value.showroom);
   (item as Record<string, unknown>).social = nextSocial;
   editingSocialIdx.value = null;
   store.showToast("成员社媒绑定已更新到草稿（点击底部保存生效）");
@@ -919,11 +920,11 @@ onMounted(() => {
             <div class="flex items-center gap-1 shrink-0">
               <span
                 v-if="acc.isDraft"
-                class="text-[10px] px-1.5 py-0.5 border border-amber-500/40 text-amber-500"
+                class="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300"
               >
                 未保存草稿
               </span>
-              <span class="text-[10px] px-1.5 py-0.5 border" :class="acc.healthCls">
+              <span class="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-full border" :class="acc.healthCls">
                 {{ acc.healthText }}<span v-if="acc.remainingText" class="font-mono ml-1">({{ acc.remainingText }})</span>
               </span>
             </div>
@@ -1098,8 +1099,8 @@ onMounted(() => {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input v-model="socialDraft.x" type="text" placeholder="X / Twitter 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
           <input v-model="socialDraft.instagram" type="text" placeholder="Instagram 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.live" type="text" placeholder="SHOWROOM / 直播房间" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名（短视频与 Live 共用）" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.showroom" type="text" placeholder="SHOWROOM 房间名或链接" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
         </div>
         <button type="button" class="px-3 py-1 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" @click="saveMemberSocial">
           应用社媒绑定到草稿
@@ -1241,7 +1242,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Refresh Token <span class="text-[var(--skin-muted)] font-normal">（可留空稍后填写）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ createEnvPreview.refreshTokenEnv }}
                   </span>
                 </div>
@@ -1273,7 +1274,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Access Token (JWT) <span class="text-[var(--skin-muted)] font-normal">（自动去除 Bearer 前缀）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ createEnvPreview.tokenEnv }}
                   </span>
                 </div>
@@ -1302,7 +1303,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Cookie <span class="text-[var(--skin-muted)] font-normal">（用于自动续期，强烈建议一并填写）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ createEnvPreview.cookieEnv }}
                   </span>
                 </div>
@@ -1453,7 +1454,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Refresh Token <span class="text-rose-500">*</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.refreshTokenEnv }}
                   </span>
                 </div>
@@ -1485,7 +1486,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Access Token (JWT) <span class="text-[var(--skin-muted)] font-normal">（自动去除 Bearer 前缀）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.tokenEnv }}
                   </span>
                 </div>
@@ -1514,7 +1515,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Cookie <span class="text-[var(--skin-muted)] font-normal">（用于自动续期，强烈建议一并填写）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.cookieEnv }}
                   </span>
                 </div>

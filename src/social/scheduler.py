@@ -18,6 +18,7 @@ social/scheduler.py — 社交平台异步轮询调度器
 import logging
 import random
 import threading
+import time
 
 from src.monitor_schedule import MonitorSchedule
 from src.social.fetchers.base import BaseFetcher
@@ -47,9 +48,13 @@ class SocialScheduler:
         self._lock = forward_lock
         self._alert = alert_cb
         self._stop_evt = threading.Event()
+        self._cond = threading.Condition()
+        self._reload_seq = 0
         self._threads: list[threading.Thread] = []
         self._failures: dict[str, int] = {}
         self._sleep_phase_logged: set[str] = set()
+        self._maintenance_lock = threading.Lock()
+        self._last_maintenance_at = 0.0
 
     # ── 生命周期 ──────────────────────────────────────────
 
@@ -70,8 +75,16 @@ class SocialScheduler:
                      len(self._threads),
                      " · ".join(f.platform_name for f in self._fetchers))
 
+    def notify_config_reload(self) -> None:
+        """Wake sleeping scheduler workers so hot-reloaded intervals/switches apply right away."""
+        with self._cond:
+            self._reload_seq += 1
+            self._cond.notify_all()
+
     def stop(self) -> None:
         self._stop_evt.set()
+        with self._cond:
+            self._cond.notify_all()
         for f in self._fetchers:
             if hasattr(f, "stop_all"):
                 try:
@@ -85,6 +98,64 @@ class SocialScheduler:
 
     # ── 工作线程 ──────────────────────────────────────────
 
+    def _maybe_run_maintenance(self) -> None:
+        interval = max(60, int(self._cfg.get("cleanup_interval_seconds", 86400) or 86400))
+        now = time.monotonic()
+        if self._last_maintenance_at and (now - self._last_maintenance_at) < interval:
+            return
+        if not self._maintenance_lock.acquire(blocking=False):
+            return
+        try:
+            now = time.monotonic()
+            if self._last_maintenance_at and (now - self._last_maintenance_at) < interval:
+                return
+            self._last_maintenance_at = now
+            from src.social.media_cleanup import cleanup_unarchived_social_media
+
+            cleanup_unarchived_social_media(self._config)
+        except Exception as exc:
+            log.debug("[social] 定期缓存维护跳过: %s", exc)
+        finally:
+            self._maintenance_lock.release()
+
+    def _wait_between_polls(
+        self,
+        fetcher: BaseFetcher,
+        initial_sleep: float,
+        *,
+        idle: bool = False,
+    ) -> bool:
+        """Wait until next poll or config reload/stop; returns True if stop was requested."""
+        started = time.monotonic()
+        target_sleep = max(0.05 if idle else 5.0, float(initial_sleep))
+        with self._cond:
+            seen_seq = self._reload_seq
+            while not self._stop_evt.is_set():
+                elapsed = time.monotonic() - started
+                remaining = target_sleep - elapsed
+                if remaining <= 0:
+                    return False
+                self._cond.wait(timeout=remaining)
+                if self._stop_evt.is_set():
+                    return True
+                if self._reload_seq != seen_seq:
+                    seen_seq = self._reload_seq
+                    if idle:
+                        if fetcher.is_enabled:
+                            return False
+                        target_sleep = max(
+                            5.0,
+                            float(self._cfg.get("idle_sleep_seconds", 30)),
+                        )
+                    else:
+                        if not fetcher.is_enabled:
+                            return False
+                        new_interval = max(5.0, float(fetcher.get_interval()))
+                        if (time.monotonic() - started) >= new_interval:
+                            return False
+                        target_sleep = new_interval
+        return True
+
     def _worker(self, fetcher: BaseFetcher) -> None:
         pname = fetcher.platform_name
         # 各平台启动时间错开，避免同时打多个站点
@@ -96,7 +167,11 @@ class SocialScheduler:
             try:
                 if not fetcher.is_enabled:
                     # 平台未启用 → 空转等待（支持配置热开启）
-                    if self._stop_evt.wait(int(cfg.get("idle_sleep_seconds", 30))):
+                    if self._wait_between_polls(
+                        fetcher,
+                        float(cfg.get("idle_sleep_seconds", 30)),
+                        idle=True,
+                    ):
                         return
                     continue
 
@@ -113,6 +188,7 @@ class SocialScheduler:
                 self._sleep_phase_logged.discard(pname)
 
                 self._poll_once(fetcher)
+                self._maybe_run_maintenance()
                 self._failures[pname] = 0
                 sleep_for = fetcher.get_interval()
             except Exception as e:
@@ -130,7 +206,7 @@ class SocialScheduler:
                 sleep_for = min(cap, base * (2 ** min(n - 1, 5)))
                 log.info("[%s] ⏳ 异常恢复：%ss 后重试", pname, sleep_for)
 
-            if self._stop_evt.wait(max(5, int(sleep_for))):
+            if self._wait_between_polls(fetcher, max(5, int(sleep_for)), idle=False):
                 return
 
     def _wait_for_schedule_wake(self) -> bool:

@@ -17,13 +17,14 @@ fetchers/social_base.py — 社交平台 fetcher 公共基类
 import logging
 import os
 import random
+import time
 from datetime import datetime, timezone
 
 from src.social.fetchers.base import BaseFetcher
 from src.monitor_schedule import JST, MonitorSchedule
 from src.social.models import MediaItem, Post
 from src.social.downloader import MediaDownloader, classify_media
-from src.social.settings import platform_settings
+from src.social.settings import platform_settings, social_settings
 from src.social.store import SocialStore
 
 log = logging.getLogger("collink")
@@ -69,6 +70,8 @@ class SocialFetcher(BaseFetcher):
         """TikTok Live 与短视频共用成员身份，同时兼容旧的 Live 绑定。"""
         if self.platform_name == "tiktok_live":
             return ("tiktok", "tiktok_live")
+        if self.platform_name == "showroom":
+            return ("showroom", "live")
         return (self.platform_name,)
 
     def _member_accounts(self, member: dict) -> list[str]:
@@ -198,24 +201,114 @@ class SocialFetcher(BaseFetcher):
                 kind=p.extra.get("kind", ""),
             )
 
-    def _bootstrap_guard(self, account: str, ids: list[str], kind: str = "") -> bool:
-        """首次运行守卫。
+    def _touch_polled_if_bootstrapped(self, account: str, kind: str = "") -> None:
+        if (
+            hasattr(self._store, "is_bootstrapped")
+            and hasattr(self._store, "touch_polled")
+            and self._store.is_bootstrapped(self.platform_name, account, kind)
+        ):
+            self._store.touch_polled(self.platform_name, account, kind)
 
-        返回 True 表示「本次只记录不推送」—— 把当前全部已存在内容标记为已发送，
-        避免首次启动时把账号历史内容全量推送到 QQ（与 youtube_fetcher 的
-        「首轮跳过全部已有视频」行为一致）。
+    def _bootstrap_guard(self, account: str, ids: list[str], kind: str = "") -> bool:
+        """首次运行及长期停机重开基点守卫。
+
+        返回 True 表示「本次只记录不推送」—— 把当前全部已存在内容标记为已发送：
+          1. 账号首次纳入监控时；
+          2. 账号停机/断更超过 ``resume_skip_after_hours`` 小时后重新开启时。
         """
         if not self.cfg.get("first_run_skip", True):
             return False
-        if self._store.is_bootstrapped(self.platform_name, account, kind):
-            return False
-        for i in ids:
-            self._store.mark_sent(self.platform_name, i, account, kind)
-        self._store.mark_bootstrapped(self.platform_name, account, kind)
-        log.info("[%s] 🆕 首次监控 %s%s，已记录 %s 条现有内容（不推送）",
-                 self.platform_name, account,
-                 f"/{kind}" if kind else "", len(ids))
-        return True
+        if not self._store.is_bootstrapped(self.platform_name, account, kind):
+            for i in ids:
+                self._store.mark_sent(self.platform_name, i, account, kind)
+            self._store.mark_bootstrapped(self.platform_name, account, kind)
+            log.info("[%s] 🆕 首次监控 %s%s，已记录 %s 条现有内容（不推送）",
+                     self.platform_name, account,
+                     f"/{kind}" if kind else "", len(ids))
+            return True
+
+        scfg = social_settings(self._config)
+        raw_resume = self.cfg.get("resume_skip_after_hours")
+        if raw_resume is None:
+            raw_resume = scfg.get("resume_skip_after_hours", 24)
+        try:
+            resume_hours = float(raw_resume)
+        except (TypeError, ValueError):
+            resume_hours = 24.0
+
+        last_polled = (
+            self._store.get_last_polled_time(self.platform_name, account, kind)
+            if hasattr(self._store, "get_last_polled_time")
+            else 0.0
+        )
+        now = time.time()
+        if resume_hours > 0 and last_polled > 0 and (now - last_polled) >= resume_hours * 3600.0:
+            unsent_count = sum(1 for item_id in ids if not self.is_sent(item_id))
+            for i in ids:
+                self._store.mark_sent(self.platform_name, i, account, kind)
+            self._store.mark_bootstrapped(self.platform_name, account, kind)
+            gap_hours = (now - last_polled) / 3600.0
+            log.info(
+                "[%s] 🔄 @%s%s 距上次巡查已间隔 %.1f 小时（阈值 %.0fh），"
+                "已静默重建基点并跳过 %s 条积压内容",
+                self.platform_name,
+                account,
+                f"/{kind}" if kind else "",
+                gap_hours,
+                resume_hours,
+                unsent_count,
+            )
+            return True
+
+        if hasattr(self._store, "touch_polled"):
+            self._store.touch_polled(self.platform_name, account, kind, now=now)
+        return False
+
+    def _filter_stale_posts(
+        self,
+        items: list,
+        account: str,
+        *,
+        id_fn,
+        ts_fn,
+        kind: str = "",
+    ) -> list:
+        """丢弃并静默标记超过 ``max_post_age_hours`` 小时的历史动态（ts<=0 不截断）。"""
+        scfg = social_settings(self._config)
+        raw_age = self.cfg.get("max_post_age_hours")
+        if raw_age is None:
+            raw_age = scfg.get("max_post_age_hours", 48)
+        try:
+            max_age_hours = float(raw_age)
+        except (TypeError, ValueError):
+            max_age_hours = 48.0
+        if max_age_hours <= 0:
+            return items
+
+        cutoff = time.time() - max_age_hours * 3600.0
+        kept: list = []
+        dropped = 0
+        for item in items:
+            try:
+                ts = float(ts_fn(item) or 0)
+            except (TypeError, ValueError):
+                ts = 0.0
+            if ts > 0 and ts < cutoff:
+                self._store.mark_sent(self.platform_name, id_fn(item), account, kind)
+                dropped += 1
+            else:
+                kept.append(item)
+
+        if dropped:
+            log.info(
+                "[%s] ⏭️ @%s%s 跳过 %s 条超过 %.0fh 的过期历史内容（不推送）",
+                self.platform_name,
+                account,
+                f"/{kind}" if kind else "",
+                dropped,
+                max_age_hours,
+            )
+        return kept
 
     def _filter_before_bootstrap(self, items: list[dict], account: str,
                                   kind: str = "", ts_key: str = "timestamp") -> list[dict]:

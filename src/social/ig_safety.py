@@ -20,6 +20,7 @@ Instagram 对自动化访问的判定非常严，一旦被判定异常，轻则�
 设定**，不建议调激进。
 """
 
+from collections import deque
 import logging
 import random
 import threading
@@ -43,6 +44,9 @@ DEFAULTS = {
     "quiet_hours": [1, 7],
     # 轮询间隔随机抖动比例
     "jitter": 0.25,
+    # 匿名 SSR 连续全轮失败告警阈值与冷却时间
+    "ssr_alert_threshold": 3,
+    "ssr_alert_cooldown_seconds": 21600,
 }
 
 
@@ -73,6 +77,9 @@ class IgSafety:
         self._blocked_until = 0.0
         self._block_reason = ""
         self._total = 0
+        self._ssr_events: deque[tuple[float, str]] = deque(maxlen=2000)
+        self._ssr_round_failures = 0
+        self._last_ssr_alert_at = 0.0
 
     # ── 准入 ────────────────────────────────────────────
 
@@ -219,12 +226,75 @@ class IgSafety:
                 )
         return True
 
+    def record_ssr_outcome(self, outcome: str, *, now: float | None = None) -> None:
+        """Record one anonymous SSR probe result into the 24h rolling window."""
+        normalized = outcome if outcome in {"ok", "shell", "rate_limit", "error"} else "error"
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            self._ssr_events.append((ts, normalized))
+
+    def record_ssr_round_result(
+        self,
+        config: dict,
+        *,
+        ok_count: int,
+        fail_count: int,
+        paused_count: int,
+        now: float | None = None,
+    ) -> str | None:
+        """Track consecutive all-failed anonymous SSR rounds; return alert text when tripped."""
+        s = settings(config)
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            if ok_count > 0:
+                self._ssr_round_failures = 0
+                return None
+            if fail_count > 0 and paused_count == 0:
+                self._ssr_round_failures += 1
+                threshold = max(1, int(s.get("ssr_alert_threshold", 3)))
+                cooldown = max(60.0, float(s.get("ssr_alert_cooldown_seconds", 21600)))
+                if (
+                    self._ssr_round_failures >= threshold
+                    and (ts - self._last_ssr_alert_at) >= cooldown
+                ):
+                    self._last_ssr_alert_at = ts
+                    return (
+                        f"Instagram 匿名 SSR 已连续 {self._ssr_round_failures} 轮全部失败，"
+                        "当前代理出口 IP 可能已受限（空壳页或限流），建议检查或切换代理节点。"
+                    )
+            return None
+
+    def ssr_health_24h(self, *, now: float | None = None) -> dict:
+        """Return rolling 24h anonymous SSR health counters."""
+        ts = time.time() if now is None else float(now)
+        cutoff = ts - 86400.0
+        with self._lock:
+            while self._ssr_events and self._ssr_events[0][0] < cutoff:
+                self._ssr_events.popleft()
+            counts = {"ok": 0, "shell": 0, "rate_limit": 0, "error": 0}
+            for _t, outcome in self._ssr_events:
+                counts[outcome] = counts.get(outcome, 0) + 1
+            total = sum(counts.values())
+            rate = round((counts["ok"] / total) * 100.0, 1) if total else 100.0
+            return {
+                "total": total,
+                "ok": counts["ok"],
+                "shell": counts["shell"],
+                "rate_limit": counts["rate_limit"],
+                "error": counts["error"],
+                "success_rate": rate,
+                "consecutive_round_failures": self._ssr_round_failures,
+            }
+
     def reset(self) -> None:
         """手动解除熔断（后台按钮用）。"""
         with self._lock:
             self._blocked_until = 0.0
             self._block_reason = ""
             self._fail_streak = 0
+            self._ssr_round_failures = 0
+            self._last_ssr_alert_at = 0.0
+            self._ssr_events.clear()
 
     # ── 状态 ────────────────────────────────────────────
 

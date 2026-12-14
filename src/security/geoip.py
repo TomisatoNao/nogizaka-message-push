@@ -35,27 +35,35 @@ _COUNTRY_NAME_TO_CODE: dict[str, str] = {
     "中国": "CN",
     "china": "CN",
     "香港": "HK",
+    "中国香港": "HK",
     "hong kong": "HK",
     "台湾": "TW",
+    "中国台湾": "TW",
     "taiwan": "TW",
     "澳门": "MO",
+    "中国澳门": "MO",
     "macao": "MO",
     "macau": "MO",
     "日本": "JP",
     "japan": "JP",
     "韩国": "KR",
     "south korea": "KR",
+    "republic of korea": "KR",
     "korea": "KR",
     "美国": "US",
     "united states": "US",
+    "united states of america": "US",
     "usa": "US",
     "土耳其": "TR",
     "türkiye": "TR",
+    "turkiye": "TR",
     "turkey": "TR",
     "俄罗斯": "RU",
     "russia": "RU",
+    "russian federation": "RU",
     "英国": "GB",
     "united kingdom": "GB",
+    "great britain": "GB",
     "uk": "GB",
     "新加坡": "SG",
     "singapore": "SG",
@@ -75,6 +83,207 @@ _COUNTRY_NAME_TO_CODE: dict[str, str] = {
     "nigeria": "NG",
     "巴西": "BR",
     "brazil": "BR",
+    "泰国": "TH",
+    "thailand": "TH",
+    "越南": "VN",
+    "vietnam": "VN",
+    "viet nam": "VN",
+    "马来西亚": "MY",
+    "malaysia": "MY",
+    "印度尼西亚": "ID",
+    "indonesia": "ID",
+    "菲律宾": "PH",
+    "philippines": "PH",
+    "意大利": "IT",
+    "italy": "IT",
+    "西班牙": "ES",
+    "spain": "ES",
+    "瑞典": "SE",
+    "sweden": "SE",
+    "瑞士": "CH",
+    "switzerland": "CH",
+    "波兰": "PL",
+    "poland": "PL",
+    "乌克兰": "UA",
+    "ukraine": "UA",
+    "爱尔兰": "IE",
+    "ireland": "IE",
+    "芬兰": "FI",
+    "finland": "FI",
+    "挪威": "NO",
+    "norway": "NO",
+    "丹麦": "DK",
+    "denmark": "DK",
+    "新西兰": "NZ",
+    "new zealand": "NZ",
+    "墨西哥": "MX",
+    "mexico": "MX",
+    "阿根廷": "AR",
+    "argentina": "AR",
+    "南非": "ZA",
+    "south africa": "ZA",
+    "阿联酋": "AE",
+    "united arab emirates": "AE",
+    "uae": "AE",
+    "沙特阿拉伯": "SA",
+    "saudi arabia": "SA",
+    "以色列": "IL",
+    "israel": "IL",
+}
+
+_COUNTRY_CODE_TO_ZH: dict[str, str] = {
+    "CN": "中国",
+    "HK": "中国香港",
+    "TW": "中国台湾",
+    "MO": "中国澳门",
+    "JP": "日本",
+    "KR": "韩国",
+    "US": "美国",
+    "SG": "新加坡",
+    "GB": "英国",
+    "DE": "德国",
+    "FR": "法国",
+    "CA": "加拿大",
+    "AU": "澳大利亚",
+    "NL": "荷兰",
+    "RU": "俄罗斯",
+    "TR": "土耳其",
+    "IN": "印度",
+    "BR": "巴西",
+    "TH": "泰国",
+    "VN": "越南",
+    "MY": "马来西亚",
+    "ID": "印度尼西亚",
+    "PH": "菲律宾",
+    "IT": "意大利",
+    "ES": "西班牙",
+    "SE": "瑞典",
+    "CH": "瑞士",
+    "PL": "波兰",
+    "UA": "乌克兰",
+    "IE": "爱尔兰",
+    "FI": "芬兰",
+    "NO": "挪威",
+    "DK": "丹麦",
+    "NZ": "新西兰",
+    "MX": "墨西哥",
+    "AR": "阿根廷",
+    "ZA": "南非",
+    "AE": "阿联酋",
+    "SA": "沙特阿拉伯",
+    "IL": "以色列",
+    "NG": "尼日利亚",
+}
+
+_REGION_EN_TO_ZH: dict[str, str] = {
+    "tokyo": "东京",
+    "osaka": "大阪",
+    "kanagawa": "神奈川",
+    "aichi": "爱知",
+    "fukuoka": "福冈",
+    "hokkaido": "北海道",
+    "kyoto": "京都",
+    "saitama": "埼玉",
+    "chiba": "千叶",
+    "california": "加利福尼亚",
+    "virginia": "弗吉尼亚",
+    "new york": "纽约",
+    "texas": "得克萨斯",
+    "oregon": "俄勒冈",
+    "washington": "华盛顿",
+    "illinois": "伊利诺伊",
+    "florida": "佛罗里达",
+    "georgia": "佐治亚",
+    "massachusetts": "马萨诸塞",
+    "new jersey": "新泽西",
+    "los angeles": "洛杉矶",
+    "san jose": "圣何塞",
+    "san francisco": "旧金山",
+    "seattle": "西雅图",
+    "ashburn": "阿什本",
+    "dallas": "达拉斯",
+    "chicago": "芝加哥",
+    "miami": "迈阿密",
+    "singapore": "新加坡",
+    "hong kong": "香港",
+    "taipei": "台北",
+    "seoul": "首尔",
+    "busan": "釜山",
+    "london": "伦敦",
+    "frankfurt": "法兰克福",
+    "berlin": "柏林",
+    "munich": "慕尼黑",
+    "amsterdam": "阿姆斯特丹",
+    "paris": "巴黎",
+    "istanbul": "伊斯坦布尔",
+    "moscow": "莫斯科",
+    "toronto": "多伦多",
+    "vancouver": "温哥华",
+    "sydney": "悉尼",
+    "melbourne": "墨尔本",
+    "dublin": "都柏林",
+    "stockholm": "斯德哥尔摩",
+    "zurich": "苏黎世",
+    "warsaw": "华沙",
+    "bangkok": "曼谷",
+    "kuala lumpur": "吉隆坡",
+    "jakarta": "雅加达",
+    "manila": "马尼拉",
+    "mumbai": "孟买",
+    "sao paulo": "圣保罗",
+    "beijing": "北京",
+    "shanghai": "上海",
+    "tianjin": "天津",
+    "chongqing": "重庆",
+    "guangdong": "广东",
+    "zhejiang": "浙江",
+    "jiangsu": "江苏",
+    "sichuan": "四川",
+    "hubei": "湖北",
+    "fujian": "福建",
+    "shandong": "山东",
+    "henan": "河南",
+    "hebei": "河北",
+    "hunan": "湖南",
+    "anhui": "安徽",
+    "jiangxi": "江西",
+    "shaanxi": "陕西",
+    "liaoning": "辽宁",
+    "jilin": "吉林",
+    "heilongjiang": "黑龙江",
+    "yunnan": "云南",
+    "guizhou": "贵州",
+    "shanxi": "山西",
+    "guangxi": "广西",
+    "inner mongolia": "内蒙古",
+    "xinjiang": "新疆",
+    "gansu": "甘肃",
+    "hainan": "海南",
+    "ningxia": "宁夏",
+    "qinghai": "青海",
+    "tibet": "西藏",
+    "shenzhen": "深圳",
+    "guangzhou": "广州",
+    "hangzhou": "杭州",
+    "chengdu": "成都",
+    "nanjing": "南京",
+    "wuhan": "武汉",
+    "suzhou": "苏州",
+    "xi'an": "西安",
+    "xian": "西安",
+    "xiamen": "厦门",
+    "qingdao": "青岛",
+    "changsha": "长沙",
+    "zhengzhou": "郑州",
+    "jinan": "济南",
+    "fuzhou": "福州",
+    "ningbo": "宁波",
+    "wuxi": "无锡",
+    "hefei": "合肥",
+    "kunming": "昆明",
+    "dalian": "大连",
+    "shenyang": "沈阳",
+    "harbin": "哈尔滨",
 }
 
 
@@ -170,6 +379,60 @@ def _is_private_or_lan(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) ->
         if ip_obj.version == net.version and ip_obj in net:
             return True
     return False
+
+
+@lru_cache(maxsize=4096)
+def is_private_lan_ip(ip_str: str) -> bool:
+    """判断 IP 是否属于内网 / 局域网 / 回环 / 链路本地 / 保留地址（绝不误判 RFC 5737 测试公网段）。"""
+    text = str(ip_str or "").strip()
+    if not text or text == "?":
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    if ip_obj.is_unspecified or ip_obj.is_multicast:
+        return True
+    return _is_private_or_lan(ip_obj)
+
+
+def _normalize_region_part(value: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return _REGION_EN_TO_ZH.get(text.lower(), text)
+
+
+def normalize_geo_fields(country: str, province: str, city: str) -> tuple[str, str, str]:
+    """统一国家/省市名称展示口径（如 Japan/US -> 日本/美国，Tokyo -> 东京）并去除冗余重复层级。"""
+    raw_country = str(country or "").strip()
+    code = _infer_country_code(raw_country)
+    norm_country = _COUNTRY_CODE_TO_ZH.get(code, raw_country) if code else raw_country
+    norm_province = _normalize_region_part(province)
+    norm_city = _normalize_region_part(city)
+
+    if norm_province and (
+        norm_province == norm_country
+        or (norm_country == "中国香港" and norm_province == "香港")
+        or (norm_country == "中国台湾" and norm_province == "台湾")
+        or (norm_country == "中国澳门" and norm_province == "澳门")
+    ):
+        norm_province = ""
+    if norm_city and (norm_city == norm_province or norm_city == norm_country):
+        norm_city = ""
+    return norm_country, norm_province, norm_city
+
+
+def format_geo_display(country: str, province: str, city: str) -> str:
+    """将归一化后的国家/省/市拼装为统一的中文展示标签。"""
+    c, p, ci = normalize_geo_fields(country, province, city)
+    parts: list[str] = []
+    for item in (c, p, ci):
+        if item and item not in parts:
+            parts.append(item)
+    return " · ".join(parts)
 
 
 def _candidate_dirs(db_dir: Path | None) -> list[Path]:
@@ -451,7 +714,10 @@ def reset_geoip_cache() -> None:
 
 __all__ = [
     "GeoInfo",
+    "format_geo_display",
+    "is_private_lan_ip",
     "lookup_ip",
+    "normalize_geo_fields",
     "parse_region_string",
     "reset_geoip_cache",
 ]
