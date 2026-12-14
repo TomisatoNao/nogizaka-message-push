@@ -15,7 +15,7 @@ JST = timezone(timedelta(hours=9))
 MAX_REPLY_CHARS = 1400       # 官方 Bot 单条消息上限保守值
 
 _SOCIAL_URL_RE = re.compile(
-    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com|douyin\.com)/[^\s]+"
+    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com)/[^\s]+"
 )
 
 

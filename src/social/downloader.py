@@ -181,7 +181,7 @@ class MediaDownloader:
         if tasks:
             download_tasks = [(url, dest) for url, dest, _ in tasks]
             referer = (
-                "https://www.tiktok.com/" if post.platform in ("tiktok", "douyin")
+                "https://www.tiktok.com/" if post.platform == "tiktok"
                 else "https://www.instagram.com/" if post.platform == "instagram"
                 else ""
             )
