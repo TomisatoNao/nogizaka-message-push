@@ -195,11 +195,11 @@ class SocialService:
         self,
         post: Post,
         *,
-        translate: bool,
+        translate: bool | None,
     ) -> PreparedSocialPost:
         self._log(
             f"🧩 [社媒服务] 开始准备 | request_id={post.request_id or '-'} "
-            f"| post_id={post.post_id} | translate={str(translate).lower()}",
+            f"| post_id={post.post_id} | translate={'auto' if translate is None else str(translate).lower()}",
             is_debug=True,
         )
         if self._legacy_forwarder is not None and hasattr(
@@ -234,7 +234,7 @@ class SocialService:
         )
         return prepared
 
-    def prepare_post(self, post: Post, *, translate: bool = True) -> Post:
+    def prepare_post(self, post: Post, *, translate: bool | None = None) -> Post:
         """准备翻译和正文格式并返回同一个 ``Post`` 对象。"""
         self._prepare_details(post, translate=translate)
         return post
@@ -277,7 +277,7 @@ class SocialService:
         post: Post,
         *,
         targets: list[DeliveryTarget] | None = None,
-        translate: bool = True,
+        translate: bool | None = None,
         download: bool = True,
         archive: bool = True,
     ) -> SocialOperationResult:

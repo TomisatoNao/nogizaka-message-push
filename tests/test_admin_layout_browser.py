@@ -199,8 +199,9 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             ("channels", "routes", "全局推送通道总开关"),
             ("channels", "bot", "OneBot 高级互动中心"),
             ("channels", "diagnostics", "成员推送配置检查"),
-            ("ai", "providers", "AI 能力开关与运行参数"),
+            ("ai", "providers", "AI 渠道仓库"),
             ("ai", "routes", "各场景模型接力顺序"),
+            ("ai", "capabilities", "AI 自动翻译总开关与分域控制"),
             ("archive", "tasks", "归档任务中心"),
             ("archive", "storage", "存储空间统计与缓存清理"),
             ("archive", "integrity", "归档完整性只读检查"),
@@ -225,6 +226,7 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             if tab == "ai" and sub == "providers":
                 assert page.get_by_role("button", name="渠道仓库", exact=True).count() == 1
                 assert page.get_by_role("button", name="场景路由", exact=True).count() == 1
+                assert page.get_by_role("button", name="能力与参数", exact=True).count() == 1
             overflow = page.evaluate(
                 "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
             )
