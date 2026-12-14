@@ -363,7 +363,7 @@ async def _handle_message(member: dict, msg: dict,
         if existing_translation and not existing_translation.startswith("[翻译失败") and not existing_translation.startswith("[消息过长"):
             # 路由补偿重放场景：复用已归档的译文，避免每轮重复消耗 AI 翻译额度
             translated = existing_translation
-        elif cfg.ENABLE_TRANSLATION and original_text.strip():
+        elif cfg.ENABLE_TRANSLATION and getattr(cfg, "ENABLE_MESSAGE_TRANSLATION", True) and original_text.strip():
             raw, model_name = await translate_text_with_model(original_text, m_name, group_type)
             if raw.startswith("[翻译失败") or raw.startswith("[消息过长"):
                 log_all(f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 翻译失败，仅推送原文 ({raw})", is_error=True)

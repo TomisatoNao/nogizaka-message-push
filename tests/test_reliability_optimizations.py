@@ -8,9 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.social import card_renderer as _card_renderer_mod
 from src.social.delivery_service import DeliveryService, DeliveryTarget
 from src.social.models import Post
 from src.social.route_planner import PlannedRoute
+
+_REAL_RENDER_CARD_ASYNC = _card_renderer_mod.render_social_card_png_async
 
 
 @pytest.mark.asyncio
@@ -68,8 +71,7 @@ async def test_social_card_renders_jpeg_with_quality_88(
         text="hello",
         timestamp="2026-12-14 21:00:00 JST",
     )
-    render_fn = card_renderer.render_social_card_png_async
-    out = await render_fn(post, translated="你好", mode="header")
+    out = await _REAL_RENDER_CARD_ASYNC(post, translated="你好", mode="header")
 
     assert out is not None
     assert out.suffix == ".jpg"

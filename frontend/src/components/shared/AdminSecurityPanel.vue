@@ -34,6 +34,11 @@ type SecurityIpDiagnosticResponse = ApiSchemas["SecurityIpDiagnosticResponse"];
 
 type SecuritySubTab = "overview" | "visitors" | "rules" | "users" | "diagnostic";
 type OverviewDays = 1 | 7 | 30 | 90;
+type VisitorDays = 0 | 1 | 7 | 30 | 90;
+type SecurityScope = "exclude_admin" | "archive_only" | "all";
+type RankCardKey = "modules" | "active_users" | "top_members" | "geo_top" | "top_ips" | "top_blocked_ips";
+
+const DEFAULT_RANK_LIMIT = 8;
 
 const props = withDefaults(
   defineProps<{
@@ -61,6 +66,35 @@ const DAY_OPTIONS: Array<{ value: OverviewDays; label: string }> = [
   { value: 7, label: "7d" },
   { value: 30, label: "30d" },
   { value: 90, label: "90d" },
+];
+
+const VISITOR_DAY_OPTIONS: Array<{ value: VisitorDays; label: string }> = [
+  { value: 1, label: "24h" },
+  { value: 7, label: "7d" },
+  { value: 30, label: "30d" },
+  { value: 90, label: "90d" },
+  { value: 0, label: "全部" },
+];
+
+const SCOPE_OPTIONS: Array<{ value: SecurityScope; label: string }> = [
+  { value: "exclude_admin", label: "排除后台" },
+  { value: "archive_only", label: "仅归档站" },
+  { value: "all", label: "全部请求" },
+];
+
+const BLOCK_DURATION_OPTIONS: Array<{ label: string; value: number | null }> = [
+  { label: "30 分钟", value: 1800 },
+  { label: "2 小时", value: 7200 },
+  { label: "24 小时", value: 86400 },
+  { label: "7 天", value: 604800 },
+  { label: "永久封禁", value: null },
+];
+
+const ALLOW_DURATION_OPTIONS: Array<{ label: string; value: number | null }> = [
+  { label: "永久生效", value: null },
+  { label: "24 小时", value: 86400 },
+  { label: "7 天", value: 604800 },
+  { label: "30 天", value: 2592000 },
 ];
 
 const MODULE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -133,33 +167,76 @@ function selectSubTab(next: SecuritySubTab) {
   emit("update:subTab", next);
 }
 
+// ── Shared Noise Filters & Session Context ──
+const selectedScope = ref<SecurityScope>("exclude_admin");
+const excludePrivate = ref(true);
+const sessionContext = ref<{ resolved_ip: string; peer_ip: string }>({
+  resolved_ip: "",
+  peer_ip: "",
+});
+
 // ── 1. Overview state ──
 const selectedDays = ref<OverviewDays>(7);
 const overviewLoading = ref(false);
 const overviewError = ref("");
 const overview = ref<SecurityOverviewResponse | null>(null);
+const expandedCards = ref<Record<RankCardKey, boolean>>({
+  modules: false,
+  active_users: false,
+  top_members: false,
+  geo_top: false,
+  top_ips: false,
+  top_blocked_ips: false,
+});
+
+function toggleRankCard(key: RankCardKey) {
+  expandedCards.value[key] = !expandedCards.value[key];
+}
 
 // ── 2. Visitors state ──
 const visitorsLoading = ref(false);
 const visitorsError = ref("");
 const visitors = ref<SecurityVisitorsResponse | null>(null);
+const visitorDays = ref<VisitorDays>(7);
 const filterIp = ref("");
 const filterActor = ref("");
 const filterModule = ref("");
 const filterStatusClass = ref("");
 const filterBlockedOnly = ref(false);
 const visitorPage = ref(1);
-const visitorLimit = 20;
+const visitorLimit = ref<20 | 50 | 100>(20);
+const jumpPageInput = ref("");
 
 // ── 3. Rules & Bans state ──
 const rulesLoading = ref(false);
 const rulesError = ref("");
 const rules = ref<SecurityRuleItem[]>([]);
 const bans = ref<SecurityAutoBanItem[]>([]);
+const rulesLoadedOnce = ref(false);
 const ruleSubmitting = ref(false);
 const ruleBusyId = ref<number | null>(null);
 const banBusyIp = ref<string | null>(null);
 const quickIpBusy = ref<string | null>(null);
+
+const quickRuleModal = ref<{
+  open: boolean;
+  ip: string;
+  action: "block" | "allow";
+  geoLabel: string;
+  durationSeconds: number | null;
+  note: string;
+  confirmPrivate: boolean;
+  error: string;
+}>({
+  open: false,
+  ip: "",
+  action: "block",
+  geoLabel: "",
+  durationSeconds: 7200,
+  note: "",
+  confirmPrivate: false,
+  error: "",
+});
 
 const newRuleCidr = ref("");
 const newRuleAction = ref<"block" | "allow">("block");
@@ -245,11 +322,163 @@ function extractApiError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-// ── Inline SVG dual-line trend chart geometry ──
+// ── Geo & IP Safety Helpers ──
+function formatGeoEntry(g: {
+  label?: string;
+  geo_country?: string;
+  geo_province?: string;
+  geo_city?: string;
+}): string {
+  const lbl = String(g.label || "").trim();
+  if (lbl) return lbl;
+  const parts: string[] = [];
+  for (const raw of [g.geo_country, g.geo_province, g.geo_city]) {
+    const val = String(raw || "").trim();
+    if (val && !parts.includes(val)) parts.push(val);
+  }
+  return parts.join(" · ") || "未知地区";
+}
+
+function normalizeIpKey(raw: string): string {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  return text.toLowerCase().startsWith("::ffff:") ? text.slice(7) : text;
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    num = (num << 8) | n;
+  }
+  return num >>> 0;
+}
+
+function isLoopbackIp(raw: string): boolean {
+  const ip = normalizeIpKey(raw);
+  if (!ip) return false;
+  if (ip === "::1" || ip === "localhost") return true;
+  const v4 = ipv4ToInt(ip);
+  return v4 !== null && ((v4 >>> 24) & 0xff) === 127;
+}
+
+function isPrivateLanIp(raw: string): boolean {
+  const ip = normalizeIpKey(raw);
+  if (!ip) return false;
+  if (isLoopbackIp(ip)) return true;
+  const v4 = ipv4ToInt(ip);
+  if (v4 !== null) {
+    const b1 = (v4 >>> 24) & 0xff;
+    const b2 = (v4 >>> 16) & 0xff;
+    if (b1 === 10) return true;
+    if (b1 === 172 && b2 >= 16 && b2 <= 31) return true;
+    if (b1 === 192 && b2 === 168) return true;
+    if (b1 === 169 && b2 === 254) return true;
+    if (b1 === 0) return true;
+    return false;
+  }
+  const low = ip.toLowerCase();
+  if (low.includes(":")) {
+    return (
+      low.startsWith("fc") ||
+      low.startsWith("fd") ||
+      low.startsWith("fe80:") ||
+      low.startsWith("fe9") ||
+      low.startsWith("fea") ||
+      low.startsWith("feb")
+    );
+  }
+  return false;
+}
+
+function ipMatchesRuleTarget(rawIp: string, rawRuleTarget: string): boolean {
+  const ip = normalizeIpKey(rawIp);
+  const target = normalizeIpKey(rawRuleTarget);
+  if (!ip || !target) return false;
+  if (!target.includes("/")) return ip === target;
+  const [netAddr, prefixStr] = target.split("/");
+  const prefix = Number(prefixStr);
+  const ipInt = ipv4ToInt(ip);
+  const netInt = ipv4ToInt(netAddr);
+  if (ipInt !== null && netInt !== null && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+    if (prefix === 0) return true;
+    const mask = (0xffffffff << (32 - prefix)) >>> 0;
+    return (ipInt & mask) === (netInt & mask);
+  }
+  return ip === netAddr;
+}
+
+interface IpSafetyInfo {
+  normIp: string;
+  isCurrentSession: boolean;
+  isPeerGateway: boolean;
+  isLoopback: boolean;
+  isPrivate: boolean;
+  cannotBlockReason: string;
+  matchedAllowRule: SecurityRuleItem | null;
+  matchedBlockRule: SecurityRuleItem | null;
+  activeAutoBan: SecurityAutoBanItem | null;
+}
+
+function getIpSafetyInfo(rawIp: string): IpSafetyInfo {
+  const normIp = normalizeIpKey(rawIp);
+  const resolvedKey = normalizeIpKey(sessionContext.value.resolved_ip);
+  const peerKey = normalizeIpKey(sessionContext.value.peer_ip);
+  const isCurrentSession = Boolean(normIp && resolvedKey && normIp === resolvedKey);
+  const isPeerGateway = Boolean(normIp && peerKey && normIp === peerKey);
+  const isLoopback = isLoopbackIp(normIp);
+  const isPrivate = isPrivateLanIp(normIp);
+
+  let cannotBlockReason = "";
+  if (isLoopback) {
+    cannotBlockReason = "回环地址不可封禁";
+  } else if (isCurrentSession) {
+    cannotBlockReason = "当前管理员会话 IP，禁止封禁以防自锁";
+  } else if (isPeerGateway) {
+    cannotBlockReason = "当前反代/网关连接 IP，禁止封禁以防失联";
+  }
+
+  const now = nowSec.value;
+  let matchedAllowRule: SecurityRuleItem | null = null;
+  let matchedBlockRule: SecurityRuleItem | null = null;
+  for (const r of rules.value) {
+    if (r.expires_at != null && r.expires_at <= now) continue;
+    if (!ipMatchesRuleTarget(normIp, r.cidr_or_ip)) continue;
+    if (r.action === "allow" && !matchedAllowRule) matchedAllowRule = r;
+    if (r.action === "block" && !matchedBlockRule) matchedBlockRule = r;
+  }
+  const activeAutoBan =
+    bans.value.find((b) => b.expires_at > now && normalizeIpKey(b.ip) === normIp) ?? null;
+
+  return {
+    normIp,
+    isCurrentSession,
+    isPeerGateway,
+    isLoopback,
+    isPrivate,
+    cannotBlockReason,
+    matchedAllowRule,
+    matchedBlockRule,
+    activeAutoBan,
+  };
+}
+
+const modalSafetyInfo = computed(() => getIpSafetyInfo(quickRuleModal.value.ip));
+
+// ── Responsive Dual-Y-Axis SVG Trend Chart Geometry ──
 interface TrendPoint {
+  key: string;
   label: string;
+  fullLabel: string;
   pv: number;
+  uv: number;
   blocked: number;
+  err4xx: number;
+  err5xx: number;
 }
 
 const trendSeries = computed<TrendPoint[]>(() => {
@@ -257,60 +486,108 @@ const trendSeries = computed<TrendPoint[]>(() => {
   if (!tr) return [];
   if (selectedDays.value === 1 && Array.isArray(tr.hourly) && tr.hourly.length > 0) {
     return tr.hourly.map((h) => ({
+      key: h.hour_key,
       label: h.hour_key.slice(-5),
+      fullLabel: h.hour_key,
       pv: Number(h.pv ?? 0),
+      uv: Number(h.unique_ips ?? 0),
       blocked: Number(h.blocked_count ?? 0),
+      err4xx: Number(h.error_4xx ?? 0),
+      err5xx: Number(h.error_5xx ?? 0),
     }));
   }
   if (Array.isArray(tr.daily) && tr.daily.length > 0) {
     return tr.daily.map((d) => ({
+      key: d.date_key,
       label: d.date_key.slice(5),
+      fullLabel: d.date_key,
       pv: Number(d.pv ?? 0),
+      uv: Number(d.uv ?? 0),
       blocked: Number(d.blocked_count ?? 0),
+      err4xx: Number(d.error_4xx ?? 0),
+      err5xx: Number(d.error_5xx ?? 0),
     }));
   }
   if (Array.isArray(tr.hourly) && tr.hourly.length > 0) {
     return tr.hourly.map((h) => ({
+      key: h.hour_key,
       label: h.hour_key.slice(-5),
+      fullLabel: h.hour_key,
       pv: Number(h.pv ?? 0),
+      uv: Number(h.unique_ips ?? 0),
       blocked: Number(h.blocked_count ?? 0),
+      err4xx: Number(h.error_4xx ?? 0),
+      err5xx: Number(h.error_5xx ?? 0),
     }));
   }
   return [];
 });
 
-const CHART_W = 640;
-const CHART_H = 180;
-const PAD_L = 40;
-const PAD_R = 16;
-const PAD_T = 14;
-const PAD_B = 26;
+const chartContainerRef = ref<HTMLElement | null>(null);
+const chartWidth = ref(960);
+const hoveredChartIdx = ref<number | null>(null);
+let chartResizeObserver: ResizeObserver | null = null;
+
+const CHART_H = 220;
+const PAD_L = 46;
+const PAD_R = 44;
+const PAD_T = 22;
+const PAD_B = 28;
+
+function niceAxisMax(rawMax: number): number {
+  const safe = Math.max(1, Math.ceil(rawMax));
+  if (safe <= 4) return 4;
+  const padded = Math.ceil(safe * 1.15);
+  return padded % 2 === 0 ? padded : padded + 1;
+}
 
 const chartGeometry = computed(() => {
   const pts = trendSeries.value;
-  if (!pts.length) {
-    return {
-      maxVal: 10,
-      midVal: 5,
-      pvPolyline: "",
-      pvArea: "",
-      blockedPolyline: "",
-      coords: [] as Array<{ x: number; yPv: number; yBlocked: number; label: string; pv: number; blocked: number }>,
-      xTicks: [] as Array<{ x: number; label: string }>,
-    };
-  }
-  const rawMax = Math.max(1, ...pts.map((p) => Math.max(p.pv, p.blocked)));
-  const maxVal = rawMax <= 4 ? 4 : Math.ceil(rawMax * 1.15);
-  const midVal = Math.round(maxVal / 2);
-  const innerW = CHART_W - PAD_L - PAD_R;
+  const width = Math.max(320, chartWidth.value);
+  const innerW = Math.max(80, width - PAD_L - PAD_R);
   const innerH = CHART_H - PAD_T - PAD_B;
   const baseY = PAD_T + innerH;
 
+  if (!pts.length) {
+    return {
+      width,
+      innerH,
+      baseY,
+      maxPv: 10,
+      midPv: 5,
+      maxBlocked: 4,
+      midBlocked: 2,
+      pvPolyline: "",
+      pvArea: "",
+      blockedPolyline: "",
+      coords: [] as Array<
+        TrendPoint & { x: number; yPv: number; yBlocked: number; stripX: number; stripW: number }
+      >,
+      xTicks: [] as Array<{ x: number; label: string }>,
+    };
+  }
+
+  const maxPv = niceAxisMax(Math.max(1, ...pts.map((p) => p.pv)));
+  const midPv = Math.round(maxPv / 2);
+  const maxBlocked = niceAxisMax(Math.max(1, ...pts.map((p) => p.blocked)));
+  const midBlocked = Math.round(maxBlocked / 2);
+
+  const stepW = pts.length > 1 ? innerW / (pts.length - 1) : innerW;
   const coords = pts.map((p, idx) => {
     const x = pts.length === 1 ? PAD_L + innerW / 2 : PAD_L + (idx / (pts.length - 1)) * innerW;
-    const yPv = baseY - (p.pv / maxVal) * innerH;
-    const yBlocked = baseY - (p.blocked / maxVal) * innerH;
-    return { x: Number(x.toFixed(1)), yPv: Number(yPv.toFixed(1)), yBlocked: Number(yBlocked.toFixed(1)), ...p };
+    const yPv = baseY - (p.pv / maxPv) * innerH;
+    const yBlocked = baseY - (p.blocked / maxBlocked) * innerH;
+    const halfStep = Math.max(8, stepW / 2);
+    const stripX = pts.length === 1 ? PAD_L : Math.max(PAD_L, x - halfStep);
+    const stripRight = pts.length === 1 ? PAD_L + innerW : Math.min(width - PAD_R, x + halfStep);
+    return {
+      ...p,
+      x: Number(x.toFixed(1)),
+      yPv: Number(yPv.toFixed(1)),
+      yBlocked: Number(yBlocked.toFixed(1)),
+      stripX: Number(stripX.toFixed(1)),
+      stripW: Number(Math.max(8, stripRight - stripX).toFixed(1)),
+    };
   });
 
   const pvPolyline = coords.map((c) => `${c.x},${c.yPv}`).join(" ");
@@ -320,15 +597,54 @@ const chartGeometry = computed(() => {
       ? `${coords[0].x},${baseY} ${pvPolyline} ${coords[coords.length - 1].x},${baseY}`
       : "";
 
-  const tickIndices =
-    coords.length === 1
-      ? [0]
-      : coords.length <= 3
-        ? coords.map((_, i) => i)
-        : [0, Math.floor((coords.length - 1) / 2), coords.length - 1];
-  const xTicks = Array.from(new Set(tickIndices)).map((i) => ({ x: coords[i].x, label: coords[i].label }));
+  const maxTicks = Math.max(3, Math.min(pts.length, Math.floor(innerW / 72)));
+  const tickSet = new Set<number>();
+  if (coords.length <= maxTicks) {
+    coords.forEach((_, idx) => tickSet.add(idx));
+  } else {
+    tickSet.add(0);
+    tickSet.add(coords.length - 1);
+    const segments = maxTicks - 1;
+    for (let s = 1; s < segments; s++) {
+      const idx = Math.round((s * (coords.length - 1)) / segments);
+      if (coords[coords.length - 1].x - coords[idx].x >= 52 && coords[idx].x - coords[0].x >= 52) {
+        tickSet.add(idx);
+      }
+    }
+  }
+  const xTicks = Array.from(tickSet)
+    .sort((a, b) => a - b)
+    .map((i) => ({ x: coords[i].x, label: coords[i].label }));
 
-  return { maxVal, midVal, pvPolyline, pvArea, blockedPolyline, coords, xTicks };
+  return {
+    width,
+    innerH,
+    baseY,
+    maxPv,
+    midPv,
+    maxBlocked,
+    midBlocked,
+    pvPolyline,
+    pvArea,
+    blockedPolyline,
+    coords,
+    xTicks,
+  };
+});
+
+const hoveredChartPoint = computed(() => {
+  if (hoveredChartIdx.value === null) return null;
+  return chartGeometry.value.coords[hoveredChartIdx.value] ?? null;
+});
+
+const hoveredTooltipStyle = computed(() => {
+  const pt = hoveredChartPoint.value;
+  if (!pt) return {};
+  const pct = (pt.x / chartGeometry.value.width) * 100;
+  const alignRight = pct > 64;
+  return alignRight
+    ? { right: `${Math.max(2, 100 - pct + 2).toFixed(1)}%`, top: "8px" }
+    : { left: `${Math.min(70, pct + 2).toFixed(1)}%`, top: "8px" };
 });
 
 const maxModuleHits = computed(() => {
@@ -338,17 +654,73 @@ const maxModuleHits = computed(() => {
 
 const totalVisitorPages = computed(() => {
   const total = visitors.value?.total ?? 0;
-  return Math.max(1, Math.ceil(total / visitorLimit));
+  return Math.max(1, Math.ceil(total / visitorLimit.value));
+});
+
+const isOverviewEmptyWithFilters = computed(() => {
+  if (!overview.value) return false;
+  const hasTraffic =
+    Number(overview.value.summary?.pv ?? 0) > 0 ||
+    Number(overview.value.summary?.blocked_count ?? 0) > 0 ||
+    (overview.value.top_ips?.length ?? 0) > 0;
+  return !hasTraffic && (selectedScope.value !== "all" || excludePrivate.value);
+});
+
+const hasActiveDenoiseFilters = computed(
+  () => selectedScope.value !== "all" || excludePrivate.value,
+);
+
+// ── Ranked Card Slice Helpers ──
+const visibleModules = computed(() => {
+  const list = overview.value?.modules ?? [];
+  return expandedCards.value.modules ? list : list.slice(0, DEFAULT_RANK_LIMIT);
+});
+const visibleActiveUsers = computed(() => {
+  const list = overview.value?.active_users ?? [];
+  return expandedCards.value.active_users ? list : list.slice(0, DEFAULT_RANK_LIMIT);
+});
+const visibleTopMembers = computed(() => {
+  const list = overview.value?.top_members ?? [];
+  return expandedCards.value.top_members ? list : list.slice(0, DEFAULT_RANK_LIMIT);
+});
+const visibleGeoTop = computed(() => {
+  const list = overview.value?.geo_top ?? [];
+  return expandedCards.value.geo_top ? list : list.slice(0, DEFAULT_RANK_LIMIT);
+});
+const visibleTopIps = computed(() => {
+  const list = overview.value?.top_ips ?? [];
+  return expandedCards.value.top_ips ? list : list.slice(0, DEFAULT_RANK_LIMIT);
+});
+const visibleTopBlockedIps = computed(() => {
+  const list = overview.value?.top_blocked_ips ?? [];
+  return expandedCards.value.top_blocked_ips ? list : list.slice(0, DEFAULT_RANK_LIMIT);
 });
 
 // ── API Loaders ──
+function applySessionContext(ctx?: { resolved_ip?: string; peer_ip?: string } | null) {
+  if (!ctx) return;
+  if (ctx.resolved_ip || ctx.peer_ip) {
+    sessionContext.value = {
+      resolved_ip: String(ctx.resolved_ip || sessionContext.value.resolved_ip || ""),
+      peer_ip: String(ctx.peer_ip || sessionContext.value.peer_ip || ""),
+    };
+  }
+}
+
 async function loadOverview() {
   overviewLoading.value = true;
   overviewError.value = "";
+  hoveredChartIdx.value = null;
   try {
-    overview.value = await apiRequest<SecurityOverviewResponse>(
-      `/api/security/overview?days=${selectedDays.value}`,
+    const params = new URLSearchParams();
+    params.set("days", String(selectedDays.value));
+    params.set("scope", selectedScope.value);
+    params.set("exclude_private", excludePrivate.value ? "true" : "false");
+    const res = await apiRequest<SecurityOverviewResponse>(
+      `/api/security/overview?${params.toString()}`,
     );
+    overview.value = res;
+    applySessionContext(res.session_context);
   } catch (err) {
     overviewError.value = extractApiError(err);
   } finally {
@@ -363,15 +735,20 @@ async function loadVisitors(resetPage = false) {
   try {
     const params = new URLSearchParams();
     params.set("page", String(visitorPage.value));
-    params.set("limit", String(visitorLimit));
+    params.set("limit", String(visitorLimit.value));
+    params.set("days", String(visitorDays.value));
+    params.set("scope", selectedScope.value);
+    params.set("exclude_private", excludePrivate.value ? "true" : "false");
     if (filterIp.value.trim()) params.set("ip", filterIp.value.trim());
     if (filterActor.value.trim()) params.set("actor", filterActor.value.trim());
     if (filterModule.value) params.set("module", filterModule.value);
     if (filterStatusClass.value) params.set("status_class", filterStatusClass.value);
     if (filterBlockedOnly.value) params.set("blocked_only", "true");
-    visitors.value = await apiRequest<SecurityVisitorsResponse>(
+    const res = await apiRequest<SecurityVisitorsResponse>(
       `/api/security/visitors?${params.toString()}`,
     );
+    visitors.value = res;
+    applySessionContext(res.session_context);
   } catch (err) {
     visitorsError.value = extractApiError(err);
   } finally {
@@ -379,9 +756,11 @@ async function loadVisitors(resetPage = false) {
   }
 }
 
-async function loadRulesAndBans() {
-  rulesLoading.value = true;
-  rulesError.value = "";
+async function loadRulesAndBans(opts: { silent?: boolean } = {}) {
+  if (!opts.silent) {
+    rulesLoading.value = true;
+    rulesError.value = "";
+  }
   try {
     const [rRes, bRes] = await Promise.all([
       apiRequest<SecurityRulesResponse>("/api/security/rules"),
@@ -389,10 +768,11 @@ async function loadRulesAndBans() {
     ]);
     rules.value = rRes.rules ?? [];
     bans.value = bRes.bans ?? [];
+    rulesLoadedOnce.value = true;
   } catch (err) {
-    rulesError.value = extractApiError(err);
+    if (!opts.silent) rulesError.value = extractApiError(err);
   } finally {
-    rulesLoading.value = false;
+    if (!opts.silent) rulesLoading.value = false;
   }
 }
 
@@ -400,7 +780,9 @@ async function loadDiagnostic() {
   diagLoading.value = true;
   diagError.value = "";
   try {
-    diag.value = await apiRequest<SecurityIpDiagnosticResponse>("/api/security/ip-diagnostic");
+    const res = await apiRequest<SecurityIpDiagnosticResponse>("/api/security/ip-diagnostic");
+    diag.value = res;
+    applySessionContext({ resolved_ip: res.resolved_ip, peer_ip: res.peer_ip });
   } catch (err) {
     diagError.value = extractApiError(err);
   } finally {
@@ -413,12 +795,44 @@ function selectDays(days: OverviewDays) {
   void loadOverview();
 }
 
+function setScopeFilter(scope: SecurityScope) {
+  selectedScope.value = scope;
+  if (subTab.value === "overview") void loadOverview();
+  else if (subTab.value === "visitors") void loadVisitors(true);
+}
+
+function toggleExcludePrivate() {
+  excludePrivate.value = !excludePrivate.value;
+  if (subTab.value === "overview") void loadOverview();
+  else if (subTab.value === "visitors") void loadVisitors(true);
+}
+
+function includeAllTrafficAndReload() {
+  selectedScope.value = "all";
+  excludePrivate.value = false;
+  if (subTab.value === "overview") void loadOverview();
+  else if (subTab.value === "visitors") void loadVisitors(true);
+}
+
+function selectVisitorDays(days: VisitorDays) {
+  visitorDays.value = days;
+  void loadVisitors(true);
+}
+
+function onVisitorLimitChange() {
+  void loadVisitors(true);
+}
+
 function resetVisitorFilters() {
   filterIp.value = "";
   filterActor.value = "";
   filterModule.value = "";
   filterStatusClass.value = "";
   filterBlockedOnly.value = false;
+  visitorDays.value = 7;
+  selectedScope.value = "exclude_admin";
+  excludePrivate.value = true;
+  jumpPageInput.value = "";
   void loadVisitors(true);
 }
 
@@ -426,6 +840,51 @@ function changeVisitorPage(next: number) {
   if (next < 1 || next > totalVisitorPages.value) return;
   visitorPage.value = next;
   void loadVisitors(false);
+}
+
+function submitJumpPage() {
+  const raw = Math.trunc(Number(jumpPageInput.value));
+  if (!Number.isFinite(raw)) return;
+  const clamped = Math.max(1, Math.min(totalVisitorPages.value, raw));
+  jumpPageInput.value = String(clamped);
+  changeVisitorPage(clamped);
+}
+
+// ── Drill-down from Overview -> Visitors ──
+function drillDownByIp(ip: string, blockedOnly = false) {
+  if (!ip) return;
+  filterIp.value = ip;
+  filterActor.value = "";
+  filterModule.value = "";
+  filterStatusClass.value = "";
+  filterBlockedOnly.value = blockedOnly;
+  visitorDays.value = selectedDays.value;
+  visitorPage.value = 1;
+  selectSubTab("visitors");
+}
+
+function drillDownByActor(actor: string) {
+  if (!actor) return;
+  filterActor.value = actor;
+  filterIp.value = "";
+  filterModule.value = "";
+  filterStatusClass.value = "";
+  filterBlockedOnly.value = false;
+  visitorDays.value = selectedDays.value;
+  visitorPage.value = 1;
+  selectSubTab("visitors");
+}
+
+function drillDownByModule(mod: string) {
+  if (!mod) return;
+  filterModule.value = mod;
+  filterIp.value = "";
+  filterActor.value = "";
+  filterStatusClass.value = "";
+  filterBlockedOnly.value = false;
+  visitorDays.value = selectedDays.value;
+  visitorPage.value = 1;
+  selectSubTab("visitors");
 }
 
 // ── Rules & Bans Actions ──
@@ -507,26 +966,73 @@ async function submitNewRule() {
   }
 }
 
-async function quickRuleForIp(ip: string, action: "block" | "allow") {
+function openQuickRuleModal(ip: string, action: "block" | "allow", geoLabel = "") {
   if (!ip) return;
-  quickIpBusy.value = `${ip}:${action}`;
+  const info = getIpSafetyInfo(ip);
+  if (action === "block" && info.cannotBlockReason) {
+    actionFeedback.value = { type: "err", text: info.cannotBlockReason };
+    return;
+  }
+  quickRuleModal.value = {
+    open: true,
+    ip,
+    action,
+    geoLabel,
+    durationSeconds: action === "block" ? 7200 : null,
+    note: action === "block" ? "管理台快速封禁" : "管理台快速加白",
+    confirmPrivate: false,
+    error: "",
+  };
+}
+
+function closeQuickRuleModal() {
+  quickRuleModal.value.open = false;
+  quickRuleModal.value.error = "";
+}
+
+async function confirmQuickRule() {
+  const modal = quickRuleModal.value;
+  if (!modal.ip) return;
+  const info = getIpSafetyInfo(modal.ip);
+  if (modal.action === "block" && info.cannotBlockReason) {
+    modal.error = info.cannotBlockReason;
+    return;
+  }
+  if (modal.action === "block" && info.isPrivate && !modal.confirmPrivate) {
+    modal.error = "请先勾选确认已知悉内网/网关封禁风险";
+    return;
+  }
+
+  quickIpBusy.value = `${modal.ip}:${modal.action}`;
+  modal.error = "";
   actionFeedback.value = null;
   try {
     await apiRequest("/api/security/rules", {
       method: "POST",
       body: {
-        cidr_or_ip: ip,
-        action,
-        note: action === "block" ? "管理台快速封禁" : "管理台快速加白",
-        expires_seconds: null,
+        cidr_or_ip: modal.ip,
+        action: modal.action,
+        note: modal.note.trim() || (modal.action === "block" ? "管理台快速封禁" : "管理台快速加白"),
+        expires_seconds: modal.durationSeconds,
+        confirm_private: modal.confirmPrivate,
       },
     });
-    const msg = `已将 ${ip} 加入${action === "block" ? "封禁黑名单" : "放行白名单"}`;
+    const durLabel =
+      modal.durationSeconds === null
+        ? "永久"
+        : (modal.action === "block" ? BLOCK_DURATION_OPTIONS : ALLOW_DURATION_OPTIONS).find(
+            (o) => o.value === modal.durationSeconds,
+          )?.label ?? `${Math.round(modal.durationSeconds / 60)} 分钟`;
+    const msg = `已将 ${modal.ip} 加入${modal.action === "block" ? `封禁黑名单（${durLabel}）` : `放行白名单（${durLabel}）`}`;
+    closeQuickRuleModal();
     actionFeedback.value = { type: "ok", text: msg };
     adminStore.showToast(msg);
-    await Promise.all([loadOverview(), loadRulesAndBans()]);
+    const refreshes: Promise<unknown>[] = [loadRulesAndBans(), loadOverview()];
+    if (subTab.value === "visitors") refreshes.push(loadVisitors(false));
+    await Promise.all(refreshes);
   } catch (err) {
     const msg = extractApiError(err);
+    modal.error = msg;
     actionFeedback.value = { type: "err", text: msg };
   } finally {
     quickIpBusy.value = null;
@@ -757,18 +1263,67 @@ async function clearProxySecret() {
   }
 }
 
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape" && quickRuleModal.value.open) {
+    closeQuickRuleModal();
+  }
+}
+
+function setupChartResizeObserver() {
+  if (chartResizeObserver) {
+    chartResizeObserver.disconnect();
+    chartResizeObserver = null;
+  }
+  const el = chartContainerRef.value;
+  if (!el) return;
+  const w = el.clientWidth;
+  if (w >= 320) chartWidth.value = Math.round(w);
+  if (typeof ResizeObserver !== "undefined") {
+    chartResizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const nextW = Math.round(entry.contentRect.width);
+        if (nextW >= 320 && Math.abs(nextW - chartWidth.value) >= 2) {
+          chartWidth.value = nextW;
+        }
+      }
+    });
+    chartResizeObserver.observe(el);
+  }
+}
+
+watch(chartContainerRef, () => {
+  setupChartResizeObserver();
+});
+
 watch(subTab, (tab) => {
-  if (tab === "overview" && !overview.value) void loadOverview();
-  if (tab === "visitors") void loadVisitors(false);
+  if (tab === "overview") {
+    void loadOverview();
+    if (!rulesLoadedOnce.value) void loadRulesAndBans({ silent: true });
+  }
+  if (tab === "visitors") {
+    void loadVisitors(false);
+    if (!rulesLoadedOnce.value) void loadRulesAndBans({ silent: true });
+  }
   if (tab === "rules") void loadRulesAndBans();
   if (tab === "diagnostic") void loadDiagnostic();
 });
 
 onMounted(() => {
-  if (subTab.value === "overview") void loadOverview();
-  else if (subTab.value === "visitors") void loadVisitors(false);
-  else if (subTab.value === "rules") void loadRulesAndBans();
-  else if (subTab.value === "diagnostic") void loadDiagnostic();
+  if (subTab.value === "overview") {
+    void loadOverview();
+    void loadRulesAndBans({ silent: true });
+  } else if (subTab.value === "visitors") {
+    void loadVisitors(false);
+    void loadRulesAndBans({ silent: true });
+  } else if (subTab.value === "rules") {
+    void loadRulesAndBans();
+  } else if (subTab.value === "diagnostic") {
+    void loadDiagnostic();
+  }
+  setupChartResizeObserver();
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", handleGlobalKeydown);
+  }
   countdownTimer = setInterval(() => {
     nowSec.value = Math.floor(Date.now() / 1000);
   }, 1000);
@@ -778,6 +1333,13 @@ onUnmounted(() => {
   if (countdownTimer) {
     clearInterval(countdownTimer);
     countdownTimer = null;
+  }
+  if (chartResizeObserver) {
+    chartResizeObserver.disconnect();
+    chartResizeObserver = null;
+  }
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", handleGlobalKeydown);
   }
 });
 </script>
@@ -856,26 +1418,72 @@ onUnmounted(() => {
     <!-- SUB-TAB 1: OVERVIEW (总览与统计)                        -->
     <!-- ═══════════════════════════════════════════════════════ -->
     <div v-if="subTab === 'overview'" class="space-y-5 min-w-0" data-testid="security-overview-view">
-      <!-- Range Selector & Refresh -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-[11px] text-[var(--skin-muted)] mr-1">统计窗口：</span>
+      <!-- Range Selector, Noise Filters & Refresh -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] text-[var(--skin-muted)]">统计窗口：</span>
+            <button
+              v-for="d in DAY_OPTIONS"
+              :key="d.value"
+              type="button"
+              :data-overview-days="d.value"
+              class="min-h-[34px] sm:min-h-0 px-3 py-1 border transition font-mono"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="
+                selectedDays === d.value
+                  ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium'
+                  : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+              "
+              @click="selectDays(d.value)"
+            >
+              {{ d.label }}
+            </button>
+          </div>
+
+          <!-- Scope segmented buttons -->
+          <div
+            class="inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5"
+            style="border-radius: var(--skin-radius-sm);"
+            role="group"
+            aria-label="统计口径"
+          >
+            <button
+              v-for="sc in SCOPE_OPTIONS"
+              :key="sc.value"
+              type="button"
+              :data-scope="sc.value"
+              class="min-h-[30px] sm:min-h-0 px-2.5 py-1 text-[11px] transition"
+              style="border-radius: calc(var(--skin-radius-sm) - 2px);"
+              :class="
+                selectedScope === sc.value
+                  ? 'bg-[var(--skin-accent)] text-white font-medium'
+                  : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+              "
+              @click="setScopeFilter(sc.value)"
+            >
+              {{ sc.label }}
+            </button>
+          </div>
+
+          <!-- Exclude Private IP toggle -->
           <button
-            v-for="d in DAY_OPTIONS"
-            :key="d.value"
             type="button"
-            class="min-h-[34px] sm:min-h-0 px-3 py-1 border transition font-mono"
+            data-test="toggle-exclude-private"
+            :aria-pressed="excludePrivate"
+            class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1 border text-[11px] transition"
             style="border-radius: var(--skin-radius-sm);"
             :class="
-              selectedDays === d.value
-                ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium'
+              excludePrivate
+                ? 'border-[var(--skin-accent)] bg-[var(--skin-accent)]/12 text-[var(--skin-accent)] font-medium'
                 : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
             "
-            @click="selectDays(d.value)"
+            @click="toggleExcludePrivate"
           >
-            {{ d.label }}
+            <span>{{ excludePrivate ? "✓ 已排除内网 IP" : "包含内网 IP" }}</span>
           </button>
         </div>
+
         <button
           type="button"
           class="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] disabled:opacity-50"
@@ -895,6 +1503,23 @@ onUnmounted(() => {
       >
         <span>{{ overviewError }}</span>
         <button type="button" class="underline shrink-0" @click="loadOverview">重试</button>
+      </div>
+
+      <div
+        v-if="isOverviewEmptyWithFilters"
+        class="px-3.5 py-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]"
+        style="border-radius: var(--skin-radius-sm);"
+      >
+        <span>当前口径（{{ SCOPE_OPTIONS.find((s) => s.value === selectedScope)?.label }}{{ excludePrivate ? " · 已排除内网 IP" : "" }}）下暂无外网访客记录。</span>
+        <button
+          type="button"
+          data-test="include-all-traffic-btn"
+          class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] hover:border-[var(--skin-accent)]"
+          style="border-radius: var(--skin-radius-sm);"
+          @click="includeAllTrafficAndReload"
+        >
+          包含后台与内网查看全部
+        </button>
       </div>
 
       <!-- KPI Grid -->
@@ -964,7 +1589,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Inline SVG Dual-line Trend Chart -->
+      <!-- Responsive Dual-Y-Axis SVG Trend Chart -->
       <section
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
         style="border-radius: var(--skin-radius);"
@@ -974,55 +1599,104 @@ onUnmounted(() => {
           <div class="flex items-center gap-4 text-[11px]">
             <span class="inline-flex items-center gap-1.5">
               <span class="inline-block w-3 h-0.5 bg-[var(--skin-accent)]" />
-              <span>访问 PV</span>
+              <span>访问 PV（左轴）</span>
             </span>
             <span class="inline-flex items-center gap-1.5">
               <span class="inline-block w-3 h-0.5 bg-rose-500" />
-              <span>拦截次数</span>
+              <span>拦截次数（右轴）</span>
             </span>
           </div>
         </div>
 
-        <div v-if="trendSeries.length" class="w-full overflow-hidden">
+        <div v-if="trendSeries.length" ref="chartContainerRef" class="relative w-full overflow-hidden">
           <svg
             data-testid="security-trend-svg"
-            :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
-            class="w-full h-44 block"
+            :viewBox="`0 0 ${chartGeometry.width} ${CHART_H}`"
+            class="w-full h-[220px] block select-none"
             role="img"
-            aria-label="访问与拦截趋势双线图"
+            aria-label="访问与拦截趋势双轴折线图"
+            @mouseleave="hoveredChartIdx = null"
           >
             <!-- Y Gridlines -->
-            <line :x1="PAD_L" :y1="PAD_T" :x2="CHART_W - PAD_R" :y2="PAD_T" stroke="var(--skin-border)" stroke-dasharray="3 3" />
             <line
               :x1="PAD_L"
-              :y1="PAD_T + (CHART_H - PAD_T - PAD_B) / 2"
-              :x2="CHART_W - PAD_R"
-              :y2="PAD_T + (CHART_H - PAD_T - PAD_B) / 2"
+              :y1="PAD_T"
+              :x2="chartGeometry.width - PAD_R"
+              :y2="PAD_T"
               stroke="var(--skin-border)"
               stroke-dasharray="3 3"
             />
             <line
               :x1="PAD_L"
-              :y1="CHART_H - PAD_B"
-              :x2="CHART_W - PAD_R"
-              :y2="CHART_H - PAD_B"
+              :y1="PAD_T + chartGeometry.innerH / 2"
+              :x2="chartGeometry.width - PAD_R"
+              :y2="PAD_T + chartGeometry.innerH / 2"
+              stroke="var(--skin-border)"
+              stroke-dasharray="3 3"
+            />
+            <line
+              :x1="PAD_L"
+              :y1="chartGeometry.baseY"
+              :x2="chartGeometry.width - PAD_R"
+              :y2="chartGeometry.baseY"
               stroke="var(--skin-border)"
             />
 
-            <!-- Y Labels -->
+            <!-- Left Y Labels (PV) -->
+            <text :x="PAD_L - 6" :y="PAD_T - 7" text-anchor="end" font-size="9.5" fill="var(--skin-accent)">
+              PV
+            </text>
             <text :x="PAD_L - 6" :y="PAD_T + 4" text-anchor="end" font-size="10" fill="var(--skin-muted)">
-              {{ chartGeometry.maxVal }}
+              {{ chartGeometry.maxPv }}
             </text>
             <text
               :x="PAD_L - 6"
-              :y="PAD_T + (CHART_H - PAD_T - PAD_B) / 2 + 4"
+              :y="PAD_T + chartGeometry.innerH / 2 + 4"
               text-anchor="end"
               font-size="10"
               fill="var(--skin-muted)"
             >
-              {{ chartGeometry.midVal }}
+              {{ chartGeometry.midPv }}
             </text>
-            <text :x="PAD_L - 6" :y="CHART_H - PAD_B + 4" text-anchor="end" font-size="10" fill="var(--skin-muted)">
+            <text :x="PAD_L - 6" :y="chartGeometry.baseY + 4" text-anchor="end" font-size="10" fill="var(--skin-muted)">
+              0
+            </text>
+
+            <!-- Right Y Labels (Blocked) -->
+            <text
+              :x="chartGeometry.width - PAD_R + 6"
+              :y="PAD_T - 7"
+              text-anchor="start"
+              font-size="9.5"
+              fill="#e11d48"
+            >
+              拦截
+            </text>
+            <text
+              :x="chartGeometry.width - PAD_R + 6"
+              :y="PAD_T + 4"
+              text-anchor="start"
+              font-size="10"
+              fill="#e11d48"
+            >
+              {{ chartGeometry.maxBlocked }}
+            </text>
+            <text
+              :x="chartGeometry.width - PAD_R + 6"
+              :y="PAD_T + chartGeometry.innerH / 2 + 4"
+              text-anchor="start"
+              font-size="10"
+              fill="#e11d48"
+            >
+              {{ chartGeometry.midBlocked }}
+            </text>
+            <text
+              :x="chartGeometry.width - PAD_R + 6"
+              :y="chartGeometry.baseY + 4"
+              text-anchor="start"
+              font-size="10"
+              fill="#e11d48"
+            >
               0
             </text>
 
@@ -1034,7 +1708,7 @@ onUnmounted(() => {
               fill-opacity="0.12"
             />
 
-            <!-- PV Line -->
+            <!-- PV Line (Left Axis) -->
             <polyline
               fill="none"
               stroke="var(--skin-accent)"
@@ -1044,7 +1718,7 @@ onUnmounted(() => {
               :points="chartGeometry.pvPolyline"
             />
 
-            <!-- Blocked Line -->
+            <!-- Blocked Line (Right Axis) -->
             <polyline
               fill="none"
               stroke="#e11d48"
@@ -1054,14 +1728,47 @@ onUnmounted(() => {
               :points="chartGeometry.blockedPolyline"
             />
 
-            <!-- Data points with native SVG tooltips -->
-            <g v-for="(pt, idx) in chartGeometry.coords" :key="`${idx}-${pt.label}`">
-              <circle :cx="pt.x" :cy="pt.yPv" r="3" fill="var(--skin-accent)">
-                <title>{{ pt.label }} · PV: {{ pt.pv }} · 拦截: {{ pt.blocked }}</title>
+            <!-- Hover Crosshair -->
+            <line
+              v-if="hoveredChartPoint"
+              :x1="hoveredChartPoint.x"
+              :y1="PAD_T"
+              :x2="hoveredChartPoint.x"
+              :y2="chartGeometry.baseY"
+              stroke="var(--skin-muted)"
+              stroke-width="1"
+              stroke-dasharray="3 3"
+            />
+
+            <!-- Data points & wide hit strips -->
+            <g v-for="(pt, idx) in chartGeometry.coords" :key="pt.key">
+              <circle
+                :cx="pt.x"
+                :cy="pt.yPv"
+                :r="hoveredChartIdx === idx ? 5 : 3"
+                fill="var(--skin-accent)"
+              >
+                <title>{{ pt.fullLabel }} · PV: {{ pt.pv }} · 拦截: {{ pt.blocked }}</title>
               </circle>
-              <circle :cx="pt.x" :cy="pt.yBlocked" r="2.5" fill="#e11d48">
-                <title>{{ pt.label }} · 拦截: {{ pt.blocked }}</title>
+              <circle
+                :cx="pt.x"
+                :cy="pt.yBlocked"
+                :r="hoveredChartIdx === idx ? 4.5 : 2.5"
+                fill="#e11d48"
+              >
+                <title>{{ pt.fullLabel }} · 拦截: {{ pt.blocked }}</title>
               </circle>
+              <rect
+                :x="pt.stripX"
+                :y="PAD_T"
+                :width="pt.stripW"
+                :height="chartGeometry.innerH"
+                fill="transparent"
+                class="cursor-pointer"
+                :data-chart-point="pt.key"
+                @mouseenter="hoveredChartIdx = idx"
+                @click="hoveredChartIdx = idx"
+              />
             </g>
 
             <!-- X Axis Ticks -->
@@ -1077,24 +1784,74 @@ onUnmounted(() => {
               {{ tk.label }}
             </text>
           </svg>
+
+          <!-- Floating Hover Tooltip -->
+          <div
+            v-if="hoveredChartPoint"
+            data-testid="security-trend-tooltip"
+            class="pointer-events-none absolute z-10 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)]/95 shadow-md text-[11px] space-y-0.5 min-w-[148px]"
+            style="border-radius: var(--skin-radius-sm);"
+            :style="hoveredTooltipStyle"
+          >
+            <div class="font-mono font-semibold">{{ hoveredChartPoint.fullLabel }}</div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[var(--skin-muted)]">访问 PV</span>
+              <span class="font-mono font-semibold text-[var(--skin-accent)]">{{ formatNumber(hoveredChartPoint.pv) }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[var(--skin-muted)]">独立访客/IP</span>
+              <span class="font-mono">{{ formatNumber(hoveredChartPoint.uv) }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[var(--skin-muted)]">拦截请求</span>
+              <span class="font-mono font-semibold text-rose-600 dark:text-rose-400">{{ formatNumber(hoveredChartPoint.blocked) }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[var(--skin-muted)]">4xx / 5xx</span>
+              <span class="font-mono">{{ formatNumber(hoveredChartPoint.err4xx) }} / {{ formatNumber(hoveredChartPoint.err5xx) }}</span>
+            </div>
+          </div>
         </div>
         <div v-else class="py-8 text-center text-[var(--skin-muted)]">
           当前统计窗口内暂无趋势数据
         </div>
       </section>
 
-      <!-- Distribution & Rankings (Modules / Members / Geo / Active Users) -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Row 1: Module Distribution + Active Users (balanced pairing) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <!-- Module Distribution -->
         <section
           class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
           style="border-radius: var(--skin-radius);"
         >
-          <h3 class="text-sm font-semibold">业务模块访问分布</h3>
-          <div v-if="overview?.modules?.length" class="space-y-2.5">
-            <div v-for="m in overview.modules" :key="m.module" class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">业务模块访问分布</h3>
+            <button
+              v-if="(overview?.modules?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('modules')"
+            >
+              {{ expandedCards.modules ? "收起" : `展开全部 (${overview?.modules?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleModules.length"
+            class="space-y-2.5"
+            :class="expandedCards.modules ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
+            <button
+              v-for="m in visibleModules"
+              :key="m.module"
+              type="button"
+              class="w-full text-left space-y-1 group"
+              :title="`查看 ${moduleLabel(m.module)} 模块明细`"
+              @click="drillDownByModule(m.module)"
+            >
               <div class="flex items-center justify-between gap-2 text-[11px]">
-                <span class="font-medium truncate">{{ moduleLabel(m.module) }}</span>
+                <span class="font-medium truncate group-hover:text-[var(--skin-accent)] group-hover:underline">
+                  {{ moduleLabel(m.module) }}
+                </span>
                 <span class="font-mono text-[var(--skin-muted)] shrink-0">
                   {{ formatNumber(m.hits) }} 次 · {{ formatNumber(m.unique_ips) }} IP
                 </span>
@@ -1105,20 +1862,82 @@ onUnmounted(() => {
                   :style="{ width: `${Math.max(4, Math.round((m.hits / maxModuleHits) * 100))}%` }"
                 />
               </div>
-            </div>
+            </button>
           </div>
           <div v-else class="py-5 text-center text-[var(--skin-muted)]">暂无模块访问记录</div>
         </section>
 
+        <!-- Active Users -->
+        <section
+          class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">活跃登录用户</h3>
+            <button
+              v-if="(overview?.active_users?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('active_users')"
+            >
+              {{ expandedCards.active_users ? "收起" : `展开全部 (${overview?.active_users?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleActiveUsers.length"
+            class="space-y-2"
+            :class="expandedCards.active_users ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
+            <button
+              v-for="u in visibleActiveUsers"
+              :key="`${u.actor}-${u.role}`"
+              type="button"
+              :data-drill-actor="u.actor"
+              class="w-full text-left px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] transition flex items-center justify-between gap-2"
+              style="border-radius: var(--skin-radius-sm);"
+              :title="`点击查看账号 ${u.actor} 访问明细`"
+              @click="drillDownByActor(u.actor)"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-medium truncate hover:underline">{{ u.actor }}</span>
+                <span class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] rounded-full shrink-0">
+                  {{ u.role === "admin" ? "管理员" : u.role || "访客" }}
+                </span>
+              </div>
+              <span class="font-mono text-[11px] text-[var(--skin-muted)] shrink-0">
+                {{ formatNumber(u.hits) }} 次 · {{ formatTs(u.last_seen) }}
+              </span>
+            </button>
+          </div>
+          <div v-else class="py-5 text-center text-[var(--skin-muted)]">暂无已登录用户活跃记录</div>
+        </section>
+      </div>
+
+      <!-- Row 2: Top Members + Geo Distribution (balanced pairing) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <!-- Top Members -->
         <section
           class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
           style="border-radius: var(--skin-radius);"
         >
-          <h3 class="text-sm font-semibold">热门成员访问榜</h3>
-          <div v-if="overview?.top_members?.length" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">热门成员访问榜</h3>
+            <button
+              v-if="(overview?.top_members?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('top_members')"
+            >
+              {{ expandedCards.top_members ? "收起" : `展开全部 (${overview?.top_members?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleTopMembers.length"
+            class="space-y-2"
+            :class="expandedCards.top_members ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
             <div
-              v-for="(mem, idx) in overview.top_members"
+              v-for="(mem, idx) in visibleTopMembers"
               :key="mem.member_name"
               class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
               style="border-radius: var(--skin-radius-sm);"
@@ -1140,20 +1959,32 @@ onUnmounted(() => {
           class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
           style="border-radius: var(--skin-radius);"
         >
-          <h3 class="text-sm font-semibold flex items-center gap-1.5">
-            <Globe class="w-4 h-4" />
-            访客地区分布 Top
-          </h3>
-          <div v-if="overview?.geo_top?.length" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold flex items-center gap-1.5">
+              <Globe class="w-4 h-4" />
+              访客地区分布 Top
+            </h3>
+            <button
+              v-if="(overview?.geo_top?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('geo_top')"
+            >
+              {{ expandedCards.geo_top ? "收起" : `展开全部 (${overview?.geo_top?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleGeoTop.length"
+            class="space-y-2"
+            :class="expandedCards.geo_top ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
             <div
-              v-for="(g, idx) in overview.geo_top"
+              v-for="(g, idx) in visibleGeoTop"
               :key="`${g.geo_country}-${g.geo_province}-${g.geo_city}-${idx}`"
               class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
               style="border-radius: var(--skin-radius-sm);"
             >
-              <span class="truncate">
-                {{ [g.geo_country, g.geo_province, g.geo_city].filter(Boolean).join(" · ") || "未知地区" }}
-              </span>
+              <span class="truncate">{{ formatGeoEntry(g) }}</span>
               <span class="font-mono text-[11px] text-[var(--skin-muted)] shrink-0">
                 {{ formatNumber(g.hits) }} 次 · {{ formatNumber(g.unique_ips) }} IP
               </span>
@@ -1163,51 +1994,84 @@ onUnmounted(() => {
             暂无地区分布数据（可选挂载离线 ip2region 库后自动解析）
           </div>
         </section>
-
-        <!-- Active Users -->
-        <section
-          class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
-          style="border-radius: var(--skin-radius);"
-        >
-          <h3 class="text-sm font-semibold">活跃登录用户</h3>
-          <div v-if="overview?.active_users?.length" class="space-y-2">
-            <div
-              v-for="u in overview.active_users"
-              :key="u.actor"
-              class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2"
-              style="border-radius: var(--skin-radius-sm);"
-            >
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="font-medium truncate">{{ u.actor }}</span>
-                <span class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] rounded-full shrink-0">
-                  {{ u.role === "admin" ? "管理员" : u.role || "访客" }}
-                </span>
-              </div>
-              <span class="font-mono text-[11px] text-[var(--skin-muted)] shrink-0">
-                {{ formatNumber(u.hits) }} 次 · {{ formatTs(u.last_seen) }}
-              </span>
-            </div>
-          </div>
-          <div v-else class="py-5 text-center text-[var(--skin-muted)]">暂无已登录用户活跃记录</div>
-        </section>
       </div>
 
-      <!-- Top IPs & Top Blocked IPs -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Row 3: Top IPs & Top Blocked IPs -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <section
           class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
           style="border-radius: var(--skin-radius);"
         >
-          <h3 class="text-sm font-semibold">高频访客 IP Top</h3>
-          <div v-if="overview?.top_ips?.length" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">高频访客 IP Top</h3>
+            <button
+              v-if="(overview?.top_ips?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('top_ips')"
+            >
+              {{ expandedCards.top_ips ? "收起" : `展开全部 (${overview?.top_ips?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleTopIps.length"
+            class="space-y-2"
+            :class="expandedCards.top_ips ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
             <div
-              v-for="item in overview.top_ips"
+              v-for="item in visibleTopIps"
               :key="item.ip"
               class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
               style="border-radius: var(--skin-radius-sm);"
             >
-              <div class="min-w-0">
-                <div class="font-mono font-semibold break-all">{{ item.ip }}</div>
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    :data-drill-ip="item.ip"
+                    class="font-mono font-semibold break-all text-left hover:text-[var(--skin-accent)] hover:underline"
+                    :title="`点击查看 ${item.ip} 访问明细`"
+                    @click="drillDownByIp(item.ip, false)"
+                  >
+                    {{ item.ip }}
+                  </button>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).isCurrentSession"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-sky-500/35 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                  >
+                    当前会话
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).isPeerGateway && !getIpSafetyInfo(item.ip).isCurrentSession"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  >
+                    反代/网关
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).isPrivate && !getIpSafetyInfo(item.ip).isCurrentSession && !getIpSafetyInfo(item.ip).isPeerGateway"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]"
+                  >
+                    内网
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).matchedAllowRule"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  >
+                    已加白
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).matchedBlockRule"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  >
+                    已封禁
+                  </span>
+                  <span
+                    v-else-if="getIpSafetyInfo(item.ip).activeAutoBan"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  >
+                    自动封禁中
+                  </span>
+                </div>
                 <div class="text-[11px] text-[var(--skin-muted)]">
                   {{ item.geo_label || "地区未知" }} · 请求 {{ formatNumber(item.hits) }}
                   <template v-if="item.blocked_hits"> · 拦截 {{ formatNumber(item.blocked_hits) }}</template>
@@ -1216,19 +2080,28 @@ onUnmounted(() => {
               <div class="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  class="px-2.5 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)] disabled:opacity-50"
+                  class="px-2.5 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                   style="border-radius: var(--skin-radius-sm);"
-                  :disabled="quickIpBusy === `${item.ip}:allow`"
-                  @click="quickRuleForIp(item.ip, 'allow')"
+                  :disabled="quickIpBusy === `${item.ip}:allow` || Boolean(getIpSafetyInfo(item.ip).matchedAllowRule)"
+                  :title="getIpSafetyInfo(item.ip).matchedAllowRule ? '该 IP 已在白名单中' : '将此 IP 加入白名单'"
+                  @click="openQuickRuleModal(item.ip, 'allow', item.geo_label)"
                 >
                   加白
                 </button>
                 <button
                   type="button"
-                  class="px-2.5 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)] disabled:opacity-50"
+                  class="px-2.5 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                   style="border-radius: var(--skin-radius-sm);"
-                  :disabled="quickIpBusy === `${item.ip}:block`"
-                  @click="quickRuleForIp(item.ip, 'block')"
+                  :disabled="
+                    quickIpBusy === `${item.ip}:block` ||
+                    Boolean(getIpSafetyInfo(item.ip).cannotBlockReason) ||
+                    Boolean(getIpSafetyInfo(item.ip).matchedBlockRule)
+                  "
+                  :title="
+                    getIpSafetyInfo(item.ip).cannotBlockReason ||
+                    (getIpSafetyInfo(item.ip).matchedBlockRule ? '该 IP 已在黑名单中' : '封禁此 IP（需二次确认）')
+                  "
+                  @click="openQuickRuleModal(item.ip, 'block', item.geo_label)"
                 >
                   封禁
                 </button>
@@ -1242,22 +2115,62 @@ onUnmounted(() => {
           class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
           style="border-radius: var(--skin-radius);"
         >
-          <h3 class="text-sm font-semibold">高频被拦截 IP Top</h3>
-          <div v-if="overview?.top_blocked_ips?.length" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">高频被拦截 IP Top</h3>
+            <button
+              v-if="(overview?.top_blocked_ips?.length ?? 0) > DEFAULT_RANK_LIMIT"
+              type="button"
+              class="text-[11px] text-[var(--skin-accent)] hover:underline"
+              @click="toggleRankCard('top_blocked_ips')"
+            >
+              {{ expandedCards.top_blocked_ips ? "收起" : `展开全部 (${overview?.top_blocked_ips?.length})` }}
+            </button>
+          </div>
+          <div
+            v-if="visibleTopBlockedIps.length"
+            class="space-y-2"
+            :class="expandedCards.top_blocked_ips ? 'max-h-[380px] overflow-y-auto pr-1' : ''"
+          >
             <div
-              v-for="item in overview.top_blocked_ips"
+              v-for="item in visibleTopBlockedIps"
               :key="item.ip"
               class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
               style="border-radius: var(--skin-radius-sm);"
             >
-              <div class="min-w-0">
+              <div class="min-w-0 space-y-0.5">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-mono font-semibold break-all">{{ item.ip }}</span>
+                  <button
+                    type="button"
+                    :data-drill-blocked-ip="item.ip"
+                    class="font-mono font-semibold break-all text-left hover:text-[var(--skin-accent)] hover:underline"
+                    :title="`点击查看 ${item.ip} 被拦截明细`"
+                    @click="drillDownByIp(item.ip, true)"
+                  >
+                    {{ item.ip }}
+                  </button>
                   <span
                     v-if="item.last_reason"
                     class="px-1.5 py-0.5 text-[10px] rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
                   >
                     {{ item.last_reason }}
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).matchedAllowRule"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  >
+                    已加白
+                  </span>
+                  <span
+                    v-if="getIpSafetyInfo(item.ip).matchedBlockRule"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  >
+                    已封禁
+                  </span>
+                  <span
+                    v-else-if="getIpSafetyInfo(item.ip).activeAutoBan"
+                    class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  >
+                    自动封禁中
                   </span>
                 </div>
                 <div class="text-[11px] text-[var(--skin-muted)]">
@@ -1267,21 +2180,30 @@ onUnmounted(() => {
               <div class="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  class="px-2.5 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)] disabled:opacity-50"
+                  class="px-2.5 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                   style="border-radius: var(--skin-radius-sm);"
-                  :disabled="quickIpBusy === `${item.ip}:allow`"
-                  @click="quickRuleForIp(item.ip, 'allow')"
+                  :disabled="quickIpBusy === `${item.ip}:allow` || Boolean(getIpSafetyInfo(item.ip).matchedAllowRule)"
+                  :title="getIpSafetyInfo(item.ip).matchedAllowRule ? '该 IP 已在白名单中' : '将此 IP 加入白名单'"
+                  @click="openQuickRuleModal(item.ip, 'allow', item.geo_label)"
                 >
                   加白
                 </button>
                 <button
                   type="button"
-                  class="px-2.5 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)] disabled:opacity-50"
+                  class="px-2.5 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                   style="border-radius: var(--skin-radius-sm);"
-                  :disabled="quickIpBusy === `${item.ip}:block`"
-                  @click="quickRuleForIp(item.ip, 'block')"
+                  :disabled="
+                    quickIpBusy === `${item.ip}:block` ||
+                    Boolean(getIpSafetyInfo(item.ip).cannotBlockReason) ||
+                    Boolean(getIpSafetyInfo(item.ip).matchedBlockRule)
+                  "
+                  :title="
+                    getIpSafetyInfo(item.ip).cannotBlockReason ||
+                    (getIpSafetyInfo(item.ip).matchedBlockRule ? '该 IP 已在黑名单中' : '封禁此 IP（可选时长或永久）')
+                  "
+                  @click="openQuickRuleModal(item.ip, 'block', item.geo_label)"
                 >
-                  永久拉黑
+                  封禁
                 </button>
               </div>
             </div>
@@ -1300,9 +2222,87 @@ onUnmounted(() => {
         class="p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] space-y-3"
         style="border-radius: var(--skin-radius);"
       >
+        <!-- Top Bar: Time range + Shared noise filters + Refresh -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 flex-wrap">
+              <span class="text-[11px] text-[var(--skin-muted)]">时间：</span>
+              <button
+                v-for="d in VISITOR_DAY_OPTIONS"
+                :key="d.value"
+                type="button"
+                :data-visitor-days="d.value"
+                class="min-h-[30px] sm:min-h-0 px-2.5 py-1 border text-[11px] font-mono transition"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="
+                  visitorDays === d.value
+                    ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium'
+                    : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+                "
+                @click="selectVisitorDays(d.value)"
+              >
+                {{ d.label }}
+              </button>
+            </div>
+
+            <div
+              class="inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface-2)] p-0.5 gap-0.5"
+              style="border-radius: var(--skin-radius-sm);"
+              role="group"
+              aria-label="明细统计口径"
+            >
+              <button
+                v-for="sc in SCOPE_OPTIONS"
+                :key="sc.value"
+                type="button"
+                :data-visitors-scope="sc.value"
+                class="min-h-[28px] sm:min-h-0 px-2 py-1 text-[11px] transition"
+                style="border-radius: calc(var(--skin-radius-sm) - 2px);"
+                :class="
+                  selectedScope === sc.value
+                    ? 'bg-[var(--skin-accent)] text-white font-medium'
+                    : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+                "
+                @click="setScopeFilter(sc.value)"
+              >
+                {{ sc.label }}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-test="visitors-toggle-exclude-private"
+              :aria-pressed="excludePrivate"
+              class="inline-flex items-center gap-1.5 min-h-[30px] sm:min-h-0 px-2.5 py-1 border text-[11px] transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="
+                excludePrivate
+                  ? 'border-[var(--skin-accent)] bg-[var(--skin-accent)]/12 text-[var(--skin-accent)] font-medium'
+                  : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+              "
+              @click="toggleExcludePrivate"
+            >
+              <span>{{ excludePrivate ? "✓ 已排除内网 IP" : "包含内网 IP" }}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-test="visitors-refresh-btn"
+            class="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] disabled:opacity-50"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="visitorsLoading"
+            @click="loadVisitors(false)"
+          >
+            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': visitorsLoading }" />
+            <span>{{ visitorsLoading ? "刷新中..." : "刷新明细" }}</span>
+          </button>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <input
             v-model="filterIp"
+            data-test="visitors-filter-ip"
             type="text"
             placeholder="筛选 IP 地址..."
             class="w-full min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
@@ -1311,6 +2311,7 @@ onUnmounted(() => {
           />
           <input
             v-model="filterActor"
+            data-test="visitors-filter-actor"
             type="text"
             placeholder="筛选登录账号..."
             class="w-full min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
@@ -1319,6 +2320,7 @@ onUnmounted(() => {
           />
           <select
             v-model="filterModule"
+            data-test="visitors-filter-module"
             class="w-full min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
             style="border-radius: var(--skin-radius-sm);"
           >
@@ -1326,6 +2328,7 @@ onUnmounted(() => {
           </select>
           <select
             v-model="filterStatusClass"
+            data-test="visitors-filter-status"
             class="w-full min-w-0 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
             style="border-radius: var(--skin-radius-sm);"
           >
@@ -1381,7 +2384,7 @@ onUnmounted(() => {
         style="border-radius: var(--skin-radius);"
       >
         <div class="w-full overflow-x-auto">
-          <table class="w-full min-w-[760px] text-left border-collapse">
+          <table class="w-full min-w-[780px] text-left border-collapse">
             <thead>
               <tr class="border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[11px] text-[var(--skin-muted)]">
                 <th class="px-3 py-2.5 font-medium whitespace-nowrap">时间</th>
@@ -1398,7 +2401,45 @@ onUnmounted(() => {
                   {{ formatTs(ev.ts) }}
                 </td>
                 <td class="px-3 py-2.5 whitespace-nowrap">
-                  <div class="font-mono font-medium">{{ ev.ip }}</div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-mono font-medium">{{ ev.ip }}</span>
+                    <span
+                      v-if="getIpSafetyInfo(ev.ip).isCurrentSession"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-sky-500/35 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                    >
+                      当前会话
+                    </span>
+                    <span
+                      v-if="getIpSafetyInfo(ev.ip).isPeerGateway && !getIpSafetyInfo(ev.ip).isCurrentSession"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    >
+                      反代/网关
+                    </span>
+                    <span
+                      v-if="getIpSafetyInfo(ev.ip).isPrivate && !getIpSafetyInfo(ev.ip).isCurrentSession && !getIpSafetyInfo(ev.ip).isPeerGateway"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]"
+                    >
+                      内网
+                    </span>
+                    <span
+                      v-if="getIpSafetyInfo(ev.ip).matchedAllowRule"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    >
+                      已加白
+                    </span>
+                    <span
+                      v-if="getIpSafetyInfo(ev.ip).matchedBlockRule"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    >
+                      已封禁
+                    </span>
+                    <span
+                      v-else-if="getIpSafetyInfo(ev.ip).activeAutoBan"
+                      class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    >
+                      自动封禁中
+                    </span>
+                  </div>
                   <div class="text-[10.5px] text-[var(--skin-muted)]">
                     {{ ev.geo_label || "地区未知" }} · {{ ev.ua_family || ev.device_type || "未知终端" }}
                   </div>
@@ -1437,19 +2478,30 @@ onUnmounted(() => {
                   <div class="inline-flex items-center gap-1">
                     <button
                       type="button"
-                      class="px-2 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)]"
+                      :data-quick-allow="ev.ip"
+                      class="px-2 py-1 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                       style="border-radius: var(--skin-radius-sm);"
-                      :disabled="quickIpBusy === `${ev.ip}:allow`"
-                      @click="quickRuleForIp(ev.ip, 'allow')"
+                      :disabled="quickIpBusy === `${ev.ip}:allow` || Boolean(getIpSafetyInfo(ev.ip).matchedAllowRule)"
+                      :title="getIpSafetyInfo(ev.ip).matchedAllowRule ? '该 IP 已在白名单中' : '将此 IP 加入白名单'"
+                      @click="openQuickRuleModal(ev.ip, 'allow', ev.geo_label)"
                     >
                       加白
                     </button>
                     <button
                       type="button"
-                      class="px-2 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)]"
+                      :data-quick-block="ev.ip"
+                      class="px-2 py-1 border border-rose-500/35 text-rose-600 dark:text-rose-400 bg-[var(--skin-surface)] disabled:opacity-45 disabled:cursor-not-allowed"
                       style="border-radius: var(--skin-radius-sm);"
-                      :disabled="quickIpBusy === `${ev.ip}:block`"
-                      @click="quickRuleForIp(ev.ip, 'block')"
+                      :disabled="
+                        quickIpBusy === `${ev.ip}:block` ||
+                        Boolean(getIpSafetyInfo(ev.ip).cannotBlockReason) ||
+                        Boolean(getIpSafetyInfo(ev.ip).matchedBlockRule)
+                      "
+                      :title="
+                        getIpSafetyInfo(ev.ip).cannotBlockReason ||
+                        (getIpSafetyInfo(ev.ip).matchedBlockRule ? '该 IP 已在黑名单中' : '封禁此 IP（需二次确认）')
+                      "
+                      @click="openQuickRuleModal(ev.ip, 'block', ev.geo_label)"
                     >
                       封禁
                     </button>
@@ -1457,8 +2509,17 @@ onUnmounted(() => {
                 </td>
               </tr>
               <tr v-if="!visitorsLoading && !(visitors?.items?.length)">
-                <td colspan="6" class="px-4 py-8 text-center text-[var(--skin-muted)]">
-                  暂无符合筛选条件的访客记录
+                <td colspan="6" class="px-4 py-8 text-center text-[var(--skin-muted)] space-y-2">
+                  <div>暂无符合筛选条件的访客记录</div>
+                  <button
+                    v-if="hasActiveDenoiseFilters"
+                    type="button"
+                    class="px-3 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] hover:border-[var(--skin-accent)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @click="includeAllTrafficAndReload"
+                  >
+                    包含后台与内网查看全部
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -1466,10 +2527,25 @@ onUnmounted(() => {
         </div>
 
         <div class="px-4 py-2.5 border-t border-[var(--skin-border)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span class="text-[var(--skin-muted)]">
-            第 {{ visitorPage }} / {{ totalVisitorPages }} 页（共 {{ formatNumber(visitors?.total) }} 条）
-          </span>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-[var(--skin-muted)]">
+            <span>第 {{ visitorPage }} / {{ totalVisitorPages }} 页（共 {{ formatNumber(visitors?.total) }} 条）</span>
+            <label class="inline-flex items-center gap-1">
+              <span>每页</span>
+              <select
+                v-model.number="visitorLimit"
+                data-test="visitors-limit-select"
+                class="px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-text)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @change="onVisitorLimitChange"
+              >
+                <option :value="20">20</option>
+                <option :value="50">50</option>
+                <option :value="100">100</option>
+              </select>
+              <span>条</span>
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
               class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-45"
@@ -1488,6 +2564,29 @@ onUnmounted(() => {
             >
               下一页
             </button>
+            <div class="inline-flex items-center gap-1">
+              <input
+                v-model="jumpPageInput"
+                data-test="visitors-jump-input"
+                type="number"
+                min="1"
+                :max="totalVisitorPages"
+                placeholder="页码"
+                class="w-14 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @keyup.enter="submitJumpPage"
+              />
+              <button
+                type="button"
+                data-test="visitors-jump-btn"
+                class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] hover:border-[var(--skin-accent)] disabled:opacity-45"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="visitorsLoading || totalVisitorPages <= 1"
+                @click="submitJumpPage"
+              >
+                跳转
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -1596,7 +2695,7 @@ onUnmounted(() => {
             class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="rulesLoading"
-            @click="loadRulesAndBans"
+            @click="loadRulesAndBans()"
           >
             刷新
           </button>
@@ -2273,6 +3372,168 @@ onUnmounted(() => {
           {{ proxySecretMsg.text }}
         </div>
       </section>
+    </div>
+
+    <!-- Quick Rule Confirmation Modal -->
+    <div
+      v-if="quickRuleModal.open"
+      data-testid="quick-rule-confirm-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="IP 名单操作确认"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]"
+      @click.self="closeQuickRuleModal"
+    >
+      <div
+        class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] shadow-xl p-5 space-y-4 text-xs"
+        style="border-radius: var(--skin-radius);"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold">
+              {{ quickRuleModal.action === "block" ? "确认封禁 IP" : "确认加入白名单" }}
+            </h3>
+            <p class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+              {{ quickRuleModal.action === "block" ? "请选择封禁时长与备注后提交" : "放行白名单将跳过限流、WAF 与地区封禁" }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="px-2 py-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+            aria-label="关闭弹窗"
+            @click="closeQuickRuleModal"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-1.5" style="border-radius: var(--skin-radius-sm);">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-mono font-semibold text-sm">{{ quickRuleModal.ip }}</span>
+            <span
+              v-if="modalSafetyInfo.isPrivate"
+              class="px-1.5 py-0.5 text-[10px] rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+            >
+              内网 / 网关段
+            </span>
+            <span
+              v-if="modalSafetyInfo.matchedAllowRule"
+              class="px-1.5 py-0.5 text-[10px] rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+            >
+              已在白名单
+            </span>
+            <span
+              v-if="modalSafetyInfo.matchedBlockRule"
+              class="px-1.5 py-0.5 text-[10px] rounded-full border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+            >
+              已在黑名单
+            </span>
+          </div>
+          <div class="text-[11px] text-[var(--skin-muted)]">
+            归属地：{{ quickRuleModal.geoLabel || "地区未知" }}
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] text-[var(--skin-muted)]">
+            {{ quickRuleModal.action === "block" ? "封禁时长" : "生效时长" }}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="opt in quickRuleModal.action === 'block' ? BLOCK_DURATION_OPTIONS : ALLOW_DURATION_OPTIONS"
+              :key="String(opt.value)"
+              type="button"
+              :data-duration="opt.value === null ? 'permanent' : String(opt.value)"
+              class="px-2.5 py-1.5 border text-[11px] transition"
+              style="border-radius: var(--skin-radius-sm);"
+              :class="
+                quickRuleModal.durationSeconds === opt.value
+                  ? quickRuleModal.action === 'block'
+                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-600 dark:text-rose-300 font-semibold'
+                    : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold'
+                  : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
+              "
+              @click="quickRuleModal.durationSeconds = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-[var(--skin-muted)] mb-1">备注说明</label>
+          <input
+            v-model="quickRuleModal.note"
+            data-test="quick-rule-note-input"
+            type="text"
+            class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+          />
+        </div>
+
+        <div
+          v-if="quickRuleModal.action === 'block' && modalSafetyInfo.isPrivate"
+          class="p-3 border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 space-y-2"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          <div class="flex items-start gap-2">
+            <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              该 IP 属于局域网或 Docker 容器网段（如反代网关），封禁后可能导致所有经由此网段转发的访客或管理会话被中断。
+            </span>
+          </div>
+          <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
+            <input
+              v-model="quickRuleModal.confirmPrivate"
+              data-test="confirm-private-block"
+              type="checkbox"
+              class="accent-amber-600"
+            />
+            <span>我已知悉风险，确认封禁该内网 IP</span>
+          </label>
+        </div>
+
+        <div
+          v-if="quickRuleModal.error"
+          class="px-3 py-2 border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+          style="border-radius: var(--skin-radius-sm);"
+        >
+          {{ quickRuleModal.error }}
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            class="px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            style="border-radius: var(--skin-radius-sm);"
+            @click="closeQuickRuleModal"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            data-test="quick-rule-confirm-submit"
+            class="px-4 py-1.5 text-white font-medium disabled:opacity-45 disabled:cursor-not-allowed"
+            :style="{
+              background: quickRuleModal.action === 'block' ? '#e11d48' : 'var(--skin-accent)',
+              borderRadius: 'var(--skin-radius-sm)',
+            }"
+            :disabled="
+              quickIpBusy === `${quickRuleModal.ip}:${quickRuleModal.action}` ||
+              (quickRuleModal.action === 'block' && modalSafetyInfo.isPrivate && !quickRuleModal.confirmPrivate)
+            "
+            @click="confirmQuickRule"
+          >
+            {{
+              quickIpBusy === `${quickRuleModal.ip}:${quickRuleModal.action}`
+                ? "提交中..."
+                : quickRuleModal.action === "block"
+                  ? "确认封禁"
+                  : "确认加白"
+            }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

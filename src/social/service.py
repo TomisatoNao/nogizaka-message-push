@@ -24,6 +24,7 @@ from src.social.errors import (
 )
 from src.social.models import Post, PreparedSocialPost
 from src.social.preparation import MessagePreparationService
+from src.social.settings import social_settings
 
 
 @dataclass(frozen=True)
@@ -194,11 +195,11 @@ class SocialService:
         self,
         post: Post,
         *,
-        translate: bool,
+        translate: bool | None,
     ) -> PreparedSocialPost:
         self._log(
             f"🧩 [社媒服务] 开始准备 | request_id={post.request_id or '-'} "
-            f"| post_id={post.post_id} | translate={str(translate).lower()}",
+            f"| post_id={post.post_id} | translate={'auto' if translate is None else str(translate).lower()}",
             is_debug=True,
         )
         if self._legacy_forwarder is not None and hasattr(
@@ -233,7 +234,7 @@ class SocialService:
         )
         return prepared
 
-    def prepare_post(self, post: Post, *, translate: bool = True) -> Post:
+    def prepare_post(self, post: Post, *, translate: bool | None = None) -> Post:
         """准备翻译和正文格式并返回同一个 ``Post`` 对象。"""
         self._prepare_details(post, translate=translate)
         return post
@@ -276,7 +277,7 @@ class SocialService:
         post: Post,
         *,
         targets: list[DeliveryTarget] | None = None,
-        translate: bool = True,
+        translate: bool | None = None,
         download: bool = True,
         archive: bool = True,
     ) -> SocialOperationResult:
@@ -285,6 +286,31 @@ class SocialService:
             # 定时监控没有 HTTP/QQ 请求上下文，也必须能在日志中串起一次
             # 解析、准备、投递和状态写入。
             post.request_id = f"social-{uuid4().hex[:12]}"
+        skip_unrouted = (not archive) or (
+            targets is None
+            and bool(social_settings(self._config).get("skip_unrouted_archive", False))
+        )
+        if skip_unrouted and self._legacy_forwarder is None:
+            planned = self._delivery_service.planner.plan(post, targets)
+            if not planned:
+                self._log(
+                    f"⏭️ [社媒服务] 无匹配路由且无需归档，跳过下载与翻译 | "
+                    f"request_id={post.request_id} | post_id={post.post_id}",
+                    is_debug=True,
+                )
+                return SocialOperationResult(
+                    post=post,
+                    delivery=DeliveryResult(
+                        outcome="no_route",
+                        matched_routes=0,
+                        attempted_routes=0,
+                        success_routes=0,
+                        failed_routes=0,
+                    ),
+                    prepared=None,
+                    archived=False,
+                    completed=True,
+                )
         if download:
             self._download_post(post)
         prepared = self._prepare_details(post, translate=translate)

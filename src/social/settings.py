@@ -21,7 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 # 本模块管辖的平台名（sync_manager 用它判断走哪套推送格式）
-SOCIAL_PLATFORMS = ("x", "instagram", "tiktok", "tiktok_live")
+SOCIAL_PLATFORMS = ("x", "instagram", "tiktok", "tiktok_live", "showroom")
 
 # ── 平台默认配置 ───────────────────────────────────────────
 _PLATFORM_DEFAULTS: dict[str, dict] = {
@@ -39,6 +39,8 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "backends": ["syndication", "nitter", "apiv2"],
         "nitter_instances": [
             "https://nitter.perennialte.ch",
+            "https://nitter.net",
+            "https://nitter.tiekoetter.com",
             "https://xcancel.com",
         ],
         "bearer_token": "",               # nosec B105 -- 可选：官方 API v2 Bearer Token
@@ -56,6 +58,8 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         # 仍然有规律可循，而真人的访问间隔是散乱的 —— 区间随机更像人。
         "interval_range_seconds": [1800, 3600],
         "night_interval_range_seconds": [5400, 10800],   # 夜间 90~180 分钟
+        "anonymous_interval_range_seconds": [600, 1200],         # 无登录态默认 10~20 分钟
+        "anonymous_night_interval_range_seconds": [1800, 3600],  # 无登录态夜间 30~60 分钟
         "interval_seconds": 1800,         # 兜底（未配置区间时使用）
         "night_interval_seconds": 5400,
         "interval_jitter_min": 0.75,
@@ -73,7 +77,8 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "download_dir": "data/social_media/instagram",
         "max_items_per_poll": 3,          # 单轮少取一些，减少请求
         "first_run_skip": True,
-        # 单条公开帖子/ Reel 的匿名 Embed 回退；不读取 Instagram 登录态。
+        # 单条公开帖子/ Reel 的匿名 Embed 回退与匿名主页 SSR 发现（均不读取登录态）。
+        "anonymous_ssr_enabled": True,
         "public_embed_enabled": True,
         "public_embed_timeout_seconds": 25,
         "public_embed_max_media": 20,
@@ -134,6 +139,28 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "download_url_base": "",          # 配置后超限文件改为推送下载地址
         "verify_recording": True,         # 用 ffprobe 检查录像完整性
     },
+    "showroom": {
+        "enabled": False,
+        "interval_seconds": 20,
+        "night_interval_seconds": 0,      # 直播不分昼夜
+        "interval_jitter_min": 1.0,
+        "interval_jitter_max": 1.0,
+        "accounts": [],
+        "display_names": {},
+        "record_enabled": True,
+        "push_stream_url": True,
+        "download_url_base": "",
+        "output_dir": "recordings/showroom",
+        "format": "mp4",
+        "remux_to_mp4": True,
+        "quality": "best",
+        "segment_enabled": True,
+        "segment_minutes": 30,
+        "end_grace_seconds": 90,
+        "reconnect_delay_seconds": 5,
+        "auto_send_recording": False,
+        "verify_recording": True,
+    },
 }
 
 # ── 媒体下载默认配置（全平台共享）─────────────────────────
@@ -151,6 +178,7 @@ _MEDIA_DEFAULTS = {
 # ── 社交模块总开关 ─────────────────────────────────────────
 _SOCIAL_DEFAULTS = {
     "async_enabled": True,            # watch 模式下每平台独立线程
+    "card_mode": "overview_card_and_media",  # 默认社媒卡片展示模式
     "hot_reload": True,               # 监听 config.json 变化并热更新
     "hot_reload_check_seconds": 20,   # 热更新检查间隔
     "max_text_chars": 1500,           # 单条 QQ 文本消息最大长度（超出自动分条）
@@ -158,6 +186,13 @@ _SOCIAL_DEFAULTS = {
     "idle_sleep_seconds": 30,         # 平台被禁用时线程的空转间隔
     "error_backoff_seconds": 60,      # 单平台异常后的退避基数
     "error_backoff_max": 900,         # 退避上限
+    "media_cleanup_enabled": True,    # 定期清理未归档过期社媒缓存
+    "media_retention_days": 14,       # 本地暂存保留天数（受 archive.db 保护）
+    "audit_log_max_bytes": 2 * 1024 * 1024,  # SSR 审计日志体积上限
+    "cleanup_interval_seconds": 86400,       # 维护清理周期（秒）
+    "skip_unrouted_archive": False,   # True 时无任何推送路由则跳过下载/翻译/归档
+    "resume_skip_after_hours": 24,    # 停机重开间隔超过该小时数时静默重建基点
+    "max_post_age_hours": 48,         # 超过该发布小时数的历史动态直接静默跳过
 }
 
 

@@ -368,11 +368,17 @@ async def route_accounts_smart_parse(request: Request) -> Response:
         return err_resp or json_response({"ok": False, "errors": ["请求体不能为空"]}, 400)
     raw_text = str(body.get("raw", "")).strip()
     account = str(body.get("account", "")).strip()
+    group = str(body.get("group", "")).strip()
     if not raw_text:
         return json_response({"ok": False, "errors": ["缺少 raw 文本"]}, 400)
     try:
+        coro = (
+            smart_parse_credentials_text(raw_text, account, group=group)
+            if group
+            else smart_parse_credentials_text(raw_text, account)
+        )
         res = await asyncio.wait_for(
-            smart_parse_credentials_text(raw_text, account),
+            coro,
             timeout=30.0,
         )
         return json_response({"ok": True, **res}, 200)

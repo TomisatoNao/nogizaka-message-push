@@ -9,11 +9,11 @@ const store = useAdminStore();
 
 function formatHealthLabel(raw?: string): { text: string; cls: string } {
   const s = (raw || "").toLowerCase();
-  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "text-emerald-500 border-emerald-500/30" };
-  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "text-amber-500 border-amber-500/30" };
-  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效", cls: "text-rose-500 border-rose-500/30" };
-  if (s === "configured") return { text: "已配置", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
-  return { text: "待检测", cls: "text-[var(--skin-muted)] border-[var(--skin-border)]" };
+  if (s === "normal" || s === "ok" || s === "valid") return { text: "✓ 正常", cls: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" };
+  if (s === "expiring" || s === "refreshing") return { text: "即将自动续期", cls: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30" };
+  if (s === "expired" || s === "error" || s === "invalid") return { text: "已失效", cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30" };
+  if (s === "configured") return { text: "已配置", cls: "bg-[var(--skin-surface)] text-[var(--skin-muted)] border-[var(--skin-border)]" };
+  return { text: "待检测", cls: "bg-[var(--skin-surface)] text-[var(--skin-muted)] border-[var(--skin-border)]" };
 }
 
 function formatTokenRemaining(sec?: number | null): string {
@@ -28,12 +28,31 @@ interface AccountEntry {
   name: string;
   group: string;
   auth: "web" | "mobile";
+  isDraft: boolean;
   tokenEnv: string;
   cookieEnv: string;
   refreshTokenEnv: string;
   healthText: string;
   healthCls: string;
   remainingText: string;
+}
+
+const ACCOUNT_ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
+
+function validateAccountId(rawId: string, opts?: { ignoreName?: string }): string | null {
+  const id = rawId.trim();
+  if (!id) return "请输入账号 ID";
+  if (!ACCOUNT_ID_RE.test(id)) {
+    return "账号 ID 仅支持小写字母开头，由小写字母、数字和下划线组成（最多 32 位）";
+  }
+  const accs = store.config?.accounts;
+  if (accs && typeof accs === "object") {
+    const existing = Object.keys(accs as Record<string, unknown>);
+    if (existing.some((k) => k === id && k !== opts?.ignoreName)) {
+      return `账号 ${id} 已存在`;
+    }
+  }
+  return null;
 }
 
 const accountEntries = computed<AccountEntry[]>(() => {
@@ -54,6 +73,7 @@ const accountEntries = computed<AccountEntry[]>(() => {
       name,
       group: String(info?.group || info?.type || "nogizaka46"),
       auth,
+      isDraft: !store.isAccountSaved(name),
       tokenEnv,
       cookieEnv,
       refreshTokenEnv,
@@ -64,10 +84,71 @@ const accountEntries = computed<AccountEntry[]>(() => {
   });
 });
 
-// Add / Rename / Delete / Verify account
-const newAccName = ref("");
-const newAccGroup = ref<"nogizaka46" | "sakurazaka46" | "hinatazaka46" | "yodel">("nogizaka46");
-const newAccAuth = ref<"web" | "mobile">("web");
+// Unified Create Account + Credential Modal (Option A)
+const createModalOpen = ref(false);
+const createAccId = ref("");
+const createAccGroup = ref<"nogizaka46" | "sakurazaka46" | "hinatazaka46" | "yodel">("nogizaka46");
+const createAccAuth = ref<"web" | "mobile">("web");
+const createSmartOpen = ref(true);
+const createSmartRaw = ref("");
+const createSmartMsg = ref("");
+const createSmartBusy = ref(false);
+const createTokenVal = ref("");
+const createCookieVal = ref("");
+const createRefreshVal = ref("");
+const createShowToken = ref(false);
+const createShowCookie = ref(false);
+const createShowRefresh = ref(false);
+const createSaveMsg = ref("");
+const createSaveBusy = ref(false);
+
+const createIdValidationError = computed(() => {
+  const trimmed = createAccId.value.trim();
+  if (!trimmed) return "";
+  return validateAccountId(trimmed) ?? "";
+});
+
+const createEnvPreview = computed(() => {
+  const upper = (createAccId.value.trim() || "nogi_main").toUpperCase();
+  return {
+    tokenEnv: `${upper}_TOKEN`,
+    cookieEnv: `${upper}_COOKIE`,
+    refreshTokenEnv: `${upper}_REFRESH_TOKEN`,
+  };
+});
+
+const createHasCredentials = computed(() => {
+  if (createAccAuth.value === "mobile") {
+    return Boolean(cleanPastedToken(createRefreshVal.value).trim());
+  }
+  return Boolean(
+    cleanPastedToken(createTokenVal.value, true).trim() || cleanPastedToken(createCookieVal.value).trim(),
+  );
+});
+
+function openCreateAccountModal() {
+  createModalOpen.value = true;
+  createAccId.value = "";
+  createAccGroup.value = "nogizaka46";
+  createAccAuth.value = "web";
+  createSmartOpen.value = true;
+  createSmartRaw.value = "";
+  createSmartMsg.value = "";
+  createSmartBusy.value = false;
+  createTokenVal.value = "";
+  createCookieVal.value = "";
+  createRefreshVal.value = "";
+  createShowToken.value = false;
+  createShowCookie.value = false;
+  createShowRefresh.value = false;
+  createSaveMsg.value = "";
+}
+
+function closeCreateAccountModal() {
+  if (createSaveBusy.value) return;
+  createModalOpen.value = false;
+}
+
 const verifyMsg = ref<Record<string, string>>({});
 const verifyingAcc = ref<string | null>(null);
 
@@ -95,7 +176,7 @@ function openCredModal(acc: AccountEntry) {
   credShowCookie.value = false;
   credShowRefresh.value = false;
   credSmartRaw.value = "";
-  credSmartOpen.value = false;
+  credSmartOpen.value = acc.isDraft;
   credSmartMsg.value = "";
   credSaveMsg.value = "";
 }
@@ -111,15 +192,16 @@ function cleanPastedToken(val: string, stripBearer = false): string {
   return v;
 }
 
-async function runModalSmartParse() {
-  const acc = credModalAcc.value;
-  const raw = credSmartRaw.value.trim();
-  if (!acc || !raw) {
-    credSmartMsg.value = "请先粘贴抓包 cURL 或 HTTP Header 文本";
-    return;
-  }
-  credSmartBusy.value = true;
-  credSmartMsg.value = "正在深度解析凭证与会话...";
+async function parseCredentialSnippet(
+  raw: string,
+  opts: { account: string; group: string; auth: "web" | "mobile" },
+): Promise<{
+  token: string;
+  cookie: string;
+  refreshToken: string;
+  details: string[];
+  filled: number;
+}> {
   let tokenVal = "";
   let cookieVal = "";
   let rtVal = "";
@@ -135,7 +217,11 @@ async function runModalSmartParse() {
       parsed?: Record<string, string>;
     }>("/api/accounts/smart_parse", {
       method: "POST",
-      body: { raw, account: acc.name },
+      body: {
+        raw,
+        account: opts.account,
+        group: opts.group,
+      },
     });
     if (res.token || res.parsed?.token) tokenVal = res.token || res.parsed?.token || "";
     if (res.cookie || res.parsed?.cookie) cookieVal = res.cookie || res.parsed?.cookie || "";
@@ -186,26 +272,124 @@ async function runModalSmartParse() {
   }
 
   let filled = 0;
-  if (acc.auth === "mobile") {
-    if (rtVal) {
-      credRefreshVal.value = rtVal;
-      filled++;
-    }
+  if (opts.auth === "mobile") {
+    if (rtVal) filled++;
   } else {
-    if (tokenVal) {
-      credTokenVal.value = tokenVal;
-      filled++;
-    }
-    if (cookieVal) {
-      credCookieVal.value = cookieVal;
-      filled++;
-    }
+    if (tokenVal) filled++;
+    if (cookieVal) filled++;
   }
 
+  return { token: tokenVal, cookie: cookieVal, refreshToken: rtVal, details, filled };
+}
+
+async function runCreateSmartParse() {
+  const raw = createSmartRaw.value.trim();
+  if (!raw) {
+    createSmartMsg.value = "请先粘贴抓包 cURL 或 HTTP Header 文本";
+    return;
+  }
+  createSmartBusy.value = true;
+  createSmartMsg.value = "正在深度解析凭证与会话...";
+  const parsed = await parseCredentialSnippet(raw, {
+    account: createAccId.value.trim(),
+    group: createAccGroup.value,
+    auth: createAccAuth.value,
+  });
+  if (createAccAuth.value === "mobile") {
+    if (parsed.refreshToken) createRefreshVal.value = parsed.refreshToken;
+  } else {
+    if (parsed.token) createTokenVal.value = parsed.token;
+    if (parsed.cookie) createCookieVal.value = parsed.cookie;
+  }
+  createSmartBusy.value = false;
+  if (parsed.filled > 0) {
+    const suffix = parsed.details.length ? `（${Array.from(new Set(parsed.details)).join("、")}）` : "";
+    createSmartMsg.value = `✓ 已自动提取并填充 ${parsed.filled} 项凭证${suffix}`;
+  } else {
+    createSmartMsg.value = "未识别出有效 Token 或 Cookie，请检查粘贴内容或手动填写下方字段";
+  }
+}
+
+async function submitCreateAccount(autoVerify = true) {
+  const idErr = validateAccountId(createAccId.value);
+  if (idErr) {
+    createSaveMsg.value = idErr;
+    return;
+  }
+  const id = createAccId.value.trim();
+  const upper = id.toUpperCase();
+  const values: Record<string, string> = {};
+  if (createAccAuth.value === "mobile") {
+    const rt = cleanPastedToken(createRefreshVal.value).trim();
+    if (rt) values[`${upper}_REFRESH_TOKEN`] = rt;
+  } else {
+    const tok = cleanPastedToken(createTokenVal.value, true).trim();
+    const ck = cleanPastedToken(createCookieVal.value).trim();
+    if (tok) values[`${upper}_TOKEN`] = tok;
+    if (ck) values[`${upper}_COOKIE`] = ck;
+  }
+
+  createSaveBusy.value = true;
+  createSaveMsg.value = Object.keys(values).length
+    ? "正在原子写入账号配置与凭证并热重载..."
+    : "正在保存账号配置并热重载...";
+  try {
+    const res = await store.commitAccountWithSecrets(
+      id,
+      { group: createAccGroup.value, auth: createAccAuth.value },
+      values,
+    );
+    if (!res.ok) {
+      createSaveMsg.value = res.error || "创建账号失败";
+      return;
+    }
+    createTokenVal.value = "";
+    createCookieVal.value = "";
+    createRefreshVal.value = "";
+    createSmartRaw.value = "";
+    const updatedCount = res.updated?.length ?? Object.keys(values).length;
+    store.showToast(
+      updatedCount > 0
+        ? `已创建账号 ${id} 并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`
+        : `已创建账号 ${id}`,
+    );
+    if (autoVerify && Object.keys(values).length > 0) {
+      createSaveMsg.value = "账号与凭证已保存，正在自动握手验证...";
+      await verifyAccount(id);
+    }
+    await store.refreshRuntimeStatus();
+    createModalOpen.value = false;
+  } catch (err) {
+    createSaveMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    createSaveBusy.value = false;
+  }
+}
+
+async function runModalSmartParse() {
+  const acc = credModalAcc.value;
+  const raw = credSmartRaw.value.trim();
+  if (!acc || !raw) {
+    credSmartMsg.value = "请先粘贴抓包 cURL 或 HTTP Header 文本";
+    return;
+  }
+  credSmartBusy.value = true;
+  credSmartMsg.value = "正在深度解析凭证与会话...";
+  const parsed = await parseCredentialSnippet(raw, {
+    account: acc.name,
+    group: acc.group,
+    auth: acc.auth,
+  });
+  if (acc.auth === "mobile") {
+    if (parsed.refreshToken) credRefreshVal.value = parsed.refreshToken;
+  } else {
+    if (parsed.token) credTokenVal.value = parsed.token;
+    if (parsed.cookie) credCookieVal.value = parsed.cookie;
+  }
   credSmartBusy.value = false;
-  if (filled > 0) {
-    const suffix = details.length ? `（${Array.from(new Set(details)).join("、")}）` : "";
-    credSmartMsg.value = `✓ 已自动提取并填充 ${filled} 项凭证${suffix}`;
+  if (parsed.filled > 0) {
+    const suffix = parsed.details.length ? `（${Array.from(new Set(parsed.details)).join("、")}）` : "";
+    credSmartMsg.value = `✓ 已自动提取并填充 ${parsed.filled} 项凭证${suffix}`;
   } else {
     credSmartMsg.value = "未识别出有效 Token 或 Cookie，请检查粘贴内容或手动填写下方字段";
   }
@@ -229,26 +413,51 @@ async function submitCredModal(autoVerify = true) {
     return;
   }
   credSaveBusy.value = true;
-  credSaveMsg.value = "正在安全写入 .env 并热重载...";
+  credSaveMsg.value = acc.isDraft
+    ? "检测到账号尚未落盘，正在原子写入账号配置与凭证..."
+    : "正在安全写入 .env 并热重载...";
   try {
-    const res = await apiRequest<{ ok: boolean; revision?: string; updated?: string[] }>("/api/secrets", {
-      method: "POST",
-      body: {
-        values,
-        account: acc.name,
-        expected_revision: store.revision || undefined,
-      },
-    });
-    if (res.revision) store.revision = res.revision;
+    if (acc.isDraft) {
+      const rawAccCfg =
+        ((store.config?.accounts as Record<string, Record<string, unknown>> | undefined)?.[acc.name]) ?? {
+          group: acc.group,
+          auth: acc.auth,
+        };
+      const res = await store.commitAccountWithSecrets(acc.name, rawAccCfg, values);
+      if (!res.ok) {
+        credSaveMsg.value = res.error || "写入账号与凭证失败";
+        return;
+      }
+      store.showToast(`已保存账号 ${acc.name} 并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
+    } else {
+      const res = await apiRequest<{
+        ok: boolean;
+        revision?: string;
+        updated?: string[];
+        cred_status?: Record<string, unknown>;
+        env_status?: Record<string, unknown>;
+      }>("/api/secrets", {
+        method: "POST",
+        body: {
+          values,
+          account: acc.name,
+          expected_revision: store.revision || undefined,
+        },
+      });
+      if (res.revision) store.revision = res.revision;
+      if (res.cred_status) store.credStatus = res.cred_status;
+      if (res.env_status) store.envStatus = res.env_status;
+      store.showToast(`已写入 ${acc.name} 凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
+    }
+
     credTokenVal.value = "";
     credCookieVal.value = "";
     credRefreshVal.value = "";
-    store.showToast(`已写入 ${acc.name} 凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
     if (autoVerify) {
       credSaveMsg.value = "凭证已写入，正在自动握手验证...";
       await verifyAccount(acc.name);
-      await store.loadOverview();
     }
+    await store.refreshRuntimeStatus();
     credModalAcc.value = null;
   } catch (err) {
     credSaveMsg.value = err instanceof Error ? err.message : String(err);
@@ -276,6 +485,23 @@ async function confirmRenameAccount() {
     renameOldId.value = null;
     return;
   }
+  const idErr = validateAccountId(newId, { ignoreName: oldId });
+  if (idErr) {
+    renameErr.value = idErr;
+    return;
+  }
+  if (!store.isAccountSaved(oldId)) {
+    if (store.config?.accounts && typeof store.config.accounts === "object") {
+      const accs = store.config.accounts as Record<string, unknown>;
+      if (accs[oldId]) {
+        accs[newId] = accs[oldId];
+        delete accs[oldId];
+      }
+    }
+    store.showToast(`账号草稿已重命名：${oldId} → ${newId}`);
+    renameOldId.value = null;
+    return;
+  }
   renameBusy.value = true;
   renameErr.value = "";
   try {
@@ -290,6 +516,7 @@ async function confirmRenameAccount() {
         delete accs[oldId];
       }
     }
+    await store.refreshRuntimeStatus();
     store.showToast(`账号已重命名：${oldId} → ${newId}`);
     renameOldId.value = null;
   } catch (err) {
@@ -333,23 +560,11 @@ const monitorList = computed(() =>
   Array.isArray(store.config?.monitor) ? (store.config.monitor as Array<Record<string, unknown> | string>) : [],
 );
 
-function addAccount() {
-  const id = newAccName.value.trim();
-  if (!id || !store.config) return;
-  if (!store.config.accounts || typeof store.config.accounts !== "object") {
-    store.config.accounts = {};
-  }
-  const accs = store.config.accounts as Record<string, Record<string, unknown>>;
-  if (accs[id]) {
-    store.showToast("账号已存在");
+async function verifyAccount(name: string) {
+  if (!store.isAccountSaved(name)) {
+    verifyMsg.value[name] = "账号尚未保存，请先点击「凭证 / 续期」写入";
     return;
   }
-  accs[id] = { group: newAccGroup.value, auth: newAccAuth.value };
-  newAccName.value = "";
-  store.showToast(`已新增账号草稿 ${id}（点击底部保存生效）`);
-}
-
-async function verifyAccount(name: string) {
   verifyingAcc.value = name;
   verifyMsg.value[name] = "验证中...";
   try {
@@ -571,7 +786,7 @@ const filteredCatalog = computed(() => {
 
 // Member Social Binding Editor (Phase R2: monitor[i].social)
 const editingSocialIdx = ref<number | null>(null);
-const socialDraft = ref({ x: "", instagram: "", tiktok: "", live: "" });
+const socialDraft = ref({ x: "", instagram: "", tiktok: "", showroom: "" });
 
 function openMemberSocial(idx: number) {
   const item = monitorList.value[idx];
@@ -580,8 +795,8 @@ function openMemberSocial(idx: number) {
   socialDraft.value = {
     x: String(soc.x || ""),
     instagram: String(soc.instagram || ""),
-    tiktok: String(soc.tiktok || ""),
-    live: String(soc.live || ""),
+    tiktok: String(soc.tiktok || soc.tiktok_live || ""),
+    showroom: String(soc.showroom || soc.live || ""),
   };
   editingSocialIdx.value = idx;
 }
@@ -590,11 +805,12 @@ function saveMemberSocial() {
   if (editingSocialIdx.value === null || !Array.isArray(store.config?.monitor)) return;
   const item = store.config.monitor[editingSocialIdx.value];
   if (!item || typeof item !== "object") return;
+  const cleanHandle = (v: string) => v.trim().replace(/^@+/, "");
   const nextSocial: Record<string, string> = {};
-  if (socialDraft.value.x.trim()) nextSocial.x = socialDraft.value.x.trim();
-  if (socialDraft.value.instagram.trim()) nextSocial.instagram = socialDraft.value.instagram.trim();
-  if (socialDraft.value.tiktok.trim()) nextSocial.tiktok = socialDraft.value.tiktok.trim();
-  if (socialDraft.value.live.trim()) nextSocial.live = socialDraft.value.live.trim();
+  if (cleanHandle(socialDraft.value.x)) nextSocial.x = cleanHandle(socialDraft.value.x);
+  if (cleanHandle(socialDraft.value.instagram)) nextSocial.instagram = cleanHandle(socialDraft.value.instagram);
+  if (cleanHandle(socialDraft.value.tiktok)) nextSocial.tiktok = cleanHandle(socialDraft.value.tiktok);
+  if (cleanHandle(socialDraft.value.showroom)) nextSocial.showroom = cleanHandle(socialDraft.value.showroom);
   (item as Record<string, unknown>).social = nextSocial;
   editingSocialIdx.value = null;
   store.showToast("成员社媒绑定已更新到草稿（点击底部保存生效）");
@@ -676,42 +892,15 @@ onMounted(() => {
           <ShieldCheck class="w-4 h-4" />
           账号池管理（{{ accountEntries.length }}）
         </h3>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <input
-            v-model="newAccName"
-            type="text"
-            placeholder="新账号 ID（如 nogi_main）"
-            class="w-36 px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
-            style="border-radius: var(--skin-radius-sm);"
-          />
-          <select
-            v-model="newAccGroup"
-            class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-          >
-            <option value="nogizaka46">乃木坂46 (nogizaka46)</option>
-            <option value="sakurazaka46">櫻坂46 (sakurazaka46)</option>
-            <option value="hinatazaka46">日向坂46 (hinatazaka46)</option>
-            <option value="yodel">Yodel</option>
-          </select>
-          <select
-            v-model="newAccAuth"
-            class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-            style="border-radius: var(--skin-radius-sm);"
-          >
-            <option value="web">web</option>
-            <option value="mobile">mobile</option>
-          </select>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1 text-white"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-            @click="addAccount"
-          >
-            <Plus class="w-3.5 h-3.5" />
-            <span>新增</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium"
+          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+          @click="openCreateAccountModal"
+        >
+          <Plus class="w-3.5 h-3.5" />
+          <span>新增账号</span>
+        </button>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -728,9 +917,17 @@ onMounted(() => {
                 {{ acc.group }} · {{ acc.auth === "mobile" ? "mobile (Refresh Token)" : "web (JWT + Cookie)" }}
               </div>
             </div>
-            <span class="text-[10px] px-1.5 py-0.5 border shrink-0" :class="acc.healthCls">
-              {{ acc.healthText }}<span v-if="acc.remainingText" class="font-mono ml-1">({{ acc.remainingText }})</span>
-            </span>
+            <div class="flex items-center gap-1 shrink-0">
+              <span
+                v-if="acc.isDraft"
+                class="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+              >
+                未保存草稿
+              </span>
+              <span class="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-full border" :class="acc.healthCls">
+                {{ acc.healthText }}<span v-if="acc.remainingText" class="font-mono ml-1">({{ acc.remainingText }})</span>
+              </span>
+            </div>
           </div>
           <div v-if="verifyMsg[acc.name]" class="text-[11px] font-mono text-[var(--skin-accent)]">
             {{ verifyMsg[acc.name] }}
@@ -738,9 +935,10 @@ onMounted(() => {
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
+              class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] disabled:opacity-50"
               style="border-radius: var(--skin-radius-sm);"
-              :disabled="verifyingAcc === acc.name"
+              :disabled="verifyingAcc === acc.name || acc.isDraft"
+              :title="acc.isDraft ? '账号尚未保存，请先点击「凭证 / 续期」写入或保存草稿' : undefined"
               @click="verifyAccount(acc.name)"
             >
               <CheckCircle2 class="w-3 h-3" />
@@ -901,8 +1099,8 @@ onMounted(() => {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input v-model="socialDraft.x" type="text" placeholder="X / Twitter 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
           <input v-model="socialDraft.instagram" type="text" placeholder="Instagram 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.live" type="text" placeholder="SHOWROOM / 直播房间" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名（短视频与 Live 共用）" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
+          <input v-model="socialDraft.showroom" type="text" placeholder="SHOWROOM 房间名或链接" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
         </div>
         <button type="button" class="px-3 py-1 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" @click="saveMemberSocial">
           应用社媒绑定到草稿
@@ -925,6 +1123,263 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Unified Create Account + Credential Modal -->
+    <Teleport to="body">
+      <div
+        v-if="createModalOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新增监控账号"
+        @click.self="closeCreateAccountModal"
+      >
+        <div
+          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] flex items-center justify-between gap-3 bg-[var(--skin-surface-2)]">
+            <div class="min-w-0">
+              <div class="text-sm font-semibold flex items-center gap-1.5">
+                <ShieldCheck class="w-4 h-4 text-[var(--skin-accent)]" />
+                <span>新增监控账号</span>
+              </div>
+              <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                配置账号信息并可选直接导入抓包凭证，一步原子保存并完成握手
+              </div>
+            </div>
+            <button
+              type="button"
+              class="p-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              :disabled="createSaveBusy"
+              @click="closeCreateAccountModal"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+            <!-- Account Basic Info -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="space-y-1.5">
+                <label class="font-medium block">账号 ID <span class="text-rose-500">*</span></label>
+                <input
+                  v-model="createAccId"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="如 nogi_main"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <label class="font-medium block">所属团体</label>
+                <select
+                  v-model="createAccGroup"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <option value="nogizaka46">乃木坂46 (nogizaka46)</option>
+                  <option value="sakurazaka46">櫻坂46 (sakurazaka46)</option>
+                  <option value="hinatazaka46">日向坂46 (hinatazaka46)</option>
+                  <option value="yodel">Yodel</option>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <label class="font-medium block">鉴权模式</label>
+                <select
+                  v-model="createAccAuth"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+                  style="border-radius: var(--skin-radius-sm);"
+                >
+                  <option value="web">web (JWT + Cookie)</option>
+                  <option value="mobile">mobile (Refresh Token)</option>
+                </select>
+              </div>
+            </div>
+            <div v-if="createIdValidationError" class="text-[11px] font-mono text-rose-500">
+              {{ createIdValidationError }}
+            </div>
+
+            <!-- Collapsible Smart Parse Box (expanded by default for onboarding) -->
+            <div class="border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+              <button
+                type="button"
+                class="w-full px-3.5 py-2.5 flex items-center justify-between text-left font-medium hover:text-[var(--skin-accent)]"
+                @click="createSmartOpen = !createSmartOpen"
+              >
+                <span class="inline-flex items-center gap-1.5">
+                  <Sparkles class="w-3.5 h-3.5 text-[var(--skin-accent)]" />
+                  <span>抓包智能解析（粘贴 signin cURL / HTTP Header 自动提取）</span>
+                </span>
+                <span class="text-[11px] text-[var(--skin-muted)]">{{ createSmartOpen ? "收起 ▲" : "展开 ▼" }}</span>
+              </button>
+              <div v-if="createSmartOpen" class="px-3.5 pb-3.5 space-y-2 border-t border-[var(--skin-border)] pt-2.5">
+                <textarea
+                  v-model="createSmartRaw"
+                  rows="3"
+                  placeholder="粘贴浏览器 DevTools 复制的 signin cURL (bash/cmd) 或请求头，自动提取 JWT Token / Cookie / Refresh Token..."
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono text-[11px]"
+                  style="border-radius: var(--skin-radius-sm);"
+                ></textarea>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] text-[var(--skin-muted)]">{{ createSmartMsg }}</span>
+                  <button
+                    type="button"
+                    class="px-3 py-1 text-white shrink-0 disabled:opacity-50"
+                    style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                    :disabled="createSmartBusy"
+                    @click="runCreateSmartParse"
+                  >
+                    {{ createSmartBusy ? "解析中..." : "一键解析填入" }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile Auth Fields -->
+            <template v-if="createAccAuth === 'mobile'">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="font-medium">Refresh Token <span class="text-[var(--skin-muted)] font-normal">（可留空稍后填写）</span></label>
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                    .env · {{ createEnvPreview.refreshTokenEnv }}
+                  </span>
+                </div>
+                <div class="flex gap-1.5">
+                  <input
+                    v-model="createRefreshVal"
+                    :type="createShowRefresh ? 'text' : 'password'"
+                    autocomplete="off"
+                    placeholder="粘贴 Refresh Token（UUID 格式）"
+                    class="flex-1 min-w-0 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                  />
+                  <button
+                    type="button"
+                    class="px-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    title="显示 / 隐藏"
+                    @click="createShowRefresh = !createShowRefresh"
+                  >
+                    <EyeOff v-if="createShowRefresh" class="w-3.5 h-3.5" />
+                    <Eye v-else class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <!-- Web Auth Fields -->
+            <template v-else>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="font-medium">Access Token (JWT) <span class="text-[var(--skin-muted)] font-normal">（自动去除 Bearer 前缀）</span></label>
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                    .env · {{ createEnvPreview.tokenEnv }}
+                  </span>
+                </div>
+                <div class="flex gap-1.5">
+                  <input
+                    v-model="createTokenVal"
+                    :type="createShowToken ? 'text' : 'password'"
+                    autocomplete="off"
+                    placeholder="eyJhbGciOi...（可留空稍后填写）"
+                    class="flex-1 min-w-0 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                  />
+                  <button
+                    type="button"
+                    class="px-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    title="显示 / 隐藏"
+                    @click="createShowToken = !createShowToken"
+                  >
+                    <EyeOff v-if="createShowToken" class="w-3.5 h-3.5" />
+                    <Eye v-else class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="font-medium">Cookie <span class="text-[var(--skin-muted)] font-normal">（用于自动续期，强烈建议一并填写）</span></label>
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                    .env · {{ createEnvPreview.cookieEnv }}
+                  </span>
+                </div>
+                <div class="flex gap-1.5">
+                  <input
+                    v-model="createCookieVal"
+                    :type="createShowCookie ? 'text' : 'password'"
+                    autocomplete="off"
+                    placeholder="粘贴 session Cookie（可留空稍后填写）"
+                    class="flex-1 min-w-0 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                  />
+                  <button
+                    type="button"
+                    class="px-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+                    style="border-radius: var(--skin-radius-sm);"
+                    title="显示 / 隐藏"
+                    @click="createShowCookie = !createShowCookie"
+                  >
+                    <EyeOff v-if="createShowCookie" class="w-3.5 h-3.5" />
+                    <Eye v-else class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <div class="text-[11px] text-[var(--skin-muted)] bg-[var(--skin-surface-2)] px-3 py-2 border border-[var(--skin-border)]" style="border-radius: var(--skin-radius-sm);">
+              账号配置与凭证将一次性原子写入服务端 <code class="font-mono">config.json</code> 与 <code class="font-mono">.env</code> 并立即热重载，绝不明文回显；无需再点击底部保存栏。
+            </div>
+            <div v-if="createSaveMsg" class="font-mono text-[11px] text-[var(--skin-accent)]">{{ createSaveMsg }}</div>
+          </div>
+
+          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              :disabled="createSaveBusy"
+              @click="closeCreateAccountModal"
+            >
+              取消
+            </button>
+            <template v-if="createHasCredentials">
+              <button
+                type="button"
+                class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] disabled:opacity-50"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="createSaveBusy"
+                @click="submitCreateAccount(false)"
+              >
+                仅创建并写入凭证
+              </button>
+              <button
+                type="button"
+                class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
+                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                :disabled="createSaveBusy"
+                @click="submitCreateAccount(true)"
+              >
+                {{ createSaveBusy ? "提交中..." : "创建并自动握手" }}
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              :disabled="createSaveBusy"
+              @click="submitCreateAccount(false)"
+            >
+              {{ createSaveBusy ? "提交中..." : "创建账号（稍后填凭证）" }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- In-Place Credential Renewal Modal (V1 Parity: JWT + Cookie / Refresh Token + Smart Parse) -->
     <Teleport to="body">
@@ -999,7 +1454,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Refresh Token <span class="text-rose-500">*</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.refreshTokenEnv }}
                   </span>
                 </div>
@@ -1031,7 +1486,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Access Token (JWT) <span class="text-[var(--skin-muted)] font-normal">（自动去除 Bearer 前缀）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.tokenEnv }}
                   </span>
                 </div>
@@ -1060,7 +1515,7 @@ onMounted(() => {
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <label class="font-medium">Cookie <span class="text-[var(--skin-muted)] font-normal">（用于自动续期，强烈建议一并填写）</span></label>
-                  <span class="font-mono text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.cookieEnv }}
                   </span>
                 </div>

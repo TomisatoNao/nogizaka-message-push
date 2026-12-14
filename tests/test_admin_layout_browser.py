@@ -199,8 +199,9 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             ("channels", "routes", "全局推送通道总开关"),
             ("channels", "bot", "OneBot 高级互动中心"),
             ("channels", "diagnostics", "成员推送配置检查"),
-            ("ai", "providers", "AI 能力开关与运行参数"),
+            ("ai", "providers", "AI 渠道仓库"),
             ("ai", "routes", "各场景模型接力顺序"),
+            ("ai", "capabilities", "AI 自动翻译总开关与分域控制"),
             ("archive", "tasks", "归档任务中心"),
             ("archive", "storage", "存储空间统计与缓存清理"),
             ("archive", "integrity", "归档完整性只读检查"),
@@ -225,6 +226,7 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             if tab == "ai" and sub == "providers":
                 assert page.get_by_role("button", name="渠道仓库", exact=True).count() == 1
                 assert page.get_by_role("button", name="场景路由", exact=True).count() == 1
+                assert page.get_by_role("button", name="能力与参数", exact=True).count() == 1
             overflow = page.evaluate(
                 "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
             )
@@ -447,6 +449,95 @@ def test_v2_login_has_no_editorial_boot_skeleton_flash(
         body_text = page.evaluate("() => document.body.innerText")
         assert "SAKAMICHI ARCHIVE JOURNAL" not in body_text
         assert "坂道通信与博客手账" not in body_text
+        assert not page_errors, f"Unexpected pageerrors: {page_errors}"
+        assert not console_errors, f"Unexpected console errors: {console_errors}"
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("viewport_name", ["desktop", "mobile"])
+def test_admin_channel_sub_filter_picker_and_route_matrix(
+    admin_v2_server: tuple[str, str],
+    chromium_browser,
+    viewport_name: str,
+):
+    base_url, session_token = admin_v2_server
+    viewport = VIEWPORTS[viewport_name]
+    context = chromium_browser.new_context(viewport=viewport, locale="zh-CN")
+    context.add_cookies(
+        [
+            {
+                "name": "sakamichi_session",
+                "value": session_token,
+                "url": base_url,
+                "httpOnly": True,
+                "sameSite": "Strict",
+            }
+        ]
+    )
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    try:
+        page = context.new_page()
+        page.set_default_timeout(8000)
+        page.set_default_navigation_timeout(12000)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
+
+        page.goto(f"{base_url}/v2/admin?tab=channels&sub=routes&skin=sakamichi", wait_until="domcontentloaded")
+        matrix = page.locator('[data-testid="route-matrix-card"]')
+        matrix.wait_for(state="visible")
+        assert "OneBot · 测试群" in matrix.inner_text()
+        assert "遠藤さくら" in matrix.inner_text()
+
+        for tab_testid, expected_text in (
+            ("matrix-tab-blog", "乃木坂46 官方博客"),
+            ("matrix-tab-social", "@sakura_demo"),
+            ("matrix-tab-message", "遠藤さくら"),
+        ):
+            page.locator(f'[data-testid="{tab_testid}"]').click()
+            matrix.get_by_text(expected_text).first.wait_for(state="visible")
+            no_overflow = page.evaluate(
+                "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+            )
+            assert no_overflow, f"Horizontal overflow on route-matrix {tab_testid}/{viewport_name}"
+
+        page.get_by_role("button", name="订阅规则").first.click()
+        modal = page.locator('[data-testid="sub-filter-modal"]')
+        modal.wait_for(state="visible")
+
+        modal.locator('[data-testid="member-mode-selected"]').click()
+        member_panel = modal.locator('[data-testid="member-picker-panel"]')
+        member_panel.wait_for(state="visible")
+        member_panel.get_by_text("遠藤さくら").click()
+
+        blog_cb = modal.locator('input[data-subkey="push_blog"]')
+        if not blog_cb.is_checked():
+            blog_cb.check()
+        mode_select = modal.locator('[data-testid="blog-card-mode-select"]')
+        mode_select.wait_for(state="visible")
+        option_values = mode_select.locator("option").evaluate_all(
+            "opts => opts.map(o => o.value)"
+        )
+        assert option_values == ["", "card_and_images", "card_only", "text_and_images"]
+
+        push_x = modal.locator('input[data-subkey="push_x"]')
+        if not push_x.is_checked():
+            push_x.check()
+        modal.locator('[data-testid="social-mode-selected"]').click()
+        social_panel = modal.locator('[data-testid="social-picker-panel"]')
+        social_panel.wait_for(state="visible")
+        social_panel.get_by_text("@sakura_demo").click()
+
+        modal.locator('[data-testid="sub-filter-apply"]').click()
+        modal.wait_for(state="hidden")
+
+        assert "成员：遠藤さくら" in page.locator("body").inner_text()
+        assert "社媒：@sakura_demo" in page.locator("body").inner_text()
+
         assert not page_errors, f"Unexpected pageerrors: {page_errors}"
         assert not console_errors, f"Unexpected console errors: {console_errors}"
     finally:

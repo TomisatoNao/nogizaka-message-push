@@ -267,7 +267,7 @@ function removeAllowOpenid(idx: number) {
             <span>启用入站群解析</span>
           </label>
           <label class="inline-flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" :checked="inbound.translate !== false" class="accent-[var(--skin-accent)]" @change="setNested('napcat_inbound', 'translate', ($event.target as HTMLInputElement).checked)" />
+            <input type="checkbox" :checked="Boolean(inbound.translate)" class="accent-[var(--skin-accent)]" @change="setNested('napcat_inbound', 'translate', ($event.target as HTMLInputElement).checked)" />
             <span>自动翻译解析内容</span>
           </label>
           <label class="inline-flex items-center gap-2 cursor-pointer">

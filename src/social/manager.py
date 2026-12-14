@@ -1,9 +1,10 @@
 import logging
 import threading
 
-from src.logger import log_all
+from src.logger import install_stdlib_log_bridge, log_all
 from src.social.downloader import MediaDownloader
 from src.social.fetchers.instagram_fetcher import InstagramFetcher
+from src.social.fetchers.showroom_fetcher import ShowroomFetcher
 from src.social.fetchers.tiktok_fetcher import TikTokFetcher
 from src.social.fetchers.tiktok_live_fetcher import TikTokLiveFetcher
 from src.social.fetchers.x_fetcher import XFetcher
@@ -22,30 +23,15 @@ _lock = threading.Lock()
 _forward_lock = threading.Lock()
 
 
-class _SocialLogBridge(logging.Handler):
-    """将社媒监控模块的 logging 日志桥接至系统的统一 log_all 流。"""
-    def emit(self, record):
-        try:
-            msg = self.format(record)
-            if record.levelno >= logging.ERROR:
-                log_all(f"{msg}", is_error=True)
-            elif record.levelno >= logging.WARNING:
-                log_all(f"⚠️ {msg}", is_warning=True)
-            elif record.levelno >= logging.INFO:
-                log_all(f"{msg}")
-            else:
-                log_all(f"{msg}", is_debug=True)
-        except Exception:  # nosec B110
-            pass
-
-
 def _setup_social_logger() -> None:
+    """Delegate collink/social logging solely to the central stdlib log bridge to avoid double output."""
+    install_stdlib_log_bridge()
     for name in ("collink", "social.forwarder"):
         logger = logging.getLogger(name)
-        logger.handlers.clear()
-        logger.addHandler(_SocialLogBridge())
-        logger.setLevel(logging.INFO)
-        logger.propagate = False
+        for h in list(logger.handlers):
+            if type(h).__name__ == "_SocialLogBridge":
+                logger.removeHandler(h)
+    logging.getLogger("social.forwarder").propagate = True
 
 
 def start_social_service(config: dict) -> SocialScheduler | None:
@@ -77,15 +63,19 @@ def start_social_service(config: dict) -> SocialScheduler | None:
         live_fetcher = TikTokLiveFetcher(config, _store, _downloader)
         live_fetcher.set_recording_callback(_forwarder.send_recording)
         fetchers.append(live_fetcher)
+        showroom_fetcher = ShowroomFetcher(config, _store, _downloader)
+        showroom_fetcher.set_recording_callback(_forwarder.send_recording)
+        fetchers.append(showroom_fetcher)
 
         def _forward_callback(platform: str, posts: list):
             succeeded = []
             outcome_counts: dict[str, int] = {}
+            unrouted_accounts: list[str] = []
             for p in posts:
                 try:
                     operation = _service.process_post(
                         p,
-                        translate=True,
+                        translate=None,
                         # Fetcher 通常已经完成媒体下载；下载器会跳过已有文件，
                         # 这里只补齐异常情况下仍缺失的媒体，
                         # 避免监控与手动入口各自维护一套翻译/投递编排。
@@ -98,6 +88,12 @@ def start_social_service(config: dict) -> SocialScheduler | None:
                         "success" if completed else "error"
                     )
                     outcome_counts[outcome] = outcome_counts.get(outcome, 0) + 1
+                    if outcome == "no_route":
+                        acc_label = str(
+                            p.extra.get("account") or p.extra.get("member_name") or p.author or ""
+                        ).strip().lstrip("@")
+                        if acc_label and acc_label not in unrouted_accounts:
+                            unrouted_accounts.append(acc_label)
                     if completed:
                         succeeded.append(p)
                     elif result is None:
@@ -118,11 +114,18 @@ def start_social_service(config: dict) -> SocialScheduler | None:
                     ("already_delivered", "已投递"),
                     ("error", "异常"),
                 )
-                summary = " · ".join(
-                    f"{label} {outcome_counts[key]}"
-                    for key, label in labels
-                    if outcome_counts.get(key, 0)
-                )
+                parts = []
+                for key, label in labels:
+                    cnt = outcome_counts.get(key, 0)
+                    if not cnt:
+                        continue
+                    if key == "no_route" and unrouted_accounts:
+                        shown = ", ".join(f"@{a}" for a in unrouted_accounts[:5])
+                        suffix = f" 等{len(unrouted_accounts)}个" if len(unrouted_accounts) > 5 else ""
+                        parts.append(f"{label} {cnt} ({shown}{suffix})")
+                    else:
+                        parts.append(f"{label} {cnt}")
+                summary = " · ".join(parts)
                 log_all(
                     f"📊 [{platform}] 推送汇总 | 待处理 {len(posts)} | "
                     f"完成 {len(succeeded)} | {summary or '无结果'}",
@@ -137,7 +140,7 @@ def start_social_service(config: dict) -> SocialScheduler | None:
         )
 
         _scheduler.start()
-        log_all("🌐 社交媒体监控服务已启动（支持 X / Instagram / TikTok / TikTok Live）")
+        log_all("🌐 社交媒体监控服务已启动（支持 X / Instagram / TikTok / TikTok Live / SHOWROOM）")
         return _scheduler
 
 
@@ -161,7 +164,9 @@ def reload_social_service(config: dict | None = None) -> None:
             _shared_config.update(config)
             for key in stale_keys:
                 _shared_config.pop(key, None)
-            log_all("⚙️ 社交媒体监控配置已热重载（X / Instagram / TikTok 账号列表即时生效）", is_debug=True)
+            if _scheduler is not None:
+                _scheduler.notify_config_reload()
+            log_all("⚙️ 社交媒体监控配置已热重载（X / Instagram / TikTok / SHOWROOM 即时生效）", is_debug=True)
 
 
 def get_social_service() -> SocialService | None:
@@ -173,17 +178,40 @@ def get_social_service() -> SocialService | None:
 
 def get_instagram_monitor_status() -> dict:
     """Return non-secret, in-memory Feed discovery diagnostics."""
+    from src.social.ig_safety import get_guard
+
     with _lock:
         scheduler = _scheduler
+        cfg = _shared_config or {}
         if scheduler is None:
-            return {"running": False, "accounts": {}}
+            guard = get_guard()
+            return {
+                "running": False,
+                "mode": "disabled",
+                "accounts": {},
+                "safety": guard.status(cfg),
+                "ssr_health": guard.ssr_health_24h(),
+            }
         fetcher = next(
             (item for item in scheduler._fetchers if item.platform_name == "instagram"),
             None,
         )
+    mode = "disabled"
+    if fetcher is not None and getattr(fetcher, "is_enabled", False):
+        if getattr(fetcher, "has_cookies", False):
+            mode = "cookies"
+        elif fetcher.cfg.get("anonymous_ssr_enabled", True) is not False:
+            mode = "anonymous_ssr"
+        else:
+            mode = "paused_no_cookies"
+    safety = get_guard().status(cfg)
+    ssr_health = get_guard().ssr_health_24h()
     return {
         "running": True,
+        "mode": mode,
         "accounts": fetcher.discovery_status() if fetcher is not None else {},
+        "safety": safety,
+        "ssr_health": ssr_health,
     }
 
 
@@ -195,6 +223,22 @@ def get_x_monitor_status() -> dict:
             return {"running": False, "accounts": {}}
         fetcher = next(
             (item for item in scheduler._fetchers if item.platform_name == "x"),
+            None,
+        )
+    return {
+        "running": True,
+        "accounts": fetcher.discovery_status() if fetcher is not None else {},
+    }
+
+
+def get_showroom_monitor_status() -> dict:
+    """Return non-secret SHOWROOM live monitoring diagnostics."""
+    with _lock:
+        scheduler = _scheduler
+        if scheduler is None:
+            return {"running": False, "accounts": {}}
+        fetcher = next(
+            (item for item in scheduler._fetchers if item.platform_name == "showroom"),
             None,
         )
     return {

@@ -212,7 +212,7 @@ def _build_daily_summary() -> str:
                 for plat, kind, cnt in s_rows:
                     plat_map.setdefault(plat, {})[kind or "post"] = cnt
 
-                plat_labels = {"x": "X", "instagram": "Instagram", "tiktok": "TikTok", "tiktok_live": "TikTok直播"}
+                plat_labels = {"x": "X", "instagram": "Instagram", "tiktok": "TikTok", "tiktok_live": "TikTok直播", "showroom": "SHOWROOM"}
                 summary_parts = []
                 for p_key, kinds in plat_map.items():
                     p_name = plat_labels.get(p_key, p_key)

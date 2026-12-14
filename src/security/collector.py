@@ -61,6 +61,9 @@ _MEDIA_PATH_PREFIXES = (
 
 _ADMIN_EXACT_PATHS = frozenset({
     "/v2/admin",
+    "/admin",
+    "/admin/",
+    "/admin.html",
     "/api/status",
     "/api/security",
     "/api/system",
@@ -69,6 +72,14 @@ _ADMIN_EXACT_PATHS = frozenset({
     "/api/poll",
     "/api/restart",
     "/api/test_push",
+    "/api/ai",
+    "/api/users",
+    "/api/reload",
+    "/api/openapi.json",
+    "/api/archive/tasks",
+    "/api/archive/integrity",
+    "/api/archive/letters_sync",
+    "/api/archive/retry_download",
 })
 
 _ADMIN_PREFIXES = (
@@ -86,9 +97,25 @@ _ADMIN_PREFIXES = (
     "/api/subscriptions",
     "/api/social/",
     "/api/qq_openid/",
+    "/api/ai/",
+    "/api/users/",
+    "/api/proxy/",
+    "/api/member-delivery/",
+    "/api/credentials/",
+    "/api/archive/tasks/",
+    "/api/archive/integrity/",
+    "/api/archive/blogs/local_images_summary",
+    "/api/archive/blogs/purge_local_images",
+    "/api/archive/blogs/archive_groups",
+    "/api/archive/blogs/archive_member",
+    "/api/archive/blogs/delete_translation",
+    "/api/archive/messages/backfill",
 )
 
 _HOME_EXACT_PATHS = frozenset({
+    "/",
+    "/index.html",
+    "/archive.html",
     "/v2",
     "/v2/",
     "/v2/archive",
@@ -96,12 +123,15 @@ _HOME_EXACT_PATHS = frozenset({
     "/archive",
     "/archive/",
     "/api/archive/home",
+    "/api/archive/members",
+    "/api/archive/months",
 })
 
 _AUTH_EXACT_PATHS = frozenset({
     "/api/auth",
     "/login",
     "/login/",
+    "/login.html",
     "/v2/login",
     "/v2/login/",
 })
@@ -193,6 +223,8 @@ def _derive_path_group(clean_path: str) -> str:
         "system",
         "social",
         "qq_openid",
+        "ai",
+        "member-delivery",
     ):
         return f"/{parts[0]}/{parts[1]}/{parts[2]}"
     if parts[0] == "api" and len(parts) >= 2:
@@ -208,26 +240,46 @@ def classify_path(raw_path: str) -> tuple[str, str, str]:
     path_part, _, query_part = text.partition("?")
     clean_path = path_part.split("#", 1)[0] or "/"
 
-    if clean_path in _HOME_EXACT_PATHS:
+    if clean_path in _ADMIN_EXACT_PATHS or clean_path.startswith(_ADMIN_PREFIXES):
+        module = "admin"
+    elif clean_path in _HOME_EXACT_PATHS:
         module = "home"
     elif (
         clean_path.startswith("/api/archive/messages")
+        or clean_path.startswith("/api/archive/message/")
         or clean_path == "/api/archive/calendar"
+        or clean_path == "/v2/archive/messages"
+        or clean_path.startswith("/v2/archive/messages/")
     ):
         module = "messages"
     elif (
         clean_path.startswith("/api/archive/blogs")
         or clean_path.startswith("/api/archive/blog_")
+        or clean_path == "/v2/archive/blogs"
+        or clean_path.startswith("/v2/archive/blogs/")
     ):
         module = "blogs"
-    elif clean_path.startswith("/api/archive/gallery"):
+    elif (
+        clean_path.startswith("/api/archive/gallery")
+        or clean_path == "/v2/archive/gallery"
+        or clean_path.startswith("/v2/archive/gallery/")
+    ):
         module = "gallery"
-    elif clean_path.startswith("/api/archive/letters"):
+    elif (
+        clean_path.startswith("/api/archive/letters")
+        or clean_path == "/v2/archive/letters"
+        or clean_path.startswith("/v2/archive/letters/")
+    ):
         module = "letters"
-    elif clean_path == "/api/archive/search" or clean_path.startswith("/api/archive/search/"):
+    elif (
+        clean_path == "/api/archive/search"
+        or clean_path.startswith("/api/archive/search/")
+        or clean_path == "/v2/archive/search"
+        or clean_path.startswith("/v2/archive/search/")
+    ):
         module = "search"
-    elif clean_path in _ADMIN_EXACT_PATHS or clean_path.startswith(_ADMIN_PREFIXES):
-        module = "admin"
+    elif clean_path.startswith("/v2/archive/"):
+        module = "home"
     elif clean_path in _AUTH_EXACT_PATHS or clean_path.startswith("/api/auth/"):
         module = "auth"
     else:
@@ -279,7 +331,11 @@ def _is_ignored_path(clean_path: str) -> bool:
         return True
     if clean_path == "/api/logs/stream" or clean_path.startswith("/api/logs/stream/"):
         return True
-    if clean_path.startswith("/v2/assets/") or clean_path.startswith("/static/"):
+    if (
+        clean_path.startswith("/v2/assets/")
+        or clean_path.startswith("/v2/themes/")
+        or clean_path.startswith("/static/")
+    ):
         return True
     if clean_path.startswith("/favicon") or clean_path == "/robots.txt":
         return True

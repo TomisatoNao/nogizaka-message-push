@@ -939,7 +939,6 @@ class NapCatInboundListener:
             service = SocialService(dict(config))
 
         request_id = f"napcat-inbound-{_safe_log_fragment(job.message_id)}"[:96]
-        from src.social.contracts import DeliveryTarget
 
         orig_msg_id = self._extract_numeric_message_id(job.message_id)
         if orig_msg_id and _as_bool(self._settings_snapshot.get("emoji_reaction", True)):
@@ -954,25 +953,15 @@ class NapCatInboundListener:
             except Exception:
                 pass
 
-        card_mode = str(
-            self._settings_snapshot.get("social_card_mode")
-            or config.get("social_card_mode")
-            or "overview_card_and_media"
-        ).strip().lower()
-        target_runtime: dict[str, object] = {
-            "group_id": int(job.group_id),
-            "social_card_mode": card_mode,
-        }
-        if job.self_id:
-            target_runtime["self_id"] = job.self_id
-        if orig_msg_id:
-            target_runtime["reply_message_id"] = orig_msg_id
-        target = DeliveryTarget(
-            channel="napcat",
-            target_id=job.group_id,
-            scope="groups",
-        ).bind_runtime(
-            target_runtime,
+        from src.social.route_planner import build_napcat_direct_target
+
+        card_mode = str(self._settings_snapshot.get("social_card_mode") or "").strip().lower()
+        target = build_napcat_direct_target(
+            config,
+            job.group_id,
+            self_id=job.self_id,
+            reply_message_id=orig_msg_id,
+            card_mode=card_mode,
             route_id=f"napcat:inbound:{job.group_id}",
         )
         # 统一复用 SocialService 的解析、下载、格式化、投递和可选归档
