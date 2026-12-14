@@ -636,7 +636,7 @@ def handle_openid_action(handler, action: str, body: dict, on_openid_cb) -> None
     send_json(handler, {"ok": True, "message": msg})
 
 
-async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
+async def smart_parse_credentials_text(raw: str, account: str = "", group: str = "") -> dict:
     """智能解析用户粘贴的 cURL / Headers / Signin Payload 文本。"""
     # 彻底清洗 Windows cmd 特有的所有转义模式 (如 ^\^", ^", ^{, ^}, ^&, ^|, ^$)
     cleaned = (
@@ -653,7 +653,7 @@ async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
     )
     result = {"token": "", "cookie": "", "refresh_token": "", "extracted": []}
 
-    group_type = "nogizaka"
+    group_type = (group or "").strip() or "nogizaka"
     acc_api_base = ""
     acc_web_origin = ""
     acc_app_tag = ""
@@ -663,7 +663,9 @@ async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
             with open("config/config.json", "r", encoding="utf-8") as f:
                 raw_cfg = json5.load(f)
             acc_data = raw_cfg.get("accounts", {}).get(account, {})
-            group_type = acc_data.get("group_type") or acc_data.get("group") or "nogizaka"
+            cfg_group = acc_data.get("group_type") or acc_data.get("group")
+            if cfg_group:
+                group_type = cfg_group
             acc_api_base = acc_data.get("api_base") or ""
             acc_web_origin = acc_data.get("web_origin") or ""
             acc_app_tag = acc_data.get("app_tag") or ""
@@ -729,7 +731,14 @@ async def smart_parse_credentials_text(raw: str, account: str = "") -> dict:
                 elif group_type.lower() == "yodel" or "yodel" in url:
                     app_id = "jp.co.sonymusic.communication.yodel 2.5"
                 else:
-                    app_id = f"jp.co.sonymusic.communication.{group_type} 2.5"
+                    default_tag = (
+                        "nogizaka"
+                        if group_type.lower() in ("nogizaka", "nogizaka46")
+                        else "keyakizaka"
+                        if group_type.lower() in ("hinatazaka", "hinatazaka46", "sakurazaka", "sakurazaka46")
+                        else group_type
+                    )
+                    app_id = f"jp.co.sonymusic.communication.{default_tag} 2.5"
 
             # 提取 origin 与 referer
             origin = ""

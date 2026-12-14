@@ -47,6 +47,10 @@ docs/*
 !docs/frontend-design-optimization-plan.md
 !docs/spa-theme-development-guidelines.md
 !docs/testing-guidelines.md
+!docs/login-credentials-guide.md
+!docs/images/
+docs/images/*
+!docs/images/login-credentials/
 
 # 测试与覆盖率
 .coverage
