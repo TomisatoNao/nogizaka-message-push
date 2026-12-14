@@ -186,8 +186,12 @@ export const useAdminStore = defineStore("admin", () => {
   const recentLogs = ref<string[]>([]);
   const recentIssues = ref<LogEntry[]>([]);
   const logStats = ref<LogStats | null>(null);
+  const storageData = ref<(StorageSummaryPayload & Record<string, unknown>) | null>(null);
+  const storageFetchedAt = ref<number>(0);
   const storageHuman = ref<string>("");
   const storageLoading = ref(false);
+  let storageInFlight: Promise<(StorageSummaryPayload & Record<string, unknown>) | null> | null = null;
+  let storageInFlightForced = false;
   const loading = ref(false);
   const saving = ref(false);
   const error = ref<string | null>(null);
@@ -561,19 +565,46 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
-  async function loadStorageSummary(): Promise<void> {
+  async function fetchStorageSummary(
+    opts: { force?: boolean; maxAgeMs?: number } = {},
+  ): Promise<(StorageSummaryPayload & Record<string, unknown>) | null> {
+    const force = Boolean(opts.force);
+    const maxAgeMs = opts.maxAgeMs ?? 60_000;
+    if (!force && storageData.value && Date.now() - storageFetchedAt.value < maxAgeMs) {
+      return storageData.value;
+    }
+    if (storageInFlight && (!force || storageInFlightForced)) {
+      return storageInFlight;
+    }
     storageLoading.value = true;
+    storageInFlightForced = force;
+    const req = apiRequest<StorageSummaryPayload & Record<string, unknown>>(
+      `/api/system/storage${force ? "?refresh=1" : ""}`,
+    )
+      .then((res) => {
+        storageData.value = res;
+        storageFetchedAt.value = Date.now();
+        const nested = res.storage as { app_total?: { human?: string } } | undefined;
+        const topTotal = res.app_total as { human?: string } | undefined;
+        storageHuman.value = nested?.app_total?.human || topTotal?.human || storageHuman.value;
+        return res;
+      })
+      .finally(() => {
+        if (storageInFlight === req) {
+          storageInFlight = null;
+          storageInFlightForced = false;
+        }
+        storageLoading.value = false;
+      });
+    storageInFlight = req;
+    return req;
+  }
+
+  async function loadStorageSummary(force = false): Promise<void> {
     try {
-      const res = await apiRequest<{
-        ok: boolean;
-        storage?: { app_total?: { human?: string } };
-        app_total?: { human?: string };
-      }>("/api/system/storage");
-      storageHuman.value = res.storage?.app_total?.human || res.app_total?.human || "";
+      await fetchStorageSummary({ force });
     } catch {
       // Keep previous storage value if unavailable.
-    } finally {
-      storageLoading.value = false;
     }
   }
 
@@ -659,8 +690,11 @@ export const useAdminStore = defineStore("admin", () => {
     recentLogs,
     recentIssues,
     logStats,
+    storageData,
+    storageFetchedAt,
     storageHuman,
     storageLoading,
+    fetchStorageSummary,
     loadStorageSummary,
     accountCount,
     monitorCount,

@@ -2317,6 +2317,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SecurityFilterState */
+        SecurityFilterState: {
+            /**
+             * Exclude Private
+             * @default false
+             */
+            exclude_private: boolean;
+            /**
+             * Scope
+             * @default all
+             */
+            scope: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** SecurityGeoStatItem */
         SecurityGeoStatItem: {
             /**
@@ -2339,6 +2354,11 @@ export interface components {
              * @default 0
              */
             hits: number;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
             /**
              * Unique Ips
              * @default 0
@@ -2474,10 +2494,16 @@ export interface components {
             /** Active Users */
             active_users?: components["schemas"]["SecurityActiveUserItem"][];
             /**
+             * Data Source
+             * @default aggregated
+             */
+            data_source: string;
+            /**
              * Days
              * @default 7
              */
             days: number;
+            filters?: components["schemas"]["SecurityFilterState"] | null;
             /** Geo Top */
             geo_top?: components["schemas"]["SecurityGeoStatItem"][];
             /** Modules */
@@ -2487,6 +2513,7 @@ export interface components {
              * @default true
              */
             ok: boolean;
+            session_context?: components["schemas"]["SecuritySessionContext"] | null;
             summary?: components["schemas"]["SecurityOverviewSummary"];
             /** Top Blocked Ips */
             top_blocked_ips?: components["schemas"]["SecurityTopBlockedIpItem"][];
@@ -2587,6 +2614,21 @@ export interface components {
             ok: boolean;
             /** Rules */
             rules?: components["schemas"]["SecurityRuleItem"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SecuritySessionContext */
+        SecuritySessionContext: {
+            /**
+             * Peer Ip
+             * @default
+             */
+            peer_ip: string;
+            /**
+             * Resolved Ip
+             * @default
+             */
+            resolved_ip: string;
         } & {
             [key: string]: unknown;
         };
@@ -2763,6 +2805,7 @@ export interface components {
              * @default 1
              */
             page: number;
+            session_context?: components["schemas"]["SecuritySessionContext"] | null;
             /**
              * Total
              * @default 0
@@ -4792,6 +4835,8 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                scope?: string;
+                exclude_private?: boolean;
             };
             header?: never;
             path?: never;
@@ -4900,6 +4945,9 @@ export interface operations {
                 module?: string;
                 status_class?: string;
                 blocked_only?: boolean;
+                days?: number;
+                scope?: string;
+                exclude_private?: boolean;
             };
             header?: never;
             path?: never;
