@@ -643,3 +643,22 @@ async def test_fetcher_message_translation_switch_independent(monkeypatch):
     ok2 = await fetcher._handle_message(member, msg2, id_list, id_set, l_time_ref)
     assert ok2 is True
     mock_translate.assert_awaited_once_with("こんばんは", "遠藤さくら", "nogizaka46")
+
+
+def test_douyin_urls_ignored_silently_while_supported_platforms_preserved():
+    from src import qq_commands
+    from src.social.url_utils import (
+        SocialUrlValidationError,
+        extract_social_urls,
+        validate_social_url,
+    )
+
+    sample = "番外篇 | 猫猫 https://v.douyin.com/c3K-IaQ97Hc/ 复制此链接打开搜索"
+    assert extract_social_urls(sample) == ()
+    assert qq_commands._SOCIAL_URL_RE.search(sample) is None
+    with pytest.raises(SocialUrlValidationError):
+        validate_social_url("https://www.douyin.com/video/7718080996289154354")
+
+    assert extract_social_urls("看这个 https://vt.tiktok.com/ZS123abc/") == ("https://vt.tiktok.com/ZS123abc/",)
+    assert extract_social_urls("看看 https://x.com/nogizaka46/status/123456") == ("https://x.com/nogizaka46/status/123456",)
+    assert extract_social_urls("图 https://www.instagram.com/p/C9abc123/") == ("https://www.instagram.com/p/C9abc123/",)
