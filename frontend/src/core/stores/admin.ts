@@ -228,6 +228,25 @@ export const useAdminStore = defineStore("admin", () => {
     return JSON.stringify(config.value) !== savedSnapshotJson.value;
   });
 
+  const savedAccountNames = computed<Set<string>>(() => {
+    if (!savedSnapshotJson.value) return new Set();
+    try {
+      const parsed = JSON.parse(savedSnapshotJson.value) as Record<string, unknown>;
+      const accs = parsed?.accounts;
+      if (accs && typeof accs === "object") {
+        return new Set(Object.keys(accs as Record<string, unknown>));
+      }
+    } catch {
+      // Ignore malformed snapshot
+    }
+    return new Set();
+  });
+
+  function isAccountSaved(name: string): boolean {
+    if (!savedSnapshotJson.value) return true;
+    return savedAccountNames.value.has(name);
+  }
+
   const accountCount = computed(() => {
     const acc = config.value?.accounts;
     return acc && typeof acc === "object" ? Object.keys(acc).length : 0;
@@ -404,6 +423,90 @@ export const useAdminStore = defineStore("admin", () => {
       return false;
     } finally {
       saving.value = false;
+    }
+  }
+
+  async function commitAccountWithSecrets(
+    accountId: string,
+    accountConfig: Record<string, unknown>,
+    secrets: Record<string, string>,
+  ): Promise<{ ok: boolean; error?: string; updated?: string[] }> {
+    if (!config.value) return { ok: false, error: "配置尚未加载" };
+    saving.value = true;
+    saveFeedback.value = null;
+    try {
+      const base = (
+        savedSnapshotJson.value
+          ? JSON.parse(savedSnapshotJson.value)
+          : JSON.parse(JSON.stringify(config.value))
+      ) as Record<string, unknown>;
+      const baseAccounts =
+        base.accounts && typeof base.accounts === "object"
+          ? (base.accounts as Record<string, unknown>)
+          : {};
+      base.accounts = {
+        ...baseAccounts,
+        [accountId]: { ...accountConfig },
+      };
+
+      const res = await apiRequest<{
+        ok: boolean;
+        revision?: string;
+        updated?: string[];
+        cred_status?: Record<string, unknown>;
+        qq_bot_status?: Record<string, unknown>;
+        env_status?: Record<string, unknown>;
+      }>("/api/config/commit", {
+        method: "PUT",
+        body: {
+          config: base,
+          secret_updates: secrets,
+          expected_revision: revision.value || undefined,
+        },
+      });
+      if (res.revision) revision.value = res.revision;
+      if (res.cred_status) credStatus.value = res.cred_status;
+      if (res.qq_bot_status) qqBotStatus.value = res.qq_bot_status;
+      if (res.env_status) envStatus.value = res.env_status;
+      savedSnapshotJson.value = JSON.stringify(base);
+
+      if (!config.value.accounts || typeof config.value.accounts !== "object") {
+        config.value.accounts = {};
+      }
+      (config.value.accounts as Record<string, unknown>)[accountId] = { ...accountConfig };
+
+      saveFeedback.value = { type: "ok", text: "账号配置与凭证已原子提交并触发热重载" };
+      return { ok: true, updated: res.updated ?? Object.keys(secrets) };
+    } catch (err) {
+      const text =
+        err instanceof ApiError && err.status === 409
+          ? "检测到并发修改冲突（HTTP 409），请先刷新获取最新修订号后再保存。"
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      saveFeedback.value = {
+        type: err instanceof ApiError && err.status === 409 ? "conflict" : "err",
+        text,
+      };
+      return { ok: false, error: text };
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  async function refreshRuntimeStatus(): Promise<void> {
+    const [st, cfg] = await Promise.all([
+      apiRequest<StatusSnapshot>("/api/status").catch(() => null),
+      apiRequest<AdminConfigResponse>("/api/config").catch(() => null),
+    ]);
+    if (st) statusSnapshot.value = st;
+    if (cfg) {
+      if (cfg.cred_status) credStatus.value = cfg.cred_status;
+      if (cfg.qq_bot_status) qqBotStatus.value = cfg.qq_bot_status;
+      if (cfg.env_status) envStatus.value = cfg.env_status;
+      if (!isDirty.value && cfg.revision) {
+        revision.value = cfg.revision;
+      }
     }
   }
 
@@ -699,6 +802,7 @@ export const useAdminStore = defineStore("admin", () => {
     accountCount,
     monitorCount,
     isDirty,
+    isAccountSaved,
     loading,
     saving,
     error,
@@ -722,6 +826,8 @@ export const useAdminStore = defineStore("admin", () => {
     upsertChannelDraft,
     deleteChannelDraft,
     commitConfigWithSecrets,
+    commitAccountWithSecrets,
+    refreshRuntimeStatus,
     fetchAiPresets,
     fetchAiProviderModels,
     testAiProvider,

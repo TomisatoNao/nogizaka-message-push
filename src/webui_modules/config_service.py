@@ -6,7 +6,7 @@ src/webui_modules/config_service.py — Web 管理端配置校验、序列化、
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterable
 import errno
 import hashlib
 import hmac
@@ -1249,6 +1249,32 @@ def _rotate_account_creds(account_id: str) -> None:
             clear_state(account_id)
     except Exception:
         pass
+
+
+def extract_touched_account_ids(raw: dict, env_keys: Iterable[str]) -> list[str]:
+    """根据更新/移除的 .env 键名，反查配置中受影响的 Message 账号 ID 列表。"""
+    touched = {k for k in env_keys if isinstance(k, str) and k}
+    if not touched or not isinstance(raw, dict):
+        return []
+    accounts = raw.get("accounts")
+    if not isinstance(accounts, dict):
+        return []
+    matched: list[str] = []
+    for acc_id in accounts:
+        if not isinstance(acc_id, str) or not acc_id:
+            continue
+        prefix = acc_id.upper()
+        candidates = {
+            f"{prefix}_TOKEN",
+            f"{prefix}_COOKIE",
+            f"{prefix}_REFRESH_TOKEN",
+            f"ACCOUNT_{prefix}_TOKEN",
+            f"ACCOUNT_{prefix}_COOKIE",
+            f"ACCOUNT_{prefix}_REFRESH_TOKEN",
+        }
+        if touched & candidates:
+            matched.append(acc_id)
+    return sorted(matched)
 
 
 # ================================================================
