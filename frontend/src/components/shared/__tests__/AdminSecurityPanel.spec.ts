@@ -48,6 +48,9 @@ describe("AdminSecurityPanel", () => {
       ],
       diagCalls: 0,
       secretCalls: [] as Array<Record<string, unknown>>,
+      postRuleBodies: [] as Array<Record<string, unknown>>,
+      overviewUrls: [] as string[],
+      visitorsUrls: [] as string[],
     };
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -55,10 +58,14 @@ describe("AdminSecurityPanel", () => {
       const method = (init?.method || "GET").toUpperCase();
 
       if (url.startsWith("/api/security/overview")) {
+        state.overviewUrls.push(url);
         const is24h = url.includes("days=1");
         return jsonResponse({
           ok: true,
           days: is24h ? 1 : 7,
+          filters: { scope: "exclude_admin", exclude_private: true },
+          data_source: "events",
+          session_context: { resolved_ip: "203.0.113.50", peer_ip: "172.20.0.1" },
           summary: {
             pv: is24h ? 210 : 1280,
             uv: is24h ? 45 : 342,
@@ -103,11 +110,13 @@ describe("AdminSecurityPanel", () => {
       }
 
       if (url.startsWith("/api/security/visitors")) {
+        state.visitorsUrls.push(url);
         return jsonResponse({
           ok: true,
-          total: 2,
-          page: 1,
-          limit: 20,
+          total: 120,
+          page: url.includes("page=2") ? 2 : 1,
+          limit: url.includes("limit=50") ? 50 : 20,
+          session_context: { resolved_ip: "203.0.113.50", peer_ip: "172.20.0.1" },
           items: [
             {
               id: 101,
@@ -149,6 +158,46 @@ describe("AdminSecurityPanel", () => {
               request_id: "req-2",
               blocked_reason: "auto_ban",
             },
+            {
+              id: 103,
+              ts: 1700000080,
+              ip: "10.0.0.5",
+              geo_label: "内网 / 局域网",
+              actor: "",
+              role: "",
+              method: "GET",
+              path_group: "/v2/archive",
+              raw_path: "/v2/archive",
+              module: "home",
+              member_name: "",
+              status: 200,
+              latency_ms: 3.1,
+              bytes_sent: 512,
+              ua_family: "Chrome",
+              device_type: "desktop",
+              request_id: "req-3",
+              blocked_reason: "",
+            },
+            {
+              id: 104,
+              ts: 1700000070,
+              ip: "172.20.0.1",
+              geo_label: "内网 / 局域网",
+              actor: "",
+              role: "",
+              method: "GET",
+              path_group: "/v2/archive",
+              raw_path: "/v2/archive",
+              module: "home",
+              member_name: "",
+              status: 200,
+              latency_ms: 2.0,
+              bytes_sent: 256,
+              ua_family: "Chrome",
+              device_type: "desktop",
+              request_id: "req-4",
+              blocked_reason: "",
+            },
           ],
         });
       }
@@ -159,6 +208,7 @@ describe("AdminSecurityPanel", () => {
 
       if (url === "/api/security/rules" && method === "POST") {
         const body = JSON.parse(String(init?.body || "{}"));
+        state.postRuleBodies.push(body);
         if (body.cidr_or_ip === "127.0.0.1") {
           return jsonResponse({ ok: false, errors: ["禁止封禁回环地址段（127.0.0.0/8）"] }, 400);
         }
@@ -475,5 +525,111 @@ describe("AdminSecurityPanel", () => {
     const geoInput = wrapper.find("input[data-test='sec-geo-countries']");
     await geoInput.setValue("jp, tr");
     expect((adminStore.config?.security as Record<string, Record<string, unknown>>).geo_block.blocked_countries).toEqual(["JP", "TR"]);
+  });
+
+  it("supports noise filtering, dual-axis tooltip, top-8 expand, drill-down, safe confirm modal, and visitors pagination enhancements", async () => {
+    const { state } = installFetchMock();
+    const wrapper = mount(AdminSecurityPanel);
+    await flushPromises();
+
+    // Default overview loads with exclude_admin & exclude_private=true
+    expect(state.overviewUrls[0]).toContain("scope=exclude_admin");
+    expect(state.overviewUrls[0]).toContain("exclude_private=true");
+
+    // Dual Y-axis SVG labels and hover tooltip
+    const svg = wrapper.find("svg[data-testid='security-trend-svg']");
+    expect(svg.text()).toContain("PV");
+    expect(svg.text()).toContain("拦截");
+    await svg.find("[data-chart-point='2026-12-08']").trigger("mouseenter");
+    await flushPromises();
+    const tooltip = wrapper.find("[data-testid='security-trend-tooltip']");
+    expect(tooltip.exists()).toBe(true);
+    expect(tooltip.text()).toContain("2026-12-08");
+    expect(tooltip.text()).toContain("520");
+
+    // Switch scope to archive_only and toggle exclude_private off
+    await wrapper.find("button[data-scope='archive_only']").trigger("click");
+    await flushPromises();
+    expect(state.overviewUrls.at(-1)).toContain("scope=archive_only");
+
+    await wrapper.find("button[data-test='toggle-exclude-private']").trigger("click");
+    await flushPromises();
+    expect(state.overviewUrls.at(-1)).toContain("exclude_private=false");
+
+    // Inline badges on overview top IPs (203.0.113.50 is current session & allowlisted; 198.51.100.77 is auto-banned)
+    expect(wrapper.text()).toContain("当前会话");
+    expect(wrapper.text()).toContain("已加白");
+    expect(wrapper.text()).toContain("自动封禁中");
+
+    // Drill-down from overview IP -> Visitors with pre-filled IP filter
+    await wrapper.find("button[data-drill-ip='203.0.113.50']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='security-visitors-view']").exists()).toBe(true);
+    expect((wrapper.find("input[data-test='visitors-filter-ip']").element as HTMLInputElement).value).toBe("203.0.113.50");
+    expect(state.visitorsUrls.at(-1)).toContain("ip=203.0.113.50");
+
+    // Current session IP & peer gateway IP block buttons must be disabled
+    expect(wrapper.find("button[data-quick-block='203.0.113.50']").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("button[data-quick-block='172.20.0.1']").attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("反代/网关");
+
+    // Quick block on public offending IP opens confirm modal (no immediate POST!)
+    const postCountBefore = state.postRuleBodies.length;
+    await wrapper.find("button[data-quick-block='198.51.100.77']").trigger("click");
+    await flushPromises();
+    expect(state.postRuleBodies.length).toBe(postCountBefore);
+    const modal = wrapper.find("[data-testid='quick-rule-confirm-modal']");
+    expect(modal.exists()).toBe(true);
+
+    // Choose 30 minutes (1800s) and confirm
+    await modal.find("button[data-duration='1800']").trigger("click");
+    await modal.find("button[data-test='quick-rule-confirm-submit']").trigger("click");
+    await flushPromises();
+    expect(state.postRuleBodies.length).toBe(postCountBefore + 1);
+    expect(state.postRuleBodies.at(-1)).toMatchObject({
+      cidr_or_ip: "198.51.100.77",
+      action: "block",
+      expires_seconds: 1800,
+    });
+
+    // Private LAN IP requires mandatory warning checkbox
+    await wrapper.find("button[data-quick-block='10.0.0.5']").trigger("click");
+    await flushPromises();
+    const privModal = wrapper.find("[data-testid='quick-rule-confirm-modal']");
+    const submitBtn = privModal.find("button[data-test='quick-rule-confirm-submit']");
+    expect(submitBtn.attributes("disabled")).toBeDefined();
+    await privModal.find("input[data-test='confirm-private-block']").setValue(true);
+    expect(submitBtn.attributes("disabled")).toBeUndefined();
+    await submitBtn.trigger("click");
+    await flushPromises();
+    expect(state.postRuleBodies.at(-1)).toMatchObject({
+      cidr_or_ip: "10.0.0.5",
+      confirm_private: true,
+    });
+
+    // Visitors time range, limit select, page jump & refresh
+    await wrapper.find("button[data-visitor-days='30']").trigger("click");
+    await flushPromises();
+    expect(state.visitorsUrls.at(-1)).toContain("days=30");
+
+    await wrapper.find("select[data-test='visitors-limit-select']").setValue("50");
+    await flushPromises();
+    expect(state.visitorsUrls.at(-1)).toContain("limit=50");
+
+    await wrapper.find("input[data-test='visitors-jump-input']").setValue("2");
+    await wrapper.find("button[data-test='visitors-jump-btn']").trigger("click");
+    await flushPromises();
+    expect(state.visitorsUrls.at(-1)).toContain("page=2");
+
+    const vCountBefore = state.visitorsUrls.length;
+    await wrapper.find("button[data-test='visitors-refresh-btn']").trigger("click");
+    await flushPromises();
+    expect(state.visitorsUrls.length).toBe(vCountBefore + 1);
+
+    // Switching back to overview always reloads overview to stay synced
+    const ovCountBefore = state.overviewUrls.length;
+    await wrapper.find("button[data-subtab='overview']").trigger("click");
+    await flushPromises();
+    expect(state.overviewUrls.length).toBe(ovCountBefore + 1);
   });
 });

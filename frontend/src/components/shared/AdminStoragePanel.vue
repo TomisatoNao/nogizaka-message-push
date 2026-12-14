@@ -71,10 +71,14 @@ async function fetchStorage(refresh = false) {
   storageLoading.value = true;
   storageError.value = "";
   try {
-    const res = await apiRequest<RawStoragePayload & { ok: boolean; storage?: RawStoragePayload }>(
-      `/api/system/storage${refresh ? "?refresh=1" : ""}`,
-    );
-    const data: RawStoragePayload = res.storage ?? res;
+    const res = await store.fetchStorageSummary({
+      force: refresh,
+      maxAgeMs: STORAGE_CACHE_TTL_MS,
+    });
+    if (!res) {
+      return;
+    }
+    const data = ((res.storage as RawStoragePayload | undefined) ?? (res as unknown as RawStoragePayload));
     storageTotal.value = data.app_total?.human || data.total_formatted || "—";
     if (data.disk?.total_human) {
       storageDiskSummary.value = `磁盘已用 ${data.disk.used_human || "—"} / ${data.disk.total_human}（可用 ${data.disk.free_human || "—"} · ${data.disk.used_percent ?? 0}%）`;
@@ -94,7 +98,7 @@ async function fetchStorage(refresh = false) {
         cleanable: val.cleanable !== false && key !== "databases",
       }));
     }
-    storageUpdatedAt.value = Date.now();
+    storageUpdatedAt.value = store.storageFetchedAt || Date.now();
     try {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(
@@ -313,8 +317,9 @@ async function submitBlogPurge() {
 }
 
 onMounted(() => {
+  const hasNewerStore = Boolean(store.storageData && store.storageFetchedAt > storageUpdatedAt.value);
   const stale = !storageCategories.value.length || Date.now() - storageUpdatedAt.value > STORAGE_CACHE_TTL_MS;
-  if (stale) {
+  if (stale || hasNewerStore) {
     void fetchStorage(false);
   }
 });
