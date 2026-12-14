@@ -37,3 +37,19 @@ def chromium_browser():
         if exc.__class__.__name__ in {"Error", "PlaywrightError"} and "executable" in str(exc).lower():
             pytest.skip(f"Playwright Chromium 不可用：{exc}")
         raise
+
+
+@pytest.fixture(autouse=True)
+def _skip_real_social_card_playwright_in_unit_tests(request, monkeypatch):
+    """Non-browser unit tests must not cold-launch Chromium inside DeliveryService."""
+    if "browser" in request.keywords:
+        return
+    try:
+        from src.social import card_renderer
+    except Exception:
+        return
+
+    async def _no_card(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(card_renderer, "render_social_card_png_async", _no_card)

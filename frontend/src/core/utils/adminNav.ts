@@ -9,7 +9,7 @@ export type AdminTabId =
 
 export type MonitorSubTab = "accounts" | "schedule";
 export type ChannelsSubTab = "routes" | "bot" | "diagnostics";
-export type AiSubTab = "providers" | "routes";
+export type AiSubTab = "providers" | "routes" | "capabilities";
 export type ArchiveSubTab = "tasks" | "storage" | "integrity";
 export type SecuritySubTab = "overview" | "visitors" | "rules" | "users" | "diagnostic";
 export type SystemSubTab = "logs" | "appearance" | "maintenance";
@@ -47,6 +47,7 @@ export const ADMIN_SUB_TABS: Record<Exclude<AdminTabId, "overview">, readonly Ad
   ai: [
     { id: "providers", label: "渠道仓库" },
     { id: "routes", label: "场景路由" },
+    { id: "capabilities", label: "能力与参数" },
   ],
   archive: [
     { id: "tasks", label: "补档任务" },

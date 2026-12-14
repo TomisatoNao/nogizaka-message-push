@@ -2694,89 +2694,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
     });
 
-    // Wire user account dropdown (change password / logout)
-    const userPill = document.getElementById("userPill");
-    const userMenu = document.getElementById("userMenu");
-    const closeUserMenu = () => {
-      userMenu?.classList.add("hidden");
-      userPill?.setAttribute("aria-expanded", "false");
-    };
-    userPill?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = userMenu?.classList.contains("hidden");
-      if (willOpen) {
-        userMenu?.classList.remove("hidden");
-        userPill.setAttribute("aria-expanded", "true");
-      } else {
-        closeUserMenu();
-      }
-    });
-    trackDoc("click", (e) => {
-      if (!e.target.closest?.("#userMenuWrap")) closeUserMenu();
-    });
-
-    const pwModal = document.getElementById("pwModal");
-    const pwForm = document.getElementById("pwForm");
-    const pwMsg = document.getElementById("pwMsg");
-    const closePwModal = () => pwModal?.classList.add("hidden");
-    document.getElementById("menuChangePw")?.addEventListener("click", () => {
-      closeUserMenu();
-      pwForm?.reset();
-      if (pwMsg) { pwMsg.textContent = ""; pwMsg.className = "pw-msg hidden"; }
-      pwModal?.classList.remove("hidden");
-      setTimeout(() => document.getElementById("pwOld")?.focus(), 40);
-    });
-    document.getElementById("pwClose")?.addEventListener("click", closePwModal);
-    document.getElementById("pwCancel")?.addEventListener("click", closePwModal);
-    pwModal?.addEventListener("click", (e) => {
-      if (e.target === pwModal) closePwModal();
-    });
-    pwForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const oldPw = document.getElementById("pwOld")?.value || "";
-      const newPw = document.getElementById("pwNew")?.value || "";
-      const confirmPw = document.getElementById("pwConfirm")?.value || "";
-      const submitBtn = document.getElementById("pwSubmit");
-      const showPwMsg = (text, ok) => {
-        if (!pwMsg) return;
-        pwMsg.textContent = text;
-        pwMsg.className = `pw-msg ${ok ? "ok" : "err"}`;
-      };
-      if (newPw !== confirmPw) {
-        showPwMsg("两次输入的新密码不一致", false);
-        return;
-      }
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "提交中…"; }
-      try {
-        const res = await fetch("/api/auth/change_password", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ old_password: oldPw, new_password: newPw, confirm_password: confirmPw }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const errText = (Array.isArray(data.errors) && data.errors[0]) || data.message || `修改失败 (HTTP ${res.status})`;
-          showPwMsg(errText, false);
-          return;
-        }
-        showPwMsg(data.message || "密码修改成功", true);
-        setTimeout(() => closePwModal(), 900);
-      } catch (err) {
-        showPwMsg(err && err.message ? err.message : "网络请求失败", false);
-      } finally {
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "确认修改"; }
-      }
-    });
-
-    document.getElementById("menuLogout")?.addEventListener("click", async () => {
-      closeUserMenu();
-      try {
-        await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-      } catch {}
-      try { localStorage.removeItem("sakamichi_time_spa_home_v1"); } catch {}
-      window.location.reload();
-    });
+    // User account dropdown & change-password modal are managed by the shared Vue <AuthUserMenu /> component.
 
     // Wire modals
     document.getElementById("bmClose")?.addEventListener("click", () => {
@@ -3098,21 +3016,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         (Array.isArray(me.capabilities) && me.capabilities.includes("archive.blog.translate")) ||
         (u && Array.isArray(u.capabilities) && u.capabilities.includes("archive.blog.translate"))
       );
-      if (u && u.username) {
-        document.getElementById("userMenuWrap")?.classList.remove("hidden");
-        document.getElementById("userName").textContent = u.username;
-        document.getElementById("userAvatar").textContent = u.username.slice(0, 1).toUpperCase();
-        const mn = document.getElementById("userMenuName");
-        const mr = document.getElementById("userMenuRole");
-        if (mn) mn.textContent = u.username;
-        if (mr) mr.textContent = u.role === "admin" ? "管理员" : "普通用户";
-      }
       if (state.isAdmin) {
-        document.getElementById("adminBtn").classList.remove("hidden");
+        document.getElementById("adminBtn")?.classList.remove("hidden");
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
       } else if (!u) {
-        document.getElementById("loginBtn").classList.remove("hidden");
+        document.getElementById("loginBtn")?.classList.remove("hidden");
       }
     }).catch(() => {
       document.getElementById("adminBtn").classList.remove("hidden");

@@ -446,12 +446,18 @@ def check_session(cookies: dict | None = None, *, proxy: str = "",
                 cfg_path = os.path.join("config", "config.json")
                 if os.path.exists(cfg_path):
                     with open(cfg_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                        proxy = (
-                            data.get("proxy")
-                            or data.get("social", {}).get("proxy")
-                            or ""
-                        )
+                        try:
+                            import json5
+
+                            data = json5.load(f)
+                        except ImportError:
+                            data = json.load(f)
+                        if isinstance(data, dict):
+                            proxy = (
+                                data.get("proxy")
+                                or (data.get("social") or {}).get("proxy")
+                                or ""
+                            )
             except Exception:
                 pass
         if not proxy:

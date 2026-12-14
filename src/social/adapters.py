@@ -33,6 +33,17 @@ class OfficialTarget:
     allow_missing_media: bool = False
     card_mode: str = ""
     card_path: str = ""
+    translation_mode: str = "bilingual"
+
+
+@dataclass(frozen=True)
+class TelegramTarget:
+    """Telegram Bot 的社媒目标包装，携带单通道卡片与翻译展示模式。"""
+
+    bot: Any
+    card_mode: str = ""
+    card_path: str = ""
+    translation_mode: str = "bilingual"
 
 
 @runtime_checkable
@@ -68,12 +79,33 @@ class TelegramAdapter:
     def __init__(self, logger: Callable[..., None] | None = None):
         self._log = logger or (lambda *_args, **_kwargs: None)
 
+    @staticmethod
+    def _unwrap_bot(target: DeliveryTarget) -> Any:
+        descriptor = _target_value(target)
+        if isinstance(descriptor, TelegramTarget):
+            return descriptor.bot
+        return descriptor
+
+    @staticmethod
+    def _format_stream_html(text: str) -> str:
+        import html as html_lib
+        import re as re_mod
+
+        escaped = html_lib.escape(str(text or ""))
+        return re_mod.sub(
+            r"(📺 播放流直链（m3u8）：\n)([^\n]+)",
+            lambda m: f"{m.group(1)}<code>{m.group(2)}</code>",
+            escaped,
+        )
+
     async def send_text(self, target: DeliveryTarget, text: str) -> bool:
-        bot = _target_value(target)
+        bot = self._unwrap_bot(target)
+        if "📺 播放流直链（m3u8）：" in (text or "") and hasattr(bot, "_send_html"):
+            return bool(await bot._send_html(bot.target_chat, self._format_stream_html(text)))
         return bool(await bot._post_message(bot.target_chat, text))
 
     async def send_media(self, target: DeliveryTarget, media: MediaItem) -> bool:
-        bot = _target_value(target)
+        bot = self._unwrap_bot(target)
         path = media.local_path
         if not path or not os.path.exists(path):
             # 旧版 Telegram 路径对缺少本地文件采取“跳过”，保持兼容。
@@ -106,6 +138,74 @@ class TelegramAdapter:
             )
             return False
 
+    async def _send_combined_photo_caption(
+        self,
+        bot: Any,
+        media: MediaItem,
+        text: str,
+    ) -> bool:
+        raw_bot = getattr(bot, "_bot", None)
+        if raw_bot is None or not hasattr(raw_bot, "send_photo"):
+            return False
+        path = media.local_path
+        if not path or not os.path.isfile(path):
+            return False
+        html_caption = self._format_stream_html(text)
+        if len(html_caption) > 1000:
+            return False
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+            if not data:
+                return False
+            await raw_bot.send_photo(
+                chat_id=bot.target_chat,
+                photo=data,
+                caption=html_caption,
+                parse_mode="HTML",
+            )
+            return True
+        except Exception:
+            return False
+
+    async def _send_image_album(
+        self,
+        target: DeliveryTarget,
+        bot: Any,
+        images: list[MediaItem],
+    ) -> bool:
+        raw_bot = getattr(bot, "_bot", None)
+        if raw_bot is None or not hasattr(raw_bot, "send_media_group"):
+            for item in images:
+                if not await self.send_media(target, item):
+                    return False
+            return True
+        try:
+            from telegram import InputMediaPhoto
+        except ImportError:
+            for item in images:
+                if not await self.send_media(target, item):
+                    return False
+            return True
+
+        for i in range(0, len(images), 10):
+            batch = images[i : i + 10]
+            if len(batch) == 1:
+                if not await self.send_media(target, batch[0]):
+                    return False
+                continue
+            payloads: list[Any] = []
+            try:
+                for item in batch:
+                    with open(item.local_path, "rb") as f:
+                        payloads.append(InputMediaPhoto(media=f.read()))
+                await raw_bot.send_media_group(chat_id=bot.target_chat, media=payloads)
+            except Exception:
+                for item in batch:
+                    if not await self.send_media(target, item):
+                        return False
+        return True
+
     async def send_post(
         self,
         target: DeliveryTarget,
@@ -113,17 +213,46 @@ class TelegramAdapter:
         media: list[MediaItem],
     ) -> bool:
         descriptor = _target_value(target)
+        bot = self._unwrap_bot(target)
         card_path = str(getattr(descriptor, "card_path", "") or "").strip()
         if not card_path and isinstance(descriptor, Mapping):
             card_path = str(descriptor.get("card_path") or "").strip()
 
         header_sent = False
         if card_path and os.path.isfile(card_path):
-            card_media = MediaItem(type="image", url="", local_path=card_path)
-            header_sent = await self.send_media(target, card_media)
+            send_photo_file = getattr(bot, "send_photo_file", None)
+            if callable(send_photo_file):
+                header_sent = bool(await send_photo_file(card_path))
+            if not header_sent:
+                card_media = MediaItem(type="image", url="", local_path=card_path)
+                header_sent = await self.send_media(target, card_media)
+        elif (
+            len(media) == 1
+            and media[0].type == "image"
+            and media[0].local_path
+            and os.path.isfile(media[0].local_path)
+            and await self._send_combined_photo_caption(bot, media[0], text)
+        ):
+            return True
+
         if not header_sent:
             if not await self.send_text(target, text):
                 return False
+
+        local_images = [
+            item
+            for item in media
+            if item.type == "image" and item.local_path and os.path.isfile(item.local_path)
+        ]
+        if len(local_images) >= 2:
+            if not await self._send_image_album(target, bot, local_images):
+                return False
+            for item in media:
+                if item not in local_images:
+                    if not await self.send_media(target, item):
+                        return False
+            return True
+
         for item in media:
             if not await self.send_media(target, item):
                 return False
@@ -260,6 +389,59 @@ class NapCatAdapter:
                 }
             )
         return nodes
+
+    @classmethod
+    def build_forward_nodes(
+        cls,
+        target: Any,
+        text: str | None,
+        media_items: list[dict],
+        *,
+        post_time: int | None = None,
+        nickname_override: str = "",
+    ) -> list[dict] | None:
+        """把正文与媒体列表封装为 OneBot 自定义合并转发节点（供社媒与博客共用）。"""
+        return cls._forward_nodes(
+            target,
+            text,
+            media_items,
+            post_time=post_time,
+            nickname_override=nickname_override,
+        )
+
+    @classmethod
+    async def send_group_bundle(
+        cls,
+        target: Any,
+        media_items: list[dict],
+        *,
+        group_id: Any = None,
+        text: str | None = None,
+        post_time: int | None = None,
+        nickname_override: str = "",
+        fallback_items: list[dict] | None = None,
+    ) -> bool | None:
+        """发送群合并转发包；缺少转发身份时按 ``fallback_items`` 回退或返回 ``None``。"""
+        gid = cls._group_id(target) if group_id is None else group_id
+        nodes = cls.build_forward_nodes(
+            target,
+            text,
+            media_items,
+            post_time=post_time,
+            nickname_override=nickname_override,
+        )
+        if nodes is not None:
+            result = await napcat.send_group_forward_message_detailed(int(gid), nodes)
+            if result.error_code == "delivery_unconfirmed":
+                raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
+            return bool(result.ok)
+        if fallback_items is not None:
+            with napcat.track_delivery_progress() as progress:
+                sent = await napcat.send_qq_message(int(gid), fallback_items)
+                if progress.last_error_code == "delivery_unconfirmed":
+                    raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
+                return bool(sent)
+        return None
 
     @staticmethod
     def _runtime_str(target: DeliveryTarget, key: str) -> str:
@@ -480,36 +662,29 @@ class NapCatAdapter:
                         return False
                 elif len(image_items) > 1:
                     photo_nick = self._runtime_str(target, "photo_bundle_nickname")
-                    nodes = self._forward_nodes(
+                    bundled = await self.send_group_bundle(
                         target,
-                        None,
                         image_items,
+                        group_id=group_id,
                         nickname_override=photo_nick,
                     )
-                    if nodes is not None:
-                        result = await napcat.send_group_forward_message_detailed(group_id, nodes)
-                        if result.error_code == "delivery_unconfirmed":
-                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
-                        if not result.ok:
+                    if bundled is not None:
+                        if not bundled:
                             return False
-                    else:
-                        if not await self._send_message(target, image_items):
-                            return False
+                    elif not await self._send_message(target, image_items):
+                        return False
 
                 # 3) 原视频部分：1-2 段直接直出（原生播放+长按存原视频）；>=3 段优先独立视频转发包
                 if len(video_items) >= 3:
                     video_nick = self._runtime_str(target, "video_bundle_nickname")
-                    v_nodes = self._forward_nodes(
+                    v_bundled = await self.send_group_bundle(
                         target,
-                        None,
                         video_items,
+                        group_id=group_id,
                         nickname_override=video_nick,
                     )
-                    if v_nodes is not None:
-                        v_res = await napcat.send_group_forward_message_detailed(group_id, v_nodes)
-                        if v_res.error_code == "delivery_unconfirmed":
-                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
-                        if not v_res.ok:
+                    if v_bundled is not None:
+                        if not v_bundled:
                             return False
                     else:
                         for v_item in video_items:
@@ -528,19 +703,20 @@ class NapCatAdapter:
             # ── 路径 2：图文+视频混合（或 1-2 段视频）→ 视频直出不锁进合并转发 ─
             if video_items and (image_items or len(video_items) <= 2):
                 if len(image_items) > 1:
-                    nodes = self._forward_nodes(target, message_text, image_items)
-                    if nodes is not None:
-                        result = await napcat.send_group_forward_message_detailed(group_id, nodes)
-                        if result.error_code == "delivery_unconfirmed":
-                            raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
-                        if not result.ok:
+                    bundled = await self.send_group_bundle(
+                        target,
+                        image_items,
+                        group_id=group_id,
+                        text=message_text,
+                    )
+                    if bundled is not None:
+                        if not bundled:
                             return False
-                    else:
-                        if not await self._send_message(
-                            target,
-                            [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *image_items],
-                        ):
-                            return False
+                    elif not await self._send_message(
+                        target,
+                        [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *image_items],
+                    ):
+                        return False
                 else:
                     first_chain = [*reply_prefix, {"type": "text", "data": {"text": message_text}}, *image_items]
                     if not await self._send_message(target, first_chain):
@@ -556,12 +732,14 @@ class NapCatAdapter:
 
             # ── 路径 3：纯多图/纯多视频(>=3)保持单次合并转发（100% 兼容既有契约）─
             if len(media_items) > 1:
-                nodes = self._forward_nodes(target, message_text, media_items)
-                if nodes is not None:
-                    result = await napcat.send_group_forward_message_detailed(group_id, nodes)
-                    if result.error_code == "delivery_unconfirmed":
-                        raise SocialDeliveryUnconfirmed("delivery_unconfirmed")
-                    return result.ok
+                bundled = await self.send_group_bundle(
+                    target,
+                    media_items,
+                    group_id=group_id,
+                    text=message_text,
+                )
+                if bundled is not None:
+                    return bundled
                 self._log(
                     "ℹ️ NapCat 多媒体缺少有效转发身份，回退普通消息链",
                     is_debug=True,
@@ -624,6 +802,11 @@ class QQOfficialAdapter:
                     return b
         return bots[0] if bots else None
 
+    async def _send_text_once(self, bot: Any, scope: str, target_id: str, text: str) -> bool:
+        if scope == "groups":
+            return bool(await bot.send_group_text(target_id, text))
+        return bool(await bot.send_private_text(target_id, text))
+
     async def send_text(self, target: DeliveryTarget, text: str) -> bool:
         bot = self._bot(target)
         if not bot:
@@ -631,12 +814,21 @@ class QQOfficialAdapter:
         targets = self._targets(target)
         if not targets:
             return False
+        from src.social.formatter import make_qq_official_link_safe_text
+
         results = []
+        has_url = "http://" in (text or "").lower() or "https://" in (text or "").lower()
         for scope, target_id in targets:
-            if scope == "groups":
-                results.append(bool(await bot.send_group_text(target_id, text)))
-            else:
-                results.append(bool(await bot.send_private_text(target_id, text)))
+            sent = await self._send_text_once(bot, scope, target_id, text)
+            if not sent and has_url:
+                safe_text = make_qq_official_link_safe_text(text)
+                if safe_text and safe_text != text:
+                    self._log(
+                        "⚠️ QQ 官方 Bot 文本发送失败（疑似外链拦截），自动去除直链协议后重试",
+                        is_warning=True,
+                    )
+                    sent = await self._send_text_once(bot, scope, target_id, safe_text)
+            results.append(sent)
         return all(results)
 
     async def send_media(self, target: DeliveryTarget, media: MediaItem) -> bool:
@@ -709,4 +901,5 @@ __all__ = [
     "OfficialTarget",
     "QQOfficialAdapter",
     "TelegramAdapter",
+    "TelegramTarget",
 ]

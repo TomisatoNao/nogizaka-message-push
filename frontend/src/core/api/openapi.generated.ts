@@ -2820,8 +2820,18 @@ export interface components {
             accounts?: {
                 [key: string]: unknown;
             } | null;
+            /** Mode */
+            mode?: string | null;
             /** Running */
             running?: boolean | null;
+            /** Safety */
+            safety?: {
+                [key: string]: unknown;
+            } | null;
+            /** Ssr Health */
+            ssr_health?: {
+                [key: string]: unknown;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -2843,6 +2853,7 @@ export interface components {
             now_epoch?: number | null;
             /** Ok */
             ok?: boolean | null;
+            showroom_monitor?: components["schemas"]["SocialMonitorSnapshot"] | null;
             /** Tokens */
             tokens?: {
                 [key: string]: components["schemas"]["TokenHealthItem"];

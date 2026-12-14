@@ -17,7 +17,8 @@ export const SUBSCRIPTION_KEYS = [
   { key: "push_x", label: "X / Twitter", defaultVal: true },
   { key: "push_instagram", label: "Instagram", defaultVal: true },
   { key: "push_tiktok", label: "TikTok", defaultVal: true },
-  { key: "push_live", label: "直播提醒", defaultVal: true },
+  { key: "push_tiktok_live", label: "TikTok Live", defaultVal: true },
+  { key: "push_showroom", label: "SHOWROOM 直播", defaultVal: true },
   { key: "push_alert", label: "系统告警", defaultVal: false },
 ] as const;
 
@@ -44,6 +45,7 @@ export interface ChannelSummary {
   subFlags: Record<SubscriptionKey, boolean>;
   members: string[];
   blogGroups: string[];
+  socialFilters: string[];
   raw: Record<string, unknown>;
 }
 
@@ -101,8 +103,13 @@ export interface AiProviderTestResult {
 
 function buildSubFlags(raw: Record<string, unknown>): Record<SubscriptionKey, boolean> {
   const flags = {} as Record<SubscriptionKey, boolean>;
+  const legacyLive = raw.push_live === undefined ? true : Boolean(raw.push_live);
   for (const def of SUBSCRIPTION_KEYS) {
-    flags[def.key] = raw[def.key] === undefined ? def.defaultVal : Boolean(raw[def.key]);
+    if (def.key === "push_tiktok_live" || def.key === "push_showroom") {
+      flags[def.key] = raw[def.key] === undefined ? legacyLive : Boolean(raw[def.key]);
+    } else {
+      flags[def.key] = raw[def.key] === undefined ? def.defaultVal : Boolean(raw[def.key]);
+    }
   }
   return flags;
 }
@@ -139,6 +146,9 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
         : Array.isArray(item.blog_groups)
           ? item.blog_groups.map(String)
           : [];
+      const rawSocialFilters = Array.isArray(item.social_filter)
+        ? item.social_filter.map(String)
+        : [];
       out.push({
         id: `${m.prefix}-${idx}`,
         sectionKey: m.sectionKey,
@@ -150,6 +160,7 @@ function extractChannels(cfg: Record<string, unknown> | null): ChannelSummary[] 
         subFlags,
         members: rawMembers,
         blogGroups: rawBlogGroups,
+        socialFilters: rawSocialFilters,
         raw: item,
       });
     });
@@ -255,12 +266,16 @@ export const useAdminStore = defineStore("admin", () => {
     members?: string[],
     blogGroups?: string[],
     blogCardMode?: string,
+    socialFilters?: string[],
+    socialCardMode?: string,
+    translationMode?: string,
   ): void {
     const raw = getRawChannel(id);
     if (!raw) return;
     for (const def of SUBSCRIPTION_KEYS) {
       raw[def.key] = Boolean(flags[def.key]);
     }
+    raw.push_live = Boolean(flags.push_tiktok_live || flags.push_showroom);
     if (members !== undefined) {
       raw.member_filter = members;
       delete raw.members;
@@ -269,8 +284,29 @@ export const useAdminStore = defineStore("admin", () => {
       raw.blog_filter = blogGroups;
       delete raw.blog_groups;
     }
+    if (socialFilters !== undefined) {
+      raw.social_filter = socialFilters;
+    }
     if (blogCardMode !== undefined) {
-      raw.blog_card_mode = blogCardMode;
+      if (blogCardMode === "") {
+        delete raw.blog_card_mode;
+      } else {
+        raw.blog_card_mode = blogCardMode;
+      }
+    }
+    if (socialCardMode !== undefined) {
+      if (socialCardMode === "") {
+        delete raw.social_card_mode;
+      } else {
+        raw.social_card_mode = socialCardMode;
+      }
+    }
+    if (translationMode !== undefined) {
+      if (!translationMode || translationMode === "bilingual") {
+        delete raw.translation_mode;
+      } else {
+        raw.translation_mode = translationMode;
+      }
     }
     editingChannelId.value = null;
     saveFeedback.value = null;

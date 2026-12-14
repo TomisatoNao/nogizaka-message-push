@@ -537,7 +537,7 @@ onMounted(() => {
                   @change="toggleBlogPurgeItem(it)"
                 />
                 <span class="font-medium truncate">{{ it.author }}</span>
-                <span class="text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)] text-[var(--skin-muted)] shrink-0">
+                <span class="text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] shrink-0">
                   {{ BLOG_GROUP_LABELS[it.group_key] || it.group_key }}
                 </span>
               </span>
