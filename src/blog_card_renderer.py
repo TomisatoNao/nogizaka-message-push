@@ -6,7 +6,6 @@
 
 import re
 import json
-import asyncio
 import gc
 import base64
 import html as html_lib
@@ -14,6 +13,7 @@ from pathlib import Path
 from typing import Optional
 from PIL import Image
 
+from src.browser_pool import ChromiumPool, get_chromium_pool
 from src.logger import log_all
 
 # 三团品牌视觉配置
@@ -843,105 +843,17 @@ _BROWSER_IDLE_SECONDS = 60.0
 _MAX_CONCURRENT_RENDERS = 2
 
 
-class _ChromiumPool:
-    """按事件循环复用单个 Chromium 实例并在空闲 60 秒后自动回收内存。"""
+class _ChromiumPool(ChromiumPool):
+    """兼容导出：默认读取本模块 `_BROWSER_IDLE_SECONDS` 与 `_MAX_CONCURRENT_RENDERS`。"""
 
     def __init__(self) -> None:
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._lock: asyncio.Lock | None = None
-        self._sem: asyncio.Semaphore | None = None
-        self._pw = None
-        self._browser = None
-        self._active_pages = 0
-        self._idle_timer: asyncio.Task | None = None
-
-    def _ensure_loop_primitives(self) -> tuple[asyncio.Lock, asyncio.Semaphore]:
-        loop = asyncio.get_running_loop()
-        if self._loop is not loop:
-            self._loop = loop
-            self._lock = asyncio.Lock()
-            self._sem = asyncio.Semaphore(_MAX_CONCURRENT_RENDERS)
-            self._pw = None
-            self._browser = None
-            self._active_pages = 0
-            self._idle_timer = None
-        assert self._lock is not None and self._sem is not None
-        return self._lock, self._sem
-
-    async def acquire(self, async_playwright_fn):
-        lock, sem = self._ensure_loop_primitives()
-        await sem.acquire()
-        try:
-            async with lock:
-                if self._idle_timer is not None and not self._idle_timer.done():
-                    self._idle_timer.cancel()
-                    self._idle_timer = None
-                if self._browser is None or not self._browser.is_connected():
-                    await self._close_locked()
-                    self._pw = await async_playwright_fn().start()
-                    self._browser = await self._pw.chromium.launch(
-                        args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-                    )
-                self._active_pages += 1
-                return self._browser
-        except BaseException:
-            sem.release()
-            raise
-
-    async def release(self, *, broken: bool = False) -> None:
-        lock, sem = self._ensure_loop_primitives()
-        try:
-            async with lock:
-                self._active_pages = max(0, self._active_pages - 1)
-                if broken:
-                    await self._close_locked()
-                elif self._active_pages == 0 and self._browser is not None:
-                    self._schedule_idle_close_locked()
-        finally:
-            sem.release()
-
-    def _schedule_idle_close_locked(self) -> None:
-        if self._idle_timer is not None and not self._idle_timer.done():
-            self._idle_timer.cancel()
-
-        async def _idle_reaper() -> None:
-            try:
-                await asyncio.sleep(_BROWSER_IDLE_SECONDS)
-                if self._lock is None:
-                    return
-                async with self._lock:
-                    if self._active_pages == 0:
-                        await self._close_locked()
-            except asyncio.CancelledError:
-                pass
-
-        self._idle_timer = asyncio.create_task(_idle_reaper())
-
-    async def _close_locked(self) -> None:
-        browser, self._browser = self._browser, None
-        pw, self._pw = self._pw, None
-        if browser is not None:
-            try:
-                await browser.close()
-            except Exception:  # nosec B110
-                pass
-        if pw is not None:
-            try:
-                await pw.stop()
-            except Exception:  # nosec B110
-                pass
-
-    async def close(self) -> None:
-        if self._lock is None:
-            return
-        async with self._lock:
-            if self._idle_timer is not None and not self._idle_timer.done():
-                self._idle_timer.cancel()
-                self._idle_timer = None
-            await self._close_locked()
+        super().__init__(
+            idle_seconds=lambda: _BROWSER_IDLE_SECONDS,
+            max_concurrent=_MAX_CONCURRENT_RENDERS,
+        )
 
 
-_chromium_pool = _ChromiumPool()
+_chromium_pool = get_chromium_pool()
 
 
 async def close_blog_card_browser() -> None:

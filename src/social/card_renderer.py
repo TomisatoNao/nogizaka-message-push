@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 
+from src.browser_pool import close_shared_browser, get_chromium_pool
 from src.logger import log_all
 from src.social.formatter import (
     clean_social_url,
@@ -825,20 +826,34 @@ async def render_social_card_png_async(
     out_path = out_dir / f"social_{safe_id}_{int(time.time() * 1000)}.png"
 
     try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+        pool = get_chromium_pool()
+        browser = await pool.acquire(async_playwright)
+        broken = False
+        context = None
+        page = None
+        try:
+            context = await browser.new_context(
+                viewport={"width": 680, "height": 200},
+                device_scale_factor=2,
             )
-            try:
-                page = await browser.new_page(
-                    viewport={"width": 680, "height": 200},
-                    device_scale_factor=2,
-                )
-                await page.set_content(html_content, wait_until="load", timeout=10000)
-                await page.locator(".frame").screenshot(path=str(out_path), type="png")
-            finally:
-                await browser.close()
+            page = await context.new_page()
+            await page.set_content(html_content, wait_until="load", timeout=10000)
+            await page.locator(".frame").screenshot(path=str(out_path), type="png")
+        except Exception:
+            broken = not browser.is_connected()
+            raise
+        finally:
+            if page is not None:
+                try:
+                    await page.close()
+                except Exception:  # nosec B110
+                    pass
+            if context is not None:
+                try:
+                    await context.close()
+                except Exception:  # nosec B110
+                    pass
+            await pool.release(broken=broken)
         if out_path.is_file() and out_path.stat().st_size > 200:
             return out_path
         return None
@@ -860,6 +875,18 @@ def render_social_card_png(
     mode: str = "header",
 ) -> Path | None:
     """同步包装器，兼容工作线程中的渲染调用。"""
+
+    async def _run_once() -> Path | None:
+        try:
+            return await render_social_card_png_async(
+                post,
+                translated=translated,
+                alt_translations=alt_translations,
+                mode=mode,
+            )
+        finally:
+            await close_shared_browser()
+
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -868,23 +895,8 @@ def render_social_card_png(
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(
-                asyncio.run,
-                render_social_card_png_async(
-                    post,
-                    translated=translated,
-                    alt_translations=alt_translations,
-                    mode=mode,
-                ),
-            ).result(timeout=20)
-    return asyncio.run(
-        render_social_card_png_async(
-            post,
-            translated=translated,
-            alt_translations=alt_translations,
-            mode=mode,
-        )
-    )
+            return pool.submit(asyncio.run, _run_once()).result(timeout=20)
+    return asyncio.run(_run_once())
 
 
 def cleanup_temp_card(path: Path | str | None) -> None:

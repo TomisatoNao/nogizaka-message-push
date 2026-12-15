@@ -12,6 +12,7 @@ import sqlite3
 import random
 import time
 
+from src.archive_modules.filters import get_matching_blog_authors, is_gallery_blog_image
 from src.logger import log_all
 
 _MEDIA_TYPES = ("picture", "image", "video", "voice", "audio")
@@ -614,8 +615,7 @@ def _get_random_photo_counts(member_dir: str | None = None) -> tuple[int, int]:
             b_where = ["((image_paths_json IS NOT NULL AND image_paths_json != '[]' AND image_paths_json != '') OR (images_json IS NOT NULL AND images_json != '[]' AND images_json != ''))"]
             b_params: list[object] = []
             if norm_m:
-                from src.webui_modules.archive.common import _get_matching_blog_authors
-                matched = _get_matching_blog_authors(blog_db, norm_m)
+                matched = get_matching_blog_authors(blog_db, norm_m)
                 if matched:
                     placeholders = ", ".join(["?"] * len(matched))
                     b_where.append(f"author IN ({placeholders})")
@@ -737,8 +737,7 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
         b_where = ["image_paths_json IS NOT NULL AND image_paths_json != '[]' AND image_paths_json != ''"]
         b_params: list[object] = []
         if norm_m:
-            from src.webui_modules.archive.common import _get_matching_blog_authors
-            matched = _get_matching_blog_authors(blog_db, norm_m)
+            matched = get_matching_blog_authors(blog_db, norm_m)
             if matched:
                 placeholders = ", ".join(["?"] * len(matched))
                 b_where.append(f"author IN ({placeholders})")
@@ -789,7 +788,6 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
                 ORDER BY RANDOM() LIMIT 20;
             """
             b_rows = blog_db.execute(b_sql, b_params).fetchall()
-        from src.webui_modules.archive.media_filters import is_gallery_blog_image
         for br in b_rows:
             paths = json.loads(br[5]) if br[5] else []
             valid_paths = [
@@ -819,8 +817,7 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
 
         # 若无本地博客图片且指定了成员，尝试抽取带有远程配图的博客
         if norm_m:
-            from src.webui_modules.archive.common import _get_matching_blog_authors
-            matched = _get_matching_blog_authors(blog_db, norm_m)
+            matched = get_matching_blog_authors(blog_db, norm_m)
             if matched:
                 placeholders = ", ".join(["?"] * len(matched))
                 try:
@@ -859,7 +856,6 @@ def _draw_blog_photo(member_dir: str | None = None) -> dict | None:
                 r_rows = []
             for rr in r_rows:
                 imgs = json.loads(rr[5]) if rr[5] else []
-                from src.webui_modules.archive.media_filters import is_gallery_blog_image
                 valid_imgs = [
                     u for u in imgs
                     if u and (str(u).startswith("http://") or str(u).startswith("https://"))

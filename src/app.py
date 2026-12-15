@@ -1034,7 +1034,8 @@ async def main() -> None:
 
         # 3. 注入依赖 & 在事件循环内创建各模块的锁
         #    translator / archive / tagger 复用普通池；credentials 使用认证专用池。
-        init_credentials(http_client, auth_client=auth_http_client)
+        from src.notifier import send_alert_message
+        init_credentials(http_client, auth_client=auth_http_client, alert_sender=send_alert_message)
         translator.initialize(http_client)
         archive.initialize(http_client)
         # Disabling new intent writes must not leave interrupted attempts
@@ -1329,6 +1330,11 @@ async def main() -> None:
         try:
             await tagger.wait_pending(timeout=30)
             await archive.wait_pending(timeout=30)   # 归档后台任务收尾
+        except Exception:  # nosec B110
+            pass
+        try:
+            from src.browser_pool import close_shared_browser
+            await close_shared_browser()
         except Exception:  # nosec B110
             pass
         clients_to_close = [

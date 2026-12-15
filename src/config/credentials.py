@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import binascii
+from collections.abc import Awaitable, Callable
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import sqlite3
 import sys as _sys
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 import httpx
 from anyio import BrokenResourceError, ClosedResourceError
@@ -35,6 +37,9 @@ _http_client:         httpx.AsyncClient | None = None
 _auth_http_client:    httpx.AsyncClient | None = None
 _client_loop:         asyncio.AbstractEventLoop | None = None
 _last_time_written:   dict[str, str]           = {}   # write_time_record 的值缓存
+
+AlertSender = Callable[[int, str], Awaitable[Any]]
+_alert_sender:        AlertSender | None       = None
 
 # 续期失败状态只保存在进程内：它是网络熔断/退避状态，不是凭据本身。
 # kind: transient_network / credential_invalid / response_invalid / persistence_failure
@@ -106,21 +111,30 @@ def clear_loop_state(loop: asyncio.AbstractEventLoop | None = None) -> int:
     return removed
 
 
+def set_alert_sender(sender: AlertSender | None) -> None:
+    """注册凭证续期失败告警发送回调（由应用启动入口注入，避免 config 层反向依赖 notifier）。"""
+    global _alert_sender
+    _alert_sender = sender
+
+
 def initialize(
     client: httpx.AsyncClient | None = None,
     *,
     auth_client: httpx.AsyncClient | None = None,
+    alert_sender: AlertSender | None = None,
 ) -> None:
-    """注入普通请求与认证请求客户端。
+    """注入普通请求、认证请求客户端与可选的告警发送回调。
 
     ``auth_client`` 可选：主程序为 Token 续期提供独立连接池，避免媒体/翻译
     请求占满普通连接池。单独运行工具时未传入则回退到 ``client``。
     """
-    global _http_client, _auth_http_client, _client_loop
+    global _http_client, _auth_http_client, _client_loop, _alert_sender
     if client is not None:
         _http_client = client
     if auth_client is not None:
         _auth_http_client = auth_client
+    if alert_sender is not None:
+        _alert_sender = alert_sender
     try:
         _client_loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -244,8 +258,6 @@ async def _report_refresh_failure(
     platform: str,
 ) -> None:
     """记录、分级并按冷却发送续期告警。"""
-    from src.notifier import send_alert_message
-
     previous_kind = _refresh_state.get(account_id, {}).get("kind")
     state = _record_refresh_failure(account_id, kind, detail)
     failure_count = int(state.get("failure_count", 1) or 1)
@@ -304,9 +316,16 @@ async def _report_refresh_failure(
         log_all(f"⏳ 告警通道 {alert_key} 冷却中，{remaining}s 后可再次通知", is_debug=True)
         return
 
+    if _alert_sender is None:
+        log_all(
+            f"ℹ️ 未注册凭证告警回调，跳过外部发送: {account_id} ({platform})",
+            is_debug=True,
+        )
+        return
+
     _alert_last_sent[alert_key] = now
     try:
-        await send_alert_message(target_group, alert_text)
+        await _alert_sender(target_group, alert_text)
     except Exception as exc:  # 告警发送失败不能覆盖原始凭证故障。
         log_all(
             f"⚠️ 账号 {account_id} {platform} 续期告警发送失败: {type(exc).__name__}: {exc}",
