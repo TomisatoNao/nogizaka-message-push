@@ -89,6 +89,42 @@ _command_reload_expected: dict[str, set[str]] = {}
 _command_reload_ready: dict[str, set[str]] = {}
 _command_listener_waiters: dict[str, set[str]] = {}
 _napcat_inbound_listener: NapCatInboundListener | None = None
+_napcat_alert_tracker: NapCatSessionAlertTracker | None = None
+
+
+def _get_napcat_alert_tracker() -> NapCatSessionAlertTracker:
+    global _napcat_alert_tracker
+    if _napcat_alert_tracker is None:
+        threshold = 3
+        try:
+            from src.platforms.onebot_vnc import load_vnc_config
+
+            threshold = load_vnc_config().unreachable_alert_threshold
+        except Exception:
+            threshold = 3
+        _napcat_alert_tracker = NapCatSessionAlertTracker(unreachable_threshold=threshold)
+    return _napcat_alert_tracker
+
+
+async def _handle_inbound_bot_offline(event: object) -> None:
+    """Handle SnowLuma/OneBot inbound ``bot_offline`` notice immediately."""
+    tag = ""
+    msg = ""
+    if isinstance(event, dict) or hasattr(event, "get"):
+        tag = str(event.get("tag") or "").strip()  # type: ignore[union-attr]
+        msg = str(event.get("message") or "").strip()  # type: ignore[union-attr]
+    parts = [p for p in (tag, msg) if p]
+    reason = " / ".join(parts) if parts else "OneBot 收到下线通知 (bot_offline)"
+    health.get_tracker().record_napcat_session(
+        "offline",
+        api_reachable=True,
+        online=False,
+        reason=reason,
+    )
+    napcat.set_session_state("offline")
+    alert_event = _get_napcat_alert_tracker().update("offline")
+    if alert_event:
+        await _send_napcat_session_alert(alert_event, reason)
 
 
 # ──────────────────────────────────────────────
@@ -188,6 +224,32 @@ async def _send_napcat_session_alert(event: str, reason: str = "") -> bool:
             exc=exc,
         )
         return False
+
+    if normalized == "offline":
+        try:
+            from src.platforms.onebot_vnc import capture_vnc_png, load_vnc_config
+
+            vnc_cfg = load_vnc_config()
+            if vnc_cfg.enabled and vnc_cfg.alert_send_snapshot:
+                png_bytes = await capture_vnc_png(vnc_cfg)
+                from src.notifier import send_private_alert_image
+
+                img_ok = await send_private_alert_image(
+                    png_bytes,
+                    filename="onebot_login_qr.png",
+                )
+                if img_ok:
+                    log_all("✅ OneBot 掉线登录画面已私聊推送", is_debug=True)
+                else:
+                    log_all(
+                        "⚠️ OneBot 掉线登录画面未送达（请检查官方 Bot/TG 私聊告警通道）",
+                        is_warning=True,
+                    )
+        except Exception as vnc_exc:
+            log_all(
+                f"⚠️ OneBot 掉线抓图发送失败（不影响文字告警） | error={type(vnc_exc).__name__}: {vnc_exc}",
+                is_warning=True,
+            )
 
     if delivered:
         log_all(
@@ -686,9 +748,11 @@ async def _sync_napcat_inbound_listener(reload_id: str | None = None) -> bool:
         _napcat_inbound_listener = NapCatInboundListener(
             config_provider=lambda: getattr(cfg, "_config", {}),
             service_provider=get_social_service,
+            on_bot_offline=_handle_inbound_bot_offline,
             logger=log_all,
         )
     try:
+        _napcat_inbound_listener.set_bot_offline_callback(_handle_inbound_bot_offline)
         settings = _napcat_inbound_listener._settings()
         desired = bool(settings.get("enabled", False)) and _napcat_inbound_listener._napcat_enabled()
         token_configured = (
@@ -1135,7 +1199,7 @@ async def main() -> None:
         # 5.5 持续巡检 NapCat 会话。该任务只读 get_status，不会自动登录或
         # 重启 QQ；离线时由发送门闩短暂熔断，避免监控/社媒同时制造重试风暴。
         if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
-            napcat_alert_tracker = NapCatSessionAlertTracker()
+            napcat_alert_tracker = _get_napcat_alert_tracker()
 
             async def _on_napcat_snapshot(snapshot) -> None:
                 health.get_tracker().record_napcat_session(

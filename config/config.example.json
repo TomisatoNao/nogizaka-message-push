@@ -75,6 +75,17 @@
     "workers": 2
   },
 
+  // ── OneBot (SnowLuma) 只读 VNC 登录画面抓取（默认关闭；密码仅放 .env ONEBOT_VNC_PASSWORD）──
+  "onebot_vnc": {
+    "enabled": false,
+    "host": "snowluma-production",
+    "port": 5900,
+    "timeout_seconds": 10,
+    "alert_send_snapshot": true,
+    "command_cooldown_seconds": 10,
+    "unreachable_alert_threshold": 3
+  },
+
   // ── Telegram Bot 路由配置 ──
   // 每个 Bot 的凭证放在 .env：名称 tg_bot1 对应 TG_BOT1_TOKEN
   "tg_bots": [],

@@ -140,3 +140,22 @@ async def test_session_monitor_start_stop_does_not_leave_task():
     await monitor.stop()
     assert monitor.task is None
     assert task.done()
+
+
+def test_napcat_session_alert_tracker_handles_sustained_unreachable():
+    tracker = NapCatSessionAlertTracker(unreachable_threshold=3)
+
+    # 1 or 2 transient unreachable probes followed by online should not trigger offline alert
+    assert tracker.update("online") is None
+    assert tracker.update("unreachable") is None
+    assert tracker.update("unreachable") is None
+    assert tracker.update("online") is None
+
+    # 3 consecutive unreachable probes trigger offline alert once (SnowLuma closes port on kick)
+    assert tracker.update("unreachable") is None
+    assert tracker.update("unreachable") is None
+    assert tracker.update("unreachable") == "offline"
+    assert tracker.update("unreachable") is None
+    assert tracker.update("offline") is None
+    assert tracker.update("online") == "recovered"
+    assert tracker.update("online") is None

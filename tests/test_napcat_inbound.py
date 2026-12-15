@@ -264,3 +264,28 @@ async def test_http_endpoint_authenticates_before_enqueueing_and_filters_groups(
         assert listener.stats()["rejected"] >= 2
     finally:
         await listener.stop()
+
+
+def test_listener_dispatches_bot_offline_and_lifecycle_offline_events():
+    events: list[dict] = []
+    listener = NapCatInboundListener(
+        config_provider=lambda: _config(),
+        event_token="event-secret",
+        on_bot_offline=lambda ev: events.append(dict(ev)),
+    )
+
+    assert listener.accept_event({
+        "post_type": "notice",
+        "notice_type": "bot_offline",
+        "user_id": 111222,
+        "tag": "下线通知",
+        "message": "账号已下线",
+    }) == "bot_offline"
+    assert listener.accept_event({
+        "post_type": "meta_event",
+        "meta_event_type": "lifecycle",
+        "sub_type": "offline",
+    }) == "bot_offline"
+    assert len(events) == 2
+    assert events[0]["tag"] == "下线通知"
+    assert listener.stats()["bot_offline"] == 2

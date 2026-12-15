@@ -604,6 +604,67 @@ async def send_alert_message(target_group: int, text: str) -> bool:
     return report.ok
 
 
+def _is_private_tg_alert_chat(target_chat: str) -> bool:
+    text = str(target_chat or "").strip()
+    return text.isdigit() and int(text) > 0
+
+
+async def send_private_alert_image(
+    image_bytes: bytes,
+    *,
+    caption: str = "",
+    filename: str = "onebot_login_qr.png",
+) -> bool:
+    """仅向私聊告警通道发送敏感图片（如 OneBot 登录二维码），严禁发往任何群聊或频道。"""
+    if not image_bytes:
+        return False
+
+    tasks: list[Awaitable[DeliveryAttempt]] = []
+
+    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+        for bot in get_configured_bots():
+            if bot.target_openid and bot.push_alert:
+                label = f"官方Bot:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"官方Bot:{bot.name}"
+                tasks.append(_run_delivery(
+                    f"official:{bot.name}",
+                    f"official:{bot.name}:private_image",
+                    label,
+                    f"用户 {bot.target_openid[:10]}...",
+                    lambda b=bot: b.send_media_file(
+                        "users",
+                        b.target_openid,
+                        "image",
+                        image_bytes,
+                        filename=filename,
+                    ),
+                ))
+
+    if getattr(cfg, "ENABLE_TG_BOT", False):
+        for bot in tgbot.get_configured_bots():
+            if not _is_private_tg_alert_chat(getattr(bot, "target_chat", "")):
+                continue
+            if not (getattr(bot, "push_alert", False) or getattr(bot, "push_security_alert", False)):
+                continue
+            label = f"TG:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"TG:{bot.name}"
+            tasks.append(_run_delivery(
+                f"tg:{bot.name}",
+                f"tg:{bot.name}:private_image",
+                label,
+                f"Chat {bot.target_chat}",
+                lambda b=bot: b.send_photo_bytes(
+                    image_bytes,
+                    caption=caption,
+                    filename=filename,
+                ),
+            ))
+
+    if not tasks:
+        return False
+    report = DeliveryReport(tuple(await asyncio.gather(*tasks)))
+    _record_delivery_report("私聊告警图片", report)
+    return report.ok
+
+
 # ── 博客推送 ──
 
 EMOJI_MAP = {"hinatazaka": "☀️", "nogizaka": "💜", "sakurazaka": "🌸"}

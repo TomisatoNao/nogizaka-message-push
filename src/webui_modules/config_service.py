@@ -427,6 +427,19 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
 
     errors.extend(validate_ai_config(raw))
 
+    vnc_cfg = raw.get("onebot_vnc")
+    if isinstance(vnc_cfg, dict):
+        if "password" in vnc_cfg and vnc_cfg.get("password"):
+            errors.append(
+                "onebot_vnc 不允许在 config.json 中存放明文 password，请改用 .env 中的 ONEBOT_VNC_PASSWORD"
+            )
+        vnc_host = str(vnc_cfg.get("host") or "").strip()
+        if "host" in vnc_cfg:
+            if not vnc_host or "://" in vnc_host or any(
+                ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in vnc_host
+            ):
+                errors.append("onebot_vnc.host 必须是有效主机名或 IP（不能包含协议头、空格或控制字符）")
+
     return errors
 
 
@@ -654,7 +667,7 @@ def validate_ai_config(raw: dict) -> list[str]:
 # ================================================================
 
 _SECTIONS: list[tuple[str, list[str]]] = [
-    ("── 推送通道 ──",  ["channels", "napcat_api_base", "napcat_api_token", "napcat_api", "napcat_forward_user_id", "napcat_forward_nickname", "napcat_media_base_url", "napcat_media_signing_secret", "napcat_routes", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "tg_bots", "qq_official_bots"]),
+    ("── 推送通道 ──",  ["channels", "napcat_api_base", "napcat_api_token", "napcat_api", "napcat_forward_user_id", "napcat_forward_nickname", "napcat_media_base_url", "napcat_media_signing_secret", "napcat_routes", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "onebot_vnc", "tg_bots", "qq_official_bots"]),
     ("── 网页管理 ──",  ["web_admin"]),
     ("── 消息归档 ──",  ["archive"]),
     ("── 每日摘要 ──",  ["daily_summary"]),
@@ -690,7 +703,7 @@ def _render_value(key: str, val) -> str:
             and isinstance(val, list) and val:
         rows = [f"    {_dump(item)}" for item in val]
         return "[\n" + ",\n".join(rows) + "\n  ]"
-    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "ai_routes") \
+    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "onebot_vnc", "ai_routes") \
             and isinstance(val, dict) and val:
         rows = [f"    {_dump(k)}: {_dump(v)}" for k, v in val.items()]
         return "{\n" + ",\n".join(rows) + "\n  }"
@@ -1428,6 +1441,11 @@ def redact_sensitive_config(config_dict: dict) -> dict:
     ai_chat = redacted.get("napcat_ai_chat")
     if isinstance(ai_chat, dict) and ai_chat.get("cpa_api_key"):
         ai_chat["cpa_api_key"] = mask_secret_value(ai_chat["cpa_api_key"])
+
+    # 6. onebot_vnc 不应携带 password，若历史/手工误填则移除
+    onebot_vnc = redacted.get("onebot_vnc")
+    if isinstance(onebot_vnc, dict) and "password" in onebot_vnc:
+        onebot_vnc.pop("password", None)
 
     return redacted
 
