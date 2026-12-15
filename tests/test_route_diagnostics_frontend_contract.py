@@ -130,6 +130,10 @@ def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(t
                     page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
                     page.wait_for_selector("#routeDiagnosticsPanel:not([hidden])")
                     page.wait_for_selector(".admin-route-member")
+                    page.evaluate(
+                        "() => (document.fonts ? document.fonts.ready : Promise.resolve())"
+                        ".then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))"
+                    )
 
                     wrap_box = page.locator(".admin-route-search-wrap").bounding_box()
                     input_box = page.locator("#routeDiagnosticsSearch").bounding_box()
@@ -149,8 +153,20 @@ def test_route_diagnostics_mobile_toolbar_geometry_across_viewports_and_themes(t
                         # 5. 无全页横向溢出
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     for card in page.locator(".admin-route-member").all():
-                        name_box = card.locator(".admin-route-member-name").bounding_box()
-                        badge_box = card.locator(".admin-route-member-lead > .admin-route-badge").bounding_box()
+                        rects = card.evaluate(
+                            """el => {
+                                const box = r => r ? {x: r.x, y: r.y, width: r.width, height: r.height} : null;
+                                const name = el.querySelector('.admin-route-member-name');
+                                const badge = el.querySelector('.admin-route-member-lead > .admin-route-badge');
+                                return {
+                                    name: box(name ? name.getBoundingClientRect() : null),
+                                    badge: box(badge ? badge.getBoundingClientRect() : null),
+                                };
+                            }"""
+                        )
+                        name_box = rects["name"]
+                        badge_box = rects["badge"]
+                        assert name_box and badge_box
                         assert badge_box["x"] >= name_box["x"] + name_box["width"] + 4, f"Badge wrapped below name at {width}px/{theme}"
                         assert abs((badge_box["y"] + badge_box["height"] / 2) - (name_box["y"] + name_box["height"] / 2)) <= 2
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

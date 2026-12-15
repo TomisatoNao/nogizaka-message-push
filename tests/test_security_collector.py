@@ -29,6 +29,13 @@ def _isolate_security_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     auth._failures.clear()
     auth._locked_until.clear()
 
+    try:
+        from src.security.collector import reset_collector_for_tests
+
+        reset_collector_for_tests(None)
+    except ImportError:
+        pass
+
     monkeypatch.setattr(sec_store, "SECURITY_DB_PATH", tmp_path / "access_security.db")
     monkeypatch.setattr(cfg, "AUDIT_LOG_FILE", str(tmp_path / "audit.jsonl"))
     monkeypatch.setattr(cfg, "AUTH_ENABLED", True)
