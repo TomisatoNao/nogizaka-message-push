@@ -30,7 +30,7 @@ _IG_SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 _IG_SHORTCODE_CHAR_MAP = {ch: idx for idx, ch in enumerate(_IG_SHORTCODE_ALPHABET)}
 _IG_MIN_EPOCH_SEC = 1314220021.0  # 2011-08-24T21:07:01Z (Instagram Snowflake epoch)
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

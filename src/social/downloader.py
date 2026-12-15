@@ -29,7 +29,7 @@ import httpx
 
 from src.social.settings import media_settings
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -594,7 +594,7 @@ class MediaDownloader:
                     if temp_cookiefile:
                         opts["cookiefile"] = temp_cookiefile
                         # Private bookkeeping key; stripped before YoutubeDL sees it.
-                        opts["_collink_temp_cookiefile"] = temp_cookiefile
+                        opts["_social_temp_cookiefile"] = temp_cookiefile
             browser = (platform_cfg.get("cookies_from_browser") or "").strip()
             if browser and not opts.get("cookiefile"):
                 opts["cookiesfrombrowser"] = (browser,)
@@ -603,7 +603,7 @@ class MediaDownloader:
     @staticmethod
     def _take_temp_cookiefile(opts: dict) -> str:
         """Remove internal cookie bookkeeping before passing options to yt-dlp."""
-        return str(opts.pop("_collink_temp_cookiefile", "") or "")
+        return str(opts.pop("_social_temp_cookiefile", "") or "")
 
     def extract_info(self, url: str, *, platform_cfg: dict | None = None,
                      extra_opts: dict | None = None) -> dict | None:

@@ -17,7 +17,7 @@ from typing import Any
 
 from src.social.settings import platform_settings, social_settings
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _MANAGED_PLATFORMS = ("x", "instagram", "tiktok")
 _DEFAULT_ARCHIVE_DB = Path("data") / "archive.db"

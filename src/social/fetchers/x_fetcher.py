@@ -37,7 +37,7 @@ from src.social.fetchers.social_base import SocialFetcher
 from src.social.http_client import new_social_http_client
 from src.social.models import Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 
 class TimelineUnavailable(RuntimeError):

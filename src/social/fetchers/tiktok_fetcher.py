@@ -36,7 +36,7 @@ from src.social.fetchers.social_base import SocialFetcher
 from src.social.http_client import new_social_http_client
 from src.social.models import Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _JST = timezone(timedelta(hours=9))
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
