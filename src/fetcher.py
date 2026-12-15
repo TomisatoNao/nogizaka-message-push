@@ -2,18 +2,20 @@
 # fetcher.py — 核心抓取逻辑：拉取成员消息并分发推送
 # ============================================================
 import asyncio
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import os
 import random
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 from anyio import BrokenResourceError, ClosedResourceError
 
-import src.config.config as cfg
 from src import archive
+from src.config.store import get_config
 from src.logger import format_httpx_error, log_all, log_response
 from src.http_diagnostics import is_closed_transport_error, observe_request, set_request_phase
 from src.config.credentials import (
@@ -85,7 +87,7 @@ async def _maybe_alert_napcat_lane_failure(
         if streak < threshold and not blocked:
             return
         tracker = _health_tracker()
-        cooldown = getattr(cfg, "ALERT_COOLDOWN_SECONDS", 3600)
+        cooldown = get_config().delivery.alert_cooldown_seconds
         if not tracker.alert_due("napcat_delivery", cooldown):
             return
         from src.notifier import send_alert_message
@@ -168,8 +170,8 @@ async def _fetch_get(url: str, *, headers: dict, account_id: str, operation: str
 
 
 async def fetch_member_messages(
-    member: dict,
-    account_cfg: dict | None = None,
+    member: Mapping[str, Any],
+    account_cfg: Mapping[str, Any] | None = None,
     backtrack_hours: int | None = None,
     skip_publish_types: tuple | list | set | None = None,
 ):
@@ -182,7 +184,7 @@ async def fetch_member_messages(
     )
 
 
-async def push_member_messages(member: dict, new_msgs: list,
+async def push_member_messages(member: Mapping[str, Any], new_msgs: list,
                                id_list: list, id_set: set,
                                l_time_ref: list,
                                time_file: str, file_lock) -> bool:
@@ -201,7 +203,7 @@ async def _load_voice_audio_bytes(member: dict, msg: dict) -> tuple[bytes, str, 
     优先复用归档已落盘的本地音频文件（零重复下载）；若归档未启用或本地文件缺失，
     则使用账号鉴权请求头直接从上游媒体地址拉取到内存。
     """
-    max_bytes = int(getattr(cfg, "TRANSLATE_VOICE_MAX_BYTES", 18 * 1024 * 1024) or (18 * 1024 * 1024))
+    max_bytes = int(get_config().translation.translate_voice_max_bytes or (18 * 1024 * 1024))
     local_path = archive.resolve_local_media_path(member, msg)
     if local_path is not None:
         try:
@@ -230,7 +232,7 @@ async def _load_voice_audio_bytes(member: dict, msg: dict) -> tuple[bytes, str, 
         member.get("account_id", "") or msg.get("account_id", ""),
         member.get("group_type", "") or msg.get("group_type", ""),
     )
-    proxy_url = getattr(cfg, "PROXY", "") or None
+    proxy_url = get_config().runtime.proxy or None
     filename = str(
         msg.get("filename")
         or msg.get("file_name")
@@ -322,7 +324,10 @@ async def _handle_message(member: dict, msg: dict,
             # 路由补偿重放场景：复用已识别并归档的语音原文与译文，避免重复调用 AI
             translated = existing_translation
             trans_model = str(msg.get("_voice_model") or "")
-        elif cfg.ENABLE_TRANSLATION and getattr(cfg, "ENABLE_VOICE_TRANSCRIPTION", True):
+        elif (
+            get_config().translation.enable_translation
+            and get_config().translation.enable_voice_transcription
+        ):
             audio_bytes, audio_mime, audio_name = await _load_voice_audio_bytes(member, msg)
             if audio_bytes:
                 v_transcript, v_translation, v_model = await transcribe_and_translate_audio_with_model(
@@ -363,7 +368,11 @@ async def _handle_message(member: dict, msg: dict,
         if existing_translation and not existing_translation.startswith("[翻译失败") and not existing_translation.startswith("[消息过长"):
             # 路由补偿重放场景：复用已归档的译文，避免每轮重复消耗 AI 翻译额度
             translated = existing_translation
-        elif cfg.ENABLE_TRANSLATION and getattr(cfg, "ENABLE_MESSAGE_TRANSLATION", True) and original_text.strip():
+        elif (
+            (trans_cfg := get_config().translation).enable_translation
+            and trans_cfg.enable_message_translation
+            and original_text.strip()
+        ):
             raw, model_name = await translate_text_with_model(original_text, m_name, group_type)
             if raw.startswith("[翻译失败") or raw.startswith("[消息过长"):
                 log_all(f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 翻译失败，仅推送原文 ({raw})", is_error=True)
@@ -422,7 +431,7 @@ async def _handle_message(member: dict, msg: dict,
         )
         save_sent_id(group_type, m_id, msg_id, id_list, id_set)
         l_time_ref[0] = updated
-        delay = max(0, cfg.QQ_SEND_INTERVAL + random.uniform(-0.3, 0.5))  # nosec B311
+        delay = max(0, get_config().delivery.qq_send_interval + random.uniform(-0.3, 0.5))  # nosec B311
         await asyncio.sleep(delay)
         return True
 
@@ -470,7 +479,7 @@ async def _handle_message(member: dict, msg: dict,
 
     lane_context.handled_count += 1
     l_time_ref[0] = updated
-    delay = max(0, cfg.QQ_SEND_INTERVAL + random.uniform(-0.3, 0.5))  # nosec B311 -- 基于配置值随机微调
+    delay = max(0, get_config().delivery.qq_send_interval + random.uniform(-0.3, 0.5))  # nosec B311 -- 基于配置值随机微调
     if report.attempts:
         await asyncio.sleep(delay)
     return not pending
@@ -480,8 +489,8 @@ async def _handle_message(member: dict, msg: dict,
 # 单成员轮询
 # ──────────────────────────────────────────────
 async def _fetch_member_messages(
-    member: dict,
-    account_cfg: dict | None = None,
+    member: Mapping[str, Any],
+    account_cfg: Mapping[str, Any] | None = None,
     backtrack_hours: int | None = None,
     skip_publish_types: tuple | list | set | None = None,
 ):
@@ -522,7 +531,7 @@ async def _fetch_member_messages(
 
     # 优先从 SQLite 数据库获取时间戳水位线，旧磁盘文本文件作为平滑过渡
     l_time = archive.get_timeline_watermark(group_type, m_id)
-    time_dir = getattr(cfg, "TIME_RECORD_DIR", "")
+    time_dir = get_config().archive.time_record_dir
     time_file = os.path.join(time_dir, f"time_{group_type}_{m_id}.txt") if time_dir else ""
     file_lock = get_file_lock(time_file or f"{group_type}_{m_id}")
 
@@ -551,7 +560,7 @@ async def _fetch_member_messages(
     is_first_fetch = False
     if not l_time:
         is_first_fetch = True
-        effective_backtrack = backtrack_hours if backtrack_hours is not None else cfg.BACKTRACK_HOURS
+        effective_backtrack = backtrack_hours if backtrack_hours is not None else get_config().monitor.backtrack_hours
         l_time = (
             datetime.now(timezone.utc) - timedelta(hours=effective_backtrack)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -575,7 +584,7 @@ async def _fetch_member_messages(
 
     for attempt in range(1, MAX_FETCH_ATTEMPTS + 1):
         try:
-            acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id, {})
+            acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id, {})
             is_mobile = acc_cfg.get("auth_method") == "mobile"
 
             # ── URL 构建 ──
@@ -668,7 +677,7 @@ async def _fetch_member_messages(
                     except Exception as e:  # 可选历史补偿不可阻断实时抓取，但必须可追踪。
                         log_all(f"⚠️ [成员ID: {m_id} | 名字: {m_name}] past_messages 未处理异常: {type(e).__name__}: {e}", is_error=True)
 
-                effective_skip_types = skip_publish_types if skip_publish_types is not None else cfg.SKIP_PUBLISH_TYPES
+                effective_skip_types = skip_publish_types if skip_publish_types is not None else get_config().monitor.skip_publish_types
                 new_msgs = sorted(
                     [
                         m for m in msgs

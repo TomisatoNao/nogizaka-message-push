@@ -12,7 +12,7 @@ from src.blog_content import (
     flatten_html_blocks as _flatten_html_blocks,
 )
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.translation.layout import (
     BlogTranslationLayout,
@@ -115,7 +115,7 @@ def invalidate_blog_cache(member_name: str = "", html: str = "") -> bool:
 def initialize(client: httpx.AsyncClient | None = None) -> None:
     """在事件循环内调用，创建 RateLimiter 并注入共享 HTTP 客户端。"""
     global _limiter, _http_client
-    _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+    _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
     _http_client = client
 
 
@@ -204,6 +204,7 @@ def _candidates_from_legacy_dicts(models: list[dict]) -> list[RouteCandidate]:
         url = str(m.get("url") or "").strip()
         provider_tag = str(m.get("provider") or "gemini").strip().lower()
         tier = str(m.get("api_key_tier") or "default").strip().lower()
+        t_cfg = get_config().translation
         if provider_tag == "zhipu":
             prov = ResolvedProvider(
                 id="legacy_zhipu",
@@ -212,7 +213,7 @@ def _candidates_from_legacy_dicts(models: list[dict]) -> list[RouteCandidate]:
                 protocol="openai_chat",
                 base_url="https://open.bigmodel.cn/api/paas/v4",
                 auth_mode="api_key",
-                api_key=str(getattr(cfg, "ZHIPU_API_KEY", "") or "").strip(),
+                api_key=str(t_cfg.zhipu_api_key or "").strip(),
                 api_key_env="ZHIPU_API_KEY",
                 chat_path=url if url.startswith(("http://", "https://")) else "",
             )
@@ -225,7 +226,7 @@ def _candidates_from_legacy_dicts(models: list[dict]) -> list[RouteCandidate]:
                 protocol="gemini",
                 base_url="https://generativelanguage.googleapis.com",
                 auth_mode="api_key",
-                api_key=str(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") or "").strip(),
+                api_key=str(t_cfg.gemini_primary_api_key or "").strip(),
                 api_key_env="GEMINI_PRIMARY_API_KEY",
                 chat_path=url if url.startswith(("http://", "https://")) else "",
             )
@@ -238,7 +239,7 @@ def _candidates_from_legacy_dicts(models: list[dict]) -> list[RouteCandidate]:
                 protocol="gemini",
                 base_url="https://generativelanguage.googleapis.com",
                 auth_mode="api_key",
-                api_key=str(getattr(cfg, "GEMINI_API_KEY", "") or "").strip(),
+                api_key=str(t_cfg.gemini_api_key or "").strip(),
                 api_key_env="GEMINI_API_KEY",
                 chat_path=url if url.startswith(("http://", "https://")) else "",
             )
@@ -344,7 +345,7 @@ async def _do_translate_gemini_json(
         )
         global _limiter
         if _limiter is None:
-            _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+            _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
         async with _limiter:
             for model in try_models:
                 if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
@@ -385,7 +386,7 @@ async def _do_translate_gemini_json(
     base_timeout = _model_timeout()
 
     if _limiter is None:
-        _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+        _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
 
     async with _limiter:
         for cand_idx, candidate in enumerate(candidates):
@@ -571,7 +572,7 @@ async def translate_text_with_model(
         return text, ""
     if _is_already_chinese(text):
         return text, ""
-    if len(text) > cfg.TRANSLATE_MAX_LENGTH:
+    if len(text) > get_config().translation.translate_max_length:
         log_all(f"⚠️ 文本过長 ({len(text)} 字符)，跳过翻译", is_debug=True)
         return "[消息过长，暂不翻译]", ""
 
@@ -592,7 +593,7 @@ async def translate_text_with_model(
         )
         global _limiter
         if _limiter is None:
-            _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+            _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
         async with _limiter:
             for model_idx, model in enumerate(try_models):
                 if model.get("api_key_tier") == "primary" and is_primary_key_cooling():
@@ -659,7 +660,7 @@ async def translate_text_with_model(
     deadline = time.monotonic() + message_budget
 
     if _limiter is None:
-        _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+        _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
 
     async with _limiter:
         for cand_idx, candidate in enumerate(candidates):
@@ -814,7 +815,7 @@ async def transcribe_and_translate_audio_with_model(
 
     global _limiter
     if _limiter is None:
-        _limiter = RateLimiter(lambda: cfg.GEMINI_MIN_INTERVAL)
+        _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
 
     async with _limiter:
         for cand_idx, candidate in enumerate(gemini_candidates):

@@ -75,8 +75,10 @@ async def test_sleep_manual_trigger_then_second_manual_trigger_resumes_sleep(mon
         "DAY_INTERVAL": [120, 180],
         "NIGHT_INTERVAL": [2700, 3300],
     }
-    monkeypatch.setattr(message_worker, "cfg", type("Cfg", (), raw_cfg)())
-    monkeypatch.setattr(app, "cfg", type("Cfg", (), raw_cfg)())
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", True, raising=False)
+    monkeypatch.setattr("src.config.config.MONITOR_SCHEDULE", raw_cfg["monitor_schedule"], raising=False)
+    monkeypatch.setattr("src.config.config.DAY_INTERVAL", raw_cfg["DAY_INTERVAL"], raising=False)
+    monkeypatch.setattr("src.config.config.NIGHT_INTERVAL", raw_cfg["NIGHT_INTERVAL"], raising=False)
 
     health.initialize()
     tracker = health.get_tracker()
@@ -158,8 +160,10 @@ async def test_rapid_clicks_coalesce_during_cycle_execution(monkeypatch):
         "DAY_INTERVAL": [60, 60],
         "NIGHT_INTERVAL": [300, 300],
     }
-    monkeypatch.setattr(message_worker, "cfg", type("Cfg", (), raw_cfg)())
-    monkeypatch.setattr(app, "cfg", type("Cfg", (), raw_cfg)())
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", True, raising=False)
+    monkeypatch.setattr("src.config.config.MONITOR_SCHEDULE", raw_cfg["monitor_schedule"], raising=False)
+    monkeypatch.setattr("src.config.config.DAY_INTERVAL", raw_cfg["DAY_INTERVAL"], raising=False)
+    monkeypatch.setattr("src.config.config.NIGHT_INTERVAL", raw_cfg["NIGHT_INTERVAL"], raising=False)
 
     health.initialize()
     poll_event = asyncio.Event()
@@ -276,8 +280,10 @@ async def test_hot_reload_during_sleep_wakes_wait_without_manual_cycle(monkeypat
         "DAY_INTERVAL": [60, 60],
         "NIGHT_INTERVAL": [600, 600],
     }
-    monkeypatch.setattr(message_worker, "cfg", type("Cfg", (), current_cfg)())
-    monkeypatch.setattr(app, "cfg", type("Cfg", (), current_cfg)())
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", True, raising=False)
+    monkeypatch.setattr("src.config.config.MONITOR_SCHEDULE", current_cfg["monitor_schedule"], raising=False)
+    monkeypatch.setattr("src.config.config.DAY_INTERVAL", current_cfg["DAY_INTERVAL"], raising=False)
+    monkeypatch.setattr("src.config.config.NIGHT_INTERVAL", current_cfg["NIGHT_INTERVAL"], raising=False)
 
     health.initialize()
     executed_cycles = 0
@@ -299,7 +305,11 @@ async def test_hot_reload_during_sleep_wakes_wait_without_manual_cycle(monkeypat
         if reloads_handled == 0:
             reloads_handled += 1
             # 模拟用户将休眠时段修改为 [1, 3]（当前 03:00 已不再休眠）
-            current_cfg["monitor_schedule"]["sleep_hours"] = [1, 3]
+            monkeypatch.setattr(
+                "src.config.config.MONITOR_SCHEDULE",
+                {**current_cfg["monitor_schedule"], "sleep_hours": [1, 3]},
+                raising=False,
+            )
             return "reload"
         # 重载后已不在休眠，正常执行停止
         stop_event.set()
@@ -412,11 +422,8 @@ def test_bot_command_listener_counting_and_conflict_warning(monkeypatch):
         {"app_id": "app_2", "client_secret": "CONFLICT_SEC", "name": "Bot2_Conflict"},
     ]
 
-    raw_cfg = {
-        "QQ_COMMANDS_ENABLED": True,
-        "QQ_OFFICIAL_BOTS": bot_configs,
-    }
-    monkeypatch.setattr(app, "cfg", type("Cfg", (), raw_cfg)())
+    monkeypatch.setattr("src.config.config.QQ_COMMANDS_ENABLED", True, raising=False)
+    monkeypatch.setattr("src.config.config.QQ_OFFICIAL_BOTS", bot_configs, raising=False)
 
     warnings = []
     monkeypatch.setattr(app, "log_all", lambda msg, **kw: warnings.append((msg, kw.get("is_warning", False))))

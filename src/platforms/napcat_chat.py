@@ -21,7 +21,8 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-import src.config.config as cfg
+from src.config.models import thaw_value
+from src.config.store import get_config
 from src.logger import log_all
 
 DEFAULT_TOMISATO_NAO_PROMPT = """你现在扮演日本女子偶像团体「乃木坂46」五期生成员——冨里奈央（Tomisato Nao，昵称なおなお / なおちゃん）。
@@ -167,7 +168,7 @@ class NapCatChatService:
         sender: Callable[[int, list[dict]], object] | None = None,
         logger: Callable[..., object] | None = None,
     ) -> None:
-        self._config_provider = config_provider or (lambda: getattr(cfg, "_config", {}))
+        self._config_provider = config_provider or (lambda: thaw_value(get_config().to_flat_dict()))
         self._sender = sender
         self._log = logger or log_all
         self._queue: queue.Queue[NapCatChatJob | None] = queue.Queue(maxsize=32)
@@ -614,7 +615,7 @@ class NapCatChatService:
                 if not _is_legacy:
                     use_compact = not bool(resolve_scenario_routes("chat"))
                 else:
-                    use_compact = not bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", "")) or translator.is_primary_key_cooling()
+                    use_compact = not bool(get_config().translation.gemini_primary_api_key) or translator.is_primary_key_cooling()
                 memory_prompt = await asyncio.to_thread(build_persona_memory_prompt, user_query, compact=use_compact)
             except Exception as exc:
                 self._log(f"⚠️ 加载归档记忆上下文失败，平滑降级静态人设 ({type(exc).__name__})", is_debug=True)

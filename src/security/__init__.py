@@ -6,11 +6,14 @@ src/security/__init__.py — 访客 IP 安全防护与访问分析运行时配�
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 import sys
 import threading
 from typing import Any
+
+from src.config.store import get_config, register_reload_hook
 
 DEFAULT_TRUSTED_PROXIES: tuple[str, ...] = (
     "127.0.0.0/8",
@@ -137,31 +140,31 @@ _settings: SecuritySettings | None = None
 _db_path: Path | None = None
 
 
-def _as_bool(mapping: dict[str, Any], key: str, default: bool) -> bool:
+def _as_bool(mapping: Mapping[str, Any], key: str, default: bool) -> bool:
     val = mapping.get(key, default)
     return val if isinstance(val, bool) else default
 
 
-def _as_int(mapping: dict[str, Any], key: str, default: int, *, minimum: int = 0) -> int:
+def _as_int(mapping: Mapping[str, Any], key: str, default: int, *, minimum: int = 0) -> int:
     val = mapping.get(key, default)
     if isinstance(val, int) and not isinstance(val, bool) and val >= minimum:
         return val
     return default
 
 
-def _as_str(mapping: dict[str, Any], key: str, default: str) -> str:
+def _as_str(mapping: Mapping[str, Any], key: str, default: str) -> str:
     val = mapping.get(key, default)
     if isinstance(val, str) and val.strip():
         return val.strip()
     return default
 
 
-def _as_dict(mapping: dict[str, Any], key: str) -> dict[str, Any]:
+def _as_dict(mapping: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     val = mapping.get(key)
-    return val if isinstance(val, dict) else {}
+    return val if isinstance(val, Mapping) else {}
 
 
-def _build_security_settings(sec: dict[str, Any]) -> SecuritySettings:
+def _build_security_settings(sec: Mapping[str, Any]) -> SecuritySettings:
     ip_raw = _as_dict(sec, "ip_resolution")
     mode = _as_str(ip_raw, "header_mode", "auto")
     if mode not in VALID_HEADER_MODES:
@@ -256,17 +259,15 @@ def _build_security_settings(sec: dict[str, Any]) -> SecuritySettings:
     )
 
 
-def _extract_security_dict(raw: dict[str, Any] | None) -> dict[str, Any]:
+def _extract_security_dict(raw: Mapping[str, Any] | None) -> Mapping[str, Any]:
     if raw is None:
-        import src.config.config as cfg
-
-        sec = getattr(cfg, "SECURITY", None)
-        return sec if isinstance(sec, dict) else {}
-    if not isinstance(raw, dict):
+        sec = get_config().security.security
+        return sec if isinstance(sec, Mapping) else {}
+    if not isinstance(raw, Mapping):
         return {}
     if "security" in raw:
         nested = raw.get("security")
-        return nested if isinstance(nested, dict) else {}
+        return nested if isinstance(nested, Mapping) else {}
     if any(key in raw for key in _SECURITY_TOP_KEYS):
         return raw
     return {}
@@ -288,8 +289,8 @@ def _notify_limiter_if_loaded() -> None:
             cb()
 
 
-def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySettings:
-    """重新加载安全配置（线程安全）；raw 为 None 时从 src.config.config.SECURITY 同步。"""
+def reload_security_config(raw: Mapping[str, Any] | None = None) -> SecuritySettings:
+    """重新加载安全配置（线程安全）；raw 为 None 时从 ConfigStore 同步。"""
     global _settings
     sec = _extract_security_dict(raw)
     built = _build_security_settings(sec)
@@ -298,6 +299,13 @@ def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySetting
         result = _settings
     _notify_limiter_if_loaded()
     return result
+
+
+def _on_config_reloaded() -> None:
+    reload_security_config(None)
+
+
+register_reload_hook(_on_config_reloaded)
 
 
 def init_security(db_path: Path | None = None) -> None:

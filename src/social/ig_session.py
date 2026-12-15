@@ -434,12 +434,13 @@ def check_session(cookies: dict | None = None, *, proxy: str = "",
     proxies_dict = None
     if not proxy:
         try:
-            from src.config import config as cfg
-            proxy = (
-                getattr(cfg, "PROXY", "")
-                or (getattr(cfg, "SOCIAL_CONFIG", {}).get("proxy", "") if cfg else "")
-            )
-        except (ImportError, AttributeError):
+            from src.config.store import get_config
+
+            cfg_snap = get_config()
+            social_extra = cfg_snap.get_extra("SOCIAL_CONFIG")
+            social_extra_proxy = social_extra.get("proxy", "") if hasattr(social_extra, "get") else ""
+            proxy = cfg_snap.runtime.proxy or social_extra_proxy
+        except Exception:
             pass
         if not proxy:
             try:

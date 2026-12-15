@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import os
 import re
 import sys
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-import src.config.config as cfg
+from src.config.store import get_config, register_reload_hook
 from src.logger import log_all
 from src.translation.presets import PROVIDER_PRESETS
-
-if TYPE_CHECKING:
-    from src.translation.protocols import ResolvedProvider
+from src.translation.types import ResolvedProvider
 
 _LEGACY_GEMINI_PRIMARY_ID = "legacy_gemini_primary"
 _LEGACY_GEMINI_ID = "legacy_gemini"
@@ -48,8 +47,15 @@ def _safe_float_config(name: str, default: float, minimum: float = 0.0) -> float
 
     配置文件支持热重载，运行时值可能来自用户编辑，不能假设一定是合法数字。
     """
+    cfg_snap = get_config()
+    typed_values = {
+        "TRANSLATE_TIMEOUT": cfg_snap.translation.translate_timeout,
+        "TRANSLATE_TOTAL_TIMEOUT": cfg_snap.translation.translate_total_timeout,
+        "TRANSLATE_VOICE_TIMEOUT": cfg_snap.translation.translate_voice_timeout,
+    }
+    raw = typed_values.get(name, cfg_snap.get_extra(name, default))
     try:
-        value = float(getattr(cfg, name, default))
+        value = float(raw)
     except (TypeError, ValueError):
         return default
     return max(minimum, value)
@@ -209,13 +215,19 @@ def _is_primary_key_invalid_response(status_code: int, body_text: str = "") -> b
     return False
 
 
-def _read_legacy_secret(raw_config: dict[str, Any] | None, json_key: str, cfg_attr: str) -> str:
-    if isinstance(raw_config, dict) and json_key in raw_config:
+def _read_legacy_secret(raw_config: Mapping[str, Any] | None, json_key: str, cfg_attr: str) -> str:
+    if isinstance(raw_config, Mapping) and json_key in raw_config:
         return str(raw_config.get(json_key) or "").strip()
-    return str(getattr(cfg, cfg_attr, "") or "").strip()
+    t_cfg = get_config().translation
+    secret_map = {
+        "GEMINI_PRIMARY_API_KEY": t_cfg.gemini_primary_api_key,
+        "GEMINI_API_KEY": t_cfg.gemini_api_key,
+        "ZHIPU_API_KEY": t_cfg.zhipu_api_key,
+    }
+    return str(secret_map.get(cfg_attr, "") or "").strip()
 
 
-def resolve_providers(raw_config: dict[str, Any] | None = None) -> tuple[list[ResolvedProvider], bool]:
+def resolve_providers(raw_config: Mapping[str, Any] | None = None) -> tuple[list[ResolvedProvider], bool]:
     """解析当前有效 AI 渠道列表，返回 ``(active_providers, is_legacy_mode)``。
 
     - 显式模式（``ai_providers`` 非空）：
@@ -225,18 +237,16 @@ def resolve_providers(raw_config: dict[str, Any] | None = None) -> tuple[list[Re
       - 严格仅为仍在使用的旧版渠道合成虚拟渠道：``legacy_gemini_primary``、``legacy_gemini``、``legacy_zhipu``；
       - 绝不将废弃未使用的 ``napcat_ai_chat.cpa_*`` 复活为虚拟渠道。
     """
-    from src.translation.protocols import ResolvedProvider
-
-    if isinstance(raw_config, dict):
+    if isinstance(raw_config, Mapping):
         raw_providers = raw_config.get("ai_providers")
     else:
-        raw_providers = getattr(cfg, "AI_PROVIDERS", [])
+        raw_providers = get_config().translation.ai_providers
 
-    if isinstance(raw_providers, list) and len(raw_providers) > 0:
+    if isinstance(raw_providers, (list, tuple)) and len(raw_providers) > 0:
         resolved: list[ResolvedProvider] = []
         seen_ids: set[str] = set()
         for item in raw_providers:
-            if not isinstance(item, dict):
+            if not isinstance(item, Mapping):
                 continue
             if item.get("enabled", True) is False:
                 continue
@@ -282,7 +292,7 @@ def resolve_providers(raw_config: dict[str, Any] | None = None) -> tuple[list[Re
                     for k, v in raw_headers.items()
                     if isinstance(k, str) and isinstance(v, str)
                 }
-                if isinstance(raw_headers, dict)
+                if isinstance(raw_headers, Mapping)
                 else {}
             )
 
@@ -367,18 +377,18 @@ def resolve_providers(raw_config: dict[str, Any] | None = None) -> tuple[list[Re
     return legacy_providers, True
 
 
-def _enabled_route_entries(raw_entries: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw_entries, list):
+def _enabled_route_entries(raw_entries: Any) -> list[Mapping[str, Any]]:
+    if not isinstance(raw_entries, (list, tuple)):
         return []
     return [
         entry
         for entry in raw_entries
-        if isinstance(entry, dict) and entry.get("enabled", True) is not False
+        if isinstance(entry, Mapping) and entry.get("enabled", True) is not False
     ]
 
 
 def _build_explicit_candidates(
-    entries: list[dict[str, Any]],
+    entries: list[Mapping[str, Any]],
     provider_map: dict[str, ResolvedProvider],
     *,
     filter_fn: Any = None,
@@ -429,7 +439,7 @@ def _build_explicit_candidates(
 
 def _make_legacy_candidate(
     prov: ResolvedProvider,
-    raw_model: dict[str, Any],
+    raw_model: Mapping[str, Any],
     *,
     legacy_provider_tag: str,
     api_key_tier: str,
@@ -465,18 +475,19 @@ def _build_legacy_translation_candidates(
 ) -> list[RouteCandidate]:
     candidates: list[RouteCandidate] = []
 
+    t_cfg = get_config().translation
     primary_prov = provider_map.get(_LEGACY_GEMINI_PRIMARY_ID)
     if primary_prov is not None and not is_provider_auth_cooling(_LEGACY_GEMINI_PRIMARY_ID):
         if for_blog:
             primary_models = (
-                getattr(cfg, "GEMINI_PRIMARY_BLOG_MODELS", [])
-                or getattr(cfg, "GEMINI_PRIMARY_MODELS", [])
-                or []
+                t_cfg.gemini_primary_blog_models
+                or t_cfg.gemini_primary_models
+                or ()
             )
         else:
-            primary_models = getattr(cfg, "GEMINI_PRIMARY_MODELS", []) or []
+            primary_models = t_cfg.gemini_primary_models or ()
         for m in primary_models:
-            if not isinstance(m, dict):
+            if not isinstance(m, Mapping):
                 continue
             name = str(m.get("name") or "").strip()
             if not name:
@@ -492,16 +503,16 @@ def _build_legacy_translation_candidates(
             )
 
     if for_blog:
-        models = getattr(cfg, "GEMINI_BLOG_MODELS", []) or []
+        models = t_cfg.gemini_blog_models or ()
         if not models:
             # 兼容：若用户未显式配置 GEMINI_BLOG_MODELS，从 GEMINI_MODELS 提取并按质量重排
-            raw_models = getattr(cfg, "GEMINI_MODELS", []) or []
-            models = sorted(
+            raw_models = t_cfg.gemini_models or ()
+            models = tuple(sorted(
                 raw_models,
                 key=lambda m: _BLOG_QUALITY_PRIORITY.get(str(m.get("name", "")).lower(), 999),
-            )
+            ))
     else:
-        models = getattr(cfg, "GEMINI_MODELS", []) or []
+        models = t_cfg.gemini_models or ()
 
     gemini_prov = provider_map.get(_LEGACY_GEMINI_ID)
     zhipu_prov = provider_map.get(_LEGACY_ZHIPU_ID)
@@ -509,7 +520,7 @@ def _build_legacy_translation_candidates(
     zhipu_cooling = is_provider_auth_cooling(_LEGACY_ZHIPU_ID)
 
     for m in models:
-        if not isinstance(m, dict):
+        if not isinstance(m, Mapping):
             continue
         name = str(m.get("name") or "").strip()
         if not name:
@@ -576,8 +587,8 @@ def _resolve_scenario_candidates_unsorted(scenario: str) -> list[RouteCandidate]
     provider_map = {p.id: p for p in active_providers}
 
     if not is_legacy:
-        raw_routes = getattr(cfg, "AI_ROUTES", {})
-        routes_cfg = raw_routes if isinstance(raw_routes, dict) else {}
+        raw_routes = get_config().translation.ai_routes
+        routes_cfg = raw_routes if isinstance(raw_routes, Mapping) else {}
 
         if norm == "message":
             return _build_explicit_candidates(_enabled_route_entries(routes_cfg.get("message")), provider_map)
@@ -670,10 +681,10 @@ def _resolve_scenario_candidates_unsorted(scenario: str) -> list[RouteCandidate]
         tier = "primary"
     if tag_prov is None:
         return []
-    tag_models = getattr(cfg, "GEMINI_TAG_MODELS", []) or []
+    tag_models = get_config().translation.gemini_tag_models or ()
     cands = []
     for m in tag_models:
-        if not isinstance(m, dict):
+        if not isinstance(m, Mapping):
             continue
         name = str(m.get("name") or "").strip()
         if not name:
@@ -739,7 +750,7 @@ def get_chat_candidate_models() -> list[dict]:
         return [c.legacy_dict for c in resolve_scenario_routes("chat")]
 
     candidates = [m for m in _get_ordered_models(scenario="message") if _is_chat_capable_model(m.get("name", ""))]
-    has_primary_gemini = bool(getattr(cfg, "GEMINI_PRIMARY_API_KEY", ""))
+    has_primary_gemini = bool(get_config().translation.gemini_primary_api_key)
     if has_primary_gemini and not is_primary_key_cooling():
         has_primary_in_list = any(m.get("api_key_tier") == "primary" for m in candidates)
         if not has_primary_in_list:
@@ -862,3 +873,20 @@ def _get_ordered_models(scenario: str = "default") -> list[dict]:
 def _get_round_robin_models(scenario: str = "default") -> list[dict]:
     """向后兼容别名：返回当前经过场景、健康与优先级排序的模型尝试序列。"""
     return _get_ordered_models(scenario=scenario)
+
+
+def _on_config_reloaded() -> None:
+    """配置热重载后清零主 Key、模型与渠道冷却状态。"""
+    t_mod = sys.modules.get("src.translator")
+    target = t_mod if t_mod is not None else sys.modules[__name__]
+    for fn_name in (
+        "clear_primary_key_cooldown",
+        "clear_all_model_cooldowns",
+        "clear_provider_auth_cooldown",
+    ):
+        fn = getattr(target, fn_name, None)
+        if callable(fn):
+            fn()
+
+
+register_reload_hook(_on_config_reloaded)

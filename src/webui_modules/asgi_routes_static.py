@@ -27,11 +27,12 @@ router = APIRouter()
 
 
 def _serve_root_index(request: Request) -> Response:
-    import src.config.config as cfg
+    from src.config.store import get_config
 
     adapter = make_request_adapter(request)
     user = adapter._current_user()
-    if user is None and getattr(cfg, "AUTH_ENABLED", False) and getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False):
+    sec = get_config().security
+    if user is None and sec.auth_enabled and sec.auth_archive_public:
         adapter._redirect("/v2/archive" if webui._prefer_v2_frontend() else "/archive")
         return adapter.to_starlette_response()
     if not adapter._guard(need_admin=True, is_page=True):
@@ -105,7 +106,7 @@ def route_v2_custom_theme_asset(request: Request, sub: str) -> Response:
 
 
 def _serve_v2_entry(request: Request, sub: str) -> Response:
-    import src.config.config as cfg
+    from src.config.store import get_config
 
     adapter = make_request_adapter(request)
     clean_sub = sub.lstrip("/")
@@ -118,7 +119,7 @@ def _serve_v2_entry(request: Request, sub: str) -> Response:
         raw_qs = adapter.path.split("?", 1)[1] if "?" in adapter.path else ""
         qs_map = parse_qs(raw_qs)
         preview_tid = (qs_map.get("preview_theme") or [""])[0].strip() or None
-        if preview_tid and getattr(cfg, "AUTH_ENABLED", False):
+        if preview_tid and get_config().security.auth_enabled:
             cur_u = adapter._current_user()
             if not cur_u or cur_u.get("role") != "admin":
                 preview_tid = None

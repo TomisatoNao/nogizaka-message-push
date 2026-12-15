@@ -20,8 +20,8 @@ from html import escape as html_escape
 from urllib.parse import quote, urlparse
 
 from src import auth as _auth
-import src.config.config as cfg
 from src.audit import record_event
+from src.config.store import get_config
 from src.webui_modules.static_handler import send_json
 
 SESSION_COOKIE = "sakamichi_session"
@@ -118,7 +118,7 @@ def cookie_refresh_token(handler) -> str:
 
 def current_user(handler) -> dict | None:
     """解析当前身份：会话 cookie 优先，其次 API token（视为 admin）。"""
-    ttl = max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600
+    ttl = max(1, int(get_config().security.auth_session_hours)) * 3600
     session_token = cookie_token(handler)
     sess = _auth.get_session(session_token)
     if sess:
@@ -186,7 +186,7 @@ def _normalise_host(value: str) -> tuple[str, int | None] | None:
 
 
 def _configured_origin() -> tuple[str, str, int] | None:
-    configured = str(getattr(cfg, "WEB_ADMIN_ORIGIN", "") or "").strip()
+    configured = str(get_config().runtime.web_admin_origin or "").strip()
     return _normalise_origin(configured) if configured else None
 
 
@@ -232,7 +232,7 @@ def check_origin(handler) -> bool:
 def _cookie(name: str, value: str, max_age: int) -> str:
     """统一构造会话 Cookie，并按 HTTPS 部署配置添加 Secure。"""
     parts = [f"{name}={value}", "Path=/", f"Max-Age={max(0, int(max_age))}", "HttpOnly", "SameSite=Lax"]
-    if bool(getattr(cfg, "AUTH_COOKIE_SECURE", False)):
+    if get_config().security.auth_cookie_secure:
         parts.append("Secure")
     return "; ".join(parts)
 
@@ -282,7 +282,8 @@ def redirect(handler, location: str) -> None:
 
 def guard(handler, need_admin: bool = True, is_page: bool = False, capability: str | None = None) -> bool:
     """路由守卫。通过返回 True；否则已发送响应（页面 302 / API 401·403）返回 False。"""
-    if not getattr(cfg, "AUTH_ENABLED", False):
+    sec = get_config().security
+    if not sec.auth_enabled:
         if not os.getenv("WEB_ADMIN_TOKEN", ""):
             return True
         if api_token_ok(handler):
@@ -297,15 +298,16 @@ def guard(handler, need_admin: bool = True, is_page: bool = False, capability: s
         send_json(handler, {"ok": False, "errors": ["未授权：X-Auth-Token 缺失或错误"]}, 401)
         return False
 
-    if capability is None and not need_admin and getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False):
+    if capability is None and not need_admin and sec.auth_archive_public:
         return True
 
     user = current_user(handler)
     if user is None and is_page:
+        cfg_snap = get_config()
         refresh_tk = cookie_refresh_token(handler)
         if refresh_tk:
-            access_ttl = max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600
-            refresh_days = max(1, int(getattr(cfg, "AUTH_REFRESH_DAYS", 30)))
+            access_ttl = max(1, int(cfg_snap.security.auth_session_hours)) * 3600
+            refresh_days = max(1, int(cfg_snap.get_var("AUTH_REFRESH_DAYS", 30)))
             try:
                 refresh_days = _auth.refresh_token_ttl_days(refresh_tk, refresh_days)
                 rot_user, new_access, new_refresh = _auth.verify_and_rotate_refresh_token(
@@ -376,8 +378,9 @@ def guard(handler, need_admin: bool = True, is_page: bool = False, capability: s
 
 def handle_auth_me(handler) -> None:
     """GET /api/auth/me 返回当前登录用户信息。"""
-    auth_enabled = bool(getattr(cfg, "AUTH_ENABLED", False))
-    archive_public = bool(getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False))
+    sec = get_config().security
+    auth_enabled = sec.auth_enabled
+    archive_public = sec.auth_archive_public
     has_u = _auth.has_users()
     user = current_user(handler) if auth_enabled else None
     refresh_available = bool(cookie_refresh_token(handler)) if auth_enabled else False
@@ -461,7 +464,7 @@ def handle_login(handler, body: dict) -> None:
 
 def _handle_login(handler, body: dict) -> None:
     """实际校验用户名密码并派发会话 Cookie。"""
-    if not getattr(cfg, "AUTH_ENABLED", False):
+    if not get_config().security.auth_enabled:
         send_json(handler, {"ok": False, "errors": ["账号系统未启用"]}, 400)
         return
     ip = get_client_ip(handler)
@@ -495,8 +498,9 @@ def _handle_login(handler, body: dict) -> None:
     _auth.clear_failures(ip)
     remember_raw = body.get("remember", True)
     remember = remember_raw if isinstance(remember_raw, bool) else str(remember_raw).strip().lower() in {"1", "true", "yes", "on"}
-    access_ttl = max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600
-    refresh_days = max(1, int(getattr(cfg, "AUTH_REFRESH_DAYS", 30))) if remember else 1
+    cfg_snap = get_config()
+    access_ttl = max(1, int(cfg_snap.security.auth_session_hours)) * 3600
+    refresh_days = max(1, int(cfg_snap.get_var("AUTH_REFRESH_DAYS", 30))) if remember else 1
     token, refresh_token = _auth.issue_login_tokens(
         user["username"], user["role"], access_ttl, refresh_days,
     )
@@ -540,8 +544,9 @@ def handle_refresh(handler) -> None:
         send_json(handler, {"ok": False, "errors": ["缺少 Refresh Token"]}, 401)
         return
 
-    access_ttl = max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600
-    refresh_days = max(1, int(getattr(cfg, "AUTH_REFRESH_DAYS", 30)))
+    cfg_snap = get_config()
+    access_ttl = max(1, int(cfg_snap.security.auth_session_hours)) * 3600
+    refresh_days = max(1, int(cfg_snap.get_var("AUTH_REFRESH_DAYS", 30)))
 
     try:
         refresh_days = _auth.refresh_token_ttl_days(r_token, refresh_days)
@@ -585,7 +590,7 @@ def handle_api_token_session(handler) -> None:
         return
     access_ttl = min(
         API_TOKEN_SESSION_MAX_SECONDS,
-        max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600,
+        max(1, int(get_config().security.auth_session_hours)) * 3600,
     )
     try:
         token = _auth.create_session(API_TOKEN_SESSION_USER, "admin", access_ttl)
@@ -664,8 +669,9 @@ def handle_change_password(handler, body: dict | None = None) -> None:
 
     # 修改成功后为当前浏览器无缝颁发全新 Session Token 和 Refresh Token
     role = user.get("role", "viewer")
-    access_ttl = max(1, int(getattr(cfg, "AUTH_SESSION_HOURS", 2))) * 3600
-    refresh_days = max(1, int(getattr(cfg, "AUTH_REFRESH_DAYS", 30)))
+    cfg_snap = get_config()
+    access_ttl = max(1, int(cfg_snap.security.auth_session_hours)) * 3600
+    refresh_days = max(1, int(cfg_snap.get_var("AUTH_REFRESH_DAYS", 30)))
     try:
         new_access, new_refresh = _auth.issue_login_tokens(
             username, role, access_ttl, refresh_days,

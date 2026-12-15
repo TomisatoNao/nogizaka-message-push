@@ -19,8 +19,8 @@ def test_napcat_media_uses_signed_http_url_for_remote_host(tmp_path, monkeypatch
     media.parent.mkdir(parents=True)
     media.write_bytes(b"jpeg")
     monkeypatch.setattr(media_service, "_root", lambda: root.resolve())
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "http://192.168.22.13:46046", raising=False)
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_SIGNING_SECRET", "test-secret", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "http://192.168.22.13:46046", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_SIGNING_SECRET", "test-secret", raising=False)
 
     item = NapCatAdapter._chain_item(MediaItem(type="image", url="https://example/photo.jpg", local_path=str(media)))
     assert item and item["type"] == "image"
@@ -37,9 +37,9 @@ def test_signed_media_uses_stable_api_token_fallback_and_configurable_ttl(
     media.parent.mkdir(parents=True)
     media.write_bytes(b"jpeg")
     monkeypatch.setattr(media_service, "_root", lambda: root.resolve())
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "http://napcat-media", raising=False)
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_SIGNING_SECRET", "", raising=False)
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_API_TOKEN", "stable-api-token", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "http://napcat-media", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_SIGNING_SECRET", "", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_API_TOKEN", "stable-api-token", raising=False)
     monkeypatch.delenv("NAPCAT_MEDIA_SIGNING_SECRET", raising=False)
     monkeypatch.setenv("NAPCAT_MEDIA_URL_TTL_SECONDS", "1200")
     monkeypatch.setattr(media_service.time, "time", lambda: 1_000)
@@ -104,14 +104,12 @@ async def test_napcat_multi_media_uses_group_forward_endpoint(tmp_path, monkeypa
         paths.append(path)
     monkeypatch.setattr(media_service, "_root", lambda: root.resolve())
     monkeypatch.setattr(
-        media_service.cfg,
-        "NAPCAT_MEDIA_BASE_URL",
+        "src.config.config.NAPCAT_MEDIA_BASE_URL",
         "http://127.0.0.1:46046",
         raising=False,
     )
     monkeypatch.setattr(
-        media_service.cfg,
-        "NAPCAT_MEDIA_SIGNING_SECRET",
+        "src.config.config.NAPCAT_MEDIA_SIGNING_SECRET",
         "test-secret",
         raising=False,
     )
@@ -209,7 +207,7 @@ async def test_napcat_forward_marks_missing_media_in_text(tmp_path, monkeypatch)
     available.write_bytes(b"available")
     missing = tmp_path / "missing.jpg"
     monkeypatch.setenv("NAPCAT_INLINE_IMAGE_MAX_BYTES", "0")
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "", raising=False)
     monkeypatch.delenv("NAPCAT_MEDIA_BASE_URL", raising=False)
     monkeypatch.setattr(cfg, "QQ_BOT_API", "http://napcat:36036/send_group_msg", raising=False)
     monkeypatch.setattr(cfg, "QQ_SEND_INTERVAL", 0, raising=False)
@@ -238,7 +236,7 @@ async def test_napcat_forward_keeps_missing_media_notice_in_forward_node(
     third = tmp_path / "three.jpg"
     first.write_bytes(b"one")
     third.write_bytes(b"three")
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "", raising=False)
     monkeypatch.delenv("NAPCAT_MEDIA_BASE_URL", raising=False)
     monkeypatch.setattr(cfg, "QQ_BOT_API", "http://napcat:36036/send_group_msg", raising=False)
     monkeypatch.setattr(cfg, "QQ_SEND_INTERVAL", 0, raising=False)
@@ -308,7 +306,7 @@ async def test_napcat_multi_media_without_identity_falls_back_to_normal_message(
     second = tmp_path / "two.jpg"
     first.write_bytes(b"one")
     second.write_bytes(b"two")
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "", raising=False)
     monkeypatch.delenv("NAPCAT_MEDIA_BASE_URL", raising=False)
     monkeypatch.setattr(cfg, "QQ_BOT_API", "http://napcat:36036/send_group_msg", raising=False)
     monkeypatch.setattr(cfg, "QQ_SEND_INTERVAL", 0, raising=False)
@@ -337,7 +335,7 @@ async def test_napcat_multi_media_without_identity_falls_back_to_normal_message(
 async def test_napcat_single_media_keeps_normal_message_endpoint(tmp_path, monkeypatch):
     path = tmp_path / "one.jpg"
     path.write_bytes(b"one")
-    monkeypatch.setattr(media_service.cfg, "NAPCAT_MEDIA_BASE_URL", "", raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_MEDIA_BASE_URL", "", raising=False)
     monkeypatch.delenv("NAPCAT_MEDIA_BASE_URL", raising=False)
     monkeypatch.setattr(cfg, "QQ_BOT_API", "http://napcat:36036/send_group_msg", raising=False)
     monkeypatch.setattr(cfg, "QQ_SEND_INTERVAL", 0, raising=False)

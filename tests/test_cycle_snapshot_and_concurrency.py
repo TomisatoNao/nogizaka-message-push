@@ -85,11 +85,13 @@ def test_get_cycle_snapshot_immutability():
             snapshot.monitor_list[0]["account_id"] = "malicious_mutation"  # type: ignore[index]
 
     # 3. 隔离副本：全局修改不污染已生成的快照
+    from src.config.store import override_config
+
     orig_accounts = snapshot.accounts
-    with patch.dict(cfg.ACCOUNTS, {'temp_test_acc': {'dummy': 123}}, clear=False):
+    with override_config({"ACCOUNTS": {**dict(snapshot.accounts), "temp_test_acc": {"dummy": 123}}}):
         new_snap = get_cycle_snapshot()
-        assert 'temp_test_acc' in new_snap.accounts
-        assert 'temp_test_acc' not in orig_accounts
+        assert "temp_test_acc" in new_snap.accounts
+        assert "temp_test_acc" not in orig_accounts
 
 
 @pytest.mark.asyncio
@@ -165,7 +167,7 @@ async def test_message_worker_run_cycle_passes_snapshot(monkeypatch):
         message_monitor_enabled=True,
     )
 
-    monkeypatch.setattr(cfg, 'get_cycle_snapshot', lambda: test_snapshot)
+    monkeypatch.setattr(message_worker, 'get_cycle_snapshot', lambda: test_snapshot)
     monkeypatch.setattr(message_worker, '_is_message_monitor_enabled', lambda: True)
     mock_proactive = AsyncMock()
     monkeypatch.setattr(message_worker, 'proactive_refresh_if_expiring', mock_proactive)

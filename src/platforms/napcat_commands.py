@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Callable
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src import archive as _archive
 from src.logger import log_all
 
@@ -303,7 +303,7 @@ class NapCatCommandHandler:
                         return m, False
 
                 # 1.2 匹配监控列表 display
-                for m in getattr(cfg, "MONITOR_LIST", []) or []:
+                for m in get_config().monitor.monitor_list:
                     m_name = m.get("m_name") or m.get("name") or ""
                     norm = m_name.replace(" ", "").replace("　", "").replace("_", "").lower()
                     if clean_arg in norm or norm in clean_arg or mapped_arg in norm or norm in mapped_arg:
@@ -357,7 +357,7 @@ class NapCatCommandHandler:
                 return None, True
 
         # 2. 如果用户未输入参数，检查群对应的推送路由配置（napcat_routes）
-        routes = getattr(cfg, "NAPCAT_ROUTES", []) or []
+        routes = get_config().delivery.napcat_routes
         for r in routes:
             if str(r.get("group_id")) == str(group_id):
                 filters = r.get("member_filter") or []

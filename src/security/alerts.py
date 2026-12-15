@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Awaitable, Callable, Coroutine, Any
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.security import get_security_settings
 from src.security.geoip import lookup_ip
@@ -87,7 +87,8 @@ async def send_security_alert(
     coros: list[Awaitable[bool]] = []
     full_qq_text = f"{title}\n{text}" if title else text
 
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+    delivery_cfg = get_config().delivery
+    if delivery_cfg.enable_qq_official_bot:
         from src.platforms import qq_official
 
         for bot in qq_official.get_configured_bots():
@@ -95,7 +96,7 @@ async def send_security_alert(
             if target_openid and getattr(bot, "push_alert", False):
                 coros.append(bot.send_text(full_qq_text))
 
-    if getattr(cfg, "ENABLE_TG_BOT", False):
+    if delivery_cfg.enable_tg_bot:
         from src.platforms import tgbot
 
         for bot in tgbot.get_configured_bots():

@@ -9,7 +9,7 @@ from src.config import credentials
 
 
 def _configure_web_account(monkeypatch):
-    monkeypatch.setattr(credentials.cfg, "ACCOUNTS", {
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {
         "demo": {"group_type": "nogizaka46"},
     })
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", {
@@ -21,7 +21,7 @@ def _configure_web_account(monkeypatch):
 
 def test_web_token_refresh_network_failure_returns_false_and_alerts(monkeypatch):
     _configure_web_account(monkeypatch)
-    monkeypatch.setattr(credentials.cfg, "TOKEN_REFRESH_NETWORK_COOLDOWN_SECONDS", 90)
+    monkeypatch.setattr("src.config.config.TOKEN_REFRESH_NETWORK_COOLDOWN_SECONDS", 90)
     alerted = []
 
     async def fail_post(*_args, **_kwargs):
@@ -31,8 +31,7 @@ def test_web_token_refresh_network_failure_returns_false_and_alerts(monkeypatch)
         alerted.append((group, text))
 
     monkeypatch.setattr(credentials, "_post", fail_post)
-    import src.notifier as notifier
-    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+    monkeypatch.setattr(credentials, "_alert_sender", fake_alert)
 
     # 第 1 次偶发临时网络超时：静默冷却重试，不发外部告警避免整点抖动刷屏
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
@@ -52,19 +51,17 @@ def test_web_token_refresh_network_failure_returns_false_and_alerts(monkeypatch)
 
 def test_transient_network_alert_dedupes_globally_across_accounts(monkeypatch):
     """多账号同时遇到临时网络故障时共享全局冷却，仅发 1 条汇总提醒；凭据失效仍立即告警。"""
-    import src.notifier as notifier
-
     credentials._refresh_state.clear()
     credentials._alert_last_sent.clear()
-    monkeypatch.setattr(credentials.cfg, "ALERT_COOLDOWN_SECONDS", 3600, raising=False)
-    monkeypatch.setattr(credentials.cfg, "TRANSIENT_NETWORK_ALERT_THRESHOLD", 3, raising=False)
+    monkeypatch.setattr("src.config.config.ALERT_COOLDOWN_SECONDS", 3600, raising=False)
+    monkeypatch.setattr("src.config.config.TRANSIENT_NETWORK_ALERT_THRESHOLD", 3, raising=False)
 
     alerted: list[tuple[int, str]] = []
 
     async def fake_alert(group, text):
         alerted.append((group, text))
 
-    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+    monkeypatch.setattr(credentials, "_alert_sender", fake_alert)
 
     for _ in range(2):
         asyncio.run(credentials._report_refresh_failure("acc_a", 0, kind="transient_network", detail="ConnectError", platform="Web"))
@@ -109,8 +106,7 @@ def test_web_token_refresh_persistence_failure_is_not_reported_as_success(monkey
 
     monkeypatch.setattr(credentials, "_post", successful_post)
     monkeypatch.setattr(credentials, "_save_cred", lambda *_args: False)
-    import src.notifier as notifier
-    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+    monkeypatch.setattr(credentials, "_alert_sender", fake_alert)
 
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
     assert alerted and "Cookie" in alerted[0][1]
@@ -128,8 +124,7 @@ def test_network_refresh_failure_is_cooled_down_and_not_repeated(monkeypatch):
         return None
 
     monkeypatch.setattr(credentials, "_post", fail_post)
-    import src.notifier as notifier
-    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+    monkeypatch.setattr(credentials, "_alert_sender", fake_alert)
 
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
@@ -342,8 +337,7 @@ def test_refresh_token_runtime_error_classification(monkeypatch):
         alerted.append((group, text))
 
     monkeypatch.setattr(credentials, "_post", fail_post)
-    import src.notifier as notifier
-    monkeypatch.setattr(notifier, "send_alert_message", fake_alert)
+    monkeypatch.setattr(credentials, "_alert_sender", fake_alert)
 
     assert not asyncio.run(credentials.refresh_token("demo", 12345))
     state = credentials.get_refresh_state("demo")
@@ -359,7 +353,6 @@ def test_refresh_token_runtime_error_classification(monkeypatch):
 @pytest.mark.parametrize("mobile", [False, True])
 async def test_closed_transport_is_transient_and_uses_account_cooldown(monkeypatch, mobile):
     from anyio import ClosedResourceError
-    from src import notifier
 
     _configure_web_account(monkeypatch)
     credentials.ACCOUNT_CREDS["demo"]["refresh_token"] = "test-refresh-token"
@@ -373,7 +366,7 @@ async def test_closed_transport_is_transient_and_uses_account_cooldown(monkeypat
         return None
 
     monkeypatch.setattr(credentials, "_post", fail_post)
-    monkeypatch.setattr(notifier, "send_alert_message", alert)
+    monkeypatch.setattr(credentials, "_alert_sender", alert)
     refresh = credentials.refresh_mobile_token if mobile else credentials.refresh_token
     try:
         assert await refresh("demo", 0) is False
@@ -483,3 +476,21 @@ async def test_auth_pool_recovery_does_not_interrupt_another_account(monkeypatch
         await asyncio.gather(sibling, return_exceptions=True)
         http_pool.unregister_auth_client_rebind(rebind)
         await replacement.aclose()
+
+
+def test_report_refresh_failure_skips_gracefully_without_alert_sender(monkeypatch):
+    """未注册告警回调时，_report_refresh_failure 应安全跳过而不报错或反向导入 notifier。"""
+    import sys
+
+    credentials._refresh_state.clear()
+    credentials._alert_last_sent.clear()
+    monkeypatch.setattr("src.config.config.ALERT_COOLDOWN_SECONDS", 3600, raising=False)
+    monkeypatch.setattr(credentials, "_alert_sender", None)
+    monkeypatch.delitem(sys.modules, "src.notifier", raising=False)
+
+    asyncio.run(
+        credentials._report_refresh_failure(
+            "demo", 12345, kind="credential_invalid", detail="HTTP 401", platform="Web"
+        )
+    )
+    assert "src.notifier" not in sys.modules

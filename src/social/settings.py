@@ -280,16 +280,14 @@ class RuntimeConfig:
         return _MISSING
 
     def value(self, name: str, default: Any = None) -> Any:
-        """读取值：注入字典优先，兼容地回退至 config facade。"""
+        """读取值：注入字典优先，回退至 ConfigStore 全局快照。"""
         value = self._raw_value(name)
         if value is not _MISSING:
             return value
-        try:
-            import src.config.config as cfg
-            canonical = str(name).upper()
-            return getattr(cfg, canonical, getattr(cfg, name, default))
-        except (ImportError, AttributeError):
-            return default
+        from src.config.store import get_config
+
+        resolved = get_config().get_var(name, _MISSING)
+        return default if resolved is _MISSING else resolved
 
     def channel_enabled(self, channel: str) -> bool:
         """返回 Telegram/NapCat/QQ 官方通道是否启用。"""

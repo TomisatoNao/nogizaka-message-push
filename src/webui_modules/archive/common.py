@@ -9,6 +9,10 @@ import sqlite3
 import threading
 from urllib.parse import quote
 
+from src.archive_modules.filters import (
+    _get_matching_blog_authors as _get_matching_blog_authors,
+    get_matching_blog_authors as get_matching_blog_authors,
+)
 from src.webui_modules.static_handler import send_json
 
 BLOG_IMAGE_DIR = Path("data/blog_images")
@@ -67,31 +71,4 @@ def _blog_media_url(relative_path: str) -> str:
 def clear_blog_authors_cache() -> None:
     """兼容历史清理调用。"""
     pass
-
-
-def _get_matching_blog_authors(blog_db: sqlite3.Connection, member: str) -> list[str]:
-    """根据输入的成员名或目录名，从 blog_posts 中高效匹配真实存储的 author 列表。
-
-    通过内存归一化匹配，避免在 SQL WHERE 子句中使用 REPLACE(...) 函数导致索引失效。
-    无状态直查（依靠 author 索引仅需 ~1ms），杜绝多环境及单元测试中的内存地址复用污染。
-    """
-    if not member or not blog_db:
-        return []
-
-    # 从当前连接提取所有不同作者，并在 Python 内存中归一化匹配所有变体（包括带空格/无空格/下划线）
-    try:
-        rows = blog_db.execute(
-            "SELECT DISTINCT author FROM blog_posts WHERE author IS NOT NULL AND author != ''"
-        ).fetchall()
-        all_authors = [str(r[0]) for r in rows if r[0]]
-    except Exception:
-        all_authors = []
-
-    norm_target = member.replace(" ", "").replace("　", "").replace("_", "").lower()
-    matched = [
-        a
-        for a in all_authors
-        if a.replace(" ", "").replace("　", "").replace("_", "").lower() == norm_target
-    ]
-    return matched
 

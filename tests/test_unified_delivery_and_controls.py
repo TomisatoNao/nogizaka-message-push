@@ -609,9 +609,9 @@ async def test_fetcher_message_translation_switch_independent(monkeypatch):
     from src import fetcher
 
     monkeypatch.setenv("MEMBER_DELIVERY_INTENTS_ENABLED", "0")
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", True, raising=False)
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_MESSAGE_TRANSLATION", False, raising=False)
-    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_TRANSLATION", True, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_MESSAGE_TRANSLATION", False, raising=False)
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0, raising=False)
     monkeypatch.setattr(fetcher.archive, "archive_message", AsyncMock())
     monkeypatch.setattr(fetcher, "build_message_chain", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(fetcher, "successful_routes", lambda *_args, **_kwargs: set())
@@ -638,7 +638,7 @@ async def test_fetcher_message_translation_switch_independent(monkeypatch):
     mock_translate.assert_not_awaited()
 
     # Now enable message translation while master is True -> translator is invoked
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_MESSAGE_TRANSLATION", True, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_MESSAGE_TRANSLATION", True, raising=False)
     msg2 = {"id": "msg_101", "text": "こんばんは", "updated_at": "2026-12-14T20:00:00+09:00", "type": "text"}
     ok2 = await fetcher._handle_message(member, msg2, id_list, id_set, l_time_ref)
     assert ok2 is True

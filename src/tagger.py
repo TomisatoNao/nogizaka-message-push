@@ -4,6 +4,7 @@
 # ============================================================
 import asyncio
 import base64
+from collections.abc import Mapping
 import io
 import json
 import re
@@ -17,7 +18,7 @@ try:
 except ImportError:
     _HAS_PIL = False
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.async_utils import cancel_tasks_bounded
 from src.utils import RateLimiter
@@ -39,14 +40,14 @@ def _get_limiter() -> RateLimiter:
     """获取或自愈创建限流器（确保即使未显式调用 initialize 也能正常工作）。"""
     global _limiter
     if _limiter is None:
-        _limiter = RateLimiter(lambda: cfg.GEMINI_TAG_MIN_INTERVAL)
+        _limiter = RateLimiter(lambda: get_config().translation.gemini_tag_min_interval)
     return _limiter
 
 
 def initialize(client: httpx.AsyncClient | None = None) -> None:
     """在事件循环内调用，创建 RateLimiter 并注入共享 HTTP 客户端。"""
     global _limiter, _http_client
-    _limiter = RateLimiter(lambda: cfg.GEMINI_TAG_MIN_INTERVAL)
+    _limiter = RateLimiter(lambda: get_config().translation.gemini_tag_min_interval)
     _http_client = client
 
 
@@ -57,7 +58,7 @@ async def _post_json(url: str, payload: dict, headers: dict | None = None) -> ht
         req_headers.update(headers)
     if _http_client is not None and not _http_client.is_closed:
         return await _http_client.post(url, json=payload, headers=req_headers, timeout=30)
-    proxy_url = getattr(cfg, "PROXY", None) or None
+    proxy_url = get_config().runtime.proxy or None
     async with httpx.AsyncClient(timeout=30, proxy=proxy_url) as client:
         return await client.post(url, json=payload, headers=req_headers)
 
@@ -167,12 +168,13 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
     Returns:
         标签字符串（如 '水手服 写真集外景 吹泡泡 黑长直'），失败返回 ''
     """
-    if not cfg.ENABLE_IMAGE_TAGGING:
+    cfg_snap = get_config()
+    if not cfg_snap.translation.enable_image_tagging:
         return ""
 
     # 读取本地图片
     from src.archive import member_dir_name
-    img_path = Path(cfg.ARCHIVE_DIR) / member_dir_name(member_dir) / local_file
+    img_path = Path(cfg_snap.archive.archive_dir) / member_dir_name(member_dir) / local_file
     if not img_path.is_file():
         log_all(f"⚠️ 图片打标签：文件不存在 {img_path}", is_debug=True)
         return ""
@@ -202,11 +204,11 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
     candidates = resolve_scenario_routes("tagging")
     if not candidates:
         _, is_legacy = resolve_providers()
-        legacy_models = getattr(cfg, "GEMINI_TAG_MODELS", []) or []
+        legacy_models = cfg_snap.translation.gemini_tag_models or ()
         if is_legacy and legacy_models and not is_provider_auth_cooling("legacy_gemini"):
-            legacy_key = str(getattr(cfg, "GEMINI_API_KEY", "") or "").strip()
+            legacy_key = str(cfg_snap.translation.gemini_api_key or "").strip()
             for m in legacy_models:
-                if not isinstance(m, dict):
+                if not isinstance(m, Mapping):
                     continue
                 name = str(m.get("name") or "").strip()
                 url = str(m.get("url") or "").strip()
@@ -308,7 +310,7 @@ def schedule_tag(member_dir: str, msg: dict) -> None:
     """后台异步打标签 + 写回归档（幂等，已存在 _tags 的跳过）。
     不阻塞调用方。
     """
-    if not cfg.ENABLE_IMAGE_TAGGING:
+    if not get_config().translation.enable_image_tagging:
         return
     if msg.get("type") not in ("picture", "image"):
         return

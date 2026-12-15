@@ -13,6 +13,7 @@ or logs secrets.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 import io
 import os
@@ -25,7 +26,7 @@ import weakref
 import httpx
 from PIL import Image, ImageChops
 
-import src.config.config as cfg
+from src.config.store import get_config
 
 SUPPORTED_PROVIDERS = frozenset({"vnc", "http_image"})
 
@@ -162,9 +163,9 @@ def _safe_http_url_display(url: str) -> str:
 
 
 def load_qr_config() -> OneBotQrConfig:
-    """Load effective OneBot login QR config from ``cfg.ONEBOT_QR`` and env vars."""
-    raw = getattr(cfg, "ONEBOT_QR", None)
-    data = raw if isinstance(raw, dict) else {}
+    """Load effective OneBot login QR config from ``ConfigStore`` and env vars."""
+    raw = get_config().delivery.onebot_qr
+    data = raw if isinstance(raw, Mapping) else {}
 
     enabled = _parse_bool(data.get("enabled"), _DEFAULT_QR_CONFIG.enabled)
     env_enabled = os.getenv("ONEBOT_QR_ENABLED")

@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlparse
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 
 _MEDIA_FILE_TYPES = {
@@ -546,7 +546,8 @@ async def _download_media(file_url: str, source_headers: dict[str, str]) -> byte
 
     from urllib.parse import urljoin, urlparse
 
-    max_bytes = int(cfg.QQ_OFFICIAL_MEDIA_MAX_BYTES)
+    delivery = get_config().delivery
+    max_bytes = int(delivery.qq_official_media_max_bytes)
 
     async def _stream_with_redirects(client: httpx.AsyncClient) -> bytes | None:
         current_url = file_url
@@ -558,7 +559,7 @@ async def _download_media(file_url: str, source_headers: dict[str, str]) -> byte
                 current_url,
                 headers=current_headers,
                 follow_redirects=False,
-                timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT,
+                timeout=delivery.qq_official_media_timeout,
             ) as resp:
                 if resp.status_code in {301, 302, 303, 307, 308}:
                     location = resp.headers.get("location")
@@ -598,7 +599,7 @@ async def _download_media(file_url: str, source_headers: dict[str, str]) -> byte
                     raise
                 client_to_use = None
 
-        async with httpx.AsyncClient(timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT) as fresh_client:
+        async with httpx.AsyncClient(timeout=delivery.qq_official_media_timeout) as fresh_client:
             return await _stream_with_redirects(fresh_client)
     except Exception as e:
         log_all(f"🔥 官方 QQ Bot 下载媒体异常: {type(e).__name__}: {e}", is_error=True)

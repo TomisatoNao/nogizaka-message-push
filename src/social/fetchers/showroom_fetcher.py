@@ -38,13 +38,14 @@ class ShowroomFetcher(SocialFetcher):
     ):
         super().__init__(config, store, downloader)
         try:
-            import src.config.config as cfg
+            from src.config.store import get_config
+            global_proxy = get_config().runtime.proxy
         except Exception:
-            cfg = None
+            global_proxy = ""
         proxy = (
             self.cfg.get("proxy")
             or config.get("proxy")
-            or (getattr(cfg, "PROXY", "") if cfg else "")
+            or global_proxy
             or os.environ.get("HTTP_PROXY")
             or os.environ.get("HTTPS_PROXY")
             or os.environ.get("ALL_PROXY")

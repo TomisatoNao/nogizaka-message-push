@@ -11,12 +11,12 @@ _DEFAULT_SUBSCRIPTION_READER = diagnostics._subscription
 
 @pytest.fixture
 def clean_config(monkeypatch):
-    monkeypatch.setattr(diagnostics.cfg, "ACCOUNTS", {"fetch-a": {"group_type": "nogizaka46"}}, raising=False)
-    monkeypatch.setattr(diagnostics.cfg, "MONITOR_LIST", [], raising=False)
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_NAPCAT_QQ", True, raising=False)
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_QQ_OFFICIAL_BOT", True, raising=False)
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_TG_BOT", True, raising=False)
-    monkeypatch.setattr(diagnostics.cfg, "NAPCAT_ROUTES", [], raising=False)
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {"fetch-a": {"group_type": "nogizaka46"}}, raising=False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [], raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", True, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", True, raising=False)
+    monkeypatch.setattr("src.config.config.NAPCAT_ROUTES", [], raising=False)
     monkeypatch.setattr(diagnostics, "_configured_official_bots", lambda: [])
     monkeypatch.setattr(diagnostics, "_configured_telegram_bots", lambda: [])
     monkeypatch.setattr(diagnostics, "_subscription", lambda _account, _member: None)
@@ -28,8 +28,7 @@ def _report(**member):
 
 def test_empty_filter_and_legacy_name_or_id_filters_match_sender_semantics(clean_config, monkeypatch):
     monkeypatch.setattr(
-        diagnostics.cfg,
-        "NAPCAT_ROUTES",
+        "src.config.config.NAPCAT_ROUTES",
         [
             {"group_id": "hidden-target-1"},  # legacy route: missing push_message defaults to enabled
             {"group_id": "hidden-target-2", "member_filter": ["冨里奈央"]},
@@ -45,8 +44,8 @@ def test_empty_filter_and_legacy_name_or_id_filters_match_sender_semantics(clean
 
 
 def test_config_variations_report_disabled_channel_route_and_missing_target(clean_config, monkeypatch):
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_NAPCAT_QQ", False)
-    monkeypatch.setattr(diagnostics.cfg, "NAPCAT_ROUTES", [
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", False)
+    monkeypatch.setattr("src.config.config.NAPCAT_ROUTES", [
         {"group_id": "hidden-target", "push_message": False},
         {"group_id": "", "push_message": True},
     ])
@@ -56,13 +55,13 @@ def test_config_variations_report_disabled_channel_route_and_missing_target(clea
     assert "channel_disabled" in report["route_summary"]["reasons"]
     assert report["route_summary"]["status"] == "no_applicable_route"
 
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
     report = _report()
     assert [route["reason"] for route in report["routes"]] == ["route_disabled", "no_target"]
 
 
 def test_member_filter_miss_and_no_applicable_route_are_reported(clean_config, monkeypatch):
-    monkeypatch.setattr(diagnostics.cfg, "NAPCAT_ROUTES", [{
+    monkeypatch.setattr("src.config.config.NAPCAT_ROUTES", [{
         "group_id": "hidden-target",
         "member_filter": ["someone else"],
     }])
@@ -119,7 +118,7 @@ def test_known_subscription_state_uses_existing_active_semantics(clean_config, m
 def test_route_diagnostics_are_read_only_and_redact_targets_and_secrets(clean_config, monkeypatch):
     side_effects = []
     monkeypatch.setattr(diagnostics, "_subscription", lambda *_args: side_effects.append("read") or None)
-    monkeypatch.setattr(diagnostics.cfg, "NAPCAT_ROUTES", [{"group_id": "NAPCAT_TARGET_CANARY"}])
+    monkeypatch.setattr("src.config.config.NAPCAT_ROUTES", [{"group_id": "NAPCAT_TARGET_CANARY"}])
     monkeypatch.setattr(diagnostics, "_configured_official_bots", lambda: [SimpleNamespace(
         name="BOT_NAME_CANARY",
         remark="BOT_REMARK_CANARY",
@@ -172,7 +171,7 @@ def test_diagnose_monitored_members_uses_supplied_list_or_current_monitor(clean_
     members = [{"name": "One", "id": "1", "account": "fetch-a"}]
     assert len(diagnostics.diagnose_monitored_members(members)) == 1
 
-    monkeypatch.setattr(diagnostics.cfg, "MONITOR_LIST", members)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", members)
     assert len(diagnostics.diagnose_monitored_members()) == 1
 
 
@@ -269,7 +268,7 @@ def test_default_subscription_read_failures_are_unknown(clean_config, monkeypatc
 def test_official_bot_routes_only_emit_configured_targets(clean_config, monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(diagnostics.cfg, "ENABLE_QQ_OFFICIAL_BOT", True, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", True, raising=False)
     monkeypatch.setattr(diagnostics, "_configured_official_bots", lambda: [
         SimpleNamespace(name="b1", remark="private_only", target_openid="user_1", group_openid="", push_message=True, member_filter=[]),
         SimpleNamespace(name="b2", remark="group_only", target_openid="", group_openid="group_1", push_message=True, member_filter=[]),

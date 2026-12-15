@@ -29,7 +29,8 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import src.config.config as cfg
+from src.config.models import thaw_value
+from src.config.store import get_config
 
 from src.logger import log_all
 from src.social.url_utils import extract_social_urls
@@ -467,8 +468,7 @@ class NapCatInboundListener:
 
     @staticmethod
     def _default_config() -> Mapping[str, object]:
-        raw = getattr(cfg, "_config", {})
-        return raw if isinstance(raw, Mapping) else {}
+        return thaw_value(get_config().to_flat_dict())
 
     @property
     def running(self) -> bool:
@@ -595,9 +595,7 @@ class NapCatInboundListener:
         # 生产默认 provider 需要保留 .env 对 JSON 的覆盖优先级；测试或
         # 嵌入调用传入 provider 时，则以该 provider 的最新配置为准。
         if self._uses_default_config:
-            value = getattr(cfg, "ENABLE_NAPCAT_QQ", None)
-            if value is not None:
-                return _as_bool(value)
+            return _as_bool(get_config().delivery.enable_napcat_qq)
         if "enable_napcat_qq" in raw:
             return _as_bool(raw.get("enable_napcat_qq"))
         channels = raw.get("channels")
@@ -605,16 +603,13 @@ class NapCatInboundListener:
             return _as_bool(channels.get("napcat"))
         # 自定义 provider 不应意外继承进程全局开关；缺少明确的通道
         # 配置时按关闭处理，避免测试/嵌入场景绕过安全边界。
-        if self._uses_default_config:
-            value = getattr(cfg, "ENABLE_NAPCAT_QQ", None)
-            return _as_bool(value, True) if value is not None else True
         return False
 
     def _allowed_groups(self) -> frozenset[str]:
         raw = self._raw_config()
         configured = raw.get("napcat_routes")
         if self._uses_default_config:
-            configured = getattr(cfg, "NAPCAT_ROUTES", configured)
+            configured = get_config().delivery.napcat_routes
         if configured is None:
             configured = []
         return configured_group_ids(configured)

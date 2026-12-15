@@ -9,7 +9,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from src.config import config as cfg
+from src.config.store import get_config
 
 SUPPORTED_PROTOCOLS: tuple[str, ...] = (
     "openai_chat",
@@ -255,7 +255,7 @@ def resolve_proxy_for_url(
     global_proxy: str | None = None,
 ) -> str | None:
     """Resolve effective HTTP proxy URL for *url* according to *use_proxy* policy."""
-    raw_proxy = getattr(cfg, "PROXY", "") if global_proxy is None else global_proxy
+    raw_proxy = get_config().runtime.proxy if global_proxy is None else global_proxy
     proxy = str(raw_proxy or "").strip() or None
     if not proxy:
         return None

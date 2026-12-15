@@ -111,7 +111,7 @@ def env_status(raw_config: dict | None = None) -> dict:
     status["ai_providers"] = ai_provider_status
 
     # 延迟导入，避免 WebUI 模块导入阶段改变配置加载顺序。
-    from src.config.config import tg_token_env_key
+    from src.config.loader import tg_token_env_key
 
     tg_status: dict[str, dict[str, str | bool]] = {}
     declared = raw_config.get("tg_bots", []) if isinstance(raw_config, dict) else []
@@ -180,9 +180,9 @@ def build_status_payload(reload_id: str | None = None, on_poll_cb=None) -> dict:
 
     try:
         from src.config import credentials as creds_mod
-        import src.config.config as cfg
+        from src.config.store import get_config
         live = {}
-        for acc_id in cfg.ACCOUNTS:
+        for acc_id in get_config().monitor.accounts:
             token = creds_mod.get_token_health(acc_id)
             # 保持旧版“无法解析过期时间时不造倒计时”的行为，同时让明确
             # 的凭证错误/续期等待状态可见。
@@ -277,15 +277,16 @@ def build_logs_payload(
         }, 200
 
     if source in ("error", "response", "system", "audit"):
-        import src.config.config as cfg
+        from src.config.store import get_config
+        runtime = get_config().runtime
         if source == "error":
-            fp = Path(cfg.ERROR_LOG_FILE)
+            fp = Path(runtime.error_log_file)
         elif source == "system":
-            fp = Path(getattr(cfg, "SYSTEM_LOG_FILE", "logs/system_info.log"))
+            fp = Path(runtime.system_log_file)
         elif source == "audit":
-            fp = Path(getattr(cfg, "AUDIT_LOG_FILE", "logs/audit.jsonl"))
+            fp = Path(runtime.audit_log_file)
         else:
-            fp = Path(cfg.RESPONSE_LOG_FILE)
+            fp = Path(runtime.response_log_file)
 
         clamped_tail = max(1, min(tail, 1000))
         try:

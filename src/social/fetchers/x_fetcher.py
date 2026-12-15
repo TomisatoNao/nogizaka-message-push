@@ -222,14 +222,12 @@ class XFetcher(SocialFetcher):
 
     def __init__(self, config: dict, store=None, downloader=None):
         super().__init__(config, store, downloader)
-        try:
-            import src.config.config as cfg
-        except Exception:
-            cfg = None
+        from src.config.store import get_config
+
         proxy = (
             self.cfg.get("proxy")
             or config.get("proxy")
-            or (getattr(cfg, "PROXY", "") if cfg else "")
+            or get_config().runtime.proxy
             or os.environ.get("HTTP_PROXY")
             or os.environ.get("HTTPS_PROXY")
             or os.environ.get("ALL_PROXY")

@@ -139,8 +139,8 @@ async def test_startup_and_recovery_keep_the_same_general_pool_configuration(mon
         return original_constructor(**kwargs)
 
     monkeypatch.setattr(http_pool.httpx, "AsyncClient", capture)
-    monkeypatch.setattr(http_pool.cfg, "PROXY", "http://127.0.0.1:19090")
-    monkeypatch.setattr(http_pool.cfg, "TIMEOUT", 99, raising=False)
+    monkeypatch.setattr("src.config.config.PROXY", "http://127.0.0.1:19090")
+    monkeypatch.setattr("src.config.config.TIMEOUT", 99, raising=False)
     try:
         startup = http_pool.new_general_client()
         http_pool.bind_runtime_clients(startup)
@@ -234,8 +234,8 @@ async def test_monitor_loop_recycles_idle_clients_on_sleep_wakeup(monkeypatch):
         monkeypatch.setattr(sys.modules["src.app"], "_stop_requested", lambda: False)
         monkeypatch.setattr(sys.modules["src.app"], "_run_cycle", fake_cycle)
     monkeypatch.setattr(http_pool, "recycle_idle_clients", fake_recycle)
-    monkeypatch.setattr(message_worker.cfg, "SLEEP_START_HOUR", 1, raising=False)
-    monkeypatch.setattr(message_worker.cfg, "SLEEP_END_HOUR", 7, raising=False)
+    monkeypatch.setattr("src.config.config.SLEEP_START_HOUR", 1, raising=False)
+    monkeypatch.setattr("src.config.config.SLEEP_END_HOUR", 7, raising=False)
 
     await message_worker._run_loop(None, poll_event, stop_event=stop_event)
     assert recycle_calls == [True]

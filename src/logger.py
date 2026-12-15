@@ -15,7 +15,7 @@ import threading
 import time
 import traceback
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.http_diagnostics import classify_http_error
 
 # ---- ANSI 彩色支持检测 ----
@@ -284,9 +284,10 @@ def _make_rotating_logger(name: str, filepath: str) -> logging.Logger:
 
 def init_loggers() -> None:
     global error_logger, system_logger, response_logger
-    error_logger = _make_rotating_logger("error", cfg.ERROR_LOG_FILE)
-    system_logger = _make_rotating_logger("system", getattr(cfg, "SYSTEM_LOG_FILE", "logs/system_info.log"))
-    response_logger = _make_rotating_logger("response", cfg.RESPONSE_LOG_FILE)
+    runtime = get_config().runtime
+    error_logger = _make_rotating_logger("error", runtime.error_log_file)
+    system_logger = _make_rotating_logger("system", runtime.system_log_file)
+    response_logger = _make_rotating_logger("response", runtime.response_log_file)
     install_stdlib_log_bridge()
 
 
@@ -417,7 +418,7 @@ def log_exception(
 
 
 def log_response(content: str) -> None:
-    if not cfg.DEBUG_LOG_RESPONSE or not response_logger:
+    if not get_config().runtime.debug_log_response or not response_logger:
         return
     safe = redact_sensitive(content)
     response_logger.debug(safe)

@@ -10,7 +10,7 @@ import logging
 import threading
 from collections.abc import Callable
 import httpx
-import src.config.config as cfg
+from src.config.store import get_config
 from src.proxy_transport import new_async_client
 
 log = logging.getLogger(__name__)
@@ -149,7 +149,7 @@ def new_general_client() -> httpx.AsyncClient:
     """启动、自愈和重置共用同一组参数，避免恢复后连接池配置漂移。"""
     return new_async_client(
         timeout=httpx.Timeout(connect=20, read=20, write=20, pool=20),
-        proxy=getattr(cfg, "PROXY", "") or None,
+        proxy=get_config().runtime.proxy or None,
         follow_redirects=False,
         limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
     )
@@ -157,13 +157,14 @@ def new_general_client() -> httpx.AsyncClient:
 
 def new_auth_client() -> httpx.AsyncClient:
     """按当前热配置创建 Token 续期专用 Client。"""
+    cfg_snap = get_config()
     try:
-        concurrency = max(1, int(getattr(cfg, "TOKEN_REFRESH_CONCURRENCY", 2)))
+        concurrency = max(1, int(cfg_snap.monitor.token_refresh_concurrency))
     except (TypeError, ValueError):
         concurrency = 2
     return new_async_client(
         timeout=15,
-        proxy=getattr(cfg, "PROXY", "") or None,
+        proxy=cfg_snap.runtime.proxy or None,
         follow_redirects=True,
         limits=httpx.Limits(
             max_connections=max(2, concurrency * 2),
@@ -299,7 +300,7 @@ async def get_qq_client() -> httpx.AsyncClient:
                 return _qq_client  # type: ignore[return-value]
             stale = _qq_client
             _qq_client = httpx.AsyncClient(
-                timeout=getattr(cfg, "TIMEOUT", 30),
+                timeout=get_config().get_var("TIMEOUT", 30),
                 proxy=None,
                 follow_redirects=True,
             )
@@ -318,9 +319,10 @@ async def get_blog_client() -> httpx.AsyncClient:
             if _is_current_loop_client(_blog_client, _blog_loop):
                 return _blog_client  # type: ignore[return-value]
             stale = _blog_client
-            proxy_url = getattr(cfg, "PROXY", "") or None
+            cfg_snap = get_config()
+            proxy_url = cfg_snap.runtime.proxy or None
             _blog_client = new_async_client(
-                timeout=getattr(cfg, "TIMEOUT", 30),
+                timeout=cfg_snap.get_var("TIMEOUT", 30),
                 proxy=proxy_url,
                 follow_redirects=True,
             )

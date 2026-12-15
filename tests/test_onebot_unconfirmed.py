@@ -107,8 +107,8 @@ async def test_detailed_timeout_preserves_unknown_health_and_no_retry(monkeypatc
             self.calls += 1
             raise httpx.ReadTimeout('test')
     client = Client()
-    monkeypatch.setattr(napcat.cfg, 'QQ_BOT_API', 'http://gateway:3000')
-    monkeypatch.setattr(napcat.cfg, 'QQ_SEND_INTERVAL', 0)
+    monkeypatch.setattr('src.config.config.QQ_BOT_API', 'http://gateway:3000')
+    monkeypatch.setattr('src.config.config.QQ_SEND_INTERVAL', 0)
     napcat.initialize(client)
     before = health.get_tracker().napcat_send_snapshot().get('last_success_at')
     result = await napcat.send_group_forward_message_detailed(100, [{'type':'node','data':{}}], 3)
@@ -135,8 +135,8 @@ def test_inbound_summary_does_not_label_unknown_as_success():
 @pytest.mark.asyncio
 async def test_ordinary_read_timeout_is_one_post_and_legacy_false(monkeypatch):
     client = _ScriptedClient([httpx.ReadTimeout("reply lost")])
-    monkeypatch.setattr(napcat.cfg, "QQ_BOT_API", "http://gateway:3000")
-    monkeypatch.setattr(napcat.cfg, "QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://gateway:3000")
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
     napcat.initialize(client)
 
     detailed = await napcat.send_qq_message_detailed(
@@ -160,8 +160,8 @@ async def test_ordinary_read_timeout_is_one_post_and_legacy_false(monkeypatch):
 @pytest.mark.asyncio
 async def test_read_timeout_in_split_message_halts_remaining_batches(monkeypatch):
     client = _ScriptedClient([_OkResponse(), httpx.ReadTimeout("video reply lost")])
-    monkeypatch.setattr(napcat.cfg, "QQ_BOT_API", "http://gateway:3000")
-    monkeypatch.setattr(napcat.cfg, "QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://gateway:3000")
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
     napcat.initialize(client)
     progress = napcat.NapCatDeliveryProgress()
 
@@ -183,8 +183,8 @@ async def test_read_timeout_in_split_message_halts_remaining_batches(monkeypatch
 @pytest.mark.asyncio
 async def test_direct_adapter_propagates_ordinary_unknown_receipt(monkeypatch):
     client = _ScriptedClient([httpx.ReadTimeout("reply lost")])
-    monkeypatch.setattr(napcat.cfg, "QQ_BOT_API", "http://gateway:3000")
-    monkeypatch.setattr(napcat.cfg, "QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://gateway:3000")
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
     napcat.initialize(client)
 
     with pytest.raises(SocialDeliveryUnconfirmed):
@@ -205,8 +205,8 @@ async def test_direct_adapter_propagates_ordinary_unknown_receipt(monkeypatch):
 )
 async def test_ambiguous_transport_error_is_not_retried(monkeypatch, error):
     client = _ScriptedClient([error])
-    monkeypatch.setattr(napcat.cfg, "QQ_BOT_API", "http://gateway:3000")
-    monkeypatch.setattr(napcat.cfg, "QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://gateway:3000")
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
     napcat.initialize(client)
 
     outcome = await napcat.send_qq_message_detailed(

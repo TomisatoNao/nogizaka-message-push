@@ -262,15 +262,16 @@ class MediaDownloader:
 
     @property
     def proxy(self) -> str:
-        try:
-            import src.config.config as cfg
-        except Exception:
-            cfg = None
+        from src.config.store import get_config
+
+        cfg_snap = get_config()
+        social_extra = cfg_snap.get_extra("SOCIAL_CONFIG")
+        social_extra_proxy = social_extra.get("proxy", "") if hasattr(social_extra, "get") else ""
         candidate = (
             self._config.get("proxy")
             or self._config.get("social", {}).get("proxy")
-            or (getattr(cfg, "PROXY", "") if cfg else "")
-            or (getattr(cfg, "SOCIAL_CONFIG", {}).get("proxy", "") if cfg else "")
+            or cfg_snap.runtime.proxy
+            or social_extra_proxy
             or os.environ.get("HTTP_PROXY")
             or os.environ.get("HTTPS_PROXY")
             or os.environ.get("ALL_PROXY")

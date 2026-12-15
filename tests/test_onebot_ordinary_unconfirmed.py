@@ -61,8 +61,8 @@ def _post(post_id="unconfirmed"):
 
 
 def _configure_napcat(monkeypatch, client):
-    monkeypatch.setattr(napcat.cfg, "QQ_BOT_API", "http://napcat.invalid")
-    monkeypatch.setattr(napcat.cfg, "QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://napcat.invalid")
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
     # Call this from the active test loop so napcat never constructs a real
     # temporary AsyncClient for the fake transport.
     napcat.initialize(client)

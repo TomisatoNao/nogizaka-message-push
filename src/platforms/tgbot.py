@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.constants import ROLE_KEY, ROLE_TRANSLATION
 from src.logger import log_all
 from src.delivery_receipts import durable_delivery_receipts as durable_delivery_receipts, durable_receipts_enabled
@@ -102,7 +102,7 @@ async def _download_remote_media_bytes(
         return None, fname
 
     max_bytes = _max_bytes_for_media_type(media_type)
-    proxy_url = getattr(cfg, "PROXY", "") or None
+    proxy_url = get_config().runtime.proxy or None
     timeout = httpx.Timeout(connect=10.0, read=45.0, write=15.0, pool=10.0)
     try:
         async with httpx.AsyncClient(
@@ -186,7 +186,7 @@ class TGBot:
             from telegram import Bot
             from telegram.request import HTTPXRequest
 
-            proxy_url = getattr(cfg, "PROXY", "") or None
+            proxy_url = get_config().runtime.proxy or None
             try:
                 self._request = HTTPXRequest(
                     read_timeout=60,
@@ -603,7 +603,8 @@ class TGBot:
 def initialize() -> None:
     """在事件循环内调用，初始化所有配置的 TG Bot 实例。"""
     global _bots
-    if not getattr(cfg, "ENABLE_TG_BOT", False):
+    delivery = get_config().delivery
+    if not delivery.enable_tg_bot:
         _bots = []
         return
 
@@ -617,7 +618,7 @@ def initialize() -> None:
             is_warning=True,
         )
 
-    for bot_cfg in getattr(cfg, "TG_BOTS", []):
+    for bot_cfg in delivery.tg_bots:
         if not bot_cfg.get("token"):
             name = str(bot_cfg.get("name") or "未命名 Bot")
             token_env = bot_cfg.get("token_env") or "<Bot名称大写>_TOKEN"
@@ -632,9 +633,9 @@ def initialize() -> None:
             remark=bot_cfg.get("remark", ""),
             token=bot_cfg.get("token", ""),
             target_chat=bot_cfg.get("target_chat", ""),
-            member_filter=bot_cfg.get("member_filter") or [],
-            blog_filter=bot_cfg.get("blog_filter") or [],
-            social_filter=bot_cfg.get("social_filter") or [],
+            member_filter=list(bot_cfg.get("member_filter") or []),
+            blog_filter=list(bot_cfg.get("blog_filter") or []),
+            social_filter=list(bot_cfg.get("social_filter") or []),
             push_message=bool(bot_cfg.get("push_message", True)),
             push_blog=bool(bot_cfg.get("push_blog", False)),
             push_x=bool(bot_cfg.get("push_x", True)),
@@ -713,7 +714,7 @@ def _retry_wait(exc: Exception) -> float:
 
 async def health_check() -> bool:
     """验证所有 Bot Token 有效性。"""
-    if getattr(cfg, "ENABLE_TG_BOT", False) and not _bots:
+    if get_config().delivery.enable_tg_bot and not _bots:
         log_all(
             "⚠️ Telegram Bot 已启用，但没有配置可用的专属 Token，"
             "请检查每个 Bot 的 <Bot名称大写>_TOKEN",

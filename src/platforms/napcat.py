@@ -15,7 +15,7 @@ from src.utils import utc_to_jst
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.constants import ROLE_KEY, ROLE_TRANSLATION
 from src.logger import format_httpx_error, log_all
 from src.delivery_receipts import durable_receipts_enabled
@@ -89,9 +89,10 @@ def _configured_send_interval() -> float:
     该间隔只约束 NapCat HTTP 请求开始时间，不改变消息抓取周期。
     """
 
-    raw = getattr(cfg, "NAPCAT_SEND_INTERVAL_SECONDS", None)
+    cfg_snap = get_config()
+    raw = cfg_snap.get_var("NAPCAT_SEND_INTERVAL_SECONDS", None)
     if raw is None:
-        raw = getattr(cfg, "QQ_SEND_INTERVAL", 1.5)
+        raw = cfg_snap.delivery.qq_send_interval
     try:
         return min(60.0, max(0.0, float(raw)))
     except (TypeError, ValueError):
@@ -491,7 +492,7 @@ def build_message_chain(
 
     file_url = msg.get("file")
     if file_url:
-        media_type = cfg.MEDIA_TYPE_MAP.get(msg.get("type", ""))
+        media_type = get_config().monitor.media_type_map.get(msg.get("type", ""))
         if media_type:
             media_data = {"file": file_url}
             # 部分上游会额外提供文件名/MIME；保留这些提示供 QQ 官方 Bot
@@ -562,13 +563,14 @@ def _split_video_record_chain(message_chain: list[dict]) -> list[list[dict]]:
 # ──────────────────────────────────────────────
 def _resolve_api_url_and_headers(raw_url: str) -> tuple[str, dict[str, str]]:
     raw_value = str(raw_url or "").strip()
-    configured_url = str(getattr(cfg, "QQ_BOT_API", "") or "").strip()
-    url = (raw_value or configured_url or str(getattr(cfg, "NAPCAT_API_BASE", "") or "")).strip()
+    delivery = get_config().delivery
+    configured_url = str(delivery.qq_bot_api or "").strip()
+    url = (raw_value or configured_url or str(delivery.napcat_api_base or "")).strip()
     use_config_token = not raw_value or raw_value == configured_url
     if not url:
         url = "http://127.0.0.1:3000/send_group_msg"
 
-    headers = {"Content-Type": "application/json", "User-Agent": cfg.QQ_USER_AGENT}
+    headers = {"Content-Type": "application/json", "User-Agent": delivery.qq_user_agent}
     try:
         from urllib.parse import urlparse, parse_qs, urlunparse
         parsed = urlparse(url)
@@ -583,7 +585,7 @@ def _resolve_api_url_and_headers(raw_url: str) -> tuple[str, dict[str, str]]:
         # （或未显式传入地址）时才读取独立 Token，避免测试/调用方传入
         # 一个临时地址却意外套用另一台 NapCat 的密钥。
         if not token and use_config_token:
-            token = str(getattr(cfg, "NAPCAT_API_TOKEN", "") or "").strip() or None
+            token = str(delivery.napcat_api_token or "").strip() or None
         if token:
             headers["Authorization"] = f"Bearer {token}"
     except Exception:
@@ -689,7 +691,7 @@ def _resolve_napcat_http_timeout(*, has_video: bool = False) -> httpx.Timeout:
     大视频期间误触发 ReadTimeout 导致假性 delivery_unconfirmed。
     """
     try:
-        budget = float(getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45.0) or 45.0)
+        budget = float(get_config().delivery.napcat_send_timeout_seconds or 45.0)
     except (TypeError, ValueError):
         budget = 45.0
     if has_video:
@@ -719,7 +721,8 @@ async def _post_payload_detailed(
     body.update(_strip_payload_internal(payload))  # type: ignore[arg-type]
     payload_str = json.dumps(body, ensure_ascii=False)
     action_label = "合并转发" if action == "send_group_forward_msg" else "普通消息"
-    if cfg.DEBUG_LOG_QQ_PAYLOAD:
+    cfg_snap = get_config()
+    if cfg_snap.runtime.debug_log_qq_payload:
         # Only redact the small preview, never scan the potentially multi-MB
         # request body.  Inline image payloads must not spill binary data into
         # debug logs, while the full body still goes untouched to NapCat.
@@ -740,7 +743,7 @@ async def _post_payload_detailed(
             is_debug=True,
         )
 
-    api_url, req_headers = _resolve_api_action_url(cfg.QQ_BOT_API, action)
+    api_url, req_headers = _resolve_api_action_url(cfg_snap.delivery.qq_bot_api, action)
     retries = max(1, int(max_retries))
     last_error = "delivery_failed"
     current_loop = asyncio.get_running_loop()
@@ -1137,10 +1140,11 @@ async def set_msg_emoji_like(
     一律静默返回 ``False``，绝不阻塞主业务流程。
     """
     msg_id_str = str(message_id or "").strip()
-    if not msg_id_str or not getattr(cfg, "QQ_BOT_API", ""):
+    qq_bot_api = get_config().delivery.qq_bot_api
+    if not msg_id_str or not qq_bot_api:
         return False
     try:
-        api_url, req_headers = _resolve_api_action_url(cfg.QQ_BOT_API, "set_msg_emoji_like")
+        api_url, req_headers = _resolve_api_action_url(qq_bot_api, "set_msg_emoji_like")
     except Exception:
         return False
     if not api_url:

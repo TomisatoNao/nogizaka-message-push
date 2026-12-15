@@ -4,14 +4,15 @@ src/webui_modules/archive/messages.py — 成员消息归档、检索、标签�
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import os
 import uuid
 from urllib.parse import parse_qs, unquote
 
-import src.config.config as cfg
 from src import archive as _archive
 from src import auth as _auth
 from src.audit import record_event
+from src.config.store import get_config
 from src.webui_modules.archive.common import (
     ARCHIVE_TYPES,
     _send_json_resp,
@@ -52,8 +53,8 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     if sub == "members":
         members = []
         monitor_map = {}
-        for m in getattr(cfg, "MONITOR_LIST", []) or []:
-            if not isinstance(m, dict):
+        for m in get_config().monitor.monitor_list:
+            if not isinstance(m, Mapping):
                 continue
             display = str(m.get("m_name") or m.get("name") or "").strip()
             norm = display.replace(" ", "").replace("　", "").replace("_", "")
@@ -99,8 +100,8 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         }
         monitor_members = []
         monitor_seen = set()
-        for raw in getattr(cfg, "MONITOR_LIST", []) or []:
-            if not isinstance(raw, dict):
+        for raw in get_config().monitor.monitor_list:
+            if not isinstance(raw, Mapping):
                 continue
             display = str(raw.get("m_name") or raw.get("name") or "").strip()
             norm = display.replace(" ", "").replace("　", "").replace("_", "")
@@ -153,7 +154,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         fav_ids = None
         if is_fav:
             user = current_user(handler)
-            if not user and not getattr(cfg, "AUTH_ENABLED", False):
+            if not user and not get_config().security.auth_enabled:
                 user = {"username": "local", "role": "admin"}
             if user and user.get("username"):
                 fav_ids = _auth.get_user_favorite_message_ids(user["username"], member)
@@ -201,7 +202,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             msgs = [m for m in msgs if m.get("type") in wanted]
 
         req_user = current_user(handler)
-        if not req_user and not getattr(cfg, "AUTH_ENABLED", False):
+        if not req_user and not get_config().security.auth_enabled:
             req_user = {"username": "local", "role": "admin"}
 
         if is_fav:
@@ -214,7 +215,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         if order == "desc":
             msgs.reverse()
 
-        show_auto_tags = bool(getattr(cfg, "ENABLE_IMAGE_TAGGING", False))
+        show_auto_tags = get_config().translation.enable_image_tagging
         total = len(msgs)
         start = (page - 1) * per_page
         grp = _archive.infer_member_group(member)
@@ -222,7 +223,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
 
         # 批量附带当前登录用户的收藏/点赞状态
         req_user = current_user(handler)
-        if not req_user and not getattr(cfg, "AUTH_ENABLED", False):
+        if not req_user and not get_config().security.auth_enabled:
             req_user = {"username": "local", "role": "admin"}
         interactions = {}
         if req_user and req_user.get("username"):
@@ -261,7 +262,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     # 4.1 消息收藏与点赞状态切换（仅限有账号已登录用户）
     if sub in ("message/interaction", "message/star"):
         user = current_user(handler)
-        if not user and not getattr(cfg, "AUTH_ENABLED", False):
+        if not user and not get_config().security.auth_enabled:
             user = {"username": "local", "role": "admin"}
         if not user or not user.get("username"):
             _send_json_resp(handler, {"ok": False, "errors": ["请先登录账号后再进行收藏或点赞操作"]}, 401)
@@ -326,7 +327,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     # 4.2 消息收藏与点赞列表全历史筛选（仅限有账号已登录用户）
     if sub in ("messages/interactions", "messages/starred"):
         user = current_user(handler)
-        if not user and not getattr(cfg, "AUTH_ENABLED", False):
+        if not user and not get_config().security.auth_enabled:
             user = {"username": "local", "role": "admin"}
         if not user or not user.get("username"):
             _send_json_resp(handler, {"ok": False, "errors": ["请先登录账号后再查看收藏或点赞消息"]}, 401)
@@ -364,7 +365,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         loaded_map = {(str(m.get("_member_dir") or ""), str(m.get("id"))): m for m in loaded_msgs}
         id_fallback_map = {str(m.get("id")): m for m in loaded_msgs}
 
-        show_auto_tags = bool(getattr(cfg, "ENABLE_IMAGE_TAGGING", False))
+        show_auto_tags = get_config().translation.enable_image_tagging
         slim = []
         for r in records:
             mid = r["message_id"]
@@ -434,7 +435,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         fav_ids = None
         if is_fav:
             user = current_user(handler)
-            if not user and not getattr(cfg, "AUTH_ENABLED", False):
+            if not user and not get_config().security.auth_enabled:
                 user = {"username": "local", "role": "admin"}
             if user and user.get("username"):
                 fav_ids = _auth.get_user_favorite_message_ids(user["username"], member)
@@ -506,7 +507,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         fav_raw = qp("favorite")
         is_fav = fav_raw.lower() in {"1", "true", "yes"} if fav_raw else False
         req_user = current_user(handler)
-        if not req_user and not getattr(cfg, "AUTH_ENABLED", False):
+        if not req_user and not get_config().security.auth_enabled:
             req_user = {"username": "local", "role": "admin"}
 
         fav_ids = None
@@ -528,7 +529,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             else _archive.search(member, query, type_filter=wanted, order=order)
         )
 
-        show_auto_tags = bool(getattr(cfg, "ENABLE_IMAGE_TAGGING", False))
+        show_auto_tags = get_config().translation.enable_image_tagging
         grp = _archive.infer_member_group(member)
         total = len(hits)
         start = (page - 1) * per_page
@@ -656,7 +657,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             from src.webui_modules.archive.thumbnails import get_or_create_thumbnail
             thumb_path = get_or_create_thumbnail(full)
             if thumb_path and thumb_path.is_file():
-                is_public = bool(getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False))
+                is_public = get_config().security.auth_archive_public
                 thumb_cc = (
                     "private, no-store" if is_letter else
                     "public, max-age=31536000, immutable" if is_public else "private, max-age=86400"

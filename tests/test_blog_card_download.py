@@ -222,8 +222,9 @@ def test_all_card_routes_require_logged_in_user():
             self.result, self.code = result, code
 
     handler = Handler()
-    with patch.object(blogs.cfg, "AUTH_ENABLED", True), \
-         patch.object(blogs.cfg, "AUTH_ARCHIVE_PUBLIC", True), \
+    import src.config.config as cfg
+    with patch.object(cfg, "AUTH_ENABLED", True), \
+         patch.object(cfg, "AUTH_ARCHIVE_PUBLIC", True), \
          patch.object(blogs, "current_user", return_value=None):
         assert blogs.handle_blogs(handler, "blogs/card_status", lambda **_: True, lambda: None)
         assert handler.code == 401

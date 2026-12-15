@@ -15,16 +15,12 @@ def __getattr__(name: str):
         globals()["cfg"] = mod
         globals()["config"] = mod
         return mod
-    if name == "credentials":
-        mod = _importlib.import_module(".credentials", __name__)
-        globals()["credentials"] = mod
-        return mod
-    if name == "watcher":
-        mod = _importlib.import_module(".watcher", __name__)
-        globals()["watcher"] = mod
+    if name in ("credentials", "loader", "models", "store", "watcher"):
+        mod = _importlib.import_module(f".{name}", __name__)
+        globals()[name] = mod
         return mod
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
-__all__ = ["config", "cfg", "credentials", "watcher"]
+__all__ = ["config", "cfg", "credentials", "loader", "models", "store", "watcher"]
 

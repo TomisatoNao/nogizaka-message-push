@@ -62,8 +62,8 @@ def test_env_status_reports_per_bot_tokens_without_global_status(monkeypatch) ->
 
 def test_initialize_skips_missing_dedicated_token(monkeypatch) -> None:
     events: list[str] = []
-    monkeypatch.setattr(tgbot.cfg, "ENABLE_TG_BOT", True)
-    monkeypatch.setattr(tgbot.cfg, "TG_BOTS", [{
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", True)
+    monkeypatch.setattr("src.config.config.TG_BOTS", [{
         "name": "tg_bot2", "token": "", "token_env": "TG_BOT2_TOKEN"
     }])
     monkeypatch.setenv("TG_BOT_TOKEN", "legacy-token")

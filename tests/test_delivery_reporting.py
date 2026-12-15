@@ -43,12 +43,11 @@ def _prepare_channels(monkeypatch):
     monkeypatch.setattr(notifier.health, "get_tracker", lambda: tracker)
     # These scheduler tests isolate route reporting, not persisted F2 holds.
     monkeypatch.setattr(notifier, "held_member_routes", lambda *_args: set(), raising=False)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_NAPCAT_QQ", True)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", True)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_TG_BOT", True)
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", True)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", True)
     monkeypatch.setattr(
-        notifier.cfg,
-        "NAPCAT_ROUTES",
+        "src.config.config.NAPCAT_ROUTES",
         [{"group_id": 123, "remark": "NapCat 测试", "push_message": True, "push_alert": True}],
     )
     official = _OfficialBot()
@@ -99,7 +98,7 @@ def test_alert_delivery_returns_success_when_only_one_route_succeeds(monkeypatch
 
 def test_official_media_failure_does_not_block_telegram(monkeypatch) -> None:
     _prepare_channels(monkeypatch)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_NAPCAT_QQ", False)
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", False)
 
     async def media_down(member: dict, message_chain: list[dict]) -> list[tuple[str, bytes | None]]:
         raise httpx.ConnectError("upstream unavailable")

@@ -94,6 +94,8 @@ class MonitorSchedule:
         旧版配置可以不做迁移直接使用。
         """
         defaults = cls()
+        if not isinstance(raw_config, Mapping) and hasattr(raw_config, "to_flat_dict"):
+            raw_config = raw_config.to_flat_dict()
         if isinstance(raw_config, Mapping):
             nested_raw = raw_config.get("monitor_schedule")
             nested = nested_raw if isinstance(nested_raw, Mapping) else {}

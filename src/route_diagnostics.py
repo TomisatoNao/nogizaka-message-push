@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 import sqlite3
 from typing import Any
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.member_directory import is_subscription_active
 from src.utils import match_member_filter
 
@@ -84,7 +84,7 @@ def _fetch_account(member: Mapping[str, Any]) -> tuple[str, str | None, str | No
         return "missing", None, "missing_fetch_account"
 
     account_id = str(raw_account_id).strip()
-    accounts = getattr(cfg, "ACCOUNTS", {})
+    accounts = get_config().monitor.accounts
     if not isinstance(accounts, Mapping) or account_id not in accounts:
         return "missing", None, "missing_fetch_account"
 
@@ -216,8 +216,9 @@ def diagnose_member_route(member: Mapping[str, Any]) -> dict[str, Any]:
     routes: list[dict[str, str]] = []
     channel_summaries: list[dict[str, Any]] = []
 
-    napcat_enabled = bool(getattr(cfg, "ENABLE_NAPCAT_QQ", False))
-    napcat_routes = getattr(cfg, "NAPCAT_ROUTES", []) or []
+    delivery = get_config().delivery
+    napcat_enabled = delivery.enable_napcat_qq
+    napcat_routes = delivery.napcat_routes
     napcat_results = []
     for index, route in enumerate(napcat_routes, start=1):
         if not isinstance(route, Mapping):
@@ -238,7 +239,7 @@ def diagnose_member_route(member: Mapping[str, Any]) -> dict[str, Any]:
     routes.extend(napcat_results)
     channel_summaries.append(_channel_summary("napcat", napcat_enabled, napcat_results))
 
-    official_enabled = bool(getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False))
+    official_enabled = delivery.enable_qq_official_bot
     official_results = []
     for index, bot in enumerate(_configured_official_bots(), start=1):
         filters = getattr(bot, "member_filter", None)
@@ -289,7 +290,7 @@ def diagnose_member_route(member: Mapping[str, Any]) -> dict[str, Any]:
     routes.extend(official_results)
     channel_summaries.append(_channel_summary("qq_official", official_enabled, official_results))
 
-    telegram_enabled = bool(getattr(cfg, "ENABLE_TG_BOT", False))
+    telegram_enabled = delivery.enable_tg_bot
     telegram_results = []
     for index, bot in enumerate(_configured_telegram_bots(), start=1):
         remark = str(getattr(bot, "remark", "") or "").strip()
@@ -341,5 +342,5 @@ def diagnose_monitored_members(
     members: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Diagnose an explicit member list or the current in-memory monitor list."""
-    source = members if members is not None else getattr(cfg, "MONITOR_LIST", [])
+    source = members if members is not None else get_config().monitor.monitor_list
     return [diagnose_member_route(member) for member in source if isinstance(member, Mapping)]

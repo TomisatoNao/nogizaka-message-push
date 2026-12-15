@@ -10,7 +10,7 @@ import secrets
 import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.webui_modules.media_service import serve_file_range
 
 _PROCESS_SECRET = secrets.token_bytes(32)
@@ -36,11 +36,12 @@ def _secret() -> bytes:
     compatible fallback until the dedicated key is configured.
     """
 
+    delivery = get_config().delivery
     candidates = (
-        getattr(cfg, "NAPCAT_MEDIA_SIGNING_SECRET", ""),
+        delivery.napcat_media_signing_secret,
         os.getenv("NAPCAT_MEDIA_SIGNING_SECRET", ""),
         os.getenv("WEB_ADMIN_TOKEN", ""),
-        getattr(cfg, "NAPCAT_API_TOKEN", ""),
+        delivery.napcat_api_token,
         os.getenv("NAPCAT_API_TOKEN", ""),
     )
     for candidate in candidates:
@@ -64,7 +65,7 @@ def media_url_ttl_seconds() -> int:
 
     raw = os.getenv(
         "NAPCAT_MEDIA_URL_TTL_SECONDS",
-        str(getattr(cfg, "NAPCAT_MEDIA_URL_TTL_SECONDS", "") or ""),
+        str(get_config().get_var("NAPCAT_MEDIA_URL_TTL_SECONDS", "") or ""),
     ).strip()
     try:
         value = int(raw)
@@ -94,7 +95,7 @@ def _relative_media_path(local_path: str) -> str | None:
 
 def build_napcat_media_uri(local_path: str) -> str | None:
     """将 NAS 本地媒体转换为 NapCat 可访问的签名 HTTP URL。"""
-    base = str(getattr(cfg, "NAPCAT_MEDIA_BASE_URL", "") or os.getenv("NAPCAT_MEDIA_BASE_URL", "")).strip().rstrip("/")
+    base = str(get_config().delivery.napcat_media_base_url or os.getenv("NAPCAT_MEDIA_BASE_URL", "")).strip().rstrip("/")
     relative = _relative_media_path(local_path)
     if not base or not relative:
         return None

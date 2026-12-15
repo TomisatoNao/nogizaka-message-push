@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import traceback
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src import archive, health
 from src.logger import log_all
 
@@ -82,8 +82,9 @@ def _build_daily_summary() -> str:
 
     # ── 1. Message 消息模块 ──
     lines.append("💌 【Message 消息】")
-    if cfg.ARCHIVE_ENABLED:
-        msg_db = Path(cfg.ARCHIVE_DIR) / "archive.db"
+    cfg_snap = get_config()
+    if cfg_snap.archive.archive_enabled:
+        msg_db = Path(cfg_snap.archive.archive_dir) / "archive.db"
         member_map: dict[str, dict] = {}
         month_total = 0
         if msg_db.exists():
@@ -117,7 +118,7 @@ def _build_daily_summary() -> str:
 
         # 回退从 load_month 统计（兼容无 archive.db 的情况）
         if not member_map:
-            for m in cfg.MONITOR_LIST:
+            for m in cfg_snap.monitor.monitor_list:
                 clean_name = m["m_name"].replace(" ", "")
                 msgs = archive.load_month(m["m_name"], jst.year, jst.month)
                 today_msgs = [
@@ -238,8 +239,9 @@ def _build_daily_summary() -> str:
     uptime_m = int((snap["uptime_seconds"] % 3600) // 60)
     lines.append(f"  • 巡查状态: 连续运行 {uptime_h}h {uptime_m}m · 第 {snap['cycle_count']} 轮")
 
+    cfg_snap = get_config()
     token_parts = []
-    for acc_id in cfg.ACCOUNTS:
+    for acc_id in cfg_snap.monitor.accounts:
         token = get_token_health(acc_id)
         status = token.get("status")
         remaining = token.get("remaining")
@@ -259,10 +261,10 @@ def _build_daily_summary() -> str:
         lines.append("  • 凭证Token: " + " · ".join(token_parts))
 
     t_models = []
-    if getattr(cfg, "GEMINI_API_KEY", ""):
-        t_models.append(f"Gemini ({getattr(cfg, 'GEMINI_MODEL', 'gemini-3.7-flash')})")
-    if getattr(cfg, "ZHIPU_API_KEY", ""):
-        t_models.append(f"智谱 ({getattr(cfg, 'ZHIPU_MODEL', 'glm-4-flash')})")
+    if cfg_snap.translation.gemini_api_key:
+        t_models.append(f"Gemini ({cfg_snap.get_var('GEMINI_MODEL', 'gemini-3.7-flash')})")
+    if cfg_snap.translation.zhipu_api_key:
+        t_models.append(f"智谱 ({cfg_snap.get_var('ZHIPU_MODEL', 'glm-4-flash')})")
     if t_models:
         lines.append("  • 翻译引擎: " + " · ".join(t_models))
 
@@ -336,7 +338,7 @@ async def _daily_summary_loop() -> None:
     send_fn = getattr(app_mod, "_send_summary_with_retry", _send_summary_with_retry) if app_mod else _send_summary_with_retry
     while True:
         jst = _get_jst_now()
-        target = jst.replace(hour=cfg.DAILY_SUMMARY_HOUR, minute=0, second=0, microsecond=0)
+        target = jst.replace(hour=get_config().monitor.daily_summary_hour, minute=0, second=0, microsecond=0)
         if target <= jst:
             target += timedelta(days=1)
         await asyncio.sleep((target - jst).total_seconds())

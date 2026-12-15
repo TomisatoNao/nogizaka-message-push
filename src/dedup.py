@@ -5,14 +5,14 @@ import json
 import os
 import shutil
 
-# 统一通过 cfg.X 访问，热重载后 sent_ids_max 等标量才能生效
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 
 
 def _id_file(group_type: str, m_id: str) -> str:
-    os.makedirs(cfg.SENT_IDS_DIR, exist_ok=True)
-    return os.path.join(cfg.SENT_IDS_DIR, f"sent_{group_type}_{m_id}.json")
+    sent_ids_dir = get_config().archive.sent_ids_dir
+    os.makedirs(sent_ids_dir, exist_ok=True)
+    return os.path.join(sent_ids_dir, f"sent_{group_type}_{m_id}.json")
 
 
 def _db_save_sent_id(group_type: str, m_id: str, msg_id: str) -> None:
@@ -48,7 +48,7 @@ def load_sent_ids(group_type: str, m_id: str) -> tuple[list[str], set[str]]:
             rows = cursor.fetchall()
             if rows:
                 ids = [r[0] for r in rows]
-                trimmed = ids[-cfg.SENT_IDS_MAX:]
+                trimmed = ids[-get_config().archive.sent_ids_max:]
                 return trimmed, set(trimmed)
         except Exception:  # nosec B110
             pass
@@ -59,7 +59,7 @@ def load_sent_ids(group_type: str, m_id: str) -> tuple[list[str], set[str]]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             ids: list[str] = json.load(f)
-        trimmed = ids[-cfg.SENT_IDS_MAX:]
+        trimmed = ids[-get_config().archive.sent_ids_max:]
         # 迁移旧数据至 SQLite
         if conn and trimmed:
             import time
@@ -113,7 +113,8 @@ def save_sent_id(
     id_list.append(msg_id)
     id_set.add(msg_id)
 
-    while len(id_list) > cfg.SENT_IDS_MAX:
+    sent_ids_max = get_config().archive.sent_ids_max
+    while len(id_list) > sent_ids_max:
         old = id_list.pop(0)
         id_set.discard(old)
 

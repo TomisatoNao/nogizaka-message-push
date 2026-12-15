@@ -94,18 +94,19 @@ def _shortcode_to_media_id(shortcode: str) -> int:
 
 
 def _get_proxy(config: dict | None = None) -> str:
-    """提取代理配置：优先 config 显式设置，其次全局 cfg.PROXY / SOCIAL_CONFIG，最后环境变量。"""
+    """提取代理配置：优先 config 显式设置，其次全局 ConfigStore 代理配置，最后环境变量。"""
+    from src.config.store import get_config
+
     cfg_dict = config or {}
-    try:
-        import src.config.config as cfg
-    except Exception:
-        cfg = None
+    cfg_snap = get_config()
+    social_extra = cfg_snap.get_extra("SOCIAL_CONFIG")
+    social_extra_proxy = social_extra.get("proxy", "") if hasattr(social_extra, "get") else ""
 
     candidate = (
         cfg_dict.get("proxy")
         or cfg_dict.get("social", {}).get("proxy")
-        or (getattr(cfg, "PROXY", "") if cfg else "")
-        or (getattr(cfg, "SOCIAL_CONFIG", {}).get("proxy", "") if cfg else "")
+        or cfg_snap.runtime.proxy
+        or social_extra_proxy
         or os.environ.get("HTTP_PROXY")
         or os.environ.get("HTTPS_PROXY")
         or os.environ.get("ALL_PROXY")

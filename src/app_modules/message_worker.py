@@ -16,7 +16,8 @@ from typing import Any, Callable
 
 import httpx
 
-import src.config.config as cfg
+from src.config.models import AppConfig
+from src.config.store import get_config, get_cycle_snapshot
 from src.config.credentials import proactive_refresh_if_expiring
 from src import fetcher, health, http_pool
 from src.http_diagnostics import CycleHTTPDiagnostics, cycle_diagnostics, request_scope
@@ -74,7 +75,7 @@ class _CycleResult:
 def _timeout_setting(name: str, default: float) -> float:
     """读取正数超时配置；配置损坏时回退安全默认值。"""
     try:
-        value = float(getattr(cfg, name, default))
+        value = float(get_config().get_var(name, default))
     except (TypeError, ValueError):
         value = float(default)
     return max(0.1, value)
@@ -226,16 +227,17 @@ def _message_cycle_summary(results: list[_MemberCycleResult], elapsed: float) ->
 
 def _calc_sleep_seconds() -> int:
     """若当前在全局内容监控休眠时段，返回到唤醒的秒数。"""
-    return MonitorSchedule.from_config(cfg).seconds_until_wake(_get_jst_now())
+    return MonitorSchedule.from_config(get_config()).seconds_until_wake(_get_jst_now())
 
 
 def _next_interval() -> tuple[int, str]:
-    schedule = MonitorSchedule.from_config(cfg)
+    cfg_snap = get_config()
+    schedule = MonitorSchedule.from_config(cfg_snap)
     if schedule.interval_phase(_get_jst_now()) == "night":
-        base = random.randint(*cfg.NIGHT_INTERVAL)  # nosec B311
+        base = random.randint(*cfg_snap.monitor.night_interval)  # nosec B311
         tag = "🌙 深夜低速"
     else:
-        base = random.randint(*cfg.DAY_INTERVAL)  # nosec B311
+        base = random.randint(*cfg_snap.monitor.day_interval)  # nosec B311
         tag = "☀️ 日间巡查"
     # ±10% 抖动，最低不低于 1s
     jitter = int(base * random.uniform(-0.1, 0.1))  # nosec B311
@@ -267,8 +269,11 @@ class ScheduleDecision:
 
 def plan_message_cycle(config: Any = None, now_jst: datetime | None = None) -> ScheduleDecision:
     """基于当前时间统一规划下一轮巡查调度。"""
-    active_cfg = config if config is not None else cfg
-    enabled = getattr(active_cfg, "MESSAGE_MONITOR_ENABLED", None)
+    active_cfg = config if config is not None else get_config()
+    if isinstance(active_cfg, AppConfig):
+        enabled: Any = active_cfg.monitor.message_monitor_enabled
+    else:
+        enabled = getattr(active_cfg, "MESSAGE_MONITOR_ENABLED", None)
     if enabled is None:
         enabled = _is_message_monitor_enabled()
     if not enabled:
@@ -297,10 +302,18 @@ def plan_message_cycle(config: Any = None, now_jst: datetime | None = None) -> S
         )
 
     if schedule.interval_phase(current_jst) == "night":
-        interval_range = getattr(active_cfg, "NIGHT_INTERVAL", (2700, 3300))
+        interval_range = (
+            active_cfg.monitor.night_interval
+            if isinstance(active_cfg, AppConfig)
+            else getattr(active_cfg, "NIGHT_INTERVAL", (2700, 3300))
+        )
         tag = "🌙 深夜低速"
     else:
-        interval_range = getattr(active_cfg, "DAY_INTERVAL", (120, 180))
+        interval_range = (
+            active_cfg.monitor.day_interval
+            if isinstance(active_cfg, AppConfig)
+            else getattr(active_cfg, "DAY_INTERVAL", (120, 180))
+        )
         tag = "☀️ 日间巡查"
     base = random.randint(*interval_range)  # nosec B311
     jitter = int(base * random.uniform(-0.1, 0.1))  # nosec B311
@@ -412,7 +425,7 @@ def _is_message_monitor_enabled() -> bool:
     fn = getattr(app_mod, "_message_monitor_enabled", None)
     if fn is not None:
         return fn()
-    return bool(getattr(cfg, "MESSAGE_MONITOR_ENABLED", False))
+    return get_config().monitor.message_monitor_enabled
 
 
 def _alert_group_for_account(acc_id: str) -> int:
@@ -420,7 +433,7 @@ def _alert_group_for_account(acc_id: str) -> int:
     fn = getattr(app_mod, "_alert_group_for_account", None)
     if fn is not None:
         return fn(acc_id)
-    for m in getattr(cfg, "MONITOR_LIST", []):
+    for m in get_config().monitor.monitor_list:
         if m.get("account_id") == acc_id and m.get("target_groups"):
             return m["target_groups"][0]
     return 0
@@ -482,13 +495,13 @@ async def _run_cycle() -> _CycleResult:
     app_mod = sys.modules.get("src.app")
     cycle_summary_fn = getattr(app_mod, "_message_cycle_summary", _message_cycle_summary) if app_mod else _message_cycle_summary
 
-    # 小范围试点：获取本轮巡查不可变快照，保持本轮巡查期间配置视图一致
-    snapshot = cfg.get_cycle_snapshot() if hasattr(cfg, "get_cycle_snapshot") else None
+    # 获取本轮巡查不可变快照，保持本轮巡查期间配置视图一致
+    snapshot = get_cycle_snapshot()
 
     # ── Phase 1: Message 消息巡查 ──
     if _is_message_monitor_enabled():
         message_cycle_started = time.monotonic()
-        source_monitors = snapshot.monitor_list if snapshot else cfg.MONITOR_LIST
+        source_monitors = snapshot.monitor_list
         valid_monitors = [m for m in source_monitors if m.get("account_id") and m.get("m_id")]
 
         # 每个账号取一个 target_group 作为报警目标
@@ -653,13 +666,14 @@ async def _run_loop(
             poll_event.clear()
             manual_pending = True
 
+        cfg_snap = get_config()
         jst_now = _get_jst_now()
-        schedule = MonitorSchedule.from_config(cfg)
+        schedule = MonitorSchedule.from_config(cfg_snap)
         is_sleeping = schedule.is_sleeping(jst_now)
 
         # 休眠时段且无手动请求时，进入休眠分片等待
         if not manual_pending and is_sleeping:
-            decision = plan_message_cycle(cfg, jst_now)
+            decision = plan_message_cycle(cfg_snap, jst_now)
             health.get_tracker().record_next_cycle(
                 decision.target_epoch,
                 decision.tag,
@@ -754,7 +768,7 @@ async def _run_loop(
 
         # 重新规划下一轮
         jst_now = _get_jst_now()
-        decision = plan_message_cycle(cfg, jst_now)
+        decision = plan_message_cycle(get_config(), jst_now)
 
         health.get_tracker().record_next_cycle(
             decision.target_epoch,

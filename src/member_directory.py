@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.config.credentials import (
     ACCOUNT_CREDS,
     get_mobile_api_base,
@@ -25,11 +26,11 @@ from src.config.credentials import (
 from src.logger import log_all
 
 
-def is_mobile(acc_cfg: dict) -> bool:
+def is_mobile(acc_cfg: Mapping[str, Any]) -> bool:
     return acc_cfg.get("auth_method") == "mobile"
 
 
-def api_base(account_id: str, acc_cfg: dict) -> str:
+def api_base(account_id: str, acc_cfg: Mapping[str, Any]) -> str:
     """该账号列成员时应该打的 API 根地址。"""
     if is_mobile(acc_cfg):
         return get_mobile_api_base(account_id)
@@ -41,7 +42,7 @@ def api_base(account_id: str, acc_cfg: dict) -> str:
     return f"https://api.message.{group_type}.com"
 
 
-def build_headers(account_id: str, acc_cfg: dict) -> dict[str, str]:
+def build_headers(account_id: str, acc_cfg: Mapping[str, Any]) -> dict[str, str]:
     """按账号认证方式构造请求头（与 fetcher 保持一致）。"""
     if is_mobile(acc_cfg):
         return get_mobile_headers(account_id)
@@ -76,7 +77,7 @@ async def fetch_member_directory(
     client: httpx.AsyncClient, account_id: str,
 ) -> tuple[list[dict] | None, str | None]:
     """拉取账号可见的成员目录。返回 (成员列表, None) 或 (None, 错误说明)。"""
-    acc_cfg = cfg.ACCOUNTS.get(account_id)
+    acc_cfg = get_config().monitor.accounts.get(account_id)
     if not acc_cfg:
         return None, f"账号未定义: {account_id}"
 
@@ -162,7 +163,7 @@ def save_account_subscriptions(account_id: str, groups: list[dict]) -> None:
         if thumb and mname:
             try:
                 from src.avatar_manager import save_member_avatar_record
-                acc_cfg = cfg.ACCOUNTS.get(account_id) or {}
+                acc_cfg = get_config().monitor.accounts.get(account_id) or {}
                 grp_k = acc_cfg.get("group_type") or "msg"
                 save_member_avatar_record(grp_k, mname, mname, thumb)
             except (OSError, sqlite3.Error) as exc:
@@ -311,7 +312,7 @@ async def sync_all_accounts_subscriptions(
         client = httpx.AsyncClient(timeout=20)
         should_close = True
 
-    selected_ids = list(account_ids) if account_ids is not None else list(cfg.ACCOUNTS.keys())
+    selected_ids = list(account_ids) if account_ids is not None else list(get_config().monitor.accounts.keys())
     for acc_id in selected_ids:
         fetch_available, refresh_reason = is_account_fetch_available(acc_id)
         if not fetch_available:

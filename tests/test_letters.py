@@ -108,7 +108,7 @@ async def test_fetch_member_letters_pagination():
 
     member = {"name": "冨里 奈央", "m_name": "冨里 奈央", "m_id": "55", "account_id": "test_acc"}
     al.ACCOUNT_CREDS["test_acc"] = {"access_token": "fake_token"}
-    cfg.ACCOUNTS["test_acc"] = {"group_type": "nogizaka46"}
+    cfg.ACCOUNTS = {**cfg.ACCOUNTS, "test_acc": {"group_type": "nogizaka46"}}
 
     # 模拟 API 分页返回 25 封信件（第一页 10 封，第二页 10 封，第三页 5 封）
     page1 = [{"id": 100 + i, "created_at": f"2026-05-{25-i:02d}T10:00:00Z"} for i in range(10)]

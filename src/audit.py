@@ -26,8 +26,8 @@ _SENSITIVE_KEYS = frozenset({
 
 
 def _log_path() -> Path:
-    import src.config.config as cfg
-    return Path(getattr(cfg, "AUDIT_LOG_FILE", "logs/audit.jsonl"))
+    from src.config.store import get_config
+    return Path(get_config().runtime.audit_log_file or "logs/audit.jsonl")
 
 
 def _safe_text(value: Any) -> str:

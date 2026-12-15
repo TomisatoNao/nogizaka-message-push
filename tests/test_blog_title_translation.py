@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from src import blog_card_renderer, translator
+from src.config.store import override_config
 
 
 def test_translate_blog_with_title_batches_title_and_body(monkeypatch):
@@ -19,17 +20,17 @@ def test_translate_blog_with_title_batches_title_and_body(monkeypatch):
         return out, "gemini-test"
 
     monkeypatch.setattr(translator, "_do_translate_gemini_json", fake_gemini_json)
-    monkeypatch.setattr(translator.cfg, "GEMINI_PRIMARY_API_KEY", "test-key", raising=False)
     translator._blog_structured_cache.clear()
 
-    blocks, title_zh, model = asyncio.run(
-        translator.translate_blog_with_title(
-            "<p>みなさん、こんにちは</p>",
-            title="眠れない時用",
-            member_name="村山 美羽",
-            group_type="sakurazaka",
+    with override_config({"gemini_primary_api_key": "test-key"}):
+        blocks, title_zh, model = asyncio.run(
+            translator.translate_blog_with_title(
+                "<p>みなさん、こんにちは</p>",
+                title="眠れない時用",
+                member_name="村山 美羽",
+                group_type="sakurazaka",
+            )
         )
-    )
 
     assert len(calls) == 1
     assert calls[0]["title"] == "眠れない時用"

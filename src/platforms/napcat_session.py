@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse, urlunparse
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 
 
@@ -104,14 +104,15 @@ def resolve_status_endpoint(raw_url: str) -> tuple[str, dict[str, str]]:
     """
 
     raw_value = str(raw_url or "").strip()
-    configured_url = str(getattr(cfg, "QQ_BOT_API", "") or "").strip()
-    raw = (raw_value or configured_url or str(getattr(cfg, "NAPCAT_API_BASE", "") or "")).strip()
+    delivery = get_config().delivery
+    configured_url = str(delivery.qq_bot_api or "").strip()
+    raw = (raw_value or configured_url or str(delivery.napcat_api_base or "")).strip()
     if not raw:
         raw = "http://127.0.0.1:3000"
 
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": getattr(cfg, "QQ_USER_AGENT", "") or "Mozilla/5.0",
+        "User-Agent": delivery.qq_user_agent or "Mozilla/5.0",
     }
     try:
         parsed = urlparse(raw)
@@ -133,7 +134,7 @@ def resolve_status_endpoint(raw_url: str) -> tuple[str, dict[str, str]]:
         query = parse_qs(parsed.query)
         token = (query.get("access_token") or [""])[0] or (query.get("token") or [""])[0]
         if not token and (not raw_value or raw == configured_url):
-            token = str(getattr(cfg, "NAPCAT_API_TOKEN", "") or "").strip()
+            token = str(delivery.napcat_api_token or "").strip()
         if token:
             headers["Authorization"] = f"Bearer {token}"
         return endpoint, headers

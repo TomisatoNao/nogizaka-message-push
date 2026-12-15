@@ -20,7 +20,7 @@ import time
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 
 # 订阅群聊与单聊事件（群聊返回 group_openid，单聊返回 author.user_openid）
 GROUP_AND_C2C_EVENT_INTENT = 1 << 25
@@ -106,7 +106,7 @@ def _match_openid_event(event: dict, mode: str = "user") -> dict | None:
 
 async def get_access_token(client: httpx.AsyncClient, app_id: str, client_secret: str) -> str:
     resp = await client.post(
-        cfg.QQ_OFFICIAL_TOKEN_URL,
+        get_config().delivery.qq_official_token_url,
         json={"appId": app_id, "clientSecret": client_secret},
         headers={"Content-Type": "application/json"},
         timeout=15,
@@ -122,8 +122,9 @@ async def get_access_token(client: httpx.AsyncClient, app_id: str, client_secret
 async def get_gateway_url(client: httpx.AsyncClient, token: str) -> str:
     headers = {"Authorization": f"QQBot {token}"}
     last = ""
-    for url in (f"{cfg.QQ_OFFICIAL_API_BASE}/gateway",
-                f"{cfg.QQ_OFFICIAL_API_BASE}/gateway/bot"):
+    api_base = get_config().delivery.qq_official_api_base
+    for url in (f"{api_base}/gateway",
+                f"{api_base}/gateway/bot"):
         resp = await client.get(url, headers=headers, timeout=15)
         if resp.status_code == 200 and resp.json().get("url"):
             return resp.json()["url"]
@@ -356,7 +357,7 @@ async def _reply(data: dict, target_id: str, text: str,
             if scope == "groups":
                 payload["msg_seq"] = 1
             resp = await client.post(
-                f"{cfg.QQ_OFFICIAL_API_BASE}/v2/{endpoint}/{target_id}/messages",
+                f"{get_config().delivery.qq_official_api_base}/v2/{endpoint}/{target_id}/messages",
                 headers={"Authorization": f"QQBot {token}", "Content-Type": "application/json"},
                 json=payload,
             )

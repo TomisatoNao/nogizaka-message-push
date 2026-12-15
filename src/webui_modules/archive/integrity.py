@@ -1069,9 +1069,9 @@ def _scan_blog_media(report: dict, task_id: str) -> None:
 def _run_check(task_id: str) -> None:
     report = _new_report()
     report["started_at"] = _now()
-    import src.config.config as cfg
+    from src.config.store import get_config
 
-    root = Path(cfg.ARCHIVE_DIR).absolute()
+    root = Path(get_config().archive.archive_dir).absolute()
     try:
         archive_tasks.mark_task_running(task_id)
         heartbeat = archive_tasks.start_heartbeat(task_id)
