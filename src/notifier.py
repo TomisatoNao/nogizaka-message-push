@@ -8,7 +8,7 @@ from typing import Awaitable, Callable
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.platforms.napcat import record_send_timeout, send_qq_message, track_delivery_progress
 from src.platforms import qq_official
@@ -115,7 +115,7 @@ def _route_timeout_seconds(channel: str, *, has_video: bool = False) -> float | 
 
     if channel != "napcat":
         return None
-    raw = getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45.0)
+    raw = get_config().delivery.napcat_send_timeout_seconds
     try:
         budget = float(raw)
     except (TypeError, ValueError):
@@ -207,14 +207,15 @@ def _record_delivery_report(context: str, report: DeliveryReport) -> None:
 
 
 def enabled_channels() -> list[str]:
+    delivery = get_config().delivery
     channels: list[str] = []
-    if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
+    if delivery.enable_napcat_qq:
         channels.append("napcat")
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False) and has_bots():
+    if delivery.enable_qq_official_bot and has_bots():
         channels.append("official")
     # 只有成功初始化且具备专属 Token 的 Bot 才算可用通道；
     # 声明了路由但凭证缺失时不能把 Telegram 误报为已启用。
-    if getattr(cfg, "ENABLE_TG_BOT", False) and tgbot.get_configured_bots():
+    if delivery.enable_tg_bot and tgbot.get_configured_bots():
         channels.append("tg")
     return channels
 
@@ -230,15 +231,16 @@ def matching_member_route_ids(member: dict) -> tuple[str, ...]:
     m_id = member.get("m_id") or member.get("id")
     matched: set[str] = set()
 
-    if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
-        for route in getattr(cfg, "NAPCAT_ROUTES", []):
+    delivery = get_config().delivery
+    if delivery.enable_napcat_qq:
+        for route in delivery.napcat_routes:
             if not route.get("push_message", True):
                 continue
             gid = route.get("group_id")
             if gid and match_member_filter(m_name, route.get("member_filter") or [], m_id):
                 matched.add(f"napcat:{gid}")
 
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+    if delivery.enable_qq_official_bot:
         for bot in get_configured_bots():
             if not bot.push_message or not match_member_filter(m_name, bot.member_filter, m_id):
                 continue
@@ -247,7 +249,7 @@ def matching_member_route_ids(member: dict) -> tuple[str, ...]:
             if bot.group_openid:
                 matched.add(f"official:{bot.name}:group")
 
-    if getattr(cfg, "ENABLE_TG_BOT", False):
+    if delivery.enable_tg_bot:
         for bot in tgbot.get_configured_bots():
             if bot.target_chat and bot.push_message and match_member_filter(m_name, bot.member_filter, m_id):
                 matched.add(f"tg:{bot.name}")
@@ -410,9 +412,10 @@ async def send_member_message_detailed(
     tasks: list[Awaitable[DeliveryAttempt]] = []
 
     # 1. NapCat QQ 路由并发任务
+    delivery = get_config().delivery
     napcat_timeout = _route_timeout_seconds("napcat", has_video=_chain_has_video(message_chain))
-    if cfg.ENABLE_NAPCAT_QQ:
-        routes = getattr(cfg, "NAPCAT_ROUTES", [])
+    if delivery.enable_napcat_qq:
+        routes = delivery.napcat_routes
         for route in routes:
             if not route.get("push_message", True):
                 continue
@@ -431,7 +434,7 @@ async def send_member_message_detailed(
                     ))
 
     # 2. QQ 官方 Bot 路由并发任务
-    if cfg.ENABLE_QQ_OFFICIAL_BOT:
+    if delivery.enable_qq_official_bot:
         bots = get_configured_bots()
         media_payloads = None
         media_error = None
@@ -485,7 +488,7 @@ async def send_member_message_detailed(
                     ))
 
     # 3. TG Bot 路由并发任务
-    if cfg.ENABLE_TG_BOT:
+    if delivery.enable_tg_bot:
         tg_bots = tgbot.get_configured_bots()
         for bot in tg_bots:
             if bot.target_chat and bot.push_message and match_member_filter(m_name, bot.member_filter, m_id):
@@ -517,8 +520,9 @@ async def send_report_message(text: str) -> bool:
     """向所有已启用通道并发发送运行报告（每日摘要等，非警报语义、无前缀）。"""
     tasks: list[Awaitable[DeliveryAttempt]] = []
 
-    if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
-        for route in getattr(cfg, "NAPCAT_ROUTES", []):
+    delivery = get_config().delivery
+    if delivery.enable_napcat_qq:
+        for route in delivery.napcat_routes:
             if route.get("push_alert") and route.get("group_id"):
                 gid = route["group_id"]
                 label = f"NapCat:{route.get('remark')}" if route.get("remark") else "NapCat"
@@ -529,7 +533,7 @@ async def send_report_message(text: str) -> bool:
                     ),
                 ))
 
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+    if delivery.enable_qq_official_bot:
         for bot in get_configured_bots():
             if bot.target_openid and bot.push_alert:
                 label = f"官方Bot:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"官方Bot:{bot.name}"
@@ -538,7 +542,7 @@ async def send_report_message(text: str) -> bool:
                     lambda b=bot: b.send_text(text),
                 ))
 
-    if getattr(cfg, "ENABLE_TG_BOT", False):
+    if delivery.enable_tg_bot:
         for bot in tgbot.get_configured_bots():
             if bot.target_chat and bot.push_alert:
                 label = f"TG:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"TG:{bot.name}"
@@ -564,8 +568,9 @@ async def send_alert_message(target_group: int, text: str) -> bool:
     tasks: list[Awaitable[DeliveryAttempt]] = []
 
     # NapCat 群告警
-    if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
-        for route in getattr(cfg, "NAPCAT_ROUTES", []):
+    delivery = get_config().delivery
+    if delivery.enable_napcat_qq:
+        for route in delivery.napcat_routes:
             if route.get("push_alert") and route.get("group_id"):
                 gid = route["group_id"]
                 label = f"NapCat:{route.get('remark')}" if route.get("remark") else "NapCat"
@@ -578,7 +583,7 @@ async def send_alert_message(target_group: int, text: str) -> bool:
                 ))
 
     # QQ 官方 Bot 告警
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+    if delivery.enable_qq_official_bot:
         for bot in get_configured_bots():
             if bot.target_openid and bot.push_alert:
                 label = f"官方Bot:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"官方Bot:{bot.name}"
@@ -588,7 +593,7 @@ async def send_alert_message(target_group: int, text: str) -> bool:
                 ))
 
     # TG Bot 告警
-    if getattr(cfg, "ENABLE_TG_BOT", False):
+    if delivery.enable_tg_bot:
         for bot in tgbot.get_configured_bots():
             if bot.push_alert and bot.target_chat:
                 label = f"TG:{bot.remark} ({bot.name})" if getattr(bot, "remark", None) else f"TG:{bot.name}"
@@ -703,7 +708,6 @@ async def send_blog_post(post: dict) -> bool:
     import json
     import os
     import httpx
-    import src.config.config as cfg
     from src.logger import log_all
     from src.delivery_receipts import durable_receipts_enabled
     from src.blog_fetcher import get_blog_delivery_receipts, record_blog_delivery_receipt
@@ -849,7 +853,10 @@ async def send_blog_post(post: dict) -> bool:
     # ----------------------------------------------------
     # Channel 1: QQ 官方 Bot 并发分发
     # ----------------------------------------------------
-    if getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+    cfg_snap = get_config()
+    delivery = cfg_snap.delivery
+    default_blog_card_mode = cfg_snap.monitor.blog_card_mode
+    if delivery.enable_qq_official_bot:
         from src.platforms.qq_official import get_configured_bots
         for bot in get_configured_bots():
             if not bot.target_openid and not bot.group_openid:
@@ -866,7 +873,7 @@ async def send_blog_post(post: dict) -> bool:
                     ctx = BlogDeliveryContext(
                         blog_url=blog_url,
                         route_id=f"qq_official:{b.name}:{target}",
-                        mode=getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
+                        mode=getattr(b, "blog_card_mode", "") or default_blog_card_mode,
                         header_text=header_text,
                         pairs=pairs,
                         media_urls=media_urls,
@@ -897,8 +904,8 @@ async def send_blog_post(post: dict) -> bool:
     # ----------------------------------------------------
     # Channel 2: NapCat 并发分发
     # ----------------------------------------------------
-    if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
-        routes = getattr(cfg, "NAPCAT_ROUTES", [])
+    if delivery.enable_napcat_qq:
+        routes = delivery.napcat_routes
         for route in routes:
             if not route.get("push_blog", False):
                 continue
@@ -915,7 +922,7 @@ async def send_blog_post(post: dict) -> bool:
                     ctx = BlogDeliveryContext(
                         blog_url=blog_url,
                         route_id=f"napcat:{target_gid}",
-                        mode=r.get("blog_card_mode") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images"),
+                        mode=r.get("blog_card_mode") or default_blog_card_mode,
                         header_text=header_text,
                         pairs=pairs,
                         media_urls=media_urls,
@@ -965,7 +972,7 @@ async def send_blog_post(post: dict) -> bool:
     # ----------------------------------------------------
     # Channel 3: Telegram 并发分发
     # ----------------------------------------------------
-    if getattr(cfg, "ENABLE_TG_BOT", False):
+    if delivery.enable_tg_bot:
         from src.platforms.tgbot import get_configured_bots
         bots = get_configured_bots()
         for bot in bots:
@@ -978,7 +985,7 @@ async def send_blog_post(post: dict) -> bool:
 
             async def _send_tg_blog(b=bot):
                 try:
-                    mode = getattr(b, "blog_card_mode", "") or getattr(cfg, "BLOG_CARD_MODE", "card_and_images")
+                    mode = getattr(b, "blog_card_mode", "") or default_blog_card_mode
                     ctx = BlogDeliveryContext(
                         blog_url=blog_url,
                         route_id=f"telegram:{b.name}:{b.target_chat}",

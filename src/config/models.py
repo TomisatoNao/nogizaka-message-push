@@ -207,7 +207,7 @@ class DeliveryConfig:
     napcat_send_timeout_seconds: float = 45.0
     qq_commands_enabled: bool = False
     qq_commands_mode: str = "configured"
-    qq_commands_allow: tuple[str, ...] = ()
+    qq_commands_allow: tuple[str | Mapping[str, Any], ...] = ()
     qq_commands_translate_social: bool = True
     napcat_routes: tuple[Mapping[str, Any], ...] = ()
     napcat_inbound: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
@@ -376,7 +376,7 @@ class AppConfig:
             napcat_send_timeout_seconds=_as_float(merged, "napcat_send_timeout_seconds", 45.0),
             qq_commands_enabled=_as_bool(merged, "qq_commands_enabled", False),
             qq_commands_mode=_as_str(merged, "qq_commands_mode", "configured"),
-            qq_commands_allow=tuple(str(x) for x in _as_tuple(merged, "qq_commands_allow")),
+            qq_commands_allow=_as_tuple(merged, "qq_commands_allow"),
             qq_commands_translate_social=_as_bool(merged, "qq_commands_translate_social", True),
             napcat_routes=_as_tuple(merged, "napcat_routes"),
             napcat_inbound=_as_mapping(merged, "napcat_inbound"),

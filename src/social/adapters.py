@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from src.config.store import get_config
 from src.platforms import napcat
 from src.social.contracts import DeliveryTarget
 from src.social.errors import SocialDeliveryUnconfirmed
@@ -192,7 +193,7 @@ class NapCatAdapter:
         if not user_id:
             user_id = os.getenv("NAPCAT_FORWARD_USER_ID", "")
         if not user_id:
-            user_id = getattr(napcat.cfg, "NAPCAT_FORWARD_USER_ID", "")
+            user_id = get_config().delivery.napcat_forward_user_id
         if not user_id:
             runtime = getattr(target, "runtime", None)
             if isinstance(runtime, Mapping):
@@ -200,7 +201,7 @@ class NapCatAdapter:
         if not nickname:
             nickname = (
                 os.getenv("NAPCAT_FORWARD_NICKNAME", "")
-                or getattr(napcat.cfg, "NAPCAT_FORWARD_NICKNAME", "")
+                or get_config().delivery.napcat_forward_nickname
             )
 
         if isinstance(user_id, bool):
@@ -375,7 +376,7 @@ class NapCatAdapter:
             file_uri = build_napcat_media_uri(path)
         if not file_uri:
             remote_base = str(
-                getattr(napcat.cfg, "NAPCAT_MEDIA_BASE_URL", "")
+                get_config().delivery.napcat_media_base_url
                 or os.getenv("NAPCAT_MEDIA_BASE_URL", "")
             ).strip()
             if remote_base:

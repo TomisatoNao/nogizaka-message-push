@@ -28,16 +28,17 @@ async def _check_listener_sync(cfg) -> None:
 
     real_listen = qq_openid.listen_forever
     qq_openid.listen_forever = fake_listen
-    bots = cfg.QQ_OFFICIAL_BOTS
     try:
-        bots.clear()
+        cfg.QQ_OFFICIAL_BOTS = []
         cfg.QQ_COMMANDS_ENABLED = False
         app._sync_command_listeners()
         assert not app._command_listeners, "开关关闭时不该有监听"
 
         # 热重载：打开开关并加一个 Bot
         cfg.QQ_COMMANDS_ENABLED = True
-        bots.append({"name": "b1", "app_id": "A1", "client_secret": "s1", "target_openid": "O1"})
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "A1", "client_secret": "s1", "target_openid": "O1"}
+        ]
         app._sync_command_listeners()
         await asyncio.sleep(0)
         assert list(app._command_listeners) == ["A1"], app._command_listeners
@@ -46,18 +47,26 @@ async def _check_listener_sync(cfg) -> None:
         await asyncio.sleep(0)
         assert len(started) == 1, f"重复启动: {started}"
 
-        bots.append({"name": "b2", "app_id": "A2", "client_secret": "s2", "target_openid": "O2"})
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "A1", "client_secret": "s1", "target_openid": "O1"},
+            {"name": "b2", "app_id": "A2", "client_secret": "s2", "target_openid": "O2"},
+        ]
         app._sync_command_listeners()
         await asyncio.sleep(0)
         assert sorted(app._command_listeners) == ["A1", "A2"], app._command_listeners
 
-        bots[0]["client_secret"] = "s1new"  # 改 secret 应重挂该 Bot
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "A1", "client_secret": "s1new", "target_openid": "O1"},
+            {"name": "b2", "app_id": "A2", "client_secret": "s2", "target_openid": "O2"},
+        ]  # 改 secret 应重挂该 Bot
         app._sync_command_listeners()
         await asyncio.sleep(0)
         assert started[-1] == ("A1", "s1new"), started
 
         removed = app._command_listeners["A2"][1]
-        bots.pop()
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "A1", "client_secret": "s1new", "target_openid": "O1"}
+        ]
         app._sync_command_listeners()
         await asyncio.sleep(0)
         assert list(app._command_listeners) == ["A1"], app._command_listeners
@@ -85,12 +94,19 @@ def main() -> None:
         "mode": getattr(cfg, "QQ_COMMANDS_MODE", "configured"),
         "translate_social": getattr(cfg, "QQ_COMMANDS_TRANSLATE_SOCIAL", True),
     }
-    cfg.QQ_OFFICIAL_BOTS.clear()
-    cfg.QQ_OFFICIAL_BOTS.append({"name": "b1", "app_id": "1", "client_secret": "s",
-                                 "target_openid": ME})
-    cfg.MONITOR_LIST.clear()
-    cfg.MONITOR_LIST.append({"m_name": "测试 成员", "m_id": "55", "group_type": "nogizaka46",
-                             "account_id": "acc", "target_groups": [123], "tg_chat_id": ""})
+    cfg.QQ_OFFICIAL_BOTS = [
+        {"name": "b1", "app_id": "1", "client_secret": "s", "target_openid": ME}
+    ]
+    cfg.MONITOR_LIST = [
+        {
+            "m_name": "测试 成员",
+            "m_id": "55",
+            "group_type": "nogizaka46",
+            "account_id": "acc",
+            "target_groups": [123],
+            "tg_chat_id": "",
+        }
+    ]
     cfg.QQ_COMMANDS_ALLOW = []
     cfg.QQ_COMMANDS_MODE = "configured"
 
@@ -110,10 +126,14 @@ def main() -> None:
         cfg.QQ_COMMANDS_ALLOW = []
         cfg.QQ_COMMANDS_MODE = "configured"
 
-        cfg.QQ_OFFICIAL_BOTS[0]["target_openid"] = ""
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "1", "client_secret": "s", "target_openid": ""}
+        ]
         assert qq_commands.allowed_senders() == set()
         assert qq_commands.handle("/help", ME) is None, "白名单为空时任何人都不响应"
-        cfg.QQ_OFFICIAL_BOTS[0]["target_openid"] = ME
+        cfg.QQ_OFFICIAL_BOTS = [
+            {"name": "b1", "app_id": "1", "client_secret": "s", "target_openid": ME}
+        ]
         print("✅ Test 1 通过\n")
 
         # ── Test 2: 指令分发 ────────────────────────────
@@ -158,8 +178,7 @@ def main() -> None:
 
         # ── Test 5: 社交媒体链接识别 ─────────────────────
         print("=== Test 5: 社交媒体链接识别 ===")
-        cfg.QQ_OFFICIAL_BOTS.clear()
-        cfg.QQ_OFFICIAL_BOTS.append({"app_id": "A1", "target_openid": ME})
+        cfg.QQ_OFFICIAL_BOTS = [{"app_id": "A1", "target_openid": ME}]
         cfg.QQ_COMMANDS_ALLOW = [ME]
         cfg.QQ_COMMANDS_TRANSLATE_SOCIAL = True
         orig_trigger = qq_commands._trigger_social_reply_task
@@ -183,10 +202,8 @@ def main() -> None:
         print("✅ Test 5 通过\n")
 
     finally:
-        cfg.QQ_OFFICIAL_BOTS.clear()
-        cfg.QQ_OFFICIAL_BOTS.extend(saved["bots"])
-        cfg.MONITOR_LIST.clear()
-        cfg.MONITOR_LIST.extend(saved["monitor"])
+        cfg.QQ_OFFICIAL_BOTS = list(saved["bots"])
+        cfg.MONITOR_LIST = list(saved["monitor"])
         cfg.QQ_COMMANDS_ALLOW = saved["allow"]
         cfg.QQ_COMMANDS_MODE = saved["mode"]
         cfg.QQ_COMMANDS_TRANSLATE_SOCIAL = saved["translate_social"]

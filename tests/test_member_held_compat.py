@@ -313,12 +313,12 @@ def _configure_channels(monkeypatch):
     tracker = health.HealthTracker()
     tracker.initialize()
     monkeypatch.setattr(notifier.health, "get_tracker", lambda: tracker)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_NAPCAT_QQ", True)
-    monkeypatch.setattr(notifier.cfg, "NAPCAT_ROUTES", [
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.NAPCAT_ROUTES", [
         {"group_id": 123, "push_message": True},
     ])
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", True)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_TG_BOT", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", True)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", True)
     official = _OfficialBot(calls)
     telegram = _TelegramBot(calls)
     monkeypatch.setattr(notifier, "get_configured_bots", lambda: [official])
@@ -442,8 +442,8 @@ async def test_missing_delivery_identity_fails_closed_before_side_effects(monkey
 @pytest.mark.asyncio
 async def test_legacy_bool_is_false_when_all_matched_routes_are_held(state_db, monkeypatch):
     notifier, calls = _configure_channels(monkeypatch)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
     _seed_protected_route(
         state_db["conn"],
         group_type="group-a",
@@ -497,8 +497,8 @@ async def test_explicit_skip_route_ids_still_suppress_candidates(state_db, monke
 @pytest.mark.asyncio
 async def test_blank_group_and_padded_member_id_use_wildcard_lookup(state_db, monkeypatch):
     notifier, calls = _configure_channels(monkeypatch)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
     _seed_protected_route(
         state_db["conn"],
         group_type="group-a",
@@ -527,7 +527,7 @@ async def test_fetcher_continues_healthy_lane_in_order_while_held_qq_stays_idle(
 
     notifier, calls = _configure_channels(monkeypatch)
     telegram = notifier.tgbot.get_configured_bots()[0]
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
     monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
     monkeypatch.setattr(fetcher, "translate_text_with_model", lambda *_args: ("", ""))
 
@@ -633,8 +633,8 @@ async def test_member_notifier_persists_intent_before_sending(state_db, monkeypa
     from src.delivery_state import held_member_routes, successful_routes
 
     notifier, calls = _configure_channels(monkeypatch)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(notifier.cfg, "ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
     member = {"group_type": "group", "m_id": "member", "m_name": "Member"}
     identity = ("group", "member", "1", "2026-11-19T00:00:00Z")
 

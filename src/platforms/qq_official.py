@@ -3,7 +3,7 @@ import asyncio
 import httpx
 
 # 统一通过 cfg.X 访问，热重载后标量值（超时、限速间隔等）才能生效
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
 
@@ -82,7 +82,7 @@ class QQOfficialBot(QQOfficialClient):
             if not await self.ensure_access_token():
                 return False
 
-            url = f"{cfg.QQ_OFFICIAL_API_BASE}/v2/users/{self.target_openid}/messages"
+            url = f"{get_config().delivery.qq_official_api_base}/v2/users/{self.target_openid}/messages"
             payload = {
                 "content": text[:1900],
                 "msg_type": 0,
@@ -313,9 +313,12 @@ def initialize(client: httpx.AsyncClient) -> None:
         _client_loop = None
     qq_official_media.initialize(client, loop=_client_loop)
     _bots = []
-    for i, bot_cfg in enumerate(cfg.QQ_OFFICIAL_BOTS):
+    for i, bot_cfg in enumerate(get_config().delivery.qq_official_bots):
         if not bot_cfg.get("app_id"):
             continue  # 跳过未配置的 Bot
+        raw_member = bot_cfg.get("member_filter")
+        raw_blog = bot_cfg.get("blog_filter")
+        raw_social = bot_cfg.get("social_filter")
         bot = QQOfficialBot(
             name=bot_cfg.get("name", f"official_{i}"),
             app_id=bot_cfg["app_id"],
@@ -323,9 +326,9 @@ def initialize(client: httpx.AsyncClient) -> None:
             target_openid=bot_cfg.get("target_openid", ""),
             group_openid=bot_cfg.get("group_openid", ""),
             remark=bot_cfg.get("remark", ""),
-            member_filter=bot_cfg.get("member_filter"),
-            blog_filter=bot_cfg.get("blog_filter"),
-            social_filter=bot_cfg.get("social_filter"),
+            member_filter=list(raw_member) if raw_member is not None else None,
+            blog_filter=list(raw_blog) if raw_blog is not None else None,
+            social_filter=list(raw_social) if raw_social is not None else None,
             push_message=bool(bot_cfg.get("push_message", True)),
             push_blog=bool(bot_cfg.get("push_blog", False)),
             push_x=bool(bot_cfg.get("push_x", True)),
@@ -346,9 +349,12 @@ def reload() -> None:
     global _bots
     old_bots = {b.app_id: b for b in _bots}
     new_bots = []
-    for i, bot_cfg in enumerate(cfg.QQ_OFFICIAL_BOTS):
+    for i, bot_cfg in enumerate(get_config().delivery.qq_official_bots):
         if not bot_cfg.get("app_id"):
             continue
+        raw_member = bot_cfg.get("member_filter")
+        raw_blog = bot_cfg.get("blog_filter")
+        raw_social = bot_cfg.get("social_filter")
         bot = QQOfficialBot(
             name=bot_cfg.get("name", f"official_{i}"),
             app_id=bot_cfg["app_id"],
@@ -356,9 +362,9 @@ def reload() -> None:
             target_openid=bot_cfg.get("target_openid", ""),
             group_openid=bot_cfg.get("group_openid", ""),
             remark=bot_cfg.get("remark", ""),
-            member_filter=bot_cfg.get("member_filter"),
-            blog_filter=bot_cfg.get("blog_filter"),
-            social_filter=bot_cfg.get("social_filter"),
+            member_filter=list(raw_member) if raw_member is not None else None,
+            blog_filter=list(raw_blog) if raw_blog is not None else None,
+            social_filter=list(raw_social) if raw_social is not None else None,
             push_message=bool(bot_cfg.get("push_message", True)),
             push_blog=bool(bot_cfg.get("push_blog", False)),
             push_x=bool(bot_cfg.get("push_x", True)),

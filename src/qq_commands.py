@@ -3,13 +3,15 @@
 # ============================================================
 from __future__ import annotations
 
+from collections.abc import Mapping
 import asyncio
 import re
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-import src.config.config as cfg
+from src.config.loader import _load_config
+from src.config.store import get_config
 
 JST = timezone(timedelta(hours=9))
 MAX_REPLY_CHARS = 1400       # 官方 Bot 单条消息上限保守值
@@ -41,7 +43,7 @@ def _clip(text: str, limit: int) -> str:
 
 def _cmd_help(_args: str) -> str:
     social_action = "提取高清原图/视频并附带 AI 双语翻译回复" \
-        if getattr(cfg, "QQ_COMMANDS_TRANSLATE_SOCIAL", True) \
+        if get_config().delivery.qq_commands_translate_social \
         else "提取高清原图/视频并回复"
     return (
         "📖 坂道消息推送 Bot 指令菜单\n\n"
@@ -76,8 +78,9 @@ def _cmd_status(_args: str) -> str:
         wake_info = f" (预计 {nxt['wake_jst']})" if nxt.get("wake_jst") and nxt["wake_jst"] != "-" else ""
         lines.append(f"⏰ 下次巡查: {_fmt_duration(left)} 后 {nxt.get('tag', '')}{wake_info}".strip())
 
+    cfg_snap = get_config()
     tokens = []
-    for acc_id in cfg.ACCOUNTS:
+    for acc_id in cfg_snap.monitor.accounts:
         token = get_token_health(acc_id)
         status = token.get("status")
         remaining = token.get("remaining")
@@ -105,7 +108,7 @@ def _cmd_status(_args: str) -> str:
     if bad:
         lines.append(f"\n👥 成员监控: ⚠️ 存在异常 ({'、'.join(bad)})")
     else:
-        lines.append(f"\n👥 成员监控: ✅ 全部 {len(cfg.MONITOR_LIST)} 位成员正常")
+        lines.append(f"\n👥 成员监控: ✅ 全部 {len(cfg_snap.monitor.monitor_list)} 位成员正常")
 
     persistent = [e for e in snap.get("errors", []) if e["tier"] == "PERSISTENT"]
     if persistent:
@@ -114,19 +117,20 @@ def _cmd_status(_args: str) -> str:
 
 
 def _cmd_members(_args: str) -> str:
-    if not cfg.MONITOR_LIST:
+    monitor_list = get_config().monitor.monitor_list
+    if not monitor_list:
         return "👥 当前尚未配置任何监控成员。"
     
     group_map = {"nogizaka46": "乃木坂46", "sakurazaka46": "櫻坂46", "hinatazaka46": "日向坂46"}
     grouped: dict[str, list[str]] = {}
-    for m in cfg.MONITOR_LIST:
+    for m in monitor_list:
         g_key = m.get("group") or m.get("group_type") or ""
         g_name = group_map.get(g_key, "其他成员")
         m_id = m.get("m_id") or m.get("id") or ""
         id_str = f" (id={m_id})" if m_id else ""
         grouped.setdefault(g_name, []).append(f"• {m.get('m_name') or m.get('name')}{id_str}")
     
-    lines = [f"👥 监控偶像名单（共 {len(cfg.MONITOR_LIST)} 位）"]
+    lines = [f"👥 监控偶像名单（共 {len(monitor_list)} 位）"]
     for g_name, mems in grouped.items():
         lines.append(f"\n【{g_name}】\n" + "\n".join(mems))
     return "\n".join(lines)
@@ -153,14 +157,15 @@ _COMMANDS = {
 
 def allowed_senders() -> set[str]:
     """允许使用指令的 openid 白名单。"""
-    mode = getattr(cfg, "QQ_COMMANDS_MODE", "configured")
+    delivery = get_config().delivery
+    mode = delivery.qq_commands_mode
     if mode == "all":
         return {"*"}
 
-    explicit = getattr(cfg, "QQ_COMMANDS_ALLOW", None) or []
+    explicit = delivery.qq_commands_allow or ()
     explicit_set = set()
     for x in explicit:
-        if isinstance(x, dict):
+        if isinstance(x, Mapping):
             val = x.get("openid") or x.get("id") or ""
         else:
             val = str(x)
@@ -172,7 +177,7 @@ def allowed_senders() -> set[str]:
 
     # 默认模式 (configured)：自动合并上方已配置的所有 Bot 目标群与私聊 OpenID，以及额外显式白名单
     res = set(explicit_set)
-    for b in getattr(cfg, "QQ_OFFICIAL_BOTS", []):
+    for b in delivery.qq_official_bots:
         if b.get("target_openid"):
             res.add(b["target_openid"].strip())
         if b.get("group_openid"):
@@ -191,7 +196,8 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
         from src.social.contracts import DeliveryTarget
         from src.platforms import qq_official
 
-        raw_cfg = cfg._load_config() if hasattr(cfg, "_load_config") else {}
+        cfg_snap = get_config()
+        raw_cfg = _load_config()
 
         # 先选择 Bot，再把解析、下载、翻译、定向回复与归档交给统一服务层。
         bots = qq_official.get_configured_bots()
@@ -205,7 +211,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
             target_bot = bots[0]
 
         if not target_bot:
-            for b_cfg in getattr(cfg, "QQ_OFFICIAL_BOTS", []):
+            for b_cfg in cfg_snap.delivery.qq_official_bots:
                 if not app_id or b_cfg.get("app_id") == app_id:
                     target_bot = qq_official.QQOfficialBot(
                         name=b_cfg.get("name", "official_bot"),
@@ -225,7 +231,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
         normalized_scope = "groups" if scope == "groups" else "users"
         social_card_mode = str(
             raw_cfg.get("qq_commands_social_card_mode")
-            or getattr(cfg, "QQ_COMMANDS_SOCIAL_CARD_MODE", "")
+            or cfg_snap.get_var("QQ_COMMANDS_SOCIAL_CARD_MODE", "")
             or raw_cfg.get("social_card_mode")
             or "overview_card_and_media"
         ).strip().lower()
@@ -252,7 +258,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
             service.process_url,
             url,
             targets=[target],
-            translate=bool(getattr(cfg, "QQ_COMMANDS_TRANSLATE_SOCIAL", True)),
+            translate=bool(cfg_snap.delivery.qq_commands_translate_social),
             archive=True,
             request_id=request_id,
         )
@@ -389,9 +395,10 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         url = social_match.group(0)
         _trigger_social_reply_task(url, target_id, scope=scope, app_id=app_id)
         log_all(f"🤖 [社媒解析] 收到来自 {scope}:{target_id[:8]}… 的社媒链接: {url[:50]}")
-        if not getattr(cfg, "QQ_COMMANDS_SOCIAL_ACK", True):
+        cfg_snap = get_config()
+        if not cfg_snap.get_var("QQ_COMMANDS_SOCIAL_ACK", True):
             return None
-        if getattr(cfg, "QQ_COMMANDS_TRANSLATE_SOCIAL", True):
+        if cfg_snap.delivery.qq_commands_translate_social:
             return "🔍 收到社媒链接，正在提取原图/视频与 AI 双语翻译…"
         return "🔍 收到社媒链接，正在提取原图/视频…"
 

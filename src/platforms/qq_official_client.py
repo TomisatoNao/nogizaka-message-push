@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
 from src.platforms.qq_official_media import (
@@ -74,7 +74,7 @@ class QQOfficialClient:
         # 实例级状态
         self._client: httpx.AsyncClient | None = None
         self._client_loop: asyncio.AbstractEventLoop | None = None
-        self._send_limiter = RateLimiter(lambda: getattr(cfg, "QQ_SEND_INTERVAL", 1.5))
+        self._send_limiter = RateLimiter(lambda: get_config().delivery.qq_send_interval)
         self._access_token: str = ""
         self._token_expire_at: float = 0.0
         self._last_send_ts: float = 0.0
@@ -100,7 +100,7 @@ class QQOfficialClient:
         return bool(self.app_id and self.client_secret)
 
     async def _safe_post(self, url: str, json_body: dict, headers: dict | None = None, timeout: float | None = None) -> httpx.Response:
-        t = timeout or cfg.QQ_OFFICIAL_TIMEOUT
+        t = timeout or get_config().delivery.qq_official_timeout
         try:
             curr_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -140,15 +140,16 @@ class QQOfficialClient:
         if self._access_token and now < self._token_expire_at - 60:
             return True
 
+        delivery = get_config().delivery
         try:
             resp = await self._safe_post(
-                cfg.QQ_OFFICIAL_TOKEN_URL,
+                delivery.qq_official_token_url,
                 json_body={
                     "appId": self.app_id,
                     "clientSecret": self.client_secret,
                 },
                 headers={"Content-Type": "application/json"},
-                timeout=cfg.QQ_OFFICIAL_TIMEOUT,
+                timeout=delivery.qq_official_timeout,
             )
         except Exception as e:
             log_all(
@@ -192,8 +193,9 @@ class QQOfficialClient:
 
     async def _wait_rate_limit(self) -> None:
         elapsed = time.monotonic() - self._last_send_ts
-        if elapsed < cfg.QQ_OFFICIAL_MIN_INTERVAL:
-            await asyncio.sleep(cfg.QQ_OFFICIAL_MIN_INTERVAL - elapsed)
+        min_interval = get_config().delivery.qq_official_min_interval
+        if elapsed < min_interval:
+            await asyncio.sleep(min_interval - elapsed)
 
     def _auth_headers(self) -> dict[str, str]:
         return {
@@ -203,7 +205,7 @@ class QQOfficialClient:
 
     async def _post_json(self, url: str, payload: dict, max_retries: int = 3, timeout: float | None = None) -> httpx.Response | None:
         durable_message = durable_receipts_enabled() and urlparse(url).path.endswith("/messages")
-        t = timeout or cfg.QQ_OFFICIAL_TIMEOUT
+        t = timeout or get_config().delivery.qq_official_timeout
         total_attempts = max(1, int(max_retries or 1))
         refreshed_on_401 = False
         attempt = 0
@@ -261,7 +263,7 @@ class QQOfficialClient:
 
     def _target_base(self, scope: str, target_openid: str) -> str:
         """scope: 'users' | 'groups'。构造 v2 目标基础 URL。"""
-        return f"{cfg.QQ_OFFICIAL_API_BASE}/v2/{scope}/{target_openid}"
+        return f"{get_config().delivery.qq_official_api_base}/v2/{scope}/{target_openid}"
 
     async def _upload_media_chunked(self, media_type: str, content: bytes,
                                     *, scope: str = "users", target_openid: str | None = None,
@@ -469,7 +471,7 @@ class QQOfficialClient:
             url,
             payload,
             max_retries=1,
-            timeout=cfg.QQ_OFFICIAL_MEDIA_TIMEOUT,
+            timeout=get_config().delivery.qq_official_media_timeout,
         )
         if resp is None:
             log_all(
