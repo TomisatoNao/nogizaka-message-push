@@ -22,19 +22,19 @@ from src.webui_modules import asgi_app
 @pytest.fixture(autouse=True)
 def _isolate_security_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Isolate auth/security DB, audit log, config, enforcer, and collector per test."""
-    monkeypatch.setattr(auth, "AUTH_DB_PATH", tmp_path / "auth.db")
-    monkeypatch.setattr(auth, "_auth_conn", None)
-    monkeypatch.setattr(auth, "_sessions", {})
-    monkeypatch.setattr(auth, "_sessions_loaded_from_db", False)
-    auth._failures.clear()
-    auth._locked_until.clear()
-
     try:
         from src.security.collector import reset_collector_for_tests
 
         reset_collector_for_tests(None)
     except ImportError:
         pass
+
+    monkeypatch.setattr(auth, "AUTH_DB_PATH", tmp_path / "auth.db")
+    monkeypatch.setattr(auth, "_auth_conn", None)
+    monkeypatch.setattr(auth, "_sessions", {})
+    monkeypatch.setattr(auth, "_sessions_loaded_from_db", False)
+    auth._failures.clear()
+    auth._locked_until.clear()
 
     monkeypatch.setattr(sec_store, "SECURITY_DB_PATH", tmp_path / "access_security.db")
     monkeypatch.setattr(cfg, "AUDIT_LOG_FILE", str(tmp_path / "audit.jsonl"))
