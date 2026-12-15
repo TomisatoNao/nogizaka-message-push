@@ -247,24 +247,32 @@
         }
       }
     },
-    "onebot_vnc": {
+    "onebot_qr": {
       "type": "object",
-      "description": "OneBot (SnowLuma) 只读 VNC 登录画面抓取与掉线私聊附图告警配置。VNC 密码请放在 .env 的 ONEBOT_VNC_PASSWORD。",
+      "description": "OneBot 只读登录画面 / 二维码抓取与掉线私聊附图告警配置（支持 vnc / http_image）。密钥请放在 .env 的 ONEBOT_QR_VNC_PASSWORD / ONEBOT_QR_HTTP_TOKEN。",
       "properties": {
         "enabled": {
           "type": "boolean",
           "default": false
         },
-        "host": {
+        "provider": {
           "type": "string",
-          "minLength": 1,
-          "default": "snowluma-production"
+          "enum": ["vnc", "http_image"],
+          "default": "vnc"
         },
-        "port": {
+        "vnc_host": {
+          "type": "string",
+          "default": ""
+        },
+        "vnc_port": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535,
           "default": 5900
+        },
+        "http_url": {
+          "type": "string",
+          "default": ""
         },
         "timeout_seconds": {
           "type": "number",

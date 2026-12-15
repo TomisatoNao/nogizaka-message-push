@@ -46,14 +46,16 @@ function setTopNum(key: string, raw: string) {
   if (!Number.isNaN(n)) store.config[key] = n;
 }
 
-// OneBot VNC Login Snapshot (only rendered when channels.napcat is enabled; collapsed by default)
-interface OneBotVncStatusPayload {
+// OneBot Login QR / Screen Capture (only rendered when channels.napcat is enabled; collapsed by default)
+interface OneBotQrStatusPayload {
   ok?: boolean;
   enabled?: boolean;
+  provider?: string;
   configured?: boolean;
-  password_set?: boolean;
-  host?: string;
-  port?: number;
+  secret_set?: boolean;
+  vnc_host?: string;
+  vnc_port?: number;
+  http_url?: string;
   last_captured_at?: number | null;
   last_error?: string | null;
 }
@@ -63,100 +65,107 @@ const isOneBotEnabled = computed(() => {
   return ch.napcat !== false;
 });
 
-function getVncObj(): Record<string, unknown> {
-  const raw = store.config?.onebot_vnc;
+function getQrObj(): Record<string, unknown> {
+  const raw = store.config?.onebot_qr;
   return raw && typeof raw === "object" && !Array.isArray(raw)
     ? (raw as Record<string, unknown>)
     : {};
 }
 
-function getVncBool(key: string, fallback: boolean): boolean {
-  const val = getVncObj()[key];
+function getQrBool(key: string, fallback: boolean): boolean {
+  const val = getQrObj()[key];
   return typeof val === "boolean" ? val : fallback;
 }
 
-function getVncStr(key: string, fallback = ""): string {
-  const val = getVncObj()[key];
+function getQrStr(key: string, fallback = ""): string {
+  const val = getQrObj()[key];
   return val === undefined || val === null ? fallback : String(val);
 }
 
-function getVncNum(key: string, fallback: number): number {
-  const val = getVncObj()[key];
+function getQrNum(key: string, fallback: number): number {
+  const val = getQrObj()[key];
   const parsed = typeof val === "number" ? val : Number(val ?? fallback);
   return Number.isNaN(parsed) ? fallback : parsed;
 }
 
-function setVncField(key: string, val: unknown) {
+function setQrField(key: string, val: unknown) {
   if (!store.config) return;
-  if (!store.config.onebot_vnc || typeof store.config.onebot_vnc !== "object" || Array.isArray(store.config.onebot_vnc)) {
-    store.config.onebot_vnc = {
+  if (!store.config.onebot_qr || typeof store.config.onebot_qr !== "object" || Array.isArray(store.config.onebot_qr)) {
+    store.config.onebot_qr = {
       enabled: false,
-      host: "snowluma-production",
-      port: 5900,
+      provider: "vnc",
+      vnc_host: "",
+      vnc_port: 5900,
+      http_url: "",
       timeout_seconds: 10,
       alert_send_snapshot: true,
       command_cooldown_seconds: 10,
       unreachable_alert_threshold: 3,
     };
   }
-  (store.config.onebot_vnc as Record<string, unknown>)[key] = val;
+  (store.config.onebot_qr as Record<string, unknown>)[key] = val;
 }
 
-const vncExpanded = ref(false);
-const vncStatusLoading = ref(false);
-const vncStatus = ref<OneBotVncStatusPayload | null>(null);
-const vncSnapshotLoading = ref(false);
-const vncSnapshotUrl = ref("");
-const vncSnapshotAt = ref("");
-const vncSnapshotError = ref("");
+const qrProvider = computed(() => {
+  const p = getQrStr("provider", "vnc").trim().toLowerCase();
+  return p === "http_image" ? "http_image" : "vnc";
+});
 
-function revokeVncSnapshotUrl() {
-  if (vncSnapshotUrl.value && typeof URL.revokeObjectURL === "function") {
-    URL.revokeObjectURL(vncSnapshotUrl.value);
+const qrExpanded = ref(false);
+const qrStatusLoading = ref(false);
+const qrStatus = ref<OneBotQrStatusPayload | null>(null);
+const qrSnapshotLoading = ref(false);
+const qrSnapshotUrl = ref("");
+const qrSnapshotAt = ref("");
+const qrSnapshotError = ref("");
+
+function revokeQrSnapshotUrl() {
+  if (qrSnapshotUrl.value && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(qrSnapshotUrl.value);
   }
-  vncSnapshotUrl.value = "";
+  qrSnapshotUrl.value = "";
 }
 
-async function loadVncStatus() {
-  vncStatusLoading.value = true;
+async function loadQrStatus() {
+  qrStatusLoading.value = true;
   try {
-    vncStatus.value = await apiRequest<OneBotVncStatusPayload>("/api/onebot/vnc/status");
+    qrStatus.value = await apiRequest<OneBotQrStatusPayload>("/api/onebot/login_qr/status");
   } catch {
-    vncStatus.value = null;
+    qrStatus.value = null;
   } finally {
-    vncStatusLoading.value = false;
+    qrStatusLoading.value = false;
   }
 }
 
-function onVncToggle(event: Event) {
+function onQrToggle(event: Event) {
   const details = event.target as HTMLDetailsElement | null;
   const opened = Boolean(details?.open);
-  vncExpanded.value = opened;
-  if (opened && !vncStatus.value && !vncStatusLoading.value) {
-    void loadVncStatus();
+  qrExpanded.value = opened;
+  if (opened && !qrStatus.value && !qrStatusLoading.value) {
+    void loadQrStatus();
   }
 }
 
-async function fetchVncSnapshot() {
-  vncSnapshotLoading.value = true;
-  vncSnapshotError.value = "";
+async function fetchQrSnapshot() {
+  qrSnapshotLoading.value = true;
+  qrSnapshotError.value = "";
   try {
-    const blob = await apiBlobRequest("/api/onebot/vnc/snapshot", { method: "POST" });
-    revokeVncSnapshotUrl();
+    const blob = await apiBlobRequest("/api/onebot/login_qr/snapshot", { method: "POST" });
+    revokeQrSnapshotUrl();
     if (typeof URL.createObjectURL === "function") {
-      vncSnapshotUrl.value = URL.createObjectURL(blob);
+      qrSnapshotUrl.value = URL.createObjectURL(blob);
     }
-    vncSnapshotAt.value = new Date().toLocaleTimeString();
-    void loadVncStatus();
+    qrSnapshotAt.value = new Date().toLocaleTimeString();
+    void loadQrStatus();
   } catch (err) {
-    vncSnapshotError.value = err instanceof Error ? err.message : String(err);
+    qrSnapshotError.value = err instanceof Error ? err.message : String(err);
   } finally {
-    vncSnapshotLoading.value = false;
+    qrSnapshotLoading.value = false;
   }
 }
 
 onBeforeUnmount(() => {
-  revokeVncSnapshotUrl();
+  revokeQrSnapshotUrl();
 });
 
 // Inline Test Push (/api/test_push) & Manual Social Link Parse/Push
@@ -670,72 +679,104 @@ async function manualPushSocial() {
           v-if="isOneBotEnabled"
           class="border border-[var(--skin-border)] bg-[var(--skin-surface-2)] p-3"
           style="border-radius: var(--skin-radius-sm);"
-          @toggle="onVncToggle"
+          @toggle="onQrToggle"
         >
           <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 font-medium">
             <span class="inline-flex items-center gap-1.5">
               <Monitor class="w-3.5 h-3.5" />
-              OneBot VNC 登录画面抓取（SnowLuma 适用）
+              OneBot 登录画面 / 二维码抓取
             </span>
             <span
               class="px-2 py-0.5 font-mono text-[10px] rounded border border-[var(--skin-border)]"
-              :class="getVncBool('enabled', false) ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--skin-muted)]'"
+              :class="getQrBool('enabled', false) ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--skin-muted)]'"
             >
-              {{ getVncBool('enabled', false) ? "已启用" : "未启用" }}
+              {{ getQrBool('enabled', false) ? "已启用" : "未启用" }}
             </span>
           </summary>
 
           <div class="mt-3 pt-3 border-t border-[var(--skin-border)] space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
-              <span>仅通过内网只读抓帧并私聊发送，密码请在 .env 中配置 <code>ONEBOT_VNC_PASSWORD</code>。</span>
+              <span>
+                只读抓取并仅私聊推送，密钥请在 .env 中配置
+                <code>{{ qrProvider === "http_image" ? "ONEBOT_QR_HTTP_TOKEN" : "ONEBOT_QR_VNC_PASSWORD" }}</code>。
+              </span>
               <span
-                v-if="vncStatus"
+                v-if="qrStatus"
                 class="px-2 py-0.5 font-mono text-[10px] border border-[var(--skin-border)]"
                 style="border-radius: var(--skin-radius-sm);"
-                :class="vncStatus.password_set ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+                :class="qrStatus.secret_set ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
               >
-                {{ vncStatus.password_set ? ".env 密码已配置" : ".env 密码未配置" }}
+                {{
+                  qrStatus.secret_set
+                    ? ".env 密钥已配置"
+                    : (qrProvider === "http_image" ? ".env 令牌未配置（可选）" : ".env 密码未配置")
+                }}
               </span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label class="flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
-                <span>启用 VNC 画面抓取</span>
+                <span>启用登录画面抓取</span>
                 <input
                   type="checkbox"
-                  :checked="getVncBool('enabled', false)"
-                  @change="setVncField('enabled', ($event.target as HTMLInputElement).checked)"
+                  :checked="getQrBool('enabled', false)"
+                  @change="setQrField('enabled', ($event.target as HTMLInputElement).checked)"
                 />
               </label>
               <label class="flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
                 <span>掉线时私聊附带截图</span>
                 <input
                   type="checkbox"
-                  :checked="getVncBool('alert_send_snapshot', true)"
-                  @change="setVncField('alert_send_snapshot', ($event.target as HTMLInputElement).checked)"
+                  :checked="getQrBool('alert_send_snapshot', true)"
+                  @change="setQrField('alert_send_snapshot', ($event.target as HTMLInputElement).checked)"
                 />
               </label>
-              <div>
-                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 主机 (<code>host</code>)</label>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">取码提供方 (<code>provider</code>)</label>
+                <select
+                  :value="qrProvider"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setQrField('provider', ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="vnc">VNC 虚拟桌面只读截帧 (vnc)</option>
+                  <option value="http_image">自定义 HTTP 图片接口 (http_image)</option>
+                </select>
+              </div>
+              <template v-if="qrProvider === 'vnc'">
+                <div>
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 主机 (<code>vnc_host</code>)</label>
+                  <input
+                    type="text"
+                    :value="getQrStr('vnc_host', '')"
+                    placeholder="例如 127.0.0.1 或内网容器名"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_host', ($event.target as HTMLInputElement).value)"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 端口 (<code>vnc_port</code>)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="65535"
+                    :value="getQrNum('vnc_port', 5900)"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_port', Number(($event.target as HTMLInputElement).value) || 5900)"
+                  />
+                </div>
+              </template>
+              <div v-else class="sm:col-span-2">
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">HTTP 取码接口 URL (<code>http_url</code>)</label>
                 <input
                   type="text"
-                  :value="getVncStr('host', 'snowluma-production')"
-                  placeholder="snowluma-production"
+                  :value="getQrStr('http_url', '')"
+                  placeholder="http://127.0.0.1:8080/qrcode.png"
                   class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
                   style="border-radius: var(--skin-radius-sm);"
-                  @input="setVncField('host', ($event.target as HTMLInputElement).value)"
-                />
-              </div>
-              <div>
-                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 端口 (<code>port</code>)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="65535"
-                  :value="getVncNum('port', 5900)"
-                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
-                  style="border-radius: var(--skin-radius-sm);"
-                  @input="setVncField('port', Number(($event.target as HTMLInputElement).value) || 5900)"
+                  @input="setQrField('http_url', ($event.target as HTMLInputElement).value)"
                 />
               </div>
               <div>
@@ -744,10 +785,10 @@ async function manualPushSocial() {
                   type="number"
                   min="0"
                   max="300"
-                  :value="getVncNum('command_cooldown_seconds', 10)"
+                  :value="getQrNum('command_cooldown_seconds', 10)"
                   class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
                   style="border-radius: var(--skin-radius-sm);"
-                  @input="setVncField('command_cooldown_seconds', Math.max(0, Number(($event.target as HTMLInputElement).value) || 0))"
+                  @input="setQrField('command_cooldown_seconds', Math.max(0, Number(($event.target as HTMLInputElement).value) || 0))"
                 />
               </div>
               <div>
@@ -756,10 +797,10 @@ async function manualPushSocial() {
                   type="number"
                   min="1"
                   max="20"
-                  :value="getVncNum('unreachable_alert_threshold', 3)"
+                  :value="getQrNum('unreachable_alert_threshold', 3)"
                   class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
                   style="border-radius: var(--skin-radius-sm);"
-                  @input="setVncField('unreachable_alert_threshold', Math.max(1, Number(($event.target as HTMLInputElement).value) || 3))"
+                  @input="setQrField('unreachable_alert_threshold', Math.max(1, Number(($event.target as HTMLInputElement).value) || 3))"
                 />
               </div>
             </div>
@@ -769,29 +810,29 @@ async function manualPushSocial() {
                 type="button"
                 class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-white font-medium disabled:opacity-50"
                 style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-                :disabled="vncSnapshotLoading"
-                @click="fetchVncSnapshot"
+                :disabled="qrSnapshotLoading"
+                @click="fetchQrSnapshot"
               >
-                <RefreshCw class="w-3.5 h-3.5" :class="vncSnapshotLoading ? 'animate-spin' : ''" />
-                <span>{{ vncSnapshotLoading ? "抓取中…" : "抓取当前 OneBot 画面" }}</span>
+                <RefreshCw class="w-3.5 h-3.5" :class="qrSnapshotLoading ? 'animate-spin' : ''" />
+                <span>{{ qrSnapshotLoading ? "抓取中…" : "抓取当前 OneBot 登录画面" }}</span>
               </button>
-              <span v-if="vncSnapshotAt" class="text-[11px] text-[var(--skin-muted)] font-mono">
-                最近抓取: {{ vncSnapshotAt }}
+              <span v-if="qrSnapshotAt" class="text-[11px] text-[var(--skin-muted)] font-mono">
+                最近抓取: {{ qrSnapshotAt }}
               </span>
             </div>
 
-            <div v-if="vncSnapshotError" class="text-[11px] text-rose-500 font-mono">
-              {{ vncSnapshotError }}
+            <div v-if="qrSnapshotError" class="text-[11px] text-rose-500 font-mono">
+              {{ qrSnapshotError }}
             </div>
 
             <div
-              v-if="vncSnapshotUrl"
+              v-if="qrSnapshotUrl"
               class="border border-[var(--skin-border)] bg-[var(--skin-surface)] p-2 space-y-1.5"
               style="border-radius: var(--skin-radius-sm);"
             >
               <img
-                :src="vncSnapshotUrl"
-                alt="OneBot VNC 当前登录画面"
+                :src="qrSnapshotUrl"
+                alt="OneBot 当前登录画面"
                 class="max-w-full max-h-80 object-contain mx-auto"
               />
             </div>

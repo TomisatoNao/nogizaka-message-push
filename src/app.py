@@ -97,9 +97,9 @@ def _get_napcat_alert_tracker() -> NapCatSessionAlertTracker:
     if _napcat_alert_tracker is None:
         threshold = 3
         try:
-            from src.platforms.onebot_vnc import load_vnc_config
+            from src.platforms.onebot_qr import load_qr_config
 
-            threshold = load_vnc_config().unreachable_alert_threshold
+            threshold = load_qr_config().unreachable_alert_threshold
         except Exception:
             threshold = 3
         _napcat_alert_tracker = NapCatSessionAlertTracker(unreachable_threshold=threshold)
@@ -107,7 +107,7 @@ def _get_napcat_alert_tracker() -> NapCatSessionAlertTracker:
 
 
 async def _handle_inbound_bot_offline(event: object) -> None:
-    """Handle SnowLuma/OneBot inbound ``bot_offline`` notice immediately."""
+    """Handle OneBot inbound ``bot_offline`` notice immediately."""
     tag = ""
     msg = ""
     if isinstance(event, dict) or hasattr(event, "get"):
@@ -227,11 +227,11 @@ async def _send_napcat_session_alert(event: str, reason: str = "") -> bool:
 
     if normalized == "offline":
         try:
-            from src.platforms.onebot_vnc import capture_vnc_png, load_vnc_config
+            from src.platforms.onebot_qr import capture_login_qr_png, load_qr_config
 
-            vnc_cfg = load_vnc_config()
-            if vnc_cfg.enabled and vnc_cfg.alert_send_snapshot:
-                png_bytes = await capture_vnc_png(vnc_cfg)
+            qr_cfg = load_qr_config()
+            if qr_cfg.enabled and qr_cfg.alert_send_snapshot:
+                png_bytes = await capture_login_qr_png(qr_cfg)
                 from src.notifier import send_private_alert_image
 
                 img_ok = await send_private_alert_image(
@@ -245,9 +245,9 @@ async def _send_napcat_session_alert(event: str, reason: str = "") -> bool:
                         "⚠️ OneBot 掉线登录画面未送达（请检查官方 Bot/TG 私聊告警通道）",
                         is_warning=True,
                     )
-        except Exception as vnc_exc:
+        except Exception as qr_exc:
             log_all(
-                f"⚠️ OneBot 掉线抓图发送失败（不影响文字告警） | error={type(vnc_exc).__name__}: {vnc_exc}",
+                f"⚠️ OneBot 掉线抓图发送失败（不影响文字告警） | error={type(qr_exc).__name__}: {qr_exc}",
                 is_warning=True,
             )
 

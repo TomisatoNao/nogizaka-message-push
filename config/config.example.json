@@ -75,11 +75,13 @@
     "workers": 2
   },
 
-  // ── OneBot (SnowLuma) 只读 VNC 登录画面抓取（默认关闭；密码仅放 .env ONEBOT_VNC_PASSWORD）──
-  "onebot_vnc": {
+  // ── OneBot 只读登录画面 / 二维码抓取（默认关闭；支持 vnc / http_image，密钥仅放 .env）──
+  "onebot_qr": {
     "enabled": false,
-    "host": "snowluma-production",
-    "port": 5900,
+    "provider": "vnc",
+    "vnc_host": "",
+    "vnc_port": 5900,
+    "http_url": "",
     "timeout_seconds": 10,
     "alert_send_snapshot": true,
     "command_cooldown_seconds": 10,

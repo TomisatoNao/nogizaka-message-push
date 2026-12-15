@@ -46,9 +46,9 @@ def _cmd_help(_args: str, *, is_private: bool = False) -> str:
     qr_line = ""
     if is_private:
         try:
-            from src.platforms.onebot_vnc import load_vnc_config
+            from src.platforms.onebot_qr import load_qr_config
 
-            if load_vnc_config().enabled:
+            if load_qr_config().enabled:
                 qr_line = "• /qr（扫码）— 抓取当前 OneBot 登录画面\n"
         except Exception:
             qr_line = ""
@@ -422,16 +422,16 @@ async def _async_capture_and_reply_onebot_qr(
     msg_id: str = "",
 ) -> None:
     from src.logger import log_all
-    from src.platforms.onebot_vnc import OneBotVncError, capture_vnc_png, load_vnc_config
+    from src.platforms.onebot_qr import OneBotQrError, capture_login_qr_png, load_qr_config
 
     target_bot = _select_official_bot(app_id)
     if target_bot is None:
-        log_all("⚠️ [OneBot VNC] 未找到可用的 QQ 官方 Bot 实例", is_error=True)
+        log_all("⚠️ [OneBot QR] 未找到可用的 QQ 官方 Bot 实例", is_error=True)
         return
 
     try:
-        conf = load_vnc_config()
-        png_bytes = await capture_vnc_png(conf)
+        conf = load_qr_config()
+        png_bytes = await capture_login_qr_png(conf)
         sent = await target_bot.send_media_file(
             "users",
             sender_openid,
@@ -448,8 +448,8 @@ async def _async_capture_and_reply_onebot_qr(
                 msg_id=msg_id,
                 msg_seq=2,
             )
-    except OneBotVncError as exc:
-        log_all(f"⚠️ [OneBot VNC] 私聊指令抓图失败: {exc.error_code} | {exc}", is_warning=True)
+    except OneBotQrError as exc:
+        log_all(f"⚠️ [OneBot QR] 私聊指令抓图失败: {exc.error_code} | {exc}", is_warning=True)
         await target_bot.send_private_text(
             sender_openid,
             f"⚠️ OneBot 画面抓取失败：{exc}",
@@ -457,7 +457,7 @@ async def _async_capture_and_reply_onebot_qr(
             msg_seq=2,
         )
     except Exception as exc:
-        log_all(f"⚠️ [OneBot VNC] 私聊指令异常: {type(exc).__name__}: {exc}", is_error=True)
+        log_all(f"⚠️ [OneBot QR] 私聊指令异常: {type(exc).__name__}: {exc}", is_error=True)
         await target_bot.send_private_text(
             sender_openid,
             f"⚠️ OneBot 画面抓取失败：{type(exc).__name__}",
@@ -541,13 +541,13 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         qr_allow = {x.upper() for x in _allowed_private_qr_senders()}
         if not sender_norm or sender_norm not in qr_allow:
             return None
-        from src.platforms.onebot_vnc import load_vnc_config
+        from src.platforms.onebot_qr import load_qr_config
 
-        vnc_cfg = load_vnc_config()
-        if not vnc_cfg.enabled:
-            return "⚠️ OneBot VNC 画面抓取未启用，请先在管理端或 .env 中配置。"
+        qr_cfg = load_qr_config()
+        if not qr_cfg.enabled:
+            return "⚠️ OneBot 登录画面抓取未启用，请先在管理端或 .env 中配置。"
         now_mono = time.monotonic()
-        cooldown = max(0.0, float(vnc_cfg.command_cooldown_seconds))
+        cooldown = max(0.0, float(qr_cfg.command_cooldown_seconds))
         last_at = _qr_last_request_at.get(sender_norm)
         if cooldown > 0 and last_at is not None and (now_mono - last_at) < cooldown:
             remain = max(1, int(cooldown - (now_mono - last_at) + 0.999))

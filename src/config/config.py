@@ -234,11 +234,13 @@ _DEFAULTS: dict = {
         "workers": 2,
         "system_prompt": "",
     },
-    # OneBot VNC 只读登录画面抓取（默认关闭；密码仅从 .env ONEBOT_VNC_PASSWORD 读取）
-    "onebot_vnc":               {
+    # OneBot 登录画面 / 二维码只读抓取（默认关闭；密钥仅从 .env 读取）
+    "onebot_qr":                {
         "enabled": False,
-        "host": "snowluma-production",
-        "port": 5900,
+        "provider": "vnc",
+        "vnc_host": "",
+        "vnc_port": 5900,
+        "http_url": "",
         "timeout_seconds": 10,
         "alert_send_snapshot": True,
         "command_cooldown_seconds": 10,
@@ -477,10 +479,11 @@ def _normalize_config(raw: dict) -> dict:
             if "card_mode" in cfg["blog_monitor"]:
                 cfg["blog_card_mode"] = cfg["blog_monitor"]["card_mode"]
 
-        if "onebot_vnc" in cfg and isinstance(cfg["onebot_vnc"], dict):
-            vnc_cfg = dict(cfg["onebot_vnc"])
-            vnc_cfg.pop("password", None)
-            cfg["onebot_vnc"] = vnc_cfg
+        if "onebot_qr" in cfg and isinstance(cfg["onebot_qr"], dict):
+            qr_cfg = dict(cfg["onebot_qr"])
+            for secret_key in ("password", "vnc_password", "token", "http_token"):
+                qr_cfg.pop(secret_key, None)
+            cfg["onebot_qr"] = qr_cfg
 
         if "monitor" in cfg:
             accounts = cfg.get("accounts", {})
@@ -869,7 +872,7 @@ _KEY_TO_VAR: dict[str, str] = {
     "napcat_routes":                "NAPCAT_ROUTES",
     "napcat_inbound":               "NAPCAT_INBOUND",
     "napcat_ai_chat":               "NAPCAT_AI_CHAT",
-    "onebot_vnc":                   "ONEBOT_VNC",
+    "onebot_qr":                    "ONEBOT_QR",
     "napcat_media_base_url":         "NAPCAT_MEDIA_BASE_URL",
     "napcat_media_signing_secret":   "NAPCAT_MEDIA_SIGNING_SECRET",
     "tg_bots":                      "TG_BOTS",
@@ -884,7 +887,7 @@ _CONTAINER_KEYS = frozenset({
     "gemini_models", "gemini_blog_models", "gemini_primary_models", "gemini_primary_blog_models", "gemini_tag_models",
     "skip_publish_types", "media_type_map",
     "platforms", "blog_monitor", "blog_records",
-    "media", "social", "napcat_routes", "napcat_inbound", "napcat_ai_chat", "onebot_vnc", "tg_bots",
+    "media", "social", "napcat_routes", "napcat_inbound", "napcat_ai_chat", "onebot_qr", "tg_bots",
     "monitor_schedule", "security",
 })
 
