@@ -256,3 +256,118 @@ def test_fetcher_handle_voice_message_end_to_end(monkeypatch, tmp_path):
     assert "🎙️ 语音原文：\n今日もありがとう！" in chain[0]["data"]["text"]
     assert chain[1]["type"] == "record"
     assert "今天也谢谢你！" in chain[2]["data"]["text"]
+
+
+def test_transcribe_audio_deepseek_fallback_to_gemini_and_warn_when_unavailable(monkeypatch):
+    from src.translation import protocols, router
+
+    translator._voice_cache.clear()
+    translator._trans_cache.clear()
+    translator._model_cooldowns.clear()
+    router.clear_provider_auth_cooldown()
+
+    monkeypatch.setenv("AI_PROVIDER_DS_API_KEY", "sk-ds")
+    monkeypatch.setenv("AI_PROVIDER_GEM_API_KEY", "AIza-ok")
+    monkeypatch.setattr(cfg, "GEMINI_MIN_INTERVAL", 0.0, raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "AI_PROVIDERS",
+        [
+            {
+                "id": "deepseek",
+                "name": "DeepSeek",
+                "preset": "deepseek",
+                "protocol": "anthropic_messages",
+                "base_url": "https://api.deepseek.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_DS_API_KEY",
+            },
+            {
+                "id": "gemini_default",
+                "name": "Google Gemini",
+                "preset": "gemini",
+                "protocol": "gemini",
+                "base_url": "https://generativelanguage.googleapis.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_GEM_API_KEY",
+            },
+        ],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {
+            "voice": [
+                {"provider_id": "deepseek", "model": "deepseek-flash"},
+                {"provider_id": "gemini_default", "model": "gemini-2.5-flash"},
+            ]
+        },
+        raising=False,
+    )
+    monkeypatch.setattr(protocols.shutil, "which", lambda _cmd: None)
+
+    async def fail_multipart(url, files, headers=None, custom_client=None, timeout=None):
+        return httpx.Response(503, text="busy", request=httpx.Request("POST", url))
+
+    async def ok_gemini(url, payload, headers=None, custom_client=None, timeout=None):
+        body = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"text": json.dumps({"transcript": "おやすみ！", "translation": "晚安！"})}
+                        ]
+                    }
+                }
+            ]
+        }
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(protocols, "_post_multipart", fail_multipart)
+    monkeypatch.setattr(translator, "_post_json", ok_gemini)
+
+    wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 16
+    ja, zh, model = asyncio.run(
+        translator.transcribe_and_translate_audio_with_model(
+            wav, member_name="佐藤 優羽", group_type="hinatazaka46"
+        )
+    )
+    assert (ja, zh, model) == ("おやすみ！", "晚安！", "gemini-2.5-flash")
+
+    # No voice-capable routes emits WARN
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        translator,
+        "log_all",
+        lambda msg, **kw: warnings.append(msg) if kw.get("is_warning") else None,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_PROVIDERS",
+        [
+            {
+                "id": "relay",
+                "name": "Relay",
+                "preset": "custom",
+                "protocol": "openai_chat",
+                "base_url": "https://relay.example.com/v1",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_DS_API_KEY",
+            }
+        ],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {"voice": [{"provider_id": "relay", "model": "deepseek-v4-1-flash-1017"}]},
+        raising=False,
+    )
+    res = asyncio.run(
+        translator.transcribe_and_translate_audio_with_model(
+            wav, member_name="佐藤 優羽", group_type="hinatazaka46"
+        )
+    )
+    assert res == ("", "", "")
+    assert any("没有支持音频转写的可用渠道" in w for w in warnings)

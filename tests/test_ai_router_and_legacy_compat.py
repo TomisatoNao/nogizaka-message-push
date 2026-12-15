@@ -636,3 +636,69 @@ def test_disabling_provider_blocks_all_its_models_across_all_5_scenarios_without
     assert is_legacy is False
     assert router.resolve_scenario_routes("message") == []
 
+
+def test_explicit_voice_falls_back_when_configured_voice_routes_lack_audio_capability(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER_RELAY_API_KEY", "k-relay")
+    monkeypatch.setenv("AI_PROVIDER_DS_API_KEY", "k-ds")
+    monkeypatch.setenv("AI_PROVIDER_GEM_API_KEY", "k-gem")
+    monkeypatch.setattr(
+        cfg,
+        "AI_PROVIDERS",
+        [
+            {
+                "id": "relay",
+                "name": "Relay",
+                "preset": "custom",
+                "protocol": "openai_chat",
+                "base_url": "https://relay.example.com/v1",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_RELAY_API_KEY",
+                "enabled": True,
+            },
+            {
+                "id": "deepseek",
+                "name": "DeepSeek",
+                "preset": "deepseek",
+                "protocol": "anthropic_messages",
+                "base_url": "https://api.deepseek.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_DS_API_KEY",
+                "enabled": True,
+            },
+            {
+                "id": "gem",
+                "name": "Gemini",
+                "preset": "gemini",
+                "protocol": "gemini",
+                "base_url": "https://generativelanguage.googleapis.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_GEM_API_KEY",
+                "enabled": True,
+            },
+        ],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {
+            "message": [
+                {"provider_id": "relay", "model": "deepseek-v4-1-flash-1017", "enabled": True},
+                {"provider_id": "deepseek", "model": "deepseek-flash", "enabled": True},
+            ],
+            "blog": [
+                {"provider_id": "gem", "model": "gemini-2.5-flash", "enabled": True},
+            ],
+            "voice": [
+                {"provider_id": "relay", "model": "deepseek-v4-1-flash-1017", "enabled": True},
+            ],
+        },
+        raising=False,
+    )
+
+    cands = router.resolve_scenario_routes("voice")
+    assert [(c.provider.id, c.model) for c in cands] == [
+        ("deepseek", "deepseek-flash"),
+        ("gem", "gemini-2.5-flash"),
+    ]
+

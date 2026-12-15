@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import os
+from pathlib import Path
 import re
+import shutil
+import subprocess  # nosec B404 - controlled local ffmpeg invocation
+import tempfile
 import time
 from typing import Any
 from urllib.parse import quote, urlparse, urlunparse
@@ -18,6 +24,7 @@ from src.translation.http_client import (
     _get_httpx,
     _get_post_json,
     _post_json as _ORIG_POST_JSON,
+    _post_request,
 )
 from src.translation.presets import (
     PROVIDER_PRESETS,
@@ -349,21 +356,43 @@ def _get_or_create_proxy_client(proxy_url: str | None, timeout: float) -> tuple[
     return _make_proxy_client(proxy_url, timeout), True
 
 
-async def _send_post_json(
+async def _post_multipart(
+    url: str,
+    files: dict[str, Any],
+    headers: dict[str, str] | None = None,
+    custom_client: httpx.AsyncClient | None = None,
+    timeout: float | None = None,
+) -> httpx.Response:
+    """Send multipart/form-data POST via shared pool (without Content-Type override)."""
+    return await _post_request(
+        url,
+        files=files,
+        headers=headers,
+        default_headers=None,
+        custom_client=custom_client,
+        timeout=timeout,
+    )
+
+
+_ORIG_POST_MULTIPART = _post_multipart
+
+
+async def _dispatch_provider_post(
     provider: ResolvedProvider,
     url: str,
-    payload: dict[str, Any],
+    post_fn: Any,
+    orig_fn: Any,
+    body_arg: Any,
     *,
     headers: dict[str, str],
     timeout: float,
     custom_client: httpx.AsyncClient | None = None,
 ) -> httpx.Response:
-    """Send JSON POST honoring the ``translator._post_json`` test seam and per-provider proxy."""
-    post_fn = _get_post_json()
-    if post_fn is not _ORIG_POST_JSON:
+    """Dispatch JSON or multipart POST honoring test seams and per-provider proxy."""
+    if post_fn is not orig_fn:
         return await post_fn(
             url,
-            payload,
+            body_arg,
             headers=headers,
             custom_client=custom_client,
             timeout=timeout,
@@ -372,7 +401,7 @@ async def _send_post_json(
     if custom_client is not None and not custom_client.is_closed:
         return await post_fn(
             url,
-            payload,
+            body_arg,
             headers=headers,
             custom_client=custom_client,
             timeout=timeout,
@@ -383,7 +412,7 @@ async def _send_post_json(
     if effective_proxy == global_proxy:
         return await post_fn(
             url,
-            payload,
+            body_arg,
             headers=headers,
             custom_client=None,
             timeout=timeout,
@@ -394,17 +423,61 @@ async def _send_post_json(
         async with proxy_client:
             return await post_fn(
                 url,
-                payload,
+                body_arg,
                 headers=headers,
                 custom_client=proxy_client,
                 timeout=timeout,
             )
     return await post_fn(
         url,
-        payload,
+        body_arg,
         headers=headers,
         custom_client=proxy_client,
         timeout=timeout,
+    )
+
+
+async def _send_post_json(
+    provider: ResolvedProvider,
+    url: str,
+    payload: dict[str, Any],
+    *,
+    headers: dict[str, str],
+    timeout: float,
+    custom_client: httpx.AsyncClient | None = None,
+) -> httpx.Response:
+    """Send JSON POST honoring the ``translator._post_json`` test seam and per-provider proxy."""
+    return await _dispatch_provider_post(
+        provider,
+        url,
+        _get_post_json(),
+        _ORIG_POST_JSON,
+        payload,
+        headers=headers,
+        timeout=timeout,
+        custom_client=custom_client,
+    )
+
+
+async def _send_post_multipart(
+    provider: ResolvedProvider,
+    url: str,
+    files: dict[str, Any],
+    *,
+    headers: dict[str, str],
+    timeout: float,
+    custom_client: httpx.AsyncClient | None = None,
+) -> httpx.Response:
+    """Send multipart POST honoring ``protocols._post_multipart`` test seam and per-provider proxy."""
+    return await _dispatch_provider_post(
+        provider,
+        url,
+        _post_multipart,
+        _ORIG_POST_MULTIPART,
+        files,
+        headers=headers,
+        timeout=timeout,
+        custom_client=custom_client,
     )
 
 
@@ -704,6 +777,184 @@ async def invoke_vision(
     return adapter.extract_text(resp.json())
 
 
+_DEEPSEEK_ASR_MAX_BYTES = 8 * 1024 * 1024
+_DEEPSEEK_ASR_PASSTHROUGH_MAX_BYTES = 7 * 1024 * 1024
+_DEEPSEEK_ASR_SEGMENT_SECONDS = 110
+
+
+def is_deepseek_asr_provider(provider: ResolvedProvider) -> bool:
+    """Return True when *provider* targets DeepSeek official API (supports `/v1/tools/asr`)."""
+    if (provider.preset or "").strip().lower() == "deepseek":
+        return True
+    host = (urlparse((provider.base_url or "").strip()).hostname or "").strip().lower()
+    return host == "api.deepseek.com"
+
+
+def supports_voice_provider(provider: ResolvedProvider) -> bool:
+    """Return True if *provider* can execute voice transcription (Gemini native or DeepSeek ASR)."""
+    try:
+        if _normalize_protocol(provider) == "gemini":
+            return True
+    except ValueError:
+        pass
+    return is_deepseek_asr_provider(provider)
+
+
+def build_deepseek_asr_url(provider: ResolvedProvider) -> str:
+    """Build DeepSeek official ``/v1/tools/asr`` URL regardless of chat protocol path."""
+    raw_base = (provider.base_url or PROVIDER_PRESETS["deepseek"].default_base_url).strip()
+    if not raw_base:
+        raw_base = PROVIDER_PRESETS["deepseek"].default_base_url
+    parsed = urlparse(raw_base)
+    path = (parsed.path or "").rstrip("/")
+    low = path.lower()
+    for suffix in (
+        "/anthropic/v1/messages",
+        "/anthropic",
+        "/chat/completions",
+        "/responses",
+        "/messages",
+    ):
+        if low.endswith(suffix):
+            path = path[: -len(suffix)]
+            break
+    root_url = urlunparse((parsed.scheme, parsed.netloc, path, "", "", ""))
+    return _join_base_and_path(root_url, "/v1/tools/asr")
+
+
+def _is_wav_bytes(data: bytes) -> bool:
+    return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+
+
+def _is_ogg_opus_bytes(data: bytes) -> bool:
+    return len(data) >= 36 and data[:4] == b"OggS" and b"OpusHead" in data[:128]
+
+
+def _probe_audio_duration_seconds(audio_path: str) -> float | None:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        proc = subprocess.run(  # nosec B603 - local ffprobe check on temp file
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                audio_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        val = float((proc.stdout or "").strip())
+        return val if val >= 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _run_ffmpeg_segment(
+    ffmpeg: str,
+    in_path: str,
+    out_pattern: str,
+    codec_args: list[str],
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(  # nosec B603 - controlled local ffmpeg invocation
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            in_path,
+            "-vn",
+            "-ac",
+            "1",
+            *codec_args,
+            "-f",
+            "segment",
+            "-segment_time",
+            str(_DEEPSEEK_ASR_SEGMENT_SECONDS),
+            "-reset_timestamps",
+            "1",
+            out_pattern,
+        ],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _transcode_audio_for_deepseek_asr(
+    audio_bytes: bytes,
+    mime_type: str = "",
+) -> list[tuple[str, bytes, str]]:
+    """Prepare Ogg Opus or 16-bit PCM WAV <=120s chunks for DeepSeek ``/v1/tools/asr``."""
+    is_ogg_opus = _is_ogg_opus_bytes(audio_bytes)
+    is_wav = _is_wav_bytes(audio_bytes)
+    ffmpeg = shutil.which("ffmpeg")
+
+    if (is_ogg_opus or is_wav) and len(audio_bytes) <= _DEEPSEEK_ASR_PASSTHROUGH_MAX_BYTES:
+        passthrough_name = "voice.ogg" if is_ogg_opus else "voice.wav"
+        passthrough_mime = "audio/ogg" if is_ogg_opus else "audio/wav"
+        if not ffmpeg:
+            return [(passthrough_name, audio_bytes, passthrough_mime)]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            probe_path = os.path.join(tmpdir, passthrough_name)
+            Path(probe_path).write_bytes(audio_bytes)
+            dur = _probe_audio_duration_seconds(probe_path)
+            if dur is None or dur <= 115.0:
+                return [(passthrough_name, audio_bytes, passthrough_mime)]
+
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found for DeepSeek ASR transcoding")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        in_path = os.path.join(tmpdir, "input.bin")
+        Path(in_path).write_bytes(audio_bytes)
+
+        ogg_pattern = os.path.join(tmpdir, "seg_%03d.ogg")
+        res = _run_ffmpeg_segment(ffmpeg, in_path, ogg_pattern, ["-c:a", "libopus", "-b:a", "32k"])
+        seg_files = sorted(Path(tmpdir).glob("seg_*.ogg"))
+        out_mime = "audio/ogg"
+
+        if res.returncode != 0 or not seg_files:
+            for stale in seg_files:
+                stale.unlink(missing_ok=True)
+            wav_pattern = os.path.join(tmpdir, "seg_%03d.wav")
+            res = _run_ffmpeg_segment(
+                ffmpeg, in_path, wav_pattern, ["-ar", "16000", "-c:a", "pcm_s16le"]
+            )
+            seg_files = sorted(Path(tmpdir).glob("seg_*.wav"))
+            out_mime = "audio/wav"
+
+        if res.returncode != 0 or not seg_files:
+            err = (res.stderr or b"").decode("utf-8", "ignore").strip()
+            raise RuntimeError(f"ffmpeg transcode failed for DeepSeek ASR: {err or res.returncode}")
+
+        chunks: list[tuple[str, bytes, str]] = []
+        for seg_path in seg_files:
+            data = seg_path.read_bytes()
+            if not data:
+                continue
+            if len(data) > _DEEPSEEK_ASR_MAX_BYTES:
+                raise RuntimeError(
+                    f"DeepSeek ASR segment {seg_path.name} exceeds 8 MiB ({len(data)} bytes)"
+                )
+            chunks.append((seg_path.name, data, out_mime))
+
+        if not chunks:
+            raise RuntimeError("DeepSeek ASR transcode produced empty audio segments")
+        return chunks
+
+
 async def invoke_audio(
     provider: ResolvedProvider,
     model: str,
@@ -714,36 +965,67 @@ async def invoke_audio(
     timeout: float = 60.0,
     custom_client: httpx.AsyncClient | None = None,
 ) -> str:
-    """Invoke native audio understanding (for adapters supporting native audio)."""
+    """Invoke audio transcription/understanding (Gemini native audio or DeepSeek `/v1/tools/asr`)."""
     protocol = _normalize_protocol(provider)
     adapter = get_protocol_adapter(protocol)
-    if not adapter.supports_native_audio:
-        raise NotImplementedError(
-            f"Native audio invocation is not supported for protocol {protocol!r}"
+    if adapter.supports_native_audio:
+        url = build_endpoint_url(provider, model, kind="chat")
+        headers = build_auth_headers(provider, for_models=False)
+        adapter.prepare_chat_headers(headers)
+        audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+        payload = adapter.build_audio_payload(
+            model,
+            prompt=prompt,
+            audio_b64=audio_b64,
+            mime_type=mime_type,
         )
 
-    url = build_endpoint_url(provider, model, kind="chat")
-    headers = build_auth_headers(provider, for_models=False)
-    adapter.prepare_chat_headers(headers)
-    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-    payload = adapter.build_audio_payload(
-        model,
-        prompt=prompt,
-        audio_b64=audio_b64,
-        mime_type=mime_type,
-    )
+        resp = await _send_post_json(
+            provider,
+            url,
+            payload,
+            headers=headers,
+            timeout=timeout,
+            custom_client=custom_client,
+        )
+        if resp.status_code != 200:
+            _raise_http_error(provider, model, resp)
+        return adapter.extract_text(resp.json())
 
-    resp = await _send_post_json(
-        provider,
-        url,
-        payload,
-        headers=headers,
-        timeout=timeout,
-        custom_client=custom_client,
+    if is_deepseek_asr_provider(provider):
+        asr_url = build_deepseek_asr_url(provider)
+        headers: dict[str, str] = {}
+        auth_mode = (provider.auth_mode or "api_key").strip().lower()
+        api_key = (provider.api_key or "").strip()
+        if auth_mode != "none" and api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        _merge_safe_extra_headers(headers, provider.extra_headers)
+
+        chunks = await asyncio.to_thread(_transcode_audio_for_deepseek_asr, audio_bytes, mime_type)
+        parts: list[str] = []
+        for fname, chunk_bytes, chunk_mime in chunks:
+            resp = await _send_post_multipart(
+                provider,
+                asr_url,
+                {"file": (fname, chunk_bytes, chunk_mime)},
+                headers=headers,
+                timeout=timeout,
+                custom_client=custom_client,
+            )
+            if resp.status_code != 200:
+                _raise_http_error(provider, model or "deepseek-asr", resp)
+            data = resp.json()
+            text = str((data or {}).get("text") or "").strip() if isinstance(data, dict) else ""
+            if text:
+                parts.append(text)
+        full_text = " ".join(parts).strip()
+        if not full_text:
+            return ""
+        return json.dumps({"transcript": full_text, "translation": ""}, ensure_ascii=False)
+
+    raise NotImplementedError(
+        f"Native audio invocation is not supported for protocol {protocol!r}"
     )
-    if resp.status_code != 200:
-        _raise_http_error(provider, model, resp)
-    return adapter.extract_text(resp.json())
 
 
 def _parse_models_payload(payload: Any) -> tuple[list[dict[str, str]], int]:

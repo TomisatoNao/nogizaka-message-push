@@ -55,22 +55,31 @@ def create_client(timeout: float | None = None) -> Any:
     )
 
 
-async def _post_json(
+async def _post_request(
     url: str,
-    payload: dict,
-    headers: dict | None = None,
+    *,
+    json_payload: dict | None = None,
+    files: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    default_headers: dict[str, str] | None = None,
     custom_client: Any = None,
     timeout: float | None = None,
 ) -> Any:
-    """发送 AI 请求。优先复用当前事件循环内可用的共享保活连接池，避免重复 TCP/TLS 握手。"""
+    """共享底层 POST 发送器：复用保活连接池，支持 JSON 与 multipart/form-data。"""
     cfg_snap = get_config()
-    req_headers = {"Content-Type": "application/json"}
+    req_headers: dict[str, str] = dict(default_headers or {})
     if headers:
         req_headers.update(headers)
     req_timeout = timeout if timeout is not None else max(1.0, float(cfg_snap.translation.translate_timeout))
 
+    kwargs: dict[str, Any] = {"headers": req_headers}
+    if files is not None:
+        kwargs["files"] = files
+    elif json_payload is not None:
+        kwargs["json"] = json_payload
+
     if custom_client is not None and not custom_client.is_closed:
-        return await custom_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+        return await custom_client.post(url, timeout=req_timeout, **kwargs)
 
     try:
         curr_loop = asyncio.get_running_loop()
@@ -83,7 +92,7 @@ async def _post_json(
         t_loop = getattr(transport, "_loop", None)
         if t_loop is None or t_loop is curr_loop:
             try:
-                return await shared_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+                return await shared_client.post(url, timeout=req_timeout, **kwargs)
             except RuntimeError as ex:
                 if "Event loop" not in str(ex):
                     raise
@@ -95,10 +104,28 @@ async def _post_json(
         if cached is not None:
             cached_proxy, cached_client = cached
             if cached_proxy == proxy_url and not cached_client.is_closed:
-                return await cached_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+                return await cached_client.post(url, timeout=req_timeout, **kwargs)
         warm_client = create_client(timeout=req_timeout)
         _LOOP_CLIENTS[curr_loop] = (proxy_url, warm_client)
-        return await warm_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
+        return await warm_client.post(url, timeout=req_timeout, **kwargs)
 
     async with httpx_mod.AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
-        return await client.post(url, json=payload, headers=req_headers)
+        return await client.post(url, **kwargs)
+
+
+async def _post_json(
+    url: str,
+    payload: dict,
+    headers: dict | None = None,
+    custom_client: Any = None,
+    timeout: float | None = None,
+) -> Any:
+    """发送 AI 请求。优先复用当前事件循环内可用的共享保活连接池，避免重复 TCP/TLS 握手。"""
+    return await _post_request(
+        url,
+        json_payload=payload,
+        headers=headers,
+        default_headers={"Content-Type": "application/json"},
+        custom_client=custom_client,
+        timeout=timeout,
+    )

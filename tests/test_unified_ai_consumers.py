@@ -309,8 +309,8 @@ async def test_translate_blog_with_title_non_gemini_provider_preserves_multiline
 
 
 @pytest.mark.asyncio
-async def test_transcribe_audio_uses_voice_route_and_skips_non_gemini_providers(monkeypatch):
-    monkeypatch.setenv("AI_PROVIDER_DS_API_KEY", "sk-ds")
+async def test_transcribe_audio_uses_voice_route_and_skips_non_audio_providers(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER_RELAY_API_KEY", "sk-relay")
     monkeypatch.setenv("AI_PROVIDER_GEM_API_KEY", "AIza-voice-ok")
     monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
     monkeypatch.setattr(cfg, "GEMINI_API_KEY", "", raising=False)
@@ -320,13 +320,13 @@ async def test_transcribe_audio_uses_voice_route_and_skips_non_gemini_providers(
         "AI_PROVIDERS",
         [
             {
-                "id": "ds",
-                "name": "DeepSeek",
-                "preset": "deepseek",
-                "protocol": "anthropic_messages",
-                "base_url": "https://api.deepseek.com",
+                "id": "relay",
+                "name": "Custom Relay",
+                "preset": "custom",
+                "protocol": "openai_chat",
+                "base_url": "https://relay.example.com/v1/chat/completions",
                 "auth_mode": "api_key",
-                "api_key_env": "AI_PROVIDER_DS_API_KEY",
+                "api_key_env": "AI_PROVIDER_RELAY_API_KEY",
             },
             {
                 "id": "gem_voice",
@@ -345,7 +345,7 @@ async def test_transcribe_audio_uses_voice_route_and_skips_non_gemini_providers(
         "AI_ROUTES",
         {
             "voice": [
-                {"provider_id": "ds", "model": "deepseek-chat"},
+                {"provider_id": "relay", "model": "deepseek-v4-1-flash-1017"},
                 {"provider_id": "gem_voice", "model": "gemini-2.5-flash"},
             ]
         },
@@ -384,6 +384,76 @@ async def test_transcribe_audio_uses_voice_route_and_skips_non_gemini_providers(
     assert (ja, zh, model) == ("おはよう！", "早上好！", "gemini-2.5-flash")
     assert len(called_urls) == 1
     assert "generativelanguage.googleapis.com" in called_urls[0]
+
+
+@pytest.mark.asyncio
+async def test_transcribe_audio_deepseek_asr_then_auto_translate(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER_DS_API_KEY", "sk-ds-ok")
+    monkeypatch.setattr(cfg, "GEMINI_PRIMARY_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "GEMINI_API_KEY", "", raising=False)
+    monkeypatch.setattr(cfg, "ZHIPU_API_KEY", "", raising=False)
+    monkeypatch.setattr(
+        cfg,
+        "AI_PROVIDERS",
+        [
+            {
+                "id": "ds",
+                "name": "DeepSeek",
+                "preset": "deepseek",
+                "protocol": "anthropic_messages",
+                "base_url": "https://api.deepseek.com",
+                "auth_mode": "api_key",
+                "api_key_env": "AI_PROVIDER_DS_API_KEY",
+            }
+        ],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        cfg,
+        "AI_ROUTES",
+        {
+            "message": [{"provider_id": "ds", "model": "deepseek-flash", "thinking": "auto"}],
+            "voice": [{"provider_id": "ds", "model": "deepseek-flash", "thinking": "auto"}],
+        },
+        raising=False,
+    )
+
+    asr_urls: list[str] = []
+    chat_urls: list[str] = []
+
+    async def fake_multipart(url, files, headers=None, custom_client=None, timeout=None):
+        asr_urls.append(url)
+        return _json_resp(url, 200, {"request_id": "r1", "text": "こんばんは！", "duration_ms": 1500})
+
+    async def fake_post_json(url, payload, headers=None, custom_client=None, timeout=None):
+        chat_urls.append(url)
+        return _json_resp(
+            url,
+            200,
+            {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            {"segments": [{"index": 0, "text": "晚上好！"}]},
+                            ensure_ascii=False,
+                        ),
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(protocols, "_post_multipart", fake_multipart)
+    monkeypatch.setattr(translator, "_post_json", fake_post_json)
+    monkeypatch.setattr(protocols.shutil, "which", lambda _cmd: None)
+
+    wav_sample = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
+    ja, zh, model = await translator.transcribe_and_translate_audio_with_model(
+        wav_sample, member_name="佐藤 優羽", group_type="hinatazaka46"
+    )
+    assert (ja, zh, model) == ("こんばんは！", "晚上好！", "deepseek-flash")
+    assert asr_urls == ["https://api.deepseek.com/v1/tools/asr"]
+    assert chat_urls == ["https://api.deepseek.com/anthropic/v1/messages"]
 
 
 @pytest.mark.asyncio

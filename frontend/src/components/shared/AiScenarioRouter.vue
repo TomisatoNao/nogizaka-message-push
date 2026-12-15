@@ -23,6 +23,7 @@ import {
 } from "@/core/stores/admin";
 import {
   SCENARIO_RANK_STRATEGIES,
+  isVoiceCapableProvider,
   smartRankScenarioRoutes,
   type RouteProbeStatus,
 } from "@/core/utils/aiRanking";
@@ -34,7 +35,7 @@ const SCENARIO_TABS: Array<{ key: AiScenarioKey; label: string; hint: string }> 
   { key: "blog", label: "博客翻译", hint: "长文官方博客分段翻译与语境还原" },
   { key: "chat", label: "QQ 群聊", hint: "NapCat 群聊 @ 问答与上下文对话" },
   { key: "tagging", label: "图片打标", hint: "需要具备视觉识图 (Vision) 能力的模型" },
-  { key: "voice", label: "语音转写", hint: "需要具备原生音频理解能力的模型（如 Gemini）" },
+  { key: "voice", label: "语音转写", hint: "支持 DeepSeek 官方 ASR 与 Gemini 原生音频模型（其余中转渠道将在运行时自动跳过）" },
 ];
 
 const THINKING_OPTIONS: Array<{ value: AiThinkingMode; label: string }> = [
@@ -263,6 +264,20 @@ function providerDisplayName(providerId: string): string {
   return found?.name || found?.id || providerId;
 }
 
+function isUnsupportedVoiceEntry(entry: AiRouteEntry): boolean {
+  if (activeScenario.value !== "voice") return false;
+  const prov = providers.value.find((p) => p.id === entry.provider_id);
+  if (prov && prov.enabled === false) return false;
+  return !isVoiceCapableProvider(prov, entry.model);
+}
+
+const selectedProviderUnsupportedForVoice = computed<boolean>(() => {
+  if (activeScenario.value !== "voice" || !selectedProviderId.value) return false;
+  const prov = providers.value.find((p) => p.id === selectedProviderId.value);
+  if (!prov || prov.enabled === false) return false;
+  return !isVoiceCapableProvider(prov, customModelInput.value || selectedDiscoveredModel.value);
+});
+
 function ensureRouteList(scenario: AiScenarioKey): AiRouteEntry[] {
   if (!store.config) return [];
   if (!store.config.ai_routes || typeof store.config.ai_routes !== "object" || Array.isArray(store.config.ai_routes)) {
@@ -367,18 +382,32 @@ function syncFromMessageScenario() {
   const routes = store.config.ai_routes as Record<string, unknown> | undefined;
   const msgList = Array.isArray(routes?.message) ? (routes.message as AiRouteEntry[]) : [];
   if (!msgList.length) return;
+  let sourceList = msgList;
+  let skippedVoice = 0;
+  if (activeScenario.value === "voice") {
+    sourceList = msgList.filter((entry) => {
+      const prov = providers.value.find((p) => p.id === entry.provider_id);
+      return isVoiceCapableProvider(prov, entry.model);
+    });
+    skippedVoice = msgList.length - sourceList.length;
+    if (!sourceList.length) {
+      store.showToast("「消息翻译」中没有支持语音转写的渠道（需 DeepSeek 官方或 Gemini 渠道）");
+      return;
+    }
+  }
   const target = ensureRouteList(activeScenario.value);
   target.splice(
     0,
     target.length,
-    ...msgList.map((entry) => ({
+    ...sourceList.map((entry) => ({
       provider_id: entry.provider_id,
       model: entry.model,
       thinking: entry.thinking || "auto",
       enabled: entry.enabled !== false,
     })),
   );
-  store.showToast(`已从「消息翻译」同步 ${msgList.length} 个模型到「${activeTabMeta.value.label}」（请点击底部保存生效）`);
+  const skipNote = skippedVoice > 0 ? `，已自动跳过 ${skippedVoice} 个不支持音频的模型` : "";
+  store.showToast(`已从「消息翻译」同步 ${sourceList.length} 个模型到「${activeTabMeta.value.label}」${skipNote}（请点击底部保存生效）`);
 }
 
 const activeStrategy = computed(() => SCENARIO_RANK_STRATEGIES[activeScenario.value]);
@@ -648,6 +677,15 @@ function onDragEnd() {
           >
             渠道已关闭
           </span>
+          <span
+            v-else-if="isUnsupportedVoiceEntry(entry)"
+            :data-testid="`ai-route-voice-unsupported-${idx}`"
+            class="px-1.5 py-0.5 text-[10px] bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0"
+            style="border-radius: var(--skin-radius-sm);"
+            title="该渠道既非 Gemini 原生音频协议，也非 DeepSeek 官方 ASR，语音转写运行时将自动跳过（点测活仅测试文本接口）"
+          >
+            不支持语音（运行时跳过）
+          </span>
           <button
             v-if="routeTestResults[routeKeyFor(entry.provider_id, entry.model)]"
             type="button"
@@ -866,6 +904,13 @@ function onDragEnd() {
           class="text-[11px] text-amber-600 dark:text-amber-400"
         >
           所选渠道已关闭，请先在「渠道仓库」中重新开启后再添加或测活其模型。
+        </div>
+        <div
+          v-else-if="selectedProviderUnsupportedForVoice"
+          data-testid="ai-route-voice-provider-hint"
+          class="text-[11px] text-amber-600 dark:text-amber-400"
+        >
+          当前所选渠道不支持原生音频或 DeepSeek ASR，添加到「语音转写」后在运行时会被自动跳过。
         </div>
         <div
           v-if="newModelTestFeedback"

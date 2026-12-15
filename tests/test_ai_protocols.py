@@ -1,4 +1,6 @@
 import base64
+import json
+from pathlib import Path
 import httpx
 import pytest
 
@@ -577,6 +579,85 @@ async def test_invoke_audio_gemini_and_non_audio_not_implemented(monkeypatch):
                 audio_bytes=raw_audio,
                 mime_type="audio/mp4",
             )
+
+
+def test_deepseek_asr_capability_and_url_helpers():
+    ds_anth = _provider("anthropic_messages", "https://api.deepseek.com/anthropic/v1/messages", preset="deepseek")
+    ds_custom = _provider("openai_chat", "https://api.deepseek.com/v1", preset="custom")
+    other = _provider("openai_chat", "https://relay.example.com/v1", preset="custom")
+    gem = _provider("gemini", "https://generativelanguage.googleapis.com", preset="gemini")
+
+    assert protocols.is_deepseek_asr_provider(ds_anth) is True
+    assert protocols.is_deepseek_asr_provider(ds_custom) is True
+    assert protocols.is_deepseek_asr_provider(other) is False
+    assert protocols.supports_voice_provider(gem) is True
+    assert protocols.supports_voice_provider(ds_anth) is True
+    assert protocols.supports_voice_provider(ds_custom) is True
+    assert protocols.supports_voice_provider(other) is False
+    assert protocols.build_deepseek_asr_url(ds_anth) == "https://api.deepseek.com/v1/tools/asr"
+    assert protocols.build_deepseek_asr_url(ds_custom) == "https://api.deepseek.com/v1/tools/asr"
+
+
+@pytest.mark.asyncio
+async def test_invoke_audio_deepseek_asr_passthrough_and_chunking(monkeypatch):
+    seen_calls: list[tuple[str, str, dict[str, str], bytes, str]] = []
+
+    async def fake_multipart(url, files, headers=None, custom_client=None, timeout=None):
+        fname, data, mime = files["file"]
+        seen_calls.append((url, fname, dict(headers or {}), data, mime))
+        req = httpx.Request("POST", url)
+        return httpx.Response(
+            200,
+            json={"request_id": "r1", "text": f"文字:{fname}", "duration_ms": 1200},
+            request=req,
+        )
+
+    monkeypatch.setattr(protocols, "_post_multipart", fake_multipart)
+    monkeypatch.setattr(protocols.shutil, "which", lambda _cmd: None)
+
+    ds_prov = _provider(
+        "anthropic_messages",
+        "https://api.deepseek.com",
+        id="deepseek",
+        preset="deepseek",
+        api_key="sk-ds-secret",
+    )
+    ogg_sample = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00OpusHead\x01\x01\x38\x01" + b"\x00" * 32
+    out = await protocols.invoke_audio(
+        ds_prov,
+        "deepseek-flash",
+        prompt="transcribe",
+        audio_bytes=ogg_sample,
+        mime_type="audio/ogg",
+    )
+    assert json.loads(out) == {"transcript": "文字:voice.ogg", "translation": ""}
+    assert len(seen_calls) == 1
+    assert seen_calls[0][0] == "https://api.deepseek.com/v1/tools/asr"
+    assert seen_calls[0][2]["Authorization"] == "Bearer sk-ds-secret"
+    assert "x-api-key" not in seen_calls[0][2]
+
+    # Verify ffmpeg segmented transcode path concatenates multiple chunks
+    seen_calls.clear()
+    monkeypatch.setattr(protocols.shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "ffmpeg" else None)
+
+    def fake_run(cmd, capture_output=True, timeout=60, check=False):
+        out_pattern = cmd[-1]
+        out_dir = Path(out_pattern).parent
+        (out_dir / "seg_000.ogg").write_bytes(b"OggSseg0")
+        (out_dir / "seg_001.ogg").write_bytes(b"OggSseg1")
+        return protocols.subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(protocols.subprocess, "run", fake_run)
+    m4a_sample = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00m4abody"
+    out2 = await protocols.invoke_audio(
+        ds_prov,
+        "deepseek-flash",
+        prompt="transcribe",
+        audio_bytes=m4a_sample,
+        mime_type="audio/mp4",
+    )
+    assert json.loads(out2) == {"transcript": "文字:seg_000.ogg 文字:seg_001.ogg", "translation": ""}
+    assert len(seen_calls) == 2
 
 
 @pytest.mark.asyncio

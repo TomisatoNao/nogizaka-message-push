@@ -45,6 +45,7 @@ from src.translation.protocols import (
     build_endpoint_url,
     invoke_audio,
     invoke_text,
+    supports_voice_provider,
 )
 from src.translation.providers import (  # noqa: F401
     _call_model_audio_json,
@@ -773,7 +774,7 @@ async def transcribe_and_translate_audio_with_model(
 ) -> tuple[str, str, str]:
     """对成员语音消息执行 AI 识别（日语原文）与中文翻译，返回 (原文, 译文, 模型名)。
 
-    按统一 `voice` 场景路由调度，自动跳过非 Gemini 原生音频协议渠道。
+    按统一 `voice` 场景路由调度（支持 Gemini 原生音频与 DeepSeek `/v1/tools/asr`），自动跳过不支持音频转写的渠道。
     """
     if not audio_bytes:
         return "", "", ""
@@ -787,16 +788,20 @@ async def transcribe_and_translate_audio_with_model(
         return "", "", ""
 
     raw_candidates = resolve_scenario_routes("voice")
-    gemini_candidates: list[RouteCandidate] = []
+    voice_candidates: list[RouteCandidate] = []
     for cand in raw_candidates:
-        if cand.provider.protocol != "gemini":
+        if not supports_voice_provider(cand.provider):
             log_all(
-                f"⏭️ 语音路由跳过非 Gemini 协议渠道 {cand.provider.id}/{cand.model} (protocol={cand.provider.protocol})",
+                f"⏭️ 语音路由跳过不支持音频转写的渠道 {cand.provider.id}/{cand.model} (preset={cand.provider.preset}, protocol={cand.provider.protocol})",
                 is_debug=True,
             )
             continue
-        gemini_candidates.append(cand)
-    if not gemini_candidates:
+        voice_candidates.append(cand)
+    if not voice_candidates:
+        log_all(
+            "⚠️ 语音转写已跳过：当前语音路由及兜底池中没有支持音频转写的可用渠道（需 Gemini 或 DeepSeek 官方渠道）",
+            is_warning=True,
+        )
         return "", "", ""
 
     audio_hash = hashlib.sha256(audio_bytes).hexdigest()
@@ -817,12 +822,16 @@ async def transcribe_and_translate_audio_with_model(
     if _limiter is None:
         _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
 
+    matched_transcript = ""
+    matched_translation = ""
+    matched_model = ""
+
     async with _limiter:
-        for cand_idx, candidate in enumerate(gemini_candidates):
+        for cand_idx, candidate in enumerate(voice_candidates):
             if is_provider_auth_cooling(candidate.provider.id):
                 continue
             curr_name = candidate.model
-            has_next = cand_idx + 1 < len(gemini_candidates)
+            has_next = cand_idx + 1 < len(voice_candidates)
             effective_prov = _effective_provider_for_candidate(candidate)
 
             for attempt in range(2):
@@ -841,20 +850,10 @@ async def transcribe_and_translate_audio_with_model(
                         _clear_candidate_cooldown(candidate)
                         if candidate.provider.id == "legacy_gemini_primary":
                             clear_primary_key_cooldown()
-                        # 兜底：若模型仅返回日语原文未返回译文，自动补译一次
-                        if transcript and not translation and not _is_already_chinese(transcript):
-                            fallback_zh, _ = await translate_text_with_model(
-                                transcript, member_name, group_type, custom_client=custom_client
-                            )
-                            if fallback_zh and not fallback_zh.startswith("[翻译失败") and not fallback_zh.startswith("[消息过长"):
-                                translation = fallback_zh
-                        if translation and transcript and translation.strip() == transcript.strip():
-                            translation = ""
-                        entry = (transcript, translation, curr_name)
-                        if len(_voice_cache) >= _MAX_CACHE_SIZE:
-                            _voice_cache.pop(next(iter(_voice_cache)))
-                        _voice_cache[cache_key] = entry
-                        return entry
+                        matched_transcript = transcript
+                        matched_translation = translation
+                        matched_model = curr_name
+                        break
                     break
                 except ProviderHTTPError as e:
                     code = e.status_code
@@ -883,6 +882,29 @@ async def transcribe_and_translate_audio_with_model(
                     log_all(f"⚠️ 语音模型 {curr_name} 请求异常: {type(e).__name__}: {e}", is_debug=True)
                     break
 
+            if matched_transcript or matched_translation:
+                break
+
+    if matched_transcript or matched_translation:
+        # 兜底：若模型（如 DeepSeek ASR）仅返回日语原文未返回译文，自动补译一次
+        if matched_transcript and not matched_translation and not _is_already_chinese(matched_transcript):
+            fallback_zh, _ = await translate_text_with_model(
+                matched_transcript, member_name, group_type, custom_client=custom_client
+            )
+            if fallback_zh and not fallback_zh.startswith("[翻译失败") and not fallback_zh.startswith("[消息过长"):
+                matched_translation = fallback_zh
+        if matched_translation and matched_transcript and matched_translation.strip() == matched_transcript.strip():
+            matched_translation = ""
+        entry = (matched_transcript, matched_translation, matched_model)
+        if len(_voice_cache) >= _MAX_CACHE_SIZE:
+            _voice_cache.pop(next(iter(_voice_cache)))
+        _voice_cache[cache_key] = entry
+        return entry
+
+    log_all(
+        f"⚠️ 语音转写失败：已尝试 {len(voice_candidates)} 个音频候选模型均未返回有效转写结果 ({member_name or '未知成员'})",
+        is_warning=True,
+    )
     return "", "", ""
 
 # ── 博客正文节点化拆解：复用 src.blog_content 规范化解析器 ──

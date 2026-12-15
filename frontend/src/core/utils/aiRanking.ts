@@ -97,12 +97,33 @@ function taggingScore(model: string): number {
   return 40;
 }
 
+export function isVoiceCapableProvider(
+  provider: AiProviderConfig | undefined,
+  model = "",
+): boolean {
+  if (!provider) {
+    return model.trim().toLowerCase().startsWith("gemini");
+  }
+  const preset = (provider.preset || "").trim().toLowerCase();
+  const protocol = (provider.protocol || "").trim().toLowerCase();
+  const baseUrl = (provider.base_url || "").trim();
+  if (protocol === "gemini" || preset === "gemini") return true;
+  if (preset === "deepseek") return true;
+  return /^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseUrl);
+}
+
 function voiceScore(model: string, provider: AiProviderConfig | undefined): number {
   const norm = model.trim().toLowerCase();
-  const isGemini = (provider?.preset || "").toLowerCase() === "gemini" || norm.startsWith("gemini");
-  if (!isGemini) return 10;
+  if (!isVoiceCapableProvider(provider, model)) return 10;
+  const preset = (provider?.preset || "").trim().toLowerCase();
+  const baseUrl = (provider?.base_url || "").trim();
+  if (preset === "deepseek" || /^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseUrl)) {
+    return 98;
+  }
+  if (/gemini-2[.-]5-flash\b/i.test(norm)) return 95;
+  if (/gemini-3[.-]1-flash-lite\b/i.test(norm)) return 90;
   if (/flash-lite/i.test(norm)) return 85 + extractVersionScore(norm) * 0.2;
-  if (/flash/i.test(norm)) return 95 + extractVersionScore(norm) * 0.2;
+  if (/flash/i.test(norm)) return 88 + extractVersionScore(norm) * 0.2;
   return 75 + extractVersionScore(norm) * 0.2;
 }
 
@@ -124,8 +145,8 @@ export const SCENARIO_RANK_STRATEGIES: Record<AiScenarioKey, { label: string; hi
     hint: "优先排布支持 Vision 的轻量多模态模型",
   },
   voice: {
-    label: "原生音频理解优先",
-    hint: "优先排布原生支持音频的 Gemini Flash 模型",
+    label: "原生音频 / 官方 ASR 优先",
+    hint: "优先排布 DeepSeek 官方 ASR 与高稳定性 Gemini Flash 模型（不支持音频的渠道自动垫底）",
   },
 };
 
