@@ -25,7 +25,7 @@ from src.social.fetchers.base import BaseFetcher
 from src.social.models import Post
 from src.social.settings import social_settings
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 
 class SocialScheduler:

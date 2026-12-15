@@ -27,7 +27,7 @@ from src.social.downloader import MediaDownloader, classify_media
 from src.social.settings import platform_settings, social_settings
 from src.social.store import SocialStore
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 class SocialFetcher(BaseFetcher):
     """社交平台 fetcher 基类。"""

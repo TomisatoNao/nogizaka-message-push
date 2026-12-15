@@ -10,7 +10,7 @@ import random
 import sqlite3
 import time
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 BUSY_TIMEOUT_MS = 30_000
 MAX_BUSY_RETRIES = 5

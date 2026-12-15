@@ -101,27 +101,27 @@ def test_scheduler_notify_config_reload_wakes_idle_worker(monkeypatch):
         sched.join(timeout=2)
 
 
-def test_setup_social_logger_does_not_duplicate_collink_logs(monkeypatch):
+def test_setup_social_logger_does_not_duplicate_social_logs(monkeypatch):
     recorded: list[str] = []
 
     def fake_log_all(msg, **_kwargs):
         recorded.append(str(msg))
 
     monkeypatch.setattr("src.logger.log_all", fake_log_all)
-    collink_logger = logging.getLogger("collink")
-    old_handlers = list(collink_logger.handlers)
-    old_propagate = collink_logger.propagate
-    old_level = collink_logger.level
+    social_logger = logging.getLogger("social")
+    old_handlers = list(social_logger.handlers)
+    old_propagate = social_logger.propagate
+    old_level = social_logger.level
     try:
-        collink_logger.handlers.clear()
+        social_logger.handlers.clear()
         _setup_social_logger()
-        collink_logger.setLevel(logging.INFO)
-        collink_logger.info("single emission check")
+        social_logger.setLevel(logging.INFO)
+        social_logger.info("single emission check")
         assert sum("single emission check" in m for m in recorded) == 1
     finally:
-        collink_logger.handlers[:] = old_handlers
-        collink_logger.propagate = old_propagate
-        collink_logger.setLevel(old_level)
+        social_logger.handlers[:] = old_handlers
+        social_logger.propagate = old_propagate
+        social_logger.setLevel(old_level)
 
 
 def test_instagram_dual_interval_isolates_anonymous_and_cookie_modes(monkeypatch, tmp_path):

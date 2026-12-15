@@ -26,7 +26,7 @@ import random
 import threading
 import time
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 DEFAULTS = {
     "enabled": True,

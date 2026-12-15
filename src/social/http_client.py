@@ -19,7 +19,7 @@ import httpcore
 import httpx
 from httpcore._sync.http_proxy import ForwardHTTPConnection, TunnelHTTPConnection
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _TRANSIENT_ERRORS = (

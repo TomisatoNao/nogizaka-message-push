@@ -31,7 +31,7 @@ import time
 
 from src.social.http_client import new_social_http_client
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")

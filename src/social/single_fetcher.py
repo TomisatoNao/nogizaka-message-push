@@ -18,7 +18,7 @@ from src.logger import redact_sensitive
 from src.social.instagram_embed import InstagramEmbedUnavailable, fetch_public_post
 from src.social.models import MediaItem, Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _JST = timezone(timedelta(hours=9))
 _UA = (

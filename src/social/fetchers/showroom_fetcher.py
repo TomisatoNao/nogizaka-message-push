@@ -19,7 +19,7 @@ from src.social.showroom_api import (
     normalize_room_slug,
 )
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 
 class ShowroomFetcher(SocialFetcher):

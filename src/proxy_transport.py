@@ -12,7 +12,7 @@ import httpx
 from httpcore._async.http_proxy import AsyncTunnelHTTPConnection
 from httpcore._synchronization import AsyncShieldCancellation
 
-log = logging.getLogger("collink")
+log = logging.getLogger(__name__)
 
 
 class _ClosingTunnelConnection(AsyncTunnelHTTPConnection):

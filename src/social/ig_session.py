@@ -27,7 +27,7 @@ import httpx
 
 from src.social import sqlite_utils
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 DB_PATH = os.path.join("data", "social.db")
 # 保留变量别名以防外部旧代码导入，但内部不再创建文件
@@ -354,7 +354,7 @@ def create_temp_cookie_file(cookies: dict | None = None) -> str:
     cookies = cookies or read_cookie_file()
     if not cookies:
         return ""
-    fd, path = tempfile.mkstemp(prefix="collink-instagram-", suffix=".cookies.txt")
+    fd, path = tempfile.mkstemp(prefix="sakamichi-instagram-", suffix=".cookies.txt")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("# Netscape HTTP Cookie File\n")

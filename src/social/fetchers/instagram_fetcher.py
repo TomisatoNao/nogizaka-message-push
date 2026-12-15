@@ -39,7 +39,7 @@ from src.social.http_client import new_social_http_client
 from src.social.instagram_embed import snowflake_epoch_seconds
 from src.social.models import Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _JST = timezone(timedelta(hours=9))
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -350,7 +350,7 @@ class InstagramFetcher(SocialFetcher):
             return          # 本来就没配 cookies，不算「失效」
         if not ig_session.mark_invalid(reason):
             return          # 之前已经标记过，不重复告警
-        msg = ("【collink 提醒】Instagram 登录态已失效\n"
+        msg = ("【社媒监控提醒】Instagram 登录态已失效\n"
                f"原因：{reason}\n"
                "影响：Instagram 的 Feed 与 Story 已停止抓取（其它平台不受影响）\n"
                "处理：在后台「Instagram 登录态」页重新粘贴 cookies 即可")

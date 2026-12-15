@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from src.social.http_client import new_social_http_client
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

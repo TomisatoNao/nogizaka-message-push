@@ -24,9 +24,9 @@ _forward_lock = threading.Lock()
 
 
 def _setup_social_logger() -> None:
-    """Delegate collink/social logging solely to the central stdlib log bridge to avoid double output."""
+    """Delegate social logging solely to the central stdlib log bridge to avoid double output."""
     install_stdlib_log_bridge()
-    for name in ("collink", "social.forwarder"):
+    for name in ("social", "social.forwarder"):
         logger = logging.getLogger(name)
         for h in list(logger.handlers):
             if type(h).__name__ == "_SocialLogBridge":

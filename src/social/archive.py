@@ -21,7 +21,7 @@ import time
 
 from src.social.sqlite_utils import connect as sqlite_connect
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 DB_PATH = os.path.join("data", "archive.db")
 

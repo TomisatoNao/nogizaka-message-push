@@ -56,7 +56,7 @@ def test_story_scan_reports_dedup_without_claiming_new_push(tmp_path: Path, capl
     )
     fetcher_instance._store.mark_sent("instagram", "instagram_story_already-sent")
 
-    caplog.set_level(logging.INFO, logger="collink")
+    caplog.set_level(logging.INFO, logger="social")
     result = fetcher_instance._fetch_stories("test_account")
 
     assert result == []
@@ -73,7 +73,7 @@ def test_story_scan_reports_downloaded_items_waiting_for_forward(tmp_path: Path,
         [{"id": "new-story", "media": [{"type": "image", "url": "https://example.com/a.jpg"}]}],
     )
 
-    caplog.set_level(logging.INFO, logger="collink")
+    caplog.set_level(logging.INFO, logger="social")
     result = fetcher_instance._fetch_stories("test_account")
 
     assert len(result) == 1

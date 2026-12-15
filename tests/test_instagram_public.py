@@ -39,7 +39,7 @@ def test_public_post_uses_embed_after_private_api_rejection(monkeypatch, caplog)
 
     monkeypatch.setattr(parser, "_parse_instagram_api", rejected)
     monkeypatch.setattr(parser, "_parse_instagram_embed", lambda _url: expected)
-    caplog.set_level(logging.DEBUG, logger="collink")
+    caplog.set_level(logging.DEBUG, logger="social")
 
     result = parser.parse("https://www.instagram.com/p/DbNlqsAFPDm/?img_index=1")
 
@@ -91,7 +91,7 @@ def test_ytdlp_options_never_use_raw_cookie_header(monkeypatch):
     opts = downloader.base_ydl_opts({"_platform": "instagram"})
 
     assert "Cookie" not in opts.get("http_headers", {})
-    temp = opts.get("_collink_temp_cookiefile")
+    temp = opts.get("_social_temp_cookiefile")
     assert temp and Path(temp).exists()
     downloader._take_temp_cookiefile(opts)
     ig_session.remove_temp_cookie_file(temp)
