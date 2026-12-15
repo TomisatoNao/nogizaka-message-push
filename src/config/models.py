@@ -23,6 +23,17 @@ def _deep_freeze(obj: Any) -> Any:
     return obj
 
 
+def thaw_value(obj: Any) -> Any:
+    """递归将只读配置容器（MappingProxyType / tuple / frozenset）还原为普通 dict / list，供 JSON 序列化或旧接口使用。"""
+    if isinstance(obj, Mapping):
+        return {k: thaw_value(v) for k, v in obj.items()}
+    if isinstance(obj, (tuple, list)):
+        return [thaw_value(v) for v in obj]
+    if isinstance(obj, frozenset):
+        return [thaw_value(v) for v in sorted(obj, key=str)]
+    return obj
+
+
 def _as_bool(raw: Mapping[str, Any], key: str, default: bool = False) -> bool:
     val = raw.get(key, default)
     return default if val is None else bool(val)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import dataclass, field
 import re
 import time
 from typing import Any
@@ -13,24 +12,32 @@ import weakref
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
-from src.translation import providers
+from src.translation.http_client import (
+    _get_httpx,
+    _get_post_json,
+    _post_json as _ORIG_POST_JSON,
+)
 from src.translation.presets import (
     PROVIDER_PRESETS,
     SUPPORTED_PROTOCOLS,
-    anthropic_thinking_control,
     filter_discovered_models,
-    gemini_thinking_config,
     json_schema_mode,
-    openai_reasoning_effort,
     resolve_proxy_for_url,
 )
 from src.translation.prompts import describe_exception
-
-ANTHROPIC_VERSION = "2023-06-01"
-
-_ORIG_POST_JSON = providers._post_json
+from src.translation.protocol_adapters import (
+    _clean_gemini_model,
+    _sanitize_gemini_schema as _sanitize_gemini_schema,
+    _unwrap_json_schema as _unwrap_json_schema,
+    get_protocol_adapter,
+)
+from src.translation.types import (
+    ANTHROPIC_VERSION as ANTHROPIC_VERSION,
+    ProviderHTTPError as ProviderHTTPError,
+    ResolvedProvider as ResolvedProvider,
+)
 
 _VERSION_SEG_RE = re.compile(r"^v\d+(?:alpha|beta)?$", re.IGNORECASE)
 _GEMINI_GENERATE_RE = re.compile(r"/models/[^/]+:(?:stream)?generateContent$", re.IGNORECASE)
@@ -70,55 +77,12 @@ _DEFAULT_MODELS_PATHS: dict[str, str] = {
     "gemini": "/v1beta/models?pageSize=1000",
 }
 
-# Lightweight in-memory compat cache for models/gateways that reject structured
-# JSON schema / json_object params with HTTP 400 (thinking 400s are NOT cached
-# here; they bubble up as ProviderHTTPError for TieredTranslation to handle).
 _UNSUPPORTED_SCHEMA_MODELS: set[tuple[str, str, str]] = set()
 _UNSUPPORTED_JSON_OBJECT_MODELS: set[tuple[str, str, str]] = set()
 
 _PROXY_LOOP_CLIENTS: weakref.WeakKeyDictionary[
     asyncio.AbstractEventLoop, dict[str | None, httpx.AsyncClient]
 ] = weakref.WeakKeyDictionary()
-
-
-@dataclass
-class ResolvedProvider:
-    id: str
-    name: str
-    preset: str
-    protocol: str
-    base_url: str
-    models_endpoint: str = ""
-    auth_mode: str = "api_key"
-    api_key: str = ""
-    api_key_env: str = ""
-    use_proxy: str = "auto"
-    extra_headers: dict[str, str] = field(default_factory=dict)
-    chat_path: str = ""
-
-
-class ProviderHTTPError(Exception):
-    """Non-200 HTTP response raised by a provider call (body already secret-redacted)."""
-
-    def __init__(
-        self,
-        status_code: int,
-        body: str = "",
-        provider_id: str = "",
-        model: str = "",
-    ) -> None:
-        self.status_code = int(status_code)
-        self.body = body
-        self.provider_id = provider_id
-        self.model = model
-        detail = f"HTTP {self.status_code}"
-        if provider_id or model:
-            target = ":".join(part for part in (provider_id, model) if part)
-            detail = f"{detail} ({target})"
-        if body:
-            snippet = body if len(body) <= 240 else body[:240] + "..."
-            detail = f"{detail}: {snippet}"
-        super().__init__(detail)
 
 
 def _redact_secret(text: str, secret: str) -> str:
@@ -148,13 +112,6 @@ def _normalize_protocol(provider: ResolvedProvider) -> str:
     return raw
 
 
-def _clean_gemini_model(model: str) -> str:
-    cleaned = (model or "").strip()
-    if cleaned.lower().startswith("models/"):
-        cleaned = cleaned[len("models/") :]
-    return cleaned
-
-
 def _split_path_and_query(path_or_rel: str) -> tuple[str, str]:
     raw = (path_or_rel or "").strip()
     if "?" in raw:
@@ -170,8 +127,6 @@ def _join_base_and_path(base_url: str, target_path: str) -> str:
     base_segs = [seg for seg in (parsed.path or "").split("/") if seg]
     rel_segs = [seg for seg in rel_path.split("/") if seg]
 
-    # Deduplicate overlapping path suffix/prefix segments (e.g. /v1 + /v1/chat/completions,
-    # /openai/v1 + /v1/responses, /api/paas/v4 + /api/paas/v4/models).
     overlap = 0
     max_k = min(len(base_segs), len(rel_segs))
     for k in range(max_k, 0, -1):
@@ -187,8 +142,6 @@ def _join_base_and_path(base_url: str, target_path: str) -> str:
         and _VERSION_SEG_RE.match(base_segs[-1])
         and _VERSION_SEG_RE.match(rel_segs[0])
     ):
-        # Respect caller's explicit version segment (e.g. /api/paas/v4 + /v1/chat/completions
-        # or /gemini/v1 + /v1beta/models/...).
         merged_segs = base_segs + rel_segs[1:]
     else:
         merged_segs = base_segs + rel_segs
@@ -205,16 +158,7 @@ def _join_base_and_path(base_url: str, target_path: str) -> str:
 
 def _is_full_chat_endpoint(base_url: str, protocol: str) -> bool:
     path = (urlparse(base_url).path or "").rstrip("/")
-    low = path.lower()
-    if protocol == "openai_chat":
-        return low.endswith("/chat/completions")
-    if protocol == "openai_responses":
-        return low.endswith("/responses")
-    if protocol == "anthropic_messages":
-        return low.endswith("/messages")
-    if protocol == "gemini":
-        return bool(_GEMINI_GENERATE_RE.search(path))
-    return False
+    return get_protocol_adapter(protocol).is_full_chat_path(path.lower(), path)
 
 
 def _strip_chat_leaf_for_models(base_url: str) -> str:
@@ -240,6 +184,7 @@ def build_endpoint_url(provider: ResolvedProvider, model: str = "", *, kind: str
     preset_key = (provider.preset or "custom").strip().lower()
     preset_spec = PROVIDER_PRESETS.get(preset_key)
     protocol = _normalize_protocol(provider)
+    adapter = get_protocol_adapter(protocol)
 
     base = (provider.base_url or (preset_spec.default_base_url if preset_spec else "")).strip()
     if not base:
@@ -261,10 +206,9 @@ def build_endpoint_url(provider: ResolvedProvider, model: str = "", *, kind: str
         if preset_spec is not None and preset_spec.id != "custom" and preset_spec.default_models_path:
             target_path = preset_spec.default_models_path
         else:
-            target_path = _DEFAULT_MODELS_PATHS[protocol]
+            target_path = _DEFAULT_MODELS_PATHS.get(protocol, adapter.default_models_path)
         return _join_base_and_path(models_base, target_path)
 
-    # kind == "chat"
     chat_override = (provider.chat_path or "").strip()
     if chat_override:
         if "{model}" in chat_override:
@@ -290,7 +234,7 @@ def build_endpoint_url(provider: ResolvedProvider, model: str = "", *, kind: str
     ):
         target_path = preset_spec.default_chat_path
     else:
-        target_path = _DEFAULT_CHAT_PATHS[protocol]
+        target_path = _DEFAULT_CHAT_PATHS.get(protocol, adapter.default_chat_path)
 
     if "{model}" in target_path:
         if not clean_model:
@@ -313,11 +257,7 @@ def _resolve_auth_style(provider: ResolvedProvider, *, for_models: bool) -> str:
             style = preset_spec.auth_header_style
 
     if style == "auto":
-        if protocol == "gemini":
-            return "x-goog-api-key"
-        if protocol == "anthropic_messages":
-            return "x-api-key-anthropic"
-        return "bearer"
+        return get_protocol_adapter(protocol).default_auth_style
     return style
 
 
@@ -368,7 +308,7 @@ def build_auth_headers(provider: ResolvedProvider, *, for_models: bool = False) 
 
 
 def _default_make_proxy_client(proxy_url: str | None, timeout: float) -> httpx.AsyncClient:
-    httpx_mod = providers._get_httpx()
+    httpx_mod = _get_httpx()
     return httpx_mod.AsyncClient(
         timeout=timeout,
         proxy=proxy_url,
@@ -386,7 +326,7 @@ _make_proxy_client = _default_make_proxy_client
 
 def _get_or_create_proxy_client(proxy_url: str | None, timeout: float) -> tuple[httpx.AsyncClient, bool]:
     """Return ``(client, should_close)`` for a per-provider proxy override."""
-    if _make_proxy_client is not _default_make_proxy_client or providers._get_httpx() is not httpx:
+    if _make_proxy_client is not _default_make_proxy_client or _get_httpx() is not httpx:
         return _make_proxy_client(proxy_url, timeout), True
 
     try:
@@ -419,7 +359,7 @@ async def _send_post_json(
     custom_client: httpx.AsyncClient | None = None,
 ) -> httpx.Response:
     """Send JSON POST honoring the ``translator._post_json`` test seam and per-provider proxy."""
-    post_fn = providers._get_post_json()
+    post_fn = _get_post_json()
     if post_fn is not _ORIG_POST_JSON:
         return await post_fn(
             url,
@@ -439,7 +379,7 @@ async def _send_post_json(
         )
 
     effective_proxy = resolve_proxy_for_url(url, provider.use_proxy)
-    global_proxy = str(getattr(cfg, "PROXY", "") or "").strip() or None
+    global_proxy = get_config().runtime.proxy.strip() or None
     if effective_proxy == global_proxy:
         return await post_fn(
             url,
@@ -497,35 +437,6 @@ def _normalize_messages(
     return "\n\n".join(system_parts), turns
 
 
-def _unwrap_json_schema(schema: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
-    """Accept either raw JSON Schema or ``{name, strict, schema}`` wrapper."""
-    if (
-        isinstance(schema.get("schema"), dict)
-        and isinstance(schema.get("name"), str)
-        and "type" not in schema
-    ):
-        return (
-            schema["name"] or "structured_output",
-            bool(schema.get("strict", True)),
-            schema["schema"],
-        )
-    return "structured_output", True, schema
-
-
-def _sanitize_gemini_schema(schema: Any) -> Any:
-    """Strip JSON Schema keywords unsupported by Gemini ``responseSchema``."""
-    if isinstance(schema, list):
-        return [_sanitize_gemini_schema(item) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    cleaned: dict[str, Any] = {}
-    for key, val in schema.items():
-        if key in ("$schema", "additionalProperties", "strict", "title", "default"):
-            continue
-        cleaned[key] = _sanitize_gemini_schema(val)
-    return cleaned
-
-
 def _resolve_effective_schema_mode(
     provider: ResolvedProvider,
     protocol: str,
@@ -537,23 +448,19 @@ def _resolve_effective_schema_mode(
     if not has_schema and not json_mode:
         return "prompt"
 
+    adapter = get_protocol_adapter(protocol)
     compat_key = (provider.id, protocol, (model or "").strip().lower())
     cap = json_schema_mode(provider.preset, protocol, model)
 
     if cap == "json_schema" and has_schema:
         if compat_key not in _UNSUPPORTED_SCHEMA_MODELS:
             return "json_schema"
-        # Fall back to json_object when protocol supports it and not also rejected
-        if protocol in ("openai_chat", "openai_responses", "gemini") and (
-            compat_key not in _UNSUPPORTED_JSON_OBJECT_MODELS
-        ):
+        if adapter.supports_json_object and compat_key not in _UNSUPPORTED_JSON_OBJECT_MODELS:
             return "json_object"
         return "prompt"
 
     if cap in ("json_schema", "json_object") and (json_mode or has_schema):
-        if protocol in ("openai_chat", "openai_responses", "gemini") and (
-            compat_key not in _UNSUPPORTED_JSON_OBJECT_MODELS
-        ):
+        if adapter.supports_json_object and compat_key not in _UNSUPPORTED_JSON_OBJECT_MODELS:
             return "json_object"
     return "prompt"
 
@@ -562,7 +469,6 @@ def _is_schema_format_400(status_code: int, body: str) -> bool:
     if status_code != 400:
         return False
     low = (body or "").lower()
-    # Thinking/reasoning errors MUST bubble up as ProviderHTTPError for TieredTranslation.
     if any(
         tok in low
         for tok in (
@@ -612,224 +518,22 @@ def _build_text_payload(
     temperature: float,
     max_tokens: int,
 ) -> dict[str, Any]:
-    if protocol == "openai_chat":
-        chat_msgs: list[dict[str, Any]] = []
-        if system_text:
-            chat_msgs.append({"role": "system", "content": system_text})
-        chat_msgs.extend(turns)
-        payload: dict[str, Any] = {
-            "model": model,
-            "messages": chat_msgs,
-            "max_tokens": max_tokens,
-        }
-        effort = openai_reasoning_effort(provider.preset, model, thinking)
-        if effort is not None:
-            payload["reasoning_effort"] = effort
-        if effort is None or effort == "none":
-            payload["temperature"] = temperature
-        if effective_mode == "json_schema" and json_schema:
-            name, strict, body_schema = _unwrap_json_schema(json_schema)
-            payload["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": name,
-                    "strict": strict,
-                    "schema": body_schema,
-                },
-            }
-        elif effective_mode == "json_object":
-            payload["response_format"] = {"type": "json_object"}
-        return payload
-
-    if protocol == "openai_responses":
-        payload = {
-            "model": model,
-            "input": turns,
-            "max_output_tokens": max_tokens,
-        }
-        if system_text:
-            payload["instructions"] = system_text
-        effort = openai_reasoning_effort(provider.preset, model, thinking)
-        if effort is not None:
-            payload["reasoning"] = {"effort": effort}
-        if effort is None or effort == "none":
-            payload["temperature"] = temperature
-        if effective_mode == "json_schema" and json_schema:
-            name, strict, body_schema = _unwrap_json_schema(json_schema)
-            payload["text"] = {
-                "format": {
-                    "type": "json_schema",
-                    "name": name,
-                    "strict": strict,
-                    "schema": body_schema,
-                }
-            }
-        elif effective_mode == "json_object":
-            payload["text"] = {"format": {"type": "json_object"}}
-        return payload
-
-    if protocol == "anthropic_messages":
-        anth_msgs = [
-            {
-                "role": "assistant" if t["role"] in ("assistant", "model") else "user",
-                "content": t["content"],
-            }
-            for t in turns
-        ]
-        thinking_ctrl = anthropic_thinking_control(provider.preset, model, thinking)
-        effective_max_tokens = max_tokens
-        thinking_active = False
-        output_config: dict[str, Any] = {}
-
-        if thinking_ctrl:
-            t_obj = thinking_ctrl.get("thinking")
-            if isinstance(t_obj, dict):
-                t_type = t_obj.get("type")
-                if t_type in ("enabled", "adaptive"):
-                    thinking_active = True
-                budget = t_obj.get("budget_tokens")
-                if isinstance(budget, int) and effective_max_tokens <= budget:
-                    effective_max_tokens = budget + max(max_tokens, 1024)
-            oc_obj = thinking_ctrl.get("output_config")
-            if isinstance(oc_obj, dict):
-                output_config.update(oc_obj)
-
-        payload = {
-            "model": model,
-            "messages": anth_msgs,
-            "max_tokens": effective_max_tokens,
-        }
-        if system_text:
-            payload["system"] = system_text
-        if not thinking_active:
-            payload["temperature"] = temperature
-        if thinking_ctrl and "thinking" in thinking_ctrl:
-            payload["thinking"] = thinking_ctrl["thinking"]
-
-        if effective_mode == "json_schema" and json_schema:
-            _, _, body_schema = _unwrap_json_schema(json_schema)
-            output_config["format"] = {
-                "type": "json_schema",
-                "schema": body_schema,
-            }
-        if output_config:
-            payload["output_config"] = output_config
-        return payload
-
-    # protocol == "gemini"
-    contents: list[dict[str, Any]] = []
-    for t in turns:
-        role = "model" if t["role"] in ("assistant", "model") else "user"
-        content = t["content"]
-        if isinstance(content, list):
-            parts = content
-        else:
-            parts = [{"text": str(content)}]
-        contents.append({"role": role, "parts": parts})
-
-    gen_cfg: dict[str, Any] = {
-        "temperature": temperature,
-        "maxOutputTokens": max_tokens,
-    }
-    t_cfg = gemini_thinking_config(model, thinking)
-    if t_cfg is not None:
-        gen_cfg["thinkingConfig"] = t_cfg
-
-    if effective_mode == "json_schema" and (gemini_schema or json_schema):
-        gen_cfg["responseMimeType"] = "application/json"
-        if gemini_schema is not None:
-            gen_cfg["responseSchema"] = gemini_schema
-        elif json_schema is not None:
-            _, _, body_schema = _unwrap_json_schema(json_schema)
-            gen_cfg["responseSchema"] = _sanitize_gemini_schema(body_schema)
-    elif effective_mode == "json_object":
-        gen_cfg["responseMimeType"] = "application/json"
-
-    payload = {
-        "contents": contents,
-        "generationConfig": gen_cfg,
-    }
-    if system_text:
-        payload["systemInstruction"] = {"parts": [{"text": system_text}]}
-    return payload
+    return get_protocol_adapter(protocol).build_text_payload(
+        provider,
+        model,
+        system_text=system_text,
+        turns=turns,
+        json_schema=json_schema,
+        gemini_schema=gemini_schema,
+        effective_mode=effective_mode,
+        thinking=thinking,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
 
 
 def _extract_text_for_protocol(protocol: str, data: dict[str, Any]) -> str:
-    if protocol == "openai_chat":
-        choices = data.get("choices") or []
-        if not choices:
-            return ""
-        msg = choices[0].get("message") or {}
-        content = msg.get("content")
-        if isinstance(content, str):
-            return content.strip()
-        if isinstance(content, list):
-            chunks = [
-                str(block.get("text", ""))
-                for block in content
-                if isinstance(block, dict)
-                and block.get("text")
-                and block.get("type") not in ("thinking", "reasoning", "thought", "redacted_thinking")
-            ]
-            return "".join(chunks).strip()
-        return ""
-
-    if protocol == "openai_responses":
-        output = data.get("output")
-        if isinstance(output, list) and output:
-            chunks: list[str] = []
-            for item in output:
-                if not isinstance(item, dict):
-                    continue
-                item_type = str(item.get("type") or "").lower()
-                if item_type in ("reasoning", "thinking", "thought"):
-                    continue
-                if item_type in ("output_text", "text") and item.get("text"):
-                    chunks.append(str(item["text"]))
-                    continue
-                for part in item.get("content") or []:
-                    if not isinstance(part, dict):
-                        continue
-                    part_type = str(part.get("type") or "").lower()
-                    if part.get("thought") or part_type in (
-                        "reasoning",
-                        "thinking",
-                        "thought",
-                        "summary_text",
-                    ):
-                        continue
-                    if part_type in ("output_text", "text") and part.get("text"):
-                        chunks.append(str(part["text"]))
-            joined = "".join(chunks).strip()
-            if joined:
-                return joined
-        out_text = data.get("output_text")
-        if isinstance(out_text, str):
-            return out_text.strip()
-        return ""
-
-    if protocol == "anthropic_messages":
-        content = data.get("content") or []
-        chunks = [
-            str(block.get("text", ""))
-            for block in content
-            if isinstance(block, dict)
-            and block.get("type") == "text"
-            and block.get("text")
-        ]
-        return "".join(chunks).strip()
-
-    # protocol == "gemini"
-    candidates = data.get("candidates") or []
-    if not candidates:
-        return ""
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    chunks = [
-        str(part.get("text", ""))
-        for part in parts
-        if isinstance(part, dict) and part.get("text") and not part.get("thought")
-    ]
-    return "".join(chunks).strip()
+    return get_protocol_adapter(protocol).extract_text(data)
 
 
 def _raise_http_error(provider: ResolvedProvider, model: str, resp: httpx.Response) -> None:
@@ -861,10 +565,10 @@ async def invoke_text(
 ) -> str:
     """Invoke a text/chat completion across any of the 4 supported protocols."""
     protocol = _normalize_protocol(provider)
+    adapter = get_protocol_adapter(protocol)
     url = build_endpoint_url(provider, model, kind="chat")
     headers = build_auth_headers(provider, for_models=False)
-    if protocol == "anthropic_messages":
-        headers.setdefault("anthropic-version", ANTHROPIC_VERSION)
+    adapter.prepare_chat_headers(headers)
 
     system_text, turns = _normalize_messages(prompt, messages, system_prompt)
     has_schema = bool(gemini_schema if protocol == "gemini" else json_schema) or bool(
@@ -878,9 +582,8 @@ async def invoke_text(
         json_mode=json_mode,
     )
 
-    payload = _build_text_payload(
+    payload = adapter.build_text_payload(
         provider,
-        protocol,
         model,
         system_text=system_text,
         turns=turns,
@@ -934,9 +637,8 @@ async def invoke_text(
             is_debug=True,
         )
         effective_mode = fallback_mode
-        retry_payload = _build_text_payload(
+        retry_payload = adapter.build_text_payload(
             provider,
-            protocol,
             model,
             system_text=system_text,
             turns=turns,
@@ -959,7 +661,7 @@ async def invoke_text(
     if resp.status_code != 200:
         _raise_http_error(provider, model, resp)
 
-    return _extract_text_for_protocol(protocol, resp.json())
+    return adapter.extract_text(resp.json())
 
 
 async def invoke_vision(
@@ -976,86 +678,19 @@ async def invoke_vision(
 ) -> str:
     """Invoke a multimodal vision request across any of the 4 supported protocols."""
     protocol = _normalize_protocol(provider)
+    adapter = get_protocol_adapter(protocol)
     url = build_endpoint_url(provider, model, kind="chat")
     headers = build_auth_headers(provider, for_models=False)
-    if protocol == "anthropic_messages":
-        headers.setdefault("anthropic-version", ANTHROPIC_VERSION)
+    adapter.prepare_chat_headers(headers)
 
-    data_uri = f"data:{mime_type};base64,{image_b64}"
-
-    if protocol == "openai_chat":
-        payload: dict[str, Any] = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": data_uri}},
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-    elif protocol == "openai_responses":
-        payload = {
-            "model": model,
-            "input": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "input_image", "image_url": data_uri},
-                        {"type": "input_text", "text": prompt},
-                    ],
-                }
-            ],
-            "temperature": temperature,
-            "max_output_tokens": max_tokens,
-        }
-    elif protocol == "anthropic_messages":
-        payload = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": mime_type,
-                                "data": image_b64,
-                            },
-                        },
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-    else:
-        gen_cfg: dict[str, Any] = {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-        }
-        t_cfg = gemini_thinking_config(model, "none")
-        if t_cfg is not None:
-            gen_cfg["thinkingConfig"] = t_cfg
-        payload = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"inlineData": {"mimeType": mime_type, "data": image_b64}},
-                        {"text": prompt},
-                    ],
-                }
-            ],
-            "generationConfig": gen_cfg,
-        }
-
+    payload = adapter.build_vision_payload(
+        model,
+        prompt=prompt,
+        image_b64=image_b64,
+        mime_type=mime_type,
+        max_tokens=max_tokens,
+        temperature=temperature,
+    )
     resp = await _send_post_json(
         provider,
         url,
@@ -1066,7 +701,7 @@ async def invoke_vision(
     )
     if resp.status_code != 200:
         _raise_http_error(provider, model, resp)
-    return _extract_text_for_protocol(protocol, resp.json())
+    return adapter.extract_text(resp.json())
 
 
 async def invoke_audio(
@@ -1079,37 +714,24 @@ async def invoke_audio(
     timeout: float = 60.0,
     custom_client: httpx.AsyncClient | None = None,
 ) -> str:
-    """Invoke native audio understanding (Gemini ``inlineData``)."""
+    """Invoke native audio understanding (for adapters supporting native audio)."""
     protocol = _normalize_protocol(provider)
-    if protocol != "gemini":
+    adapter = get_protocol_adapter(protocol)
+    if not adapter.supports_native_audio:
         raise NotImplementedError(
             f"Native audio invocation is not supported for protocol {protocol!r}"
         )
 
     url = build_endpoint_url(provider, model, kind="chat")
     headers = build_auth_headers(provider, for_models=False)
+    adapter.prepare_chat_headers(headers)
     audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-
-    gen_cfg: dict[str, Any] = {
-        "temperature": 0.2,
-        "maxOutputTokens": 4096,
-    }
-    t_cfg = gemini_thinking_config(model, "none")
-    if t_cfg is not None:
-        gen_cfg["thinkingConfig"] = t_cfg
-
-    payload: dict[str, Any] = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {"inlineData": {"mimeType": mime_type, "data": audio_b64}},
-                    {"text": prompt},
-                ],
-            }
-        ],
-        "generationConfig": gen_cfg,
-    }
+    payload = adapter.build_audio_payload(
+        model,
+        prompt=prompt,
+        audio_b64=audio_b64,
+        mime_type=mime_type,
+    )
 
     resp = await _send_post_json(
         provider,
@@ -1121,7 +743,7 @@ async def invoke_audio(
     )
     if resp.status_code != 200:
         _raise_http_error(provider, model, resp)
-    return _extract_text_for_protocol(protocol, resp.json())
+    return adapter.extract_text(resp.json())
 
 
 def _parse_models_payload(payload: Any) -> tuple[list[dict[str, str]], int]:

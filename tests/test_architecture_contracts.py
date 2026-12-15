@@ -114,8 +114,6 @@ _CONFIG_MIGRATION_ALLOWLIST: frozenset[str] = frozenset({
     "src/qq_commands.py",
     "src/qq_openid.py",
     "src/route_diagnostics.py",
-    "src/security/__init__.py",
-    "src/security/alerts.py",
     "src/social/downloader.py",
     "src/social/fetchers/instagram_fetcher.py",
     "src/social/fetchers/tiktok_fetcher.py",
@@ -123,12 +121,6 @@ _CONFIG_MIGRATION_ALLOWLIST: frozenset[str] = frozenset({
     "src/social/ig_session.py",
     "src/social/settings.py",
     "src/social/single_fetcher.py",
-    "src/tagger.py",
-    "src/translation/presets.py",
-    "src/translation/protocols.py",
-    "src/translation/providers.py",
-    "src/translation/router.py",
-    "src/translator.py",
     "src/webui.py",
     "src/webui_modules/archive/blogs.py",
     "src/webui_modules/archive/home.py",
@@ -161,6 +153,95 @@ def test_rule3_config_layer_does_not_import_notifier_or_webui():
         "Config layer must not reverse-depend on notifier or WebUI modules:\n"
         + "\n".join(f"  - {v}" for v in violations)
     )
+
+
+def _top_level_import_graph() -> dict[str, set[str]]:
+    """Build top-level internal import dependency graph across all src/**/*.py modules."""
+    py_files = sorted(SRC_DIR.rglob("*.py"))
+
+    def path_to_mod(p: Path) -> str:
+        rel = p.relative_to(ROOT).as_posix()[:-3].replace("/", ".")
+        return rel[:-9] if rel.endswith(".__init__") else rel
+
+    mod_set = {path_to_mod(p): p for p in py_files}
+    graph: dict[str, set[str]] = {m: set() for m in mod_set}
+
+    for mod, path in mod_set.items():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        pkg_parts = mod.split(".")
+        if not path.name == "__init__.py":
+            pkg_parts = pkg_parts[:-1]
+
+        def _resolve(target: str) -> str | None:
+            if not target.startswith("src"):
+                return None
+            parts = target.split(".")
+            for i in range(len(parts), 0, -1):
+                cand = ".".join(parts[:i])
+                if cand in mod_set:
+                    return cand
+            return None
+
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    res = _resolve(alias.name)
+                    if res and res != mod:
+                        graph[mod].add(res)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > 0:
+                    base = ".".join(pkg_parts[: max(0, len(pkg_parts) - node.level + 1)])
+                    target = f"{base}.{node.module}" if node.module else base
+                else:
+                    target = node.module or ""
+                res = _resolve(target)
+                if res and res != mod:
+                    graph[mod].add(res)
+                if target == "src":
+                    for alias in node.names:
+                        sub = _resolve(f"src.{alias.name}")
+                        if sub and sub != mod:
+                            graph[mod].add(sub)
+    return graph
+
+
+def test_rule4_zero_top_level_import_cycles_in_src():
+    """Enforce zero top-level import cycles (Tarjan SCCs of size > 1) across src/."""
+    graph = _top_level_import_graph()
+    idx = [0]
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    cycles: list[list[str]] = []
+
+    def strongconnect(v: str) -> None:
+        indices[v] = lowlink[v] = idx[0]
+        idx[0] += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(graph.get(v, ())):
+            if w not in indices:
+                strongconnect(w)
+                lowlink[v] = min(lowlink[v], lowlink[w])
+            elif w in on_stack:
+                lowlink[v] = min(lowlink[v], indices[w])
+        if lowlink[v] == indices[v]:
+            scc: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                scc.append(w)
+                if w == v:
+                    break
+            if len(scc) > 1:
+                cycles.append(sorted(scc))
+
+    for mod in sorted(graph):
+        if mod not in indices:
+            strongconnect(mod)
+
+    assert not cycles, f"Top-level import cycles detected in src/: {cycles}"
 
 
 def test_rule5_config_migration_ratchet():

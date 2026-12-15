@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
-import sys
-import weakref
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
+from src.translation.http_client import (
+    _LOOP_CLIENTS as _LOOP_CLIENTS,
+    _get_http_client as _get_http_client,
+    _get_httpx as _get_httpx,
+    _get_limiter as _get_limiter,
+    _get_post_json,
+    _post_json as _post_json,
+    _translator_mod as _translator_mod,
+    create_client as create_client,
+)
 from src.translation.presets import gemini_thinking_config
 from src.translation.prompts import (
     _extract_text_gemini,
@@ -28,99 +35,14 @@ from src.translation.router import (
 )
 
 
-def _translator_mod():
-    return sys.modules.get("src.translator")
-
-
-def _get_httpx():
-    mod = _translator_mod()
-    return getattr(mod, "httpx", httpx) if mod is not None else httpx
-
-
-def _get_limiter():
-    mod = _translator_mod()
-    return getattr(mod, "_limiter", None) if mod is not None else None
-
-
-def _get_http_client():
-    mod = _translator_mod()
-    return getattr(mod, "_http_client", None) if mod is not None else None
-
-
-def _get_post_json():
-    mod = _translator_mod()
-    return getattr(mod, "_post_json", _post_json) if mod is not None else _post_json
-
-
-_LOOP_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str | None, httpx.AsyncClient]] = weakref.WeakKeyDictionary()
-
-
-def create_client(timeout: float | None = None) -> _get_httpx().AsyncClient:
-    """创建与主循环一致的翻译 HTTP 客户端。
-
-    WebUI 手动翻译运行在独立线程/事件循环中，不能直接复用主循环的
-    ``AsyncClient``。该工厂保证它仍使用相同的代理、重定向和连接池策略。
-    """
-    req_timeout = timeout if timeout is not None else _model_timeout()
-    proxy_url = getattr(cfg, "PROXY", "") or None
-    return _get_httpx().AsyncClient(
-        timeout=req_timeout,
-        proxy=proxy_url,
-        follow_redirects=True,
-        limits=_get_httpx().Limits(max_connections=12, max_keepalive_connections=8, keepalive_expiry=60.0),
-    )
-
-
-async def _post_json(url: str, payload: dict, headers: dict | None = None, custom_client: _get_httpx().AsyncClient = None, timeout: float | None = None) -> _get_httpx().Response:
-    """发送 AI 请求。优先复用当前事件循环内可用的共享保活连接池，避免重复 TCP/TLS 握手。"""
-    req_headers = {"Content-Type": "application/json"}
-    if headers:
-        req_headers.update(headers)
-    req_timeout = timeout if timeout is not None else _model_timeout()
-
-    if custom_client is not None and not custom_client.is_closed:
-        return await custom_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
-
-    try:
-        curr_loop = asyncio.get_running_loop()
-    except RuntimeError:
-        curr_loop = None
-
-    if _get_http_client() is not None and not _get_http_client().is_closed and curr_loop is not None and curr_loop.is_running():
-        transport = getattr(_get_http_client(), "_transport", None)
-        t_loop = getattr(transport, "_loop", None)
-        if t_loop is None or t_loop is curr_loop:
-            try:
-                return await _get_http_client().post(url, json=payload, headers=req_headers, timeout=req_timeout)
-            except RuntimeError as ex:
-                if "Event loop" in str(ex):
-                    pass
-                else:
-                    raise
-
-    proxy_url = getattr(cfg, "PROXY", "") or None
-    httpx_mod = _get_httpx()
-    if curr_loop is not None and curr_loop.is_running() and httpx_mod is httpx:
-        cached = _LOOP_CLIENTS.get(curr_loop)
-        if cached is not None:
-            cached_proxy, cached_client = cached
-            if cached_proxy == proxy_url and not cached_client.is_closed:
-                return await cached_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
-        warm_client = create_client(timeout=req_timeout)
-        _LOOP_CLIENTS[curr_loop] = (proxy_url, warm_client)
-        return await warm_client.post(url, json=payload, headers=req_headers, timeout=req_timeout)
-
-    async with httpx_mod.AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
-        return await client.post(url, json=payload, headers=req_headers)
-
-
-async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncClient = None) -> str:
+async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncClient | None = None) -> str:
     """按 provider 规范请求单条文本翻译（带 15s 快速超时以保障多模型快速 Failover）。"""
+    t_cfg = get_config().translation
     provider = model.get("provider", "gemini")
-    text_timeout = getattr(cfg, "TRANSLATE_TEXT_TIMEOUT", 15.0)
+    text_timeout = _safe_float_config("TRANSLATE_TEXT_TIMEOUT", 15.0, minimum=1.0)
     if provider == "zhipu":
         url = model.get("url") or "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-        headers = {"Authorization": f"Bearer {cfg.ZHIPU_API_KEY}"}
+        headers = {"Authorization": f"Bearer {t_cfg.zhipu_api_key}"}
         payload = {
             "model": model["name"],
             "messages": [{"role": "user", "content": prompt}],
@@ -146,7 +68,7 @@ async def _call_model_text(model: dict, prompt: str, custom_client: httpx.AsyncC
         url = model["url"]
         tier = model.get("api_key_tier", "default")
         cooldown_key = model.get("cooldown_key") or model.get("name", "")
-        api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+        api_key = t_cfg.gemini_primary_api_key if tier == "primary" else t_cfg.gemini_api_key
         headers = {}
         if "key=" not in url and api_key:
             headers["x-goog-api-key"] = api_key
@@ -315,10 +237,11 @@ async def _call_model_json(
     attempt: int = 1,
 ) -> dict[str, str]:
     """按 provider 规范请求结构化 JSON 字典/列表翻译。"""
+    t_cfg = get_config().translation
     provider = model.get("provider", "gemini")
     if provider == "zhipu":
         url = model.get("url") or "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-        headers = {"Authorization": f"Bearer {cfg.ZHIPU_API_KEY}"}
+        headers = {"Authorization": f"Bearer {t_cfg.zhipu_api_key}"}
         payload = {
             "model": model["name"],
             "messages": [{"role": "user", "content": prompt}],
@@ -352,7 +275,7 @@ async def _call_model_json(
         url = model["url"]
         tier = model.get("api_key_tier", "default")
         cooldown_key = model.get("cooldown_key") or model.get("name", "")
-        api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+        api_key = t_cfg.gemini_primary_api_key if tier == "primary" else t_cfg.gemini_api_key
         headers = {}
         if "key=" not in url and api_key:
             headers["x-goog-api-key"] = api_key
@@ -399,7 +322,8 @@ async def _call_model_audio_json(
     url = model["url"]
     tier = model.get("api_key_tier", "default")
     cooldown_key = model.get("cooldown_key") or model.get("name", "")
-    api_key = getattr(cfg, "GEMINI_PRIMARY_API_KEY", "") if tier == "primary" else getattr(cfg, "GEMINI_API_KEY", "")
+    t_cfg = get_config().translation
+    api_key = t_cfg.gemini_primary_api_key if tier == "primary" else t_cfg.gemini_api_key
     headers: dict[str, str] = {}
     if "key=" not in url and api_key:
         headers["x-goog-api-key"] = api_key

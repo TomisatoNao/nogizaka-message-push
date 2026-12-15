@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src import translator  # noqa: E402
+from src.config.store import override_config  # noqa: E402
 from src.webui_modules import archive_handlers  # noqa: E402
 from src.webui_modules.archive import common as archive_common  # noqa: E402
 
@@ -22,8 +23,8 @@ def test_translation_client_uses_global_proxy(monkeypatch):
             captured.update(kwargs)
 
     monkeypatch.setattr(translator.httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr(translator.cfg, "PROXY", "http://127.0.0.1:7890", raising=False)
-    client = translator.create_client(timeout=12)
+    with override_config({"proxy": "http://127.0.0.1:7890"}):
+        client = translator.create_client(timeout=12)
 
     assert isinstance(client, FakeClient)
     assert captured["proxy"] == "http://127.0.0.1:7890"
@@ -32,9 +33,6 @@ def test_translation_client_uses_global_proxy(monkeypatch):
 
 
 def test_blog_translation_total_timeout_does_not_cache_failure(monkeypatch):
-    monkeypatch.setattr(translator.cfg, "GEMINI_API_KEY", "test-key", raising=False)
-    monkeypatch.setattr(translator.cfg, "ZHIPU_API_KEY", "", raising=False)
-    monkeypatch.setattr(translator.cfg, "TRANSLATE_TOTAL_TIMEOUT", 1, raising=False)
     translator._blog_structured_cache.clear()
 
     async def slow_translate(*_args, **_kwargs):
@@ -42,15 +40,20 @@ def test_blog_translation_total_timeout_does_not_cache_failure(monkeypatch):
         return {"0": "你好"}, "test-model"
 
     monkeypatch.setattr(translator, "_do_translate_gemini_json", slow_translate)
-    result = asyncio.run(
-        translator.translate_blog_structured(
-            "<p>こんにちは</p>",
-            "测试成员",
-            "nogizaka46",
-            request_id="trace-timeout",
-            source="test",
+    with override_config({
+        "gemini_api_key": "test-key",
+        "zhipu_api_key": "",
+        "translate_total_timeout": 1,
+    }):
+        result = asyncio.run(
+            translator.translate_blog_structured(
+                "<p>こんにちは</p>",
+                "测试成员",
+                "nogizaka46",
+                request_id="trace-timeout",
+                source="test",
+            )
         )
-    )
 
     assert result == ([], "")
     assert not translator._blog_structured_cache

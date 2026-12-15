@@ -101,3 +101,18 @@ def test_compat_proxy_monkeypatch_syncs_to_get_config(monkeypatch):
     snap = get_config()
     assert snap.translation.translate_timeout == 12.0
     assert snap.get_extra("TRANSIENT_NETWORK_ALERT_THRESHOLD") == 7
+
+
+def test_batch1_translation_and_security_reload_effectiveness():
+    """Reloading ConfigStore updates translation and security config consumers immediately."""
+    from src.security import get_security_settings
+    from src.translation.router import _model_timeout
+
+    store = ConfigStore()
+    store.reload(loader_fn=lambda: {"translate_timeout": 33})
+    assert store.current().translation.translate_timeout == 33.0
+
+    with override_config({"translate_timeout": 21, "security": {"rate_limit": {"api_per_minute": 88}}}):
+        assert _model_timeout() == 21.0
+        assert get_config().security.security["rate_limit"]["api_per_minute"] == 88
+    assert get_security_settings() is not None
