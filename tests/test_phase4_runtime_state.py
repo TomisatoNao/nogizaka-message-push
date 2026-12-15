@@ -111,7 +111,7 @@ async def test_manual_trigger_does_not_overlap_three_monitor_cycles(monkeypatch)
     monkeypatch.setattr(message_worker, "_calc_sleep_seconds", lambda: 0)
     monkeypatch.setattr(message_worker, "_next_interval", lambda: (1, "test"))
     monkeypatch.setattr(message_worker, "_wait_or_trigger", wait_or_trigger)
-    monkeypatch.setattr(message_worker.cfg, "MESSAGE_CYCLE_TIMEOUT_SECONDS", 1, raising=False)
+    monkeypatch.setattr("src.config.config.MESSAGE_CYCLE_TIMEOUT_SECONDS", 1, raising=False)
 
     await message_worker._run_loop(None, asyncio.Event())
 
@@ -166,7 +166,7 @@ async def test_timeout_then_transport_error_still_recovers_for_three_cycles(monk
     monkeypatch.setattr(message_worker, "_calc_sleep_seconds", lambda: 0)
     monkeypatch.setattr(message_worker, "_next_interval", lambda: (1, "test"))
     monkeypatch.setattr(message_worker, "_wait_or_trigger", wait_or_trigger)
-    monkeypatch.setattr(message_worker.cfg, "MESSAGE_CYCLE_TIMEOUT_SECONDS", 0.01, raising=False)
+    monkeypatch.setattr("src.config.config.MESSAGE_CYCLE_TIMEOUT_SECONDS", 0.01, raising=False)
 
     await message_worker._run_loop(None, asyncio.Event())
 
@@ -313,8 +313,8 @@ async def test_message_retry_skips_routes_persisted_as_successful(monkeypatch):
         seen_skip_sets.append(set(skip_route_ids or set()))
         return DeliveryReport(())
 
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", False, raising=False)
-    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_TRANSLATION", False, raising=False)
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0, raising=False)
     monkeypatch.setattr(fetcher.archive, "archive_message", archive_message)
     monkeypatch.setattr(fetcher, "successful_routes", lambda *_args: delivered)
     monkeypatch.setattr(fetcher, "mark_successful_routes", lambda *_args: None)
@@ -372,8 +372,8 @@ async def test_route_lane_failure_does_not_block_healthy_route(monkeypatch):
     def mark_pending(_group, _member, message_id, _message_time, route_ids, *, errors=None, attempted_route_ids=None):
         pending.append((str(message_id), set(route_ids), set(attempted_route_ids or set())))
 
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", False, raising=False)
-    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_TRANSLATION", False, raising=False)
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0, raising=False)
     monkeypatch.setattr(fetcher.archive, "archive_message", archive_message)
     monkeypatch.setattr(fetcher, "build_message_chain", lambda _name, _updated, msg, *_args, **_kwargs: [
         {"type": "text", "data": {"text": str(msg["id"])}}

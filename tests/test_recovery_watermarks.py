@@ -20,9 +20,9 @@ def member_db(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(archive, "init_db", lambda: db)
     delivery_state._conn()
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", False)
-    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0)
-    monkeypatch.setattr(fetcher.cfg, "SENT_IDS_DIR", str(tmp_path / "sent"))
+    monkeypatch.setattr("src.config.config.ENABLE_TRANSLATION", False)
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0)
+    monkeypatch.setattr("src.config.config.SENT_IDS_DIR", str(tmp_path / "sent"))
     monkeypatch.setattr(archive, "archive_message", AsyncMock())
     monkeypatch.setattr(fetcher, "_maybe_alert_napcat_lane_failure", AsyncMock())
     yield db, path

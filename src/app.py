@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from concurrent.futures import TimeoutError as FutureTimeoutError
 import os
-from pathlib import Path
 import signal
 import sys
+from typing import Any
 import httpx
 
-import src.config.config as cfg
+from src.config.models import thaw_value
+from src.config.store import get_config, get_config_paths
 from src.config.credentials import (
     ACCOUNT_CREDS,
     clear_loop_state as clear_credentials_loop_state,
@@ -96,14 +98,14 @@ _napcat_inbound_listener: NapCatInboundListener | None = None
 # ──────────────────────────────────────────────
 def _message_monitor_enabled() -> bool:
     """读取 Message 监控开关；缺失时采用首次运行的安全默认值 False。"""
-    return bool(getattr(cfg, "MESSAGE_MONITOR_ENABLED", False))
+    return get_config().monitor.message_monitor_enabled
 
 
 def _valid_monitors() -> list[dict]:
     """返回具备账号与成员 ID 的有效 Message 监控项。"""
     return [
-        member for member in getattr(cfg, "MONITOR_LIST", [])
-        if isinstance(member, dict) and member.get("account_id") and member.get("m_id")
+        dict(member) for member in get_config().monitor.monitor_list
+        if isinstance(member, Mapping) and member.get("account_id") and member.get("m_id")
     ]
 
 
@@ -114,14 +116,15 @@ def _required_account_ids() -> list[str]:
 
 def _has_configured_workload() -> bool:
     """判断是否至少配置了一项会实际工作的监控任务。"""
+    cfg_snap = get_config()
     if _message_monitor_enabled() and _valid_monitors():
         return True
-    blog_cfg = getattr(cfg, "BLOG_MONITOR", None) or {}
-    if isinstance(blog_cfg, dict) and blog_cfg.get("enabled", False):
+    blog_cfg = cfg_snap.monitor.blog_monitor
+    if isinstance(blog_cfg, Mapping) and blog_cfg.get("enabled", False):
         return True
-    platforms = getattr(cfg, "PLATFORMS", None) or {}
-    return isinstance(platforms, dict) and any(
-        isinstance(item, dict) and item.get("enabled", False)
+    platforms = cfg_snap.social.platforms
+    return isinstance(platforms, Mapping) and any(
+        isinstance(item, Mapping) and item.get("enabled", False)
         for item in platforms.values()
     )
 
@@ -146,7 +149,7 @@ def _initial_admin_banner(admin_user: str, admin_pw: str, web_port: int) -> str:
 def _alert_group_for_account(acc_id: str) -> int:
     """该账号的告警目标群号。
     账号下所有成员都没配 QQ 群（纯 TG 推送）时返回 0，告警将只走 TG / 官方 Bot。"""
-    for m in getattr(cfg, "MONITOR_LIST", []):
+    for m in get_config().monitor.monitor_list:
         if m.get("account_id") == acc_id and m.get("target_groups"):
             return m["target_groups"][0]
     return 0
@@ -218,9 +221,10 @@ async def _health_check(qq_client: httpx.AsyncClient) -> bool:
     all_ok = True
     setup_reasons: list[str] = []
     degraded_reasons: list[str] = []
-    napcat_enabled = bool(getattr(cfg, "ENABLE_NAPCAT_QQ", False))
-    official_enabled = bool(getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False))
-    tg_enabled = bool(getattr(cfg, "ENABLE_TG_BOT", False))
+    delivery = get_config().delivery
+    napcat_enabled = delivery.enable_napcat_qq
+    official_enabled = delivery.enable_qq_official_bot
+    tg_enabled = delivery.enable_tg_bot
 
     if not napcat_enabled and not official_enabled and not tg_enabled:
         log_all("🟡 推送通道尚未启用，等待配置（当前不会发送成员消息）")
@@ -228,7 +232,7 @@ async def _health_check(qq_client: httpx.AsyncClient) -> bool:
 
     # ── 检查 NapCat 连通性 ────────────────────────────────
     if napcat_enabled:
-        bot_api = getattr(cfg, "QQ_BOT_API", "http://127.0.0.1:3000")
+        bot_api = delivery.qq_bot_api
         try:
             # 与实际发送请求保持同一套基地址/Token 解析规则；新版 Token
             # 独立配置，旧版完整 URL 仍由探针兼容解析。
@@ -439,7 +443,7 @@ async def _init_accounts() -> None:
         log_all("ℹ️ Message 监控已启用但尚未配置有效成员，跳过账号初始握手")
         return
 
-    async def _init_one(acc_id: str, acc_cfg: dict) -> None:
+    async def _init_one(acc_id: str, acc_cfg: Mapping[str, Any]) -> None:
         is_mobile = acc_cfg.get("auth_method") == "mobile"
         remaining = get_token_remaining_seconds(acc_id)
         if remaining is not None and remaining > 60:
@@ -454,9 +458,10 @@ async def _init_accounts() -> None:
             await refresh_token(acc_id, target_group)
 
     tasks = []
+    accounts = get_config().monitor.accounts
     for acc_id in needed:
-        acc_cfg = getattr(cfg, "ACCOUNTS", {}).get(acc_id)
-        if not isinstance(acc_cfg, dict):
+        acc_cfg = accounts.get(acc_id)
+        if not isinstance(acc_cfg, Mapping):
             log_all(f"⚠️ 监控账号 {acc_id} 未定义，跳过初始握手", is_warning=True)
             continue
         tasks.append(_init_one(acc_id, acc_cfg))
@@ -595,10 +600,11 @@ def _sync_command_listeners_impl(reload_id: str | None = None) -> None:
                 _record_reload_component(previous_id, "qq_command_listener", "unconfirmed", reason_code="listener_superseded")
                 _drop_command_reload_tracking(previous_id)
 
-    enabled = getattr(cfg, "QQ_COMMANDS_ENABLED", False)
+    delivery = get_config().delivery
+    enabled = delivery.qq_commands_enabled
     desired: dict[str, str] = {}
     bot_names: dict[str, str] = {}
-    bot_configs = [b for b in getattr(cfg, "QQ_OFFICIAL_BOTS", []) if isinstance(b, dict)]
+    bot_configs = [b for b in delivery.qq_official_bots if isinstance(b, Mapping)]
     total_configs = len([b for b in bot_configs if b.get("app_id")])
     conflicts = []
     if enabled:
@@ -684,7 +690,7 @@ async def _sync_napcat_inbound_listener(reload_id: str | None = None) -> bool:
     global _napcat_inbound_listener
     if _napcat_inbound_listener is None:
         _napcat_inbound_listener = NapCatInboundListener(
-            config_provider=lambda: getattr(cfg, "_config", {}),
+            config_provider=lambda: thaw_value(get_config().to_flat_dict()),
             service_provider=get_social_service,
             logger=log_all,
         )
@@ -745,14 +751,16 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
     _apply_reload_component(reload_id, "loggers", init_loggers)
     _apply_reload_component(reload_id, "accounts", load_all_accounts)
 
-    if not getattr(cfg, "ENABLE_TG_BOT", False):
+    cfg_snap = get_config()
+    delivery = cfg_snap.delivery
+    if not delivery.enable_tg_bot:
         _record_reload_component(reload_id, "telegram_bots", "not_required", reason_code="listener_disabled")
     else:
         _apply_reload_component(reload_id, "telegram_bots", tgbot.initialize)
 
     configured_qq_bots = [
-        bot for bot in getattr(cfg, "QQ_OFFICIAL_BOTS", [])
-        if isinstance(bot, dict) and bot.get("app_id")
+        bot for bot in delivery.qq_official_bots
+        if isinstance(bot, Mapping) and bot.get("app_id")
     ]
     if not configured_qq_bots:
         _record_reload_component(reload_id, "qq_official_bots", "not_required", reason_code="listener_disabled")
@@ -770,10 +778,10 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
         log_all(f"⚠️ 热重载社媒监控配置失败 ({type(exc).__name__}: {exc})", is_error=True, exc=exc)
 
     loop = _main_loop
-    command_enabled = bool(getattr(cfg, "QQ_COMMANDS_ENABLED", False))
+    command_enabled = delivery.qq_commands_enabled
     command_desired = any(
-        isinstance(bot, dict) and bot.get("app_id") and bot.get("client_secret")
-        for bot in getattr(cfg, "QQ_OFFICIAL_BOTS", [])
+        isinstance(bot, Mapping) and bot.get("app_id") and bot.get("client_secret")
+        for bot in delivery.qq_official_bots
     )
     if loop is None or loop.is_closed():
         _record_reload_component(
@@ -781,9 +789,9 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
             "failed" if command_enabled and command_desired else "not_required",
             reason_code="no_event_loop" if command_enabled and command_desired else "listener_disabled",
         )
-        inbound = getattr(cfg, "_config", {}).get("napcat_inbound", {})
-        inbound_enabled = isinstance(inbound, dict) and bool(inbound.get("enabled", False))
-        napcat_enabled = bool(getattr(cfg, "ENABLE_NAPCAT_QQ", False))
+        inbound = delivery.napcat_inbound
+        inbound_enabled = isinstance(inbound, Mapping) and bool(inbound.get("enabled", False))
+        napcat_enabled = delivery.enable_napcat_qq
         enabled = inbound_enabled and napcat_enabled
         _record_reload_component(
             reload_id,
@@ -815,7 +823,7 @@ def _resolve_test_push_wait_timeout(channel: str) -> float:
         try:
             wait_timeout = min(
                 305.0,
-                max(1.0, float(getattr(cfg, "NAPCAT_SEND_TIMEOUT_SECONDS", 45))) + 5.0,
+                max(1.0, float(get_config().delivery.napcat_send_timeout_seconds)) + 5.0,
             )
         except (TypeError, ValueError):
             wait_timeout = 50.0
@@ -824,9 +832,10 @@ def _resolve_test_push_wait_timeout(channel: str) -> float:
 
 async def handle_test_push_async(channel: str, target: str, text: str) -> tuple[bool, str]:
     """原生异步测试推送（FastAPI 嵌入式主循环直接 await，零跨线程桥接）。"""
+    delivery = get_config().delivery
     try:
         if channel == "tg":
-            if not getattr(cfg, "ENABLE_TG_BOT", False):
+            if not delivery.enable_tg_bot:
                 return False, "TG 通道未启用"
             bots = tgbot.get_configured_bots()
             bot = next((b for b in bots if b.name == target), None)
@@ -834,12 +843,12 @@ async def handle_test_push_async(channel: str, target: str, text: str) -> tuple[
                 return False, f"找不到指定的 TG Bot: {target}"
             coro = bot.send_text(text)
         elif channel == "napcat":
-            if not getattr(cfg, "ENABLE_NAPCAT_QQ", False):
+            if not delivery.enable_napcat_qq:
                 return False, "NapCat 通道未启用"
             chain = [{"type": "text", "data": {"text": text}}]
             coro = napcat.send_qq_message(int(target), chain)
         elif channel in ("qq_official", "official"):
-            if not getattr(cfg, "ENABLE_QQ_OFFICIAL_BOT", False):
+            if not delivery.enable_qq_official_bot:
                 return False, "QQ 官方 Bot 通道未启用"
             parts = target.split("|")
             if len(parts) != 2:
@@ -983,10 +992,11 @@ async def main() -> None:
         from src.runtime_info import runtime_metadata
         meta = runtime_metadata()
         local_tz = datetime.now().astimezone().tzname() or "Local"
+        cfg_snap = get_config()
         log_all(
             f"🏷️ 运行环境指纹 | 版本={meta['version']} | git_sha={meta['git_sha']} | "
             f"日志时区={local_tz} | 调度时区=JST (UTC+9) | "
-            f"窗口={MonitorSchedule.from_config(cfg).window_summary()}"
+            f"窗口={MonitorSchedule.from_config(cfg_snap).window_summary()}"
         )
         # 上次的停止信号不该影响本次启动
         try:
@@ -996,12 +1006,12 @@ async def main() -> None:
 
         load_all_accounts()
         health.initialize(
-            summary_interval=cfg.HEALTH_SUMMARY_INTERVAL,
-            error_buffer=cfg.HEALTH_ERROR_BUFFER,
-            token_warn_seconds=cfg.HEALTH_TOKEN_WARN_SECONDS,
-            cycle_timeout_seconds=getattr(cfg, "MESSAGE_CYCLE_TIMEOUT_SECONDS", 900),
-            monitor_stale_seconds=getattr(cfg, "MONITOR_STALE_SECONDS", 1800),
-            startup_grace_seconds=getattr(cfg, "MONITOR_STARTUP_GRACE_SECONDS", 300),
+            summary_interval=cfg_snap.runtime.health_summary_interval,
+            error_buffer=cfg_snap.runtime.health_error_buffer,
+            token_warn_seconds=cfg_snap.runtime.health_token_warn_seconds,
+            cycle_timeout_seconds=cfg_snap.monitor.message_cycle_timeout_seconds,
+            monitor_stale_seconds=cfg_snap.monitor.monitor_stale_seconds,
+            startup_grace_seconds=cfg_snap.monitor.monitor_startup_grace_seconds,
         )
 
         # 首次运行自动生成 admin 管理员并输出初始密码
@@ -1011,12 +1021,12 @@ async def main() -> None:
             banner = _initial_admin_banner(
                 admin_user,
                 admin_pw,
-                int(getattr(cfg, "WEB_ADMIN_PORT", 46046)),
+                int(cfg_snap.runtime.web_admin_port),
             )
             print(banner, flush=True)
             log_all("🔑 系统首次运行：已初始化创建 admin 账号（初始密码已输出至控制台）")
 
-        proxy_url = getattr(cfg, "PROXY", "") or None
+        proxy_url = cfg_snap.runtime.proxy or None
         if proxy_url:
             log_all(f"🌐 已配置网络代理: {proxy_url}")
 
@@ -1030,7 +1040,7 @@ async def main() -> None:
             transport=httpx.AsyncHTTPTransport(retries=0, http2=False, trust_env=False),
             limits=httpx.Limits(max_connections=5, max_keepalive_connections=3),
         )
-        semaphore = asyncio.Semaphore(cfg.HTTP_SEMAPHORE_LIMIT)
+        semaphore = asyncio.Semaphore(cfg_snap.runtime.http_semaphore_limit)
 
         # 3. 注入依赖 & 在事件循环内创建各模块的锁
         #    translator / archive / tagger 复用普通池；credentials 使用认证专用池。
@@ -1135,7 +1145,7 @@ async def main() -> None:
 
         # 5.5 持续巡检 NapCat 会话。该任务只读 get_status，不会自动登录或
         # 重启 QQ；离线时由发送门闩短暂熔断，避免监控/社媒同时制造重试风暴。
-        if getattr(cfg, "ENABLE_NAPCAT_QQ", False):
+        if cfg_snap.delivery.enable_napcat_qq:
             napcat_alert_tracker = NapCatSessionAlertTracker()
 
             async def _on_napcat_snapshot(snapshot) -> None:
@@ -1154,15 +1164,15 @@ async def main() -> None:
 
             napcat_monitor = NapCatSessionMonitor(
                 qq_client,
-                getattr(cfg, "QQ_BOT_API", ""),
-                interval_seconds=getattr(cfg, "NAPCAT_SESSION_CHECK_INTERVAL", 60),
+                cfg_snap.delivery.qq_bot_api,
+                interval_seconds=cfg_snap.get_var("NAPCAT_SESSION_CHECK_INTERVAL", 60),
                 logger=log_all,
                 on_snapshot=_on_napcat_snapshot,
             )
             napcat_monitor.start()
 
         # 6. 可选启动 config.json 文件监控
-        config_path = getattr(cfg, "_CONFIG_PATH", Path(__file__).resolve().parent.parent / "config" / "config.json")
+        config_path = get_config_paths()[0]
         observer = start_watcher(config_path, on_reload=_on_config_reload)
 
         # 6.5 启动社交媒体监控守护（X / Instagram / TikTok / TikTok Live）
@@ -1181,14 +1191,14 @@ async def main() -> None:
         stop_event = asyncio.Event()
         _install_stop_handlers(stop_event)
 
-        # 博客独立于 Message 主循环运行；worker 每轮读取 cfg._config，支持
+        # 博客独立于 Message 主循环运行；worker 每轮读取当前配置快照，支持
         # 热重载 blog_monitor 的开关、频率和全局 JST 休眠边界。
         if _blog_client is not None and _blog_db is not None:
             blog_task = asyncio.create_task(
                 run_blog_loop(
                     _blog_client,
                     _blog_db,
-                    lambda: getattr(cfg, "_config", {}),
+                    lambda: thaw_value(get_config().to_flat_dict()),
                     stop_event,
                 ),
                 name="blog-monitor",
@@ -1238,11 +1248,11 @@ async def main() -> None:
                 on_openid_async=handle_openid_action_async,
                 prewarm_home=True,
             )
-            if cfg.WEB_ADMIN_ENABLED else None
+            if cfg_snap.runtime.web_admin_enabled else None
         )
 
         summary_task = (
-            asyncio.create_task(_daily_summary_loop()) if cfg.DAILY_SUMMARY_ENABLED else None
+            asyncio.create_task(_daily_summary_loop()) if cfg_snap.monitor.daily_summary_enabled else None
         )
 
         # 异步非阻塞预热成员与博客作者头像

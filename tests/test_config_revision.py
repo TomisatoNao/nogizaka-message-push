@@ -801,12 +801,12 @@ def test_failed_atomic_config_write_restores_file_and_history(
 
 
 def test_reload_report_does_not_claim_component_effectiveness(monkeypatch: pytest.MonkeyPatch):
-    import src.config.config as cfg
+    import src.config.store as store
     import src.logger as logger
     from src.webui_modules import config_service
 
     monkeypatch.setattr(logger, "log_all", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(cfg, "reload", lambda: True)
+    monkeypatch.setattr(store, "reload_config", lambda: True)
     monkeypatch.setattr(config_service, "_on_reload_cb", None)
     unavailable = config_service._trigger_reload_report()
     assert unavailable["reloaded"] is True
@@ -822,7 +822,7 @@ def test_reload_report_does_not_claim_component_effectiveness(monkeypatch: pytes
     assert failed_dispatch["reload"]["application"]["state"] == "not_started"
     assert "PRIVATE" not in json.dumps(failed_dispatch)
 
-    monkeypatch.setattr(cfg, "reload", lambda: False)
+    monkeypatch.setattr(store, "reload_config", lambda: False)
     monkeypatch.setattr(config_service, "_on_reload_cb", lambda _ok: None)
     not_loaded = config_service._trigger_reload_report()
     assert not_loaded["reload"]["config"] == "failed"

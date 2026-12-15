@@ -136,9 +136,9 @@ def _get_proxy(load_raw_config) -> str:
         social_cfg = raw_cfg.get("social") or {}
         proxy = raw_cfg.get("proxy") or (social_cfg.get("proxy") if isinstance(social_cfg, dict) else "") or ""
     try:
-        import src.config.config as app_cfg
+        from src.config.store import get_config
 
-        proxy = proxy or getattr(app_cfg, "PROXY", "")
+        proxy = proxy or get_config().runtime.proxy
     except ImportError:
         # 独立工具模式下配置模块可能不可用，保留空代理作为安全降级。
         pass

@@ -182,10 +182,11 @@ def reload_config(
     schema_path: Path | None = None,
 ) -> bool:
     """触发原子配置热重载并通知所有订阅钩子。"""
+    _, default_cfg, default_ex, default_schema = get_config_paths()
     return _DEFAULT_STORE.reload(
-        config_path=config_path,
-        example_path=example_path,
-        schema_path=schema_path,
+        config_path=config_path if config_path is not None else default_cfg,
+        example_path=example_path if example_path is not None else default_ex,
+        schema_path=schema_path if schema_path is not None else default_schema,
     )
 
 

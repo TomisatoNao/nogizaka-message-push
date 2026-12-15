@@ -535,9 +535,10 @@ class _Handler(BaseHTTPRequestHandler):
 
         # 1. 静态页面与资产
         if path in ("", "/", "/index.html"):
-            import src.config.config as cfg
+            from src.config.store import get_config
+            sec = get_config().security
             user = self._current_user()
-            if user is None and getattr(cfg, "AUTH_ENABLED", False) and getattr(cfg, "AUTH_ARCHIVE_PUBLIC", False):
+            if user is None and sec.auth_enabled and sec.auth_archive_public:
                 self._redirect("/v2/archive" if _prefer_v2_frontend() else "/archive")
                 return
             if not self._guard(need_admin=True, is_page=True):
@@ -573,7 +574,8 @@ class _Handler(BaseHTTPRequestHandler):
                 raw_qs = self.path.split("?", 1)[1] if "?" in self.path else ""
                 qs_map = parse_qs(raw_qs)
                 preview_tid = (qs_map.get("preview_theme") or [""])[0].strip() or None
-                if preview_tid and getattr(cfg, "AUTH_ENABLED", False):
+                from src.config.store import get_config
+                if preview_tid and get_config().security.auth_enabled:
                     cur_u = self._current_user()
                     if not cur_u or cur_u.get("role") != "admin":
                         preview_tid = None
@@ -1418,9 +1420,10 @@ def _prepare_webui_runtime(
     _on_openid_async_cb = on_openid_async
 
     if host is None or port is None:
-        import src.config.config as cfg
-        host = host or getattr(cfg, "WEB_ADMIN_HOST", "127.0.0.1")
-        port = port if port is not None else getattr(cfg, "WEB_ADMIN_PORT", 46046)
+        from src.config.store import get_config
+        runtime = get_config().runtime
+        host = host or runtime.web_admin_host
+        port = port if port is not None else runtime.web_admin_port
 
     _enforce_host_check = host in _LOOPBACK_HOSTS
     return host, int(port)
@@ -1443,9 +1446,9 @@ def _finalize_webui_startup(server: Any, host: str, *, prewarm_home: bool, engin
             daemon=True,
         ).start()
 
-    import src.config.config as cfg
+    from src.config.store import get_config
     has_auth = False
-    if getattr(cfg, "AUTH_ENABLED", False):
+    if get_config().security.auth_enabled:
         from src import auth as _auth
         if _auth.has_users():
             users = _auth.load_users()
@@ -1617,8 +1620,10 @@ async def start_webui_async(
 
 
 if __name__ == "__main__":
-    import src.config.config as _cfg  # noqa: F401
+    from src.config.store import get_config
     from src.logger import log_all
+
+    get_config()
 
     server = start_webui()
     if server is None:

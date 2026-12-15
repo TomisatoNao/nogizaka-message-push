@@ -78,7 +78,7 @@ def test_member_directory_reports_timeout_without_hiding_cause(monkeypatch):
         async def get(self, *_args, **_kwargs):
             raise httpx.ReadTimeout("simulated timeout")
 
-    monkeypatch.setattr(member_directory.cfg, "ACCOUNTS", {
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {
         "demo": {"group_type": "nogizaka46", "auth_method": "web"},
     })
     groups, error = asyncio.run(member_directory.fetch_member_directory(TimeoutClient(), "demo"))
@@ -93,7 +93,7 @@ def test_subscription_sync_continues_after_one_account_failure(monkeypatch):
             return None, "HTTP 401：凭证已失效"
         return [{"id": "1"}], None
 
-    monkeypatch.setattr(member_directory.cfg, "ACCOUNTS", {"healthy": {}, "broken": {}})
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {"healthy": {}, "broken": {}})
     monkeypatch.setattr(member_directory, "fetch_member_directory", fake_fetch)
     import src.config.credentials as credentials
     monkeypatch.setattr(credentials, "validate_account_cred", lambda _account: (True, ""))

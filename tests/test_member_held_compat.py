@@ -528,7 +528,7 @@ async def test_fetcher_continues_healthy_lane_in_order_while_held_qq_stays_idle(
     notifier, calls = _configure_channels(monkeypatch)
     telegram = notifier.tgbot.get_configured_bots()[0]
     monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(fetcher.cfg, "QQ_SEND_INTERVAL", 0, raising=False)
+    monkeypatch.setattr("src.config.config.QQ_SEND_INTERVAL", 0, raising=False)
     monkeypatch.setattr(fetcher, "translate_text_with_model", lambda *_args: ("", ""))
 
     async def archive_message(*_args, **_kwargs):
@@ -543,7 +543,7 @@ async def test_fetcher_continues_healthy_lane_in_order_while_held_qq_stays_idle(
         lambda _g, _m, message_id, *_args: saved_ids.append(str(message_id)),
     )
     monkeypatch.setattr(fetcher, "write_time_record", lambda *_args: asyncio.sleep(0))
-    monkeypatch.setattr(fetcher.cfg, "ENABLE_TRANSLATION", False, raising=False)
+    monkeypatch.setattr("src.config.config.ENABLE_TRANSLATION", False, raising=False)
     member = {
         "m_name": "Test member",
         "m_id": "member-1",

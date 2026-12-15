@@ -39,7 +39,7 @@ def start_watcher(
             pass
         return None
 
-    from src.config.config import reload as _reload
+    from src.config.store import reload_config as _reload
     from src.logger import log_all
 
     _last_reload = 0.0

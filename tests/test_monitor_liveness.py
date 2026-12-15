@@ -214,7 +214,7 @@ async def test_real_cycle_propagates_member_business_results(monkeypatch, failed
     snapshot = SimpleNamespace(
         monitor_list=members, accounts={"test": {}}, backtrack_hours=12, skip_publish_types=(),
     )
-    monkeypatch.setattr(cfg, "get_cycle_snapshot", lambda: snapshot)
+    monkeypatch.setattr(message_worker, "get_cycle_snapshot", lambda: snapshot)
     monkeypatch.setattr(message_worker, "_is_message_monitor_enabled", lambda: True)
     monkeypatch.setattr(member_directory, "is_member_active_subscription", lambda *_: not skipped)
 

@@ -8,10 +8,10 @@ import asyncio
 import concurrent.futures
 from urllib.parse import parse_qs
 
-import src.config.config as cfg
 import httpx
 from src import archive as _archive
 from src import auth as _auth
+from src.config.store import get_config
 from src.webui_modules.archive.common import _send_json_resp
 from src.webui_modules.auth_handlers import current_user
 
@@ -20,7 +20,7 @@ def _letter_actor(handler) -> str:
     user = current_user(handler)
     if user and user.get("username"):
         return str(user["username"])
-    if not getattr(cfg, "AUTH_ENABLED", False):
+    if not get_config().security.auth_enabled:
         return "local"
     return ""
 
@@ -33,7 +33,7 @@ async def sync_letters_payload_async(raw_m: str) -> tuple[dict, int]:
     member = _archive.member_dir_name(clean_m)
     target_mem = None
     norm_raw = clean_m.replace(" ", "").replace("　", "").replace("_", "").lower()
-    for m in getattr(cfg, "MONITOR_LIST", []):
+    for m in get_config().monitor.monitor_list:
         m_name = m.get("m_name") or m.get("name", "")
         norm_m = m_name.replace(" ", "").replace("　", "").replace("_", "").lower()
         if norm_m == norm_raw or _archive.member_dir_name(m_name) == member:
@@ -119,7 +119,7 @@ def handle_letters(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         member = _archive.member_dir_name(raw_m)
         target_mem = None
         norm_raw = raw_m.replace(" ", "").replace("　", "").replace("_", "").lower()
-        for m in getattr(cfg, "MONITOR_LIST", []):
+        for m in get_config().monitor.monitor_list:
             m_name = m.get("m_name") or m.get("name", "")
             norm_m = m_name.replace(" ", "").replace("　", "").replace("_", "").lower()
             if norm_m == norm_raw or _archive.member_dir_name(m_name) == member:

@@ -370,7 +370,7 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
 
     # Telegram Bot 名称会映射到 .env 变量；重复或归一化后冲突会导致
     # 两个路由意外共用同一凭证，因此在保存前直接阻止。
-    from src.config.config import tg_token_env_key
+    from src.config.loader import tg_token_env_key
     tg_names: set[str] = set()
     tg_env_keys: dict[str, str] = {}
     for b in raw.get("tg_bots", []):
@@ -940,7 +940,7 @@ def _trigger_reload_report() -> dict:
     reload_id = create_reload_report()
 
     try:
-        from src.config.config import reload as _reload
+        from src.config.store import reload_config as _reload
         loaded = bool(_reload())
     except Exception as exc:
         loaded = False
@@ -1234,9 +1234,10 @@ def _rotate_account_creds(account_id: str) -> None:
         auth.delete_account_credential(account_id)
     except (sqlite3.Error, OSError, AttributeError):
         pass
-    import src.config.config as cfg
-    if getattr(cfg, "CRED_DIR", None):
-        cred_file = Path(cfg.CRED_DIR) / f"{account_id}.json"
+    from src.config.store import get_config
+    cred_dir = get_config().archive.cred_dir
+    if cred_dir:
+        cred_file = Path(cred_dir) / f"{account_id}.json"
         try:
             cred_file.unlink(missing_ok=True)
         except OSError:

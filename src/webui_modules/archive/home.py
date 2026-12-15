@@ -11,8 +11,8 @@ import sqlite3
 import threading
 from urllib.parse import quote
 
-import src.config.config as cfg
 from src import archive as _archive
+from src.config.store import get_config
 from src.webui_modules.archive import common as _archive_common
 from src.webui_modules.archive.common import _send_json_resp
 
@@ -264,7 +264,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         return
 
     monitor_names = {}
-    for m in getattr(cfg, "MONITOR_LIST", []):
+    for m in get_config().monitor.monitor_list:
         norm = m.get("m_name", "").replace(" ", "").replace("　", "").replace("_", "")
         monitor_names[norm] = m.get("m_name", "")
 

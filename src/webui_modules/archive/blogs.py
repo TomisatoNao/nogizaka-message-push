@@ -29,8 +29,8 @@ from src.audit import record_event
 from src.webui_modules.media_service import serve_file_range
 from src.webui_modules.archive import blog_card_download as _card_download
 from src.webui_modules.auth_handlers import get_client_ip
+from src.config.store import get_config
 from src.webui_modules.auth_handlers import current_user
-import src.config.config as cfg
 
 _blog_translation_locks: dict[int, threading.Lock] = {}
 _blog_translation_locks_guard = threading.Lock()
@@ -57,7 +57,7 @@ def _release_user_flight(username: str) -> None:
 
 def _guard_card_login(handler) -> bool:
     """公开归档也不能匿名触发生成、查询任务或下载图片。"""
-    if getattr(cfg, "AUTH_ENABLED", False) and current_user(handler) is not None:
+    if get_config().security.auth_enabled and current_user(handler) is not None:
         return True
     _send_json_resp(handler, {"ok": False, "errors": ["未登录：下载博客卡片需要先登录账号"]}, 401)
     return False

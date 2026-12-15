@@ -196,15 +196,14 @@ def main() -> None:
         asyncio.run(archive.archive_message(
             member2, {"id": 201, "type": "text", "text": "today",
                       "published_at": utc_now, "updated_at": utc_now}))
-        orig_monitor = cfg.MONITOR_LIST[:]
-        cfg.MONITOR_LIST.clear()
-        cfg.MONITOR_LIST.append({"m_name": "摘要 测试", "m_id": "1",
-                                 "group_type": "nogizaka46", "account_id": "x"})
+        orig_monitor = list(cfg.MONITOR_LIST)
+        cfg.MONITOR_LIST = [
+            {"m_name": "摘要 测试", "m_id": "1", "group_type": "nogizaka46", "account_id": "x"}
+        ]
         try:
             text = _build_daily_summary()
         finally:
-            cfg.MONITOR_LIST.clear()
-            cfg.MONITOR_LIST.extend(orig_monitor)
+            cfg.MONITOR_LIST = orig_monitor
         assert "每日运行摘要" in text and "摘要测试 1 条" in text, f"摘要应含今日计数:\n{text}"
         assert "正常运行" in text
         assert "存储:" in text and "归档" in text, f"摘要应含存储水位:\n{text}"

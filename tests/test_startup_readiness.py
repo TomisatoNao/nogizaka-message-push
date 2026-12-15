@@ -19,15 +19,15 @@ class _NoCallClient:
 @pytest.mark.asyncio
 async def test_first_run_health_check_is_setup_state_without_errors(monkeypatch):
     """示例配置的默认状态不会把未配置账号/目标记录成 ERROR。"""
-    monkeypatch.setattr(app.cfg, "ENABLE_NAPCAT_QQ", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_TG_BOT", False)
-    monkeypatch.setattr(app.cfg, "MESSAGE_MONITOR_ENABLED", False)
-    monkeypatch.setattr(app.cfg, "MONITOR_LIST", [])
-    monkeypatch.setattr(app.cfg, "ACCOUNTS", {"preset": {}})
-    monkeypatch.setattr(app.cfg, "BLOG_MONITOR", {"enabled": False})
-    monkeypatch.setattr(app.cfg, "PLATFORMS", {})
-    monkeypatch.setattr(app.cfg, "QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {"preset": {}})
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": False})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
 
     logs: list[tuple[str, dict]] = []
     monkeypatch.setattr(app, "log_all", lambda content, **kwargs: logs.append((str(content), kwargs)))
@@ -48,8 +48,8 @@ async def test_first_run_health_check_is_setup_state_without_errors(monkeypatch)
 @pytest.mark.asyncio
 async def test_init_accounts_only_runs_for_referenced_monitors(monkeypatch):
     """账号池预设不应在 Message 未启用或未被监控项引用时触发刷新。"""
-    monkeypatch.setattr(app.cfg, "MESSAGE_MONITOR_ENABLED", False)
-    monkeypatch.setattr(app.cfg, "MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
     monkeypatch.setattr(app, "log_all", lambda *_args, **_kwargs: None)
 
     def should_not_read_token(*_args, **_kwargs):
@@ -61,18 +61,18 @@ async def test_init_accounts_only_runs_for_referenced_monitors(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_incomplete_enabled_monitor_is_warning_not_error(monkeypatch):
-    monkeypatch.setattr(app.cfg, "ENABLE_NAPCAT_QQ", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_TG_BOT", False)
-    monkeypatch.setattr(app.cfg, "MESSAGE_MONITOR_ENABLED", True)
-    monkeypatch.setattr(app.cfg, "MONITOR_LIST", [{
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", False)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", True)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [{
         "account_id": "demo", "m_id": "1", "m_name": "测试成员",
         "target_groups": [], "tg_chat_id": "",
     }])
-    monkeypatch.setattr(app.cfg, "ACCOUNTS", {"demo": {"auth_method": "web"}})
-    monkeypatch.setattr(app.cfg, "BLOG_MONITOR", {"enabled": False})
-    monkeypatch.setattr(app.cfg, "PLATFORMS", {})
-    monkeypatch.setattr(app.cfg, "QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {"demo": {"auth_method": "web"}})
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": False})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
 
     import src.config.credentials as credentials
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", {})
@@ -90,14 +90,14 @@ async def test_incomplete_enabled_monitor_is_warning_not_error(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_enabled_channel_transport_failure_remains_error(monkeypatch):
-    monkeypatch.setattr(app.cfg, "ENABLE_NAPCAT_QQ", True)
-    monkeypatch.setattr(app.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_TG_BOT", False)
-    monkeypatch.setattr(app.cfg, "MESSAGE_MONITOR_ENABLED", False)
-    monkeypatch.setattr(app.cfg, "MONITOR_LIST", [])
-    monkeypatch.setattr(app.cfg, "BLOG_MONITOR", {"enabled": False})
-    monkeypatch.setattr(app.cfg, "PLATFORMS", {})
-    monkeypatch.setattr(app.cfg, "QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": False})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
 
     class _FailingClient:
         async def get(self, *_args, **_kwargs):
@@ -116,14 +116,14 @@ async def test_enabled_channel_transport_failure_remains_error(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_http_200_without_online_state_is_not_reported_as_healthy(monkeypatch):
-    monkeypatch.setattr(app.cfg, "ENABLE_NAPCAT_QQ", True)
-    monkeypatch.setattr(app.cfg, "ENABLE_QQ_OFFICIAL_BOT", False)
-    monkeypatch.setattr(app.cfg, "ENABLE_TG_BOT", False)
-    monkeypatch.setattr(app.cfg, "MESSAGE_MONITOR_ENABLED", False)
-    monkeypatch.setattr(app.cfg, "MONITOR_LIST", [])
-    monkeypatch.setattr(app.cfg, "BLOG_MONITOR", {"enabled": False})
-    monkeypatch.setattr(app.cfg, "PLATFORMS", {})
-    monkeypatch.setattr(app.cfg, "QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": False})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
 
     class _UnknownClient:
         async def get(self, *_args, **_kwargs):

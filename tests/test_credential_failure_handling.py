@@ -9,7 +9,7 @@ from src.config import credentials
 
 
 def _configure_web_account(monkeypatch):
-    monkeypatch.setattr(credentials.cfg, "ACCOUNTS", {
+    monkeypatch.setattr("src.config.config.ACCOUNTS", {
         "demo": {"group_type": "nogizaka46"},
     })
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", {
@@ -21,7 +21,7 @@ def _configure_web_account(monkeypatch):
 
 def test_web_token_refresh_network_failure_returns_false_and_alerts(monkeypatch):
     _configure_web_account(monkeypatch)
-    monkeypatch.setattr(credentials.cfg, "TOKEN_REFRESH_NETWORK_COOLDOWN_SECONDS", 90)
+    monkeypatch.setattr("src.config.config.TOKEN_REFRESH_NETWORK_COOLDOWN_SECONDS", 90)
     alerted = []
 
     async def fail_post(*_args, **_kwargs):
@@ -53,8 +53,8 @@ def test_transient_network_alert_dedupes_globally_across_accounts(monkeypatch):
     """多账号同时遇到临时网络故障时共享全局冷却，仅发 1 条汇总提醒；凭据失效仍立即告警。"""
     credentials._refresh_state.clear()
     credentials._alert_last_sent.clear()
-    monkeypatch.setattr(credentials.cfg, "ALERT_COOLDOWN_SECONDS", 3600, raising=False)
-    monkeypatch.setattr(credentials.cfg, "TRANSIENT_NETWORK_ALERT_THRESHOLD", 3, raising=False)
+    monkeypatch.setattr("src.config.config.ALERT_COOLDOWN_SECONDS", 3600, raising=False)
+    monkeypatch.setattr("src.config.config.TRANSIENT_NETWORK_ALERT_THRESHOLD", 3, raising=False)
 
     alerted: list[tuple[int, str]] = []
 
@@ -484,7 +484,7 @@ def test_report_refresh_failure_skips_gracefully_without_alert_sender(monkeypatc
 
     credentials._refresh_state.clear()
     credentials._alert_last_sent.clear()
-    monkeypatch.setattr(credentials.cfg, "ALERT_COOLDOWN_SECONDS", 3600, raising=False)
+    monkeypatch.setattr("src.config.config.ALERT_COOLDOWN_SECONDS", 3600, raising=False)
     monkeypatch.setattr(credentials, "_alert_sender", None)
     monkeypatch.delitem(sys.modules, "src.notifier", raising=False)
 

@@ -85,32 +85,7 @@ def test_rule2_archive_data_layer_does_not_import_webui():
     )
 
 
-_CONFIG_MIGRATION_ALLOWLIST: frozenset[str] = frozenset({
-    "src/app.py",
-    "src/app_modules/daily_summary.py",
-    "src/app_modules/message_worker.py",
-    "src/audit.py",
-    "src/config/credentials.py",
-    "src/config/watcher.py",
-    "src/dedup.py",
-    "src/fetcher.py",
-    "src/http_pool.py",
-    "src/logger.py",
-    "src/member_directory.py",
-    "src/route_diagnostics.py",
-    "src/webui.py",
-    "src/webui_modules/archive/blogs.py",
-    "src/webui_modules/archive/home.py",
-    "src/webui_modules/archive/integrity.py",
-    "src/webui_modules/archive/letters.py",
-    "src/webui_modules/archive/messages.py",
-    "src/webui_modules/asgi_routes_static.py",
-    "src/webui_modules/auth_handlers.py",
-    "src/webui_modules/config_service.py",
-    "src/webui_modules/social_handlers.py",
-    "src/webui_modules/social_media_service.py",
-    "src/webui_modules/system_handlers.py",
-})
+_CONFIG_MIGRATION_ALLOWLIST: frozenset[str] = frozenset()
 
 
 def test_rule3_config_layer_does_not_import_notifier_or_webui():

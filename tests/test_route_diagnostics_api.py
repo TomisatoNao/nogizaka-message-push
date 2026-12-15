@@ -63,7 +63,7 @@ def test_route_diagnostics_rejects_other_defined_methods(monkeypatch, method):
 
 
 def test_admin_api_returns_generic_route_labels_without_targets_or_side_effects(monkeypatch):
-    cfg = route_diagnostics.cfg
+    import src.config.config as cfg
     monkeypatch.setattr(cfg, "MONITOR_LIST", [
         {"name": "Member Canary", "id": "55", "account": "fetch-a"},
     ], raising=False)

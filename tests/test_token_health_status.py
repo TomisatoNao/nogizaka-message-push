@@ -24,8 +24,7 @@ def test_expired_access_token_waits_for_patrol_renewal(monkeypatch):
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", account_creds)
     monkeypatch.setattr(credentials, "_refresh_state", {})
     monkeypatch.setattr(
-        credentials.cfg,
-        "ACCOUNTS",
+        "src.config.config.ACCOUNTS",
         {"demo": {"auth_method": "mobile"}},
         raising=False,
     )
@@ -46,8 +45,7 @@ def test_only_confirmed_renewal_rejection_is_invalid(monkeypatch):
     }
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", account_creds)
     monkeypatch.setattr(
-        credentials.cfg,
-        "ACCOUNTS",
+        "src.config.config.ACCOUNTS",
         {"demo": {"auth_method": "mobile"}},
         raising=False,
     )
@@ -77,8 +75,7 @@ def test_transient_renewal_failure_is_not_invalid(monkeypatch):
     }
     monkeypatch.setattr(credentials, "ACCOUNT_CREDS", account_creds)
     monkeypatch.setattr(
-        credentials.cfg,
-        "ACCOUNTS",
+        "src.config.config.ACCOUNTS",
         {"demo": {"auth_method": "mobile"}},
         raising=False,
     )

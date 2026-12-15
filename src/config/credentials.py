@@ -4,7 +4,7 @@
 import asyncio
 import base64
 import binascii
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 import hashlib
 import json
 import math
@@ -19,8 +19,7 @@ import httpx
 from anyio import BrokenResourceError, ClosedResourceError
 from src import http_pool
 
-# 统一通过 cfg.X 访问，热重载后标量值（告警冷却、刷新阈值等）才能生效
-import src.config.config as cfg
+from src.config.store import get_config
 from src.health import ErrorTier, get_tracker as _health_tracker
 from src.logger import format_httpx_error, log_all, log_response
 from src.http_diagnostics import observe_request
@@ -145,7 +144,7 @@ def _get_refresh_semaphore() -> asyncio.Semaphore:
     """按事件循环创建 Token 续期并发闸门，防止多账号同时冲击代理。"""
     loop = asyncio.get_running_loop()
     try:
-        limit = max(1, int(getattr(cfg, "TOKEN_REFRESH_CONCURRENCY", 2)))
+        limit = max(1, int(get_config().monitor.token_refresh_concurrency))
     except (TypeError, ValueError):
         limit = 2
     key = id(loop)
@@ -159,12 +158,13 @@ def _get_refresh_semaphore() -> asyncio.Semaphore:
 
 def _network_cooldown_seconds(failure_count: int) -> float:
     """计算网络型续期失败的指数退避时间，并限制最大值。"""
+    monitor = get_config().monitor
     try:
-        base = max(5.0, float(getattr(cfg, "TOKEN_REFRESH_NETWORK_COOLDOWN_SECONDS", 90)))
+        base = max(5.0, float(monitor.token_refresh_network_cooldown_seconds))
     except (TypeError, ValueError):
         base = 90.0
     try:
-        ceiling = max(base, float(getattr(cfg, "TOKEN_REFRESH_MAX_COOLDOWN_SECONDS", 600)))
+        ceiling = max(base, float(monitor.token_refresh_max_cooldown_seconds))
     except (TypeError, ValueError):
         ceiling = 600.0
     return min(ceiling, base * (2 ** max(0, failure_count - 1)))
@@ -270,7 +270,7 @@ async def _report_refresh_failure(
             f"未判定凭据失效；冷却 {cooldown}s 后允许巡查重试",
             is_warning=True,
         )
-        threshold = max(1, int(getattr(cfg, "TRANSIENT_NETWORK_ALERT_THRESHOLD", _TRANSIENT_NETWORK_ALERT_THRESHOLD) or _TRANSIENT_NETWORK_ALERT_THRESHOLD))
+        threshold = max(1, int(get_config().get_var("TRANSIENT_NETWORK_ALERT_THRESHOLD", _TRANSIENT_NETWORK_ALERT_THRESHOLD) or _TRANSIENT_NETWORK_ALERT_THRESHOLD))
         if failure_count < threshold:
             log_all(
                 f"ℹ️ 账号 {account_id} 临时网络故障尚未达到外部告警阈值 ({failure_count}/{threshold})，等待自动重试自愈",
@@ -310,8 +310,9 @@ async def _report_refresh_failure(
     # 从暂态网络故障升级为明确认证拒绝时，必须立即通知，不能受旧告警冷却影响。
     if kind == "credential_invalid" and previous_kind != kind:
         last = 0
-    if now - last <= cfg.ALERT_COOLDOWN_SECONDS:
-        remaining = int(cfg.ALERT_COOLDOWN_SECONDS - (now - last))
+    cooldown_seconds = get_config().delivery.alert_cooldown_seconds
+    if now - last <= cooldown_seconds:
+        remaining = int(cooldown_seconds - (now - last))
         _health_tracker().record_alert_cooldown(alert_key, float(remaining))
         log_all(f"⏳ 告警通道 {alert_key} 冷却中，{remaining}s 后可再次通知", is_debug=True)
         return
@@ -417,7 +418,7 @@ async def _post(url: str, *, headers: dict,
 
     async with httpx.AsyncClient(
         timeout=15,
-        proxy=getattr(cfg, "PROXY", "") or None,
+        proxy=get_config().runtime.proxy or None,
         follow_redirects=True,
         limits=httpx.Limits(max_connections=2, max_keepalive_connections=1),
     ) as client:
@@ -489,7 +490,7 @@ def _clean_cookie_string(raw: str) -> dict[str, str]:
 _ENV_SEEN_FILE = "_env_seen.json"
 
 
-def _env_fingerprint(acc_cfg: dict) -> str:
+def _env_fingerprint(acc_cfg: Mapping[str, Any]) -> str:
     """对 .env 提供的初始凭证取指纹；未提供任何凭证时返回空字符串。"""
     raw = "|".join((
         acc_cfg.get("init_token", ""),
@@ -560,9 +561,9 @@ def _save_mobile_cred(account_id: str, access_token: str, refresh_token: str) ->
 # ──────────────────────────────────────────────
 # 公开 API — 移动端
 # ──────────────────────────────────────────────
-def get_mobile_headers(account_id: str, account_cfg: dict | None = None) -> dict[str, str]:
+def get_mobile_headers(account_id: str, account_cfg: Mapping[str, Any] | None = None) -> dict[str, str]:
     """构建 iOS 端请求头（无 Cookie，仅 Bearer Token + X-Talk-App-ID）。"""
-    acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id, {})
+    acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id, {})
     mg_key = _resolve_mobile_group(acc_cfg)
     mg = _MOBILE_GROUP_CONFIG[mg_key]
     headers = {
@@ -579,9 +580,9 @@ def get_mobile_headers(account_id: str, account_cfg: dict | None = None) -> dict
     return headers
 
 
-def get_mobile_api_base(account_id: str, account_cfg: dict | None = None) -> str:
+def get_mobile_api_base(account_id: str, account_cfg: Mapping[str, Any] | None = None) -> str:
     """获取移动端 API 基础 URL（优先使用显式 api_base 配置，否则用 glastonr.net）。"""
-    acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id, {})
+    acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id, {})
     if acc_cfg.get("api_base"):
         return acc_cfg["api_base"]
     mg_key = _resolve_mobile_group(acc_cfg)
@@ -590,7 +591,7 @@ def get_mobile_api_base(account_id: str, account_cfg: dict | None = None) -> str
 
 async def refresh_mobile_token(account_id: str, target_group: int,
                                old_token: str | None = None,
-                               account_cfg: dict | None = None) -> bool:
+                               account_cfg: Mapping[str, Any] | None = None) -> bool:
     """
     刷新移动端账号的 Token（使用 refresh_token 交换新 access_token）。
     与 web 端关键区别：
@@ -617,7 +618,7 @@ async def refresh_mobile_token(account_id: str, target_group: int,
             log_all(f"⏸️ 账号 {account_id} 移动端续期处于冷却状态，跳过重复请求：{reason}", is_debug=True)
             return False
 
-        acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id)
+        acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id)
         if not acc_cfg:
             log_all(f"🚨 账号 {account_id} 缺少配置，无法执行移动端续期", is_error=True)
             _record_refresh_failure(account_id, "credential_invalid", "账号配置缺失")
@@ -777,7 +778,7 @@ def get_source_headers_for_account(account_id: str, group_type: str) -> dict[str
     if not cred:
         return {}
 
-    acc_cfg = cfg.ACCOUNTS.get(account_id, {})
+    acc_cfg = get_config().monitor.accounts.get(account_id, {})
     if acc_cfg.get("auth_method") == "mobile":
         return get_mobile_headers(account_id)
 
@@ -846,7 +847,9 @@ def load_all_accounts() -> None:
     env_seen = _load_env_seen()
     seen_dirty = False
 
-    for acc_id, acc_cfg in cfg.ACCOUNTS.items():
+    cfg_snap = get_config()
+    cred_dir = cfg_snap.archive.cred_dir
+    for acc_id, acc_cfg in cfg_snap.monitor.accounts.items():
         is_mobile = acc_cfg.get("auth_method") == "mobile"
         fingerprint = _env_fingerprint(acc_cfg)
         data = None
@@ -859,7 +862,7 @@ def load_all_accounts() -> None:
                 data = None
 
         # 2. 兼容检查旧磁盘 json 文件
-        path = os.path.join(cfg.CRED_DIR, f"{acc_id}.json") if getattr(cfg, "CRED_DIR", None) else ""
+        path = os.path.join(cred_dir, f"{acc_id}.json") if cred_dir else ""
         if data is None and path and os.path.exists(path):
             try:
                 with open(path, "r", encoding="utf-8") as f:
@@ -946,7 +949,7 @@ def load_all_accounts() -> None:
 
 def validate_account_cred(account_id: str) -> tuple[bool, str]:
     """校验账号凭证内容是否满足当前 auth_method 的最低要求。"""
-    acc_cfg = cfg.ACCOUNTS.get(account_id)
+    acc_cfg = get_config().monitor.accounts.get(account_id)
     if not acc_cfg:
         return False, "账号未在 ACCOUNTS 中定义"
 
@@ -968,7 +971,7 @@ def validate_account_cred(account_id: str) -> tuple[bool, str]:
 
 async def refresh_token(account_id: str, target_group: int,
                         old_token: str | None = None,
-                        account_cfg: dict | None = None) -> bool:
+                        account_cfg: Mapping[str, Any] | None = None) -> bool:
     """
     刷新指定账号的 Token。
     - 若其他协程已抢先刷新（token 已变），直接返回 True。
@@ -993,7 +996,7 @@ async def refresh_token(account_id: str, target_group: int,
             log_all(f"⏸️ 账号 {account_id} Web 续期处于冷却状态，跳过重复请求：{reason}", is_debug=True)
             return False
 
-        acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id)
+        acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id)
         if not acc_cfg:
             log_all(f"🚨 账号 {account_id} 缺少配置，无法执行 Web 续期", is_error=True)
             _record_refresh_failure(account_id, "credential_invalid", "账号配置缺失")
@@ -1167,7 +1170,7 @@ def get_token_health(account_id: str, warn_seconds: int | float | None = None) -
         try:
             threshold = max(0.0, float(
                 warn_seconds if warn_seconds is not None
-                else getattr(cfg, "HEALTH_TOKEN_WARN_SECONDS", 600)
+                else get_config().runtime.health_token_warn_seconds
             ))
         except (TypeError, ValueError):
             threshold = 600.0
@@ -1183,10 +1186,10 @@ def get_token_health(account_id: str, warn_seconds: int | float | None = None) -
 
 
 async def proactive_refresh_if_expiring(account_id: str, target_group: int,
-                                       account_cfg: dict | None = None) -> bool:
+                                       account_cfg: Mapping[str, Any] | None = None) -> bool:
     """
     每轮巡查前调用。
-    若 Token 剩余时间 <= cfg.TOKEN_REFRESH_BEFORE_SECONDS，主动刷新，
+    若 Token 剩余时间 <= TOKEN_REFRESH_BEFORE_SECONDS，主动刷新，
     避免在实际 API 请求时才触发 401 浪费一轮。
     按 auth_method 自动派发到 Web 或移动端刷新。
     """
@@ -1199,11 +1202,13 @@ async def proactive_refresh_if_expiring(account_id: str, target_group: int,
     if remaining is None:
         log_all(f"⚠️ 无法解析 {account_id} 的 Token 过期时间，跳过主动刷新", is_debug=True)
         return True
-    if remaining <= cfg.TOKEN_REFRESH_BEFORE_SECONDS:
-        acc_cfg = account_cfg if account_cfg is not None else cfg.ACCOUNTS.get(account_id, {})
+    cfg_snap = get_config()
+    refresh_before = cfg_snap.monitor.token_refresh_before_seconds
+    if remaining <= refresh_before:
+        acc_cfg = account_cfg if account_cfg is not None else cfg_snap.monitor.accounts.get(account_id, {})
         log_all(
             f"🔄 {account_id} Token 剩余 {int(remaining)}s"
-            f"（阈值 {cfg.TOKEN_REFRESH_BEFORE_SECONDS}s），主动刷新...",
+            f"（阈值 {refresh_before}s），主动刷新...",
         )
         if acc_cfg.get("auth_method") == "mobile":
             return await refresh_mobile_token(account_id, target_group, account_cfg=acc_cfg)
@@ -1224,7 +1229,7 @@ async def verify_and_handshake_account(account_id: str, custom_client: httpx.Asy
 
     返回 (ok: bool, message: str, details: dict)。
     """
-    acc_cfg = cfg.ACCOUNTS.get(account_id)
+    acc_cfg = get_config().monitor.accounts.get(account_id)
     if not acc_cfg:
         return False, f"未找到账号配置: {account_id}", {}
 
@@ -1304,7 +1309,7 @@ async def verify_and_handshake_account(account_id: str, custom_client: httpx.Asy
                 if can_reuse and _http_client is not None and not _http_client.is_closed:
                     client_to_use = _http_client
 
-            proxy_val = getattr(cfg, "PROXY", "") or None
+            proxy_val = get_config().runtime.proxy or None
             if client_to_use is not None:
                 try:
                     r = await client_to_use.get(url, headers=headers, timeout=10)

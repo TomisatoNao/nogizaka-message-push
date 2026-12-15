@@ -633,23 +633,25 @@ def test_auth_handlers_loopback():
 
 
 def test_auth_cookie_secure_configuration():
-    original = auth_handlers.cfg.AUTH_COOKIE_SECURE
+    import src.config.config as cfg
+    original = cfg.AUTH_COOKIE_SECURE
     try:
-        auth_handlers.cfg.AUTH_COOKIE_SECURE = True
+        cfg.AUTH_COOKIE_SECURE = True
         assert auth_handlers._cookie("session", "abc", 60).endswith("Secure")
     finally:
-        auth_handlers.cfg.AUTH_COOKIE_SECURE = original
+        cfg.AUTH_COOKIE_SECURE = original
 
 
 def test_auth_origin_auto_detects_reverse_proxy_without_manual_origin():
+    import src.config.config as cfg
     class Handler(_ResponseHandler):
         def __init__(self, headers):
             super().__init__()
             self.headers = headers
 
-    original = auth_handlers.cfg.WEB_ADMIN_ORIGIN
+    original = cfg.WEB_ADMIN_ORIGIN
     try:
-        auth_handlers.cfg.WEB_ADMIN_ORIGIN = ""
+        cfg.WEB_ADMIN_ORIGIN = ""
         # 代理保留 Host 但未传协议头时，HTTPS Origin 也应能正常登录。
         assert auth_handlers.check_origin(Handler({
             "Host": "push.example.com",
@@ -677,13 +679,13 @@ def test_auth_origin_auto_detects_reverse_proxy_without_manual_origin():
         }))
 
         # 配置了固定 Origin 时，自动模式不应放宽该约束。
-        auth_handlers.cfg.WEB_ADMIN_ORIGIN = "https://admin.example.com"
+        cfg.WEB_ADMIN_ORIGIN = "https://admin.example.com"
         assert not auth_handlers.check_origin(Handler({
             "Host": "push.example.com",
             "Origin": "https://push.example.com",
         }))
     finally:
-        auth_handlers.cfg.WEB_ADMIN_ORIGIN = original
+        cfg.WEB_ADMIN_ORIGIN = original
 
 
 def test_archive_handlers_and_media_service():
@@ -1363,7 +1365,7 @@ def test_archive_members_payload_separates_monitor_list(monkeypatch):
     """归档 API 保留历史浏览列表，同时单独返回当前监控成员。"""
     from src.webui_modules.archive import messages
 
-    monkeypatch.setattr(messages.cfg, "MONITOR_LIST", [
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [
         {"m_name": "监控成员", "group_type": "nogizaka46"},
         {"m_name": "无归档成员", "group_type": "yodel"},
     ])
