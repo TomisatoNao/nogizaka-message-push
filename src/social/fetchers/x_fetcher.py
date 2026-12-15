@@ -23,6 +23,7 @@ import math
 import time
 import os
 import re
+import ssl
 import concurrent.futures
 try:
     import defusedxml.ElementTree as ET  # nosec B405
@@ -33,9 +34,10 @@ from datetime import datetime, timezone, timedelta
 import httpx
 
 from src.social.fetchers.social_base import SocialFetcher
+from src.social.http_client import new_social_http_client
 from src.social.models import Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 
 class TimelineUnavailable(RuntimeError):
@@ -231,12 +233,13 @@ class XFetcher(SocialFetcher):
             or os.environ.get("ALL_PROXY")
             or ""
         )
-        self._session = httpx.Client(
+        self._proxy = str(proxy or "").strip()
+        self._session = new_social_http_client(
             headers={
                 "User-Agent": _UA,
                 "Accept-Language": "ja,en;q=0.8",
             },
-            proxy=proxy or None,
+            proxy=self._proxy or None,
             follow_redirects=True,
         )
         self._uid_cache: dict[str, str] = {}
@@ -314,6 +317,7 @@ class XFetcher(SocialFetcher):
     def _fetch_account(self, account: str) -> list[Post]:
         tweets = self._fetch_timeline(account)
         if not tweets:
+            self._touch_polled_if_bootstrapped(account)
             return []
 
         # 按配置过滤形态
@@ -341,12 +345,21 @@ class XFetcher(SocialFetcher):
             return []
 
         fresh = [t for t in filtered if not self.is_sent(self._pid(t))]
+        fresh = self._filter_stale_posts(
+            fresh,
+            account,
+            id_fn=self._pid,
+            ts_fn=lambda t: t.created_ts,
+        )
         # 时间升序，最多处理 N 条
         fresh.sort(key=lambda t: t.created_ts)
         if len(fresh) > self.max_items_per_poll:
             log.info("[x] @%s 新内容 %s 条，本轮先处理最新 %s 条",
                      account, len(fresh), self.max_items_per_poll)
             fresh = fresh[-self.max_items_per_poll:]
+
+        # 仅在去重并截断后对真正待推送的新推文补齐图片 alt，避免每次全量重查 20 条旧推文。
+        self._fill_missing_alts(fresh)
 
         posts: list[Post] = []
         for t in fresh:
@@ -456,7 +469,6 @@ class XFetcher(SocialFetcher):
             if got:
                 log.debug("[x] 后端 %s 取得 %s 条推文", name, len(got))
                 self._last_backend[account] = str(name)
-                self._fill_missing_alts(got)
                 return got
             valid_empty = True
             self._last_backend[account] = str(name)
@@ -523,12 +535,34 @@ class XFetcher(SocialFetcher):
             if any((m.get("alt") or "").strip() for m in t.media):
                 log.debug("[x] 推文 %s 已补齐图片 alt 描述", t.tweet_id)
 
+    def _get_syndication_with_tls_fallback(self, url: str, params: dict[str, str]):
+        try:
+            return self._session.get(url, params=params, timeout=self._dl.timeout)
+        except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError, ssl.SSLError, OSError) as exc:
+            try:
+                from curl_cffi import requests as curl_requests  # type: ignore[import-not-found]
+            except ImportError:
+                raise exc
+            if curl_requests is None:
+                raise exc
+            kwargs: dict = {
+                "params": params,
+                "headers": {
+                    "User-Agent": _UA,
+                    "Accept-Language": "ja,en;q=0.8",
+                },
+                "impersonate": "chrome",
+                "timeout": self._dl.timeout,
+            }
+            if self._proxy:
+                kwargs["proxies"] = {"http": self._proxy, "https": self._proxy}
+            return curl_requests.get(url, **kwargs)
+
     # 后端 1：syndication 时间线（免 token）
     def _backend_syndication(self, account: str) -> list[_RawTweet]:
-        resp = self._session.get(
+        resp = self._get_syndication_with_tls_fallback(
             SYNDICATION_URL.format(screen_name=account),
             params={"showReplies": "true"},
-            timeout=self._dl.timeout,
         )
         if resp.status_code != 200:
             raise RuntimeError(f"HTTP {resp.status_code}")
@@ -616,6 +650,8 @@ class XFetcher(SocialFetcher):
     def _backend_nitter(self, account: str) -> list[_RawTweet]:
         instances = self.cfg.get("nitter_instances") or [
             "https://nitter.perennialte.ch",
+            "https://nitter.net",
+            "https://nitter.tiekoetter.com",
             "https://xcancel.com",
         ]
         errors: list[str] = []

@@ -17,7 +17,7 @@ JST = timezone(timedelta(hours=9))
 MAX_REPLY_CHARS = 1400       # 官方 Bot 单条消息上限保守值
 
 _SOCIAL_URL_RE = re.compile(
-    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com|douyin\.com)/[^\s]+"
+    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com)/[^\s]+"
 )
 
 
@@ -41,16 +41,26 @@ def _clip(text: str, limit: int) -> str:
 # 各指令实现与功能菜单优化
 # ──────────────────────────────────────────────
 
-def _cmd_help(_args: str) -> str:
+def _cmd_help(_args: str, *, is_private: bool = False) -> str:
     social_action = "提取高清原图/视频并附带 AI 双语翻译回复" \
         if get_config().delivery.qq_commands_translate_social \
         else "提取高清原图/视频并回复"
+    qr_line = ""
+    if is_private:
+        try:
+            from src.platforms.onebot_qr import load_qr_config
+
+            if load_qr_config().enabled:
+                qr_line = "• /qr（扫码）— 抓取当前 OneBot 登录画面\n"
+        except Exception:
+            qr_line = ""
     return (
         "📖 坂道消息推送 Bot 指令菜单\n\n"
         "【📊 系统与监控】\n"
         "• /status — 查看程序运行状态、Token寿命与轮询周期\n"
         "• /members — 查看当前各平台已订阅监控的偶像名单\n"
-        "• /ping — 快速测试机器人连接状态与网络延迟\n\n"
+        "• /ping — 快速测试机器人连接状态与网络延迟\n"
+        f"{qr_line}\n"
         "【🌐 社媒自动解析】\n"
         f"• 直接发送 X(Twitter) / Instagram / TikTok 动态链接，Bot 将自动{social_action}！\n\n"
         "💡 提示：支持中英文指令别名（如「状态」「成员」），群聊中请 @机器人 使用。"
@@ -226,29 +236,20 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
             log_all("⚠️ [社媒解析] 未找到可用的 QQ 官方 Bot 实例", is_error=True)
             return
 
-        from src.social.adapters import OfficialTarget
+        from src.social.route_planner import build_official_direct_target
         service = SocialService(raw_cfg)
-        normalized_scope = "groups" if scope == "groups" else "users"
-        social_card_mode = str(
+        card_override = str(
             raw_cfg.get("qq_commands_social_card_mode")
             or cfg_snap.get_var("QQ_COMMANDS_SOCIAL_CARD_MODE", "")
-            or raw_cfg.get("social_card_mode")
-            or "overview_card_and_media"
+            or ""
         ).strip().lower()
-        target = DeliveryTarget(
-            channel="qq_official",
+        target = build_official_direct_target(
+            raw_cfg,
+            target_bot,
+            scope=scope,
             target_id=str(target_id),
-            scope=normalized_scope,
-            bot_name=str(getattr(target_bot, "name", "") or ""),
-        ).bind_runtime(
-            OfficialTarget(
-                target_bot,
-                scope=normalized_scope,
-                target_id=str(target_id),
-                allow_missing_media=True,
-                card_mode=social_card_mode,
-            ),
-            route_id=f"official:direct:{normalized_scope}:{target_id}",
+            card_mode=card_override,
+            allow_missing_media=True,
         )
         log_all(
             f"📤 [社媒解析] 开始向 {scope}:{target_id[:8]}… 处理社媒动态 "
@@ -366,7 +367,122 @@ def _trigger_social_reply_task(url: str, target_id: str, scope: str = "users", a
         t.start()
 
 
-def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = "") -> str | None:
+def _select_official_bot(app_id: str = ""):
+    from src.platforms import qq_official
+
+    bots = qq_official.get_configured_bots()
+    if app_id:
+        for b in bots:
+            if b.app_id == app_id:
+                return b
+    if bots:
+        return bots[0]
+
+    for b_cfg in get_config().delivery.qq_official_bots:
+        if not app_id or b_cfg.get("app_id") == app_id:
+            return qq_official.QQOfficialBot(
+                name=b_cfg.get("name", "official_bot"),
+                app_id=b_cfg.get("app_id", ""),
+                client_secret=b_cfg.get("client_secret", ""),
+                target_openid=b_cfg.get("target_openid", ""),
+                group_openid=b_cfg.get("group_openid", ""),
+            )
+    return None
+
+
+_QR_COMMANDS = frozenset({"qr", "onebot_qr", "扫码", "登录码"})
+_qr_last_request_at: dict[str, float] = {}
+
+
+def _allowed_private_qr_senders() -> set[str]:
+    """仅允许配置的私聊管理员 OpenID（忽略 QQ_COMMANDS_MODE=all 通配符）。"""
+    delivery = get_config().delivery
+    explicit = delivery.qq_commands_allow or ()
+    explicit_set: set[str] = set()
+    for x in explicit:
+        val = (x.get("openid") or x.get("id") or "") if isinstance(x, Mapping) else str(x)
+        if val.strip():
+            explicit_set.add(val.strip())
+    mode = delivery.qq_commands_mode
+    if mode == "whitelist":
+        return explicit_set
+    res = set(explicit_set)
+    for b in delivery.qq_official_bots:
+        if isinstance(b, Mapping) and b.get("target_openid"):
+            res.add(str(b["target_openid"]).strip())
+    return res
+
+
+async def _async_capture_and_reply_onebot_qr(
+    sender_openid: str,
+    *,
+    app_id: str = "",
+    msg_id: str = "",
+) -> None:
+    from src.logger import log_all
+    from src.platforms.onebot_qr import OneBotQrError, capture_login_qr_png, load_qr_config
+
+    target_bot = _select_official_bot(app_id)
+    if target_bot is None:
+        log_all("⚠️ [OneBot QR] 未找到可用的 QQ 官方 Bot 实例", is_error=True)
+        return
+
+    try:
+        conf = load_qr_config()
+        png_bytes = await capture_login_qr_png(conf)
+        sent = await target_bot.send_media_file(
+            "users",
+            sender_openid,
+            "image",
+            png_bytes,
+            filename="onebot_login_qr.png",
+            msg_id=msg_id,
+            msg_seq=2,
+        )
+        if not sent:
+            await target_bot.send_private_text(
+                sender_openid,
+                "⚠️ OneBot 画面已抓取，但图片上传或发送失败，请稍后重试。",
+                msg_id=msg_id,
+                msg_seq=2,
+            )
+    except OneBotQrError as exc:
+        log_all(f"⚠️ [OneBot QR] 私聊指令抓图失败: {exc.error_code} | {exc}", is_warning=True)
+        await target_bot.send_private_text(
+            sender_openid,
+            f"⚠️ OneBot 画面抓取失败：{exc}",
+            msg_id=msg_id,
+            msg_seq=2,
+        )
+    except Exception as exc:
+        log_all(f"⚠️ [OneBot QR] 私聊指令异常: {type(exc).__name__}: {exc}", is_error=True)
+        await target_bot.send_private_text(
+            sender_openid,
+            f"⚠️ OneBot 画面抓取失败：{type(exc).__name__}",
+            msg_id=msg_id,
+            msg_seq=2,
+        )
+
+
+def _trigger_onebot_qr_reply(sender_openid: str, *, app_id: str = "", msg_id: str = "") -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop and loop.is_running():
+        loop.create_task(_async_capture_and_reply_onebot_qr(sender_openid, app_id=app_id, msg_id=msg_id))
+    else:
+        import threading
+        t = threading.Thread(
+            target=lambda: asyncio.run(
+                _async_capture_and_reply_onebot_qr(sender_openid, app_id=app_id, msg_id=msg_id)
+            ),
+            daemon=True,
+        )
+        t.start()
+
+
+def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = "", msg_id: str = "") -> str | None:
     """解析并执行指令或社媒链接解析。返回回复文本；不是指令/链接或无权限时返回 None。"""
     from src.logger import log_all
 
@@ -410,7 +526,7 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
     else:
         # 支持不带斜杠的中文指令（如"菜单"、"状态"、"最新 冨里奈央"）
         first_word, _, rest = content.partition(" ")
-        if first_word.lower() in _COMMANDS:
+        if first_word.lower() in _COMMANDS or first_word.lower() in _QR_COMMANDS:
             cmd_name = first_word
             cmd_args = rest
 
@@ -418,6 +534,30 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         return None
 
     cmd_key = cmd_name.lower().strip()
+    if cmd_key in _QR_COMMANDS:
+        if group_openid:
+            return None
+        qr_allow = {x.upper() for x in _allowed_private_qr_senders()}
+        if not sender_norm or sender_norm not in qr_allow:
+            return None
+        from src.platforms.onebot_qr import load_qr_config
+
+        qr_cfg = load_qr_config()
+        if not qr_cfg.enabled:
+            return "⚠️ OneBot 登录画面抓取未启用，请先在管理端或 .env 中配置。"
+        now_mono = time.monotonic()
+        cooldown = max(0.0, float(qr_cfg.command_cooldown_seconds))
+        last_at = _qr_last_request_at.get(sender_norm)
+        if cooldown > 0 and last_at is not None and (now_mono - last_at) < cooldown:
+            remain = max(1, int(cooldown - (now_mono - last_at) + 0.999))
+            return f"⏳ 抓取冷却中，请 {remain} 秒后再试。"
+        _qr_last_request_at[sender_norm] = now_mono
+        _trigger_onebot_qr_reply(sender_openid, app_id=app_id, msg_id=msg_id)
+        return "📸 正在抓取 OneBot 登录画面，请稍候…"
+
+    if cmd_key in {"help", "帮助", "菜单"}:
+        return _clip_reply(_cmd_help(cmd_args.strip(), is_private=not bool(group_openid)))
+
     handler = _COMMANDS.get(cmd_key)
     if handler is not None:
         try:

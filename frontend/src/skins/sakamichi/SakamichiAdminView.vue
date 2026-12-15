@@ -166,17 +166,10 @@ async function loadExtraStats() {
     diagSummary.value = null;
   }
 
-  try {
-    const s = await apiRequest<{
-      storage?: { app_total?: { human?: string } };
-      app_total?: { human?: string };
-      total_human?: string;
-      archive_human?: string;
-    }>("/api/system/storage");
-    storageHuman.value =
-      s?.storage?.app_total?.human || s?.app_total?.human || s?.total_human || s?.archive_human || store.storageHuman || "—";
-  } catch {
-    storageHuman.value = store.storageHuman || "—";
+  if (store.storageHuman) {
+    storageHuman.value = store.storageHuman;
+  } else if (!store.storageLoading) {
+    void store.loadStorageSummary(false);
   }
 }
 

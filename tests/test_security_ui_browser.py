@@ -219,12 +219,26 @@ def test_admin_security_panel_browser_flows_and_responsive_layout(
         page.locator("[data-testid='security-panel']").wait_for(state="visible")
         page.locator("[data-testid='security-trend-svg']").wait_for(state="visible")
 
-        # Verify KPI & seeded content visible on overview
+        # Verify denoised KPI & seeded content visible on overview (default: exclude_admin & exclude_private)
         body_text = page.locator("[data-testid='security-panel']").inner_text()
-        assert "15" in body_text
         assert "遠藤さくら" in body_text
         assert "203.0.113.50" in body_text
         assert page.locator("[data-testid='security-trend-svg'] polyline").count() >= 2
+
+        # On 1440px desktop, trend chart SVG must expand across the wide container
+        if viewport_name == "desktop":
+            svg_width = page.evaluate(
+                "() => document.querySelector(\"[data-testid='security-trend-svg']\").getBoundingClientRect().width"
+            )
+            assert svg_width >= 900, f"Expected wide-screen SVG chart >= 900px, got {svg_width}"
+
+        # Switching to 全部请求 + including private IPs shows pre-aggregated PV=15
+        page.locator("button[data-scope='all']").click()
+        page.locator("button[data-test='toggle-exclude-private']").click()
+        page.locator("[data-testid='security-overview-view']").get_by_text("15").first.wait_for(state="visible")
+        # Restore denoised defaults for remaining checks
+        page.locator("button[data-scope='exclude_admin']").click()
+        page.locator("button[data-test='toggle-exclude-private']").click()
 
         # Verify no horizontal overflow on overview
         overflow = page.evaluate(
@@ -232,14 +246,25 @@ def test_admin_security_panel_browser_flows_and_responsive_layout(
         )
         assert overflow, f"Horizontal overflow on overview ({viewport_name}/{color_scheme})"
 
-        # Switch across all sub-tabs and verify zero overflow & expected content
-        page.locator("button[data-subtab='visitors']").click()
+        # Drill-down from overview IP -> switches to visitors with IP filter pre-filled
+        page.locator("button[data-drill-ip='203.0.113.50']").click()
         visitors_view = page.locator("[data-testid='security-visitors-view']")
         visitors_view.wait_for(state="visible")
+        assert page.locator("input[data-test='visitors-filter-ip']").input_value() == "203.0.113.50"
+        # Reset visitor filters to see 198.51.100.77
+        visitors_view.get_by_role("button", name="重置").click()
         visitors_view.get_by_text("198.51.100.77").first.wait_for(state="visible")
         assert page.evaluate(
             "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
         ), f"Horizontal overflow on visitors ({viewport_name}/{color_scheme})"
+
+        # Quick-ban button opens confirmation modal instead of immediately banning
+        if viewport_name == "desktop" and color_scheme == "light":
+            page.locator("button[data-quick-block='198.51.100.77']").click()
+            modal = page.locator("[data-testid='quick-rule-confirm-modal']")
+            modal.wait_for(state="visible")
+            modal.get_by_role("button", name="取消").click()
+            modal.wait_for(state="hidden")
 
         page.locator("button[data-subtab='rules']").click()
         rules_view = page.locator("[data-testid='security-rules-view']")

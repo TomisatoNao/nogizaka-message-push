@@ -56,8 +56,12 @@ class QQOfficialBot(QQOfficialClient):
                  push_instagram: bool = True,
                  push_tiktok: bool = True,
                  push_live: bool = True,
+                 push_tiktok_live: bool | None = None,
+                 push_showroom: bool | None = None,
                  push_alert: bool = False,
-                 blog_card_mode: str = "card_and_images"):
+                 blog_card_mode: str = "card_and_images",
+                 social_card_mode: str = "",
+                 translation_mode: str = "bilingual"):
         super().__init__(app_id=app_id, client_secret=client_secret, name=name, target_openid=target_openid)
         self.remark = remark
         self.group_openid = group_openid
@@ -69,9 +73,24 @@ class QQOfficialBot(QQOfficialClient):
         self.push_x: bool = push_x
         self.push_instagram: bool = push_instagram
         self.push_tiktok: bool = push_tiktok
-        self.push_live: bool = push_live
+        from src.delivery_policy import (
+            normalize_social_card_mode,
+            normalize_translation_mode,
+            resolve_live_flags,
+        )
+
+        resolved_live, resolved_tt_live, resolved_showroom = resolve_live_flags({
+            "push_live": push_live,
+            "push_tiktok_live": push_tiktok_live,
+            "push_showroom": push_showroom,
+        })
+        self.push_live: bool = resolved_live
+        self.push_tiktok_live: bool = resolved_tt_live
+        self.push_showroom: bool = resolved_showroom
         self.push_alert: bool = push_alert
         self.blog_card_mode: str = blog_card_mode
+        self.social_card_mode: str = normalize_social_card_mode(social_card_mode)
+        self.translation_mode: str = normalize_translation_mode(translation_mode)
 
     async def send_text(self, text: str, max_retries: int = 3) -> bool:
         """向配置的目标 openid 发送单聊纯文本消息。"""
@@ -167,7 +186,15 @@ class QQOfficialBot(QQOfficialClient):
             url = f"{self._target_base('groups', group_openid)}/messages"
             return await self._post_json(url, {"content": text[:1900], "msg_type": 0}, max_retries) is not None
 
-    async def send_private_text(self, target_openid: str, text: str, max_retries: int = 3) -> bool:
+    async def send_private_text(
+        self,
+        target_openid: str,
+        text: str,
+        max_retries: int = 3,
+        *,
+        msg_id: str = "",
+        msg_seq: int = 1,
+    ) -> bool:
         """向指定用户发送纯文本消息。"""
         if not text.strip():
             return False
@@ -175,14 +202,29 @@ class QQOfficialBot(QQOfficialClient):
             if not await self.ensure_access_token():
                 return False
             url = f"{self._target_base('users', target_openid)}/messages"
-            return await self._post_json(url, {"content": text[:1900], "msg_type": 0}, max_retries) is not None
+            payload: dict[str, object] = {"content": text[:1900], "msg_type": 0}
+            if msg_id:
+                payload["msg_id"] = msg_id
+                payload["msg_seq"] = max(1, int(msg_seq))
+            return await self._post_json(url, payload, max_retries) is not None
 
     # 兼容别名
     _send_c2c_text = send_private_text
     _send_group_text = send_group_text
 
-    async def send_media_file(self, scope: str, target_openid: str, media_type: str, content: bytes,
-                              filename: str = "", mime_type: str = "", source_url: str = "") -> bool:
+    async def send_media_file(
+        self,
+        scope: str,
+        target_openid: str,
+        media_type: str,
+        content: bytes,
+        filename: str = "",
+        mime_type: str = "",
+        source_url: str = "",
+        *,
+        msg_id: str = "",
+        msg_seq: int = 1,
+    ) -> bool:
         """向指定用户/群聊发送单个图片、视频或音频媒体。scope: 'users' | 'groups'。"""
         if not content or not target_openid:
             return False
@@ -200,7 +242,13 @@ class QQOfficialBot(QQOfficialClient):
             )
             if not file_info:
                 return False
-            return await self._send_uploaded_media(file_info, scope=scope, target_openid=target_openid)
+            return await self._send_uploaded_media(
+                file_info,
+                scope=scope,
+                target_openid=target_openid,
+                msg_id=msg_id,
+                msg_seq=msg_seq,
+            )
 
     async def send_media_url(self, scope: str, target_openid: str, media_type: str,
                              source_url: str, filename: str = "", mime_type: str = "") -> tuple[bool, bool]:
@@ -335,8 +383,12 @@ def initialize(client: httpx.AsyncClient) -> None:
             push_instagram=bool(bot_cfg.get("push_instagram", True)),
             push_tiktok=bool(bot_cfg.get("push_tiktok", True)),
             push_live=bool(bot_cfg.get("push_live", True)),
+            push_tiktok_live=bot_cfg.get("push_tiktok_live"),
+            push_showroom=bot_cfg.get("push_showroom"),
             push_alert=bool(bot_cfg.get("push_alert", False)),
-            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
+            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images"),
+            social_card_mode=str(bot_cfg.get("social_card_mode") or ""),
+            translation_mode=str(bot_cfg.get("translation_mode") or "bilingual"),
         )
         bot.initialize(client, loop=_client_loop)
         _bots.append(bot)
@@ -371,8 +423,12 @@ def reload() -> None:
             push_instagram=bool(bot_cfg.get("push_instagram", True)),
             push_tiktok=bool(bot_cfg.get("push_tiktok", True)),
             push_live=bool(bot_cfg.get("push_live", True)),
+            push_tiktok_live=bot_cfg.get("push_tiktok_live"),
+            push_showroom=bot_cfg.get("push_showroom"),
             push_alert=bool(bot_cfg.get("push_alert", False)),
-            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images")
+            blog_card_mode=bot_cfg.get("blog_card_mode", "card_and_images"),
+            social_card_mode=str(bot_cfg.get("social_card_mode") or ""),
+            translation_mode=str(bot_cfg.get("translation_mode") or "bilingual"),
         )
         bot.initialize(_client, loop=_client_loop)
         if bot.app_id in old_bots:

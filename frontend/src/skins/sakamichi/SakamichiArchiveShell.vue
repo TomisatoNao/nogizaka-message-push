@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import triSlashUrl from "./assets/tri-slash.svg";
 </script>
 
@@ -53,28 +54,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
             >
               ◐
             </button>
-            <div id="userMenuWrap" class="user-menu-wrap hidden">
-              <button
-                id="userPill"
-                type="button"
-                class="user-pill"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                title="账号菜单（更改密码 / 退出登录）"
-              >
-                <span id="userAvatar" class="user-avatar">A</span>
-                <span id="userName" class="user-name">admin</span>
-                <span class="user-caret">▾</span>
-              </button>
-              <div id="userMenu" class="user-menu hidden" role="menu">
-                <div class="user-menu-hd">
-                  <div id="userMenuName" class="user-menu-name">admin</div>
-                  <div id="userMenuRole" class="user-menu-role">已登录</div>
-                </div>
-                <button id="menuChangePw" type="button" class="user-menu-item" role="menuitem">🔑 更改密码</button>
-                <button id="menuLogout" type="button" class="user-menu-item danger" role="menuitem">🚪 退出登录</button>
-              </div>
-            </div>
+            <AuthUserMenu />
             <a id="adminBtn" class="btn-admin hidden" href="/v2/admin">管理后台</a>
             <a id="loginBtn" class="btn-admin hidden" href="/v2/login">登录</a>
           </div>
@@ -210,38 +190,6 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <button id="backTopFab" type="button" class="back-top-fab" title="回到顶部" aria-label="回到顶部">
       ↑ <span class="back-top-lbl">TOP</span>
     </button>
-
-    <!-- Change Password Modal -->
-    <div id="pwModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-label="更改密码">
-      <div class="modal-card pw-card">
-        <div class="modal-head">
-          <div>
-            <div class="modal-kicker">账号安全</div>
-            <h3 class="modal-title">更改登录密码</h3>
-          </div>
-          <button id="pwClose" type="button" class="icon-btn" aria-label="关闭">✕</button>
-        </div>
-        <form id="pwForm" class="pw-form">
-          <div class="pw-field">
-            <label for="pwOld">当前密码</label>
-            <input id="pwOld" type="password" autocomplete="current-password" required placeholder="请输入当前密码" />
-          </div>
-          <div class="pw-field">
-            <label for="pwNew">新密码</label>
-            <input id="pwNew" type="password" autocomplete="new-password" required minlength="6" placeholder="请输入新密码（至少 6 位）" />
-          </div>
-          <div class="pw-field">
-            <label for="pwConfirm">确认新密码</label>
-            <input id="pwConfirm" type="password" autocomplete="new-password" required minlength="6" placeholder="再次输入新密码" />
-          </div>
-          <div id="pwMsg" class="pw-msg hidden" />
-          <div class="pw-actions">
-            <button id="pwCancel" type="button" class="btn-ghost">取消</button>
-            <button id="pwSubmit" type="submit" class="btn-primary">确认修改</button>
-          </div>
-        </form>
-      </div>
-    </div>
 
     <!-- Custom Confirm Dialog -->
     <div

@@ -6,7 +6,7 @@ src/webui_modules/config_service.py — Web 管理端配置校验、序列化、
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterable
 import errno
 import hashlib
 import hmac
@@ -427,6 +427,35 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
 
     errors.extend(validate_ai_config(raw))
 
+    qr_cfg = raw.get("onebot_qr")
+    if isinstance(qr_cfg, dict):
+        for secret_key in ("password", "vnc_password", "token", "http_token"):
+            if qr_cfg.get(secret_key):
+                errors.append(
+                    "onebot_qr 不允许在 config.json 中存放明文密码或令牌，请改用 .env 中的 "
+                    "ONEBOT_QR_VNC_PASSWORD / ONEBOT_QR_HTTP_TOKEN"
+                )
+                break
+        provider = str(qr_cfg.get("provider") or "vnc").strip().lower()
+        if provider not in {"vnc", "http_image"}:
+            errors.append(f"onebot_qr.provider 仅支持 'vnc' 或 'http_image': {qr_cfg.get('provider')!r}")
+        vnc_host = str(qr_cfg.get("vnc_host") or "").strip()
+        if vnc_host and (
+            "://" in vnc_host
+            or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in vnc_host)
+        ):
+            errors.append("onebot_qr.vnc_host 必须是有效主机名或 IP（不能包含协议头、空格或控制字符）")
+        http_url = str(qr_cfg.get("http_url") or "").strip()
+        if http_url:
+            if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in http_url):
+                errors.append("onebot_qr.http_url 不能包含空白或控制字符")
+            else:
+                parsed_qr = urlsplit(http_url)
+                if parsed_qr.scheme not in {"http", "https"} or not parsed_qr.hostname:
+                    errors.append("onebot_qr.http_url 必须是有效的 http(s) 地址")
+                elif parsed_qr.username is not None or parsed_qr.password is not None or "@" in parsed_qr.netloc:
+                    errors.append("onebot_qr.http_url 不能内嵌账号密码凭据")
+
     return errors
 
 
@@ -654,7 +683,7 @@ def validate_ai_config(raw: dict) -> list[str]:
 # ================================================================
 
 _SECTIONS: list[tuple[str, list[str]]] = [
-    ("── 推送通道 ──",  ["channels", "napcat_api_base", "napcat_api_token", "napcat_api", "napcat_forward_user_id", "napcat_forward_nickname", "napcat_media_base_url", "napcat_media_signing_secret", "napcat_routes", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "tg_bots", "qq_official_bots"]),
+    ("── 推送通道 ──",  ["channels", "napcat_api_base", "napcat_api_token", "napcat_api", "napcat_forward_user_id", "napcat_forward_nickname", "napcat_media_base_url", "napcat_media_signing_secret", "napcat_routes", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "onebot_qr", "tg_bots", "qq_official_bots"]),
     ("── 网页管理 ──",  ["web_admin"]),
     ("── 消息归档 ──",  ["archive"]),
     ("── 每日摘要 ──",  ["daily_summary"]),
@@ -690,7 +719,7 @@ def _render_value(key: str, val) -> str:
             and isinstance(val, list) and val:
         rows = [f"    {_dump(item)}" for item in val]
         return "[\n" + ",\n".join(rows) + "\n  ]"
-    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "ai_routes") \
+    if key in ("channels", "web_admin", "archive", "daily_summary", "auth", "security", "qq_commands", "monitor_schedule", "napcat_inbound", "napcat_photo", "napcat_ai_chat", "onebot_qr", "ai_routes") \
             and isinstance(val, dict) and val:
         rows = [f"    {_dump(k)}: {_dump(v)}" for k, v in val.items()]
         return "{\n" + ",\n".join(rows) + "\n  }"
@@ -1252,6 +1281,32 @@ def _rotate_account_creds(account_id: str) -> None:
         pass
 
 
+def extract_touched_account_ids(raw: dict, env_keys: Iterable[str]) -> list[str]:
+    """根据更新/移除的 .env 键名，反查配置中受影响的 Message 账号 ID 列表。"""
+    touched = {k for k in env_keys if isinstance(k, str) and k}
+    if not touched or not isinstance(raw, dict):
+        return []
+    accounts = raw.get("accounts")
+    if not isinstance(accounts, dict):
+        return []
+    matched: list[str] = []
+    for acc_id in accounts:
+        if not isinstance(acc_id, str) or not acc_id:
+            continue
+        prefix = acc_id.upper()
+        candidates = {
+            f"{prefix}_TOKEN",
+            f"{prefix}_COOKIE",
+            f"{prefix}_REFRESH_TOKEN",
+            f"ACCOUNT_{prefix}_TOKEN",
+            f"ACCOUNT_{prefix}_COOKIE",
+            f"ACCOUNT_{prefix}_REFRESH_TOKEN",
+        }
+        if touched & candidates:
+            matched.append(acc_id)
+    return sorted(matched)
+
+
 # ================================================================
 # 凭证状态：按命名约定检查 .env 是否已提供各账号的凭证（只报有/无，不回传值）
 # ================================================================
@@ -1429,6 +1484,12 @@ def redact_sensitive_config(config_dict: dict) -> dict:
     ai_chat = redacted.get("napcat_ai_chat")
     if isinstance(ai_chat, dict) and ai_chat.get("cpa_api_key"):
         ai_chat["cpa_api_key"] = mask_secret_value(ai_chat["cpa_api_key"])
+
+    # 6. onebot_qr 不应携带明文密钥，若历史/手工误填则移除
+    onebot_qr = redacted.get("onebot_qr")
+    if isinstance(onebot_qr, dict):
+        for secret_key in ("password", "vnc_password", "token", "http_token"):
+            onebot_qr.pop(secret_key, None)
 
     return redacted
 

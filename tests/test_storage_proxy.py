@@ -126,6 +126,69 @@ class TestStorageProxy(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_storage_breakdown_single_flight_and_cache(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+        import src.utils as utils
+
+        scan_count = 0
+        scan_lock = threading.Lock()
+        first_entered = threading.Event()
+        release_scan = threading.Event()
+
+        def _fake_compute():
+            nonlocal scan_count
+            with scan_lock:
+                scan_count += 1
+            first_entered.set()
+            release_scan.wait(timeout=2.0)
+            return {
+                "disk": {"total_bytes": 1000, "total_human": "1000 B", "used_bytes": 100, "used_human": "100 B", "free_bytes": 900, "free_human": "900 B", "used_percent": 10.0},
+                "app_total": {"bytes": 42, "human": "42 B"},
+                "categories": {},
+                "updated_at": 123456.0,
+            }
+
+        with utils._storage_cond:
+            orig_cache = dict(utils._storage_cache)
+            orig_mono = utils._storage_cache_mono
+            orig_started = utils._storage_last_scan_started_mono
+            orig_seq = utils._storage_scan_seq
+            orig_scanning = utils._storage_scanning
+            utils._storage_cache = {}
+            utils._storage_cache_mono = 0.0
+            utils._storage_last_scan_started_mono = 0.0
+            utils._storage_scanning = False
+
+        try:
+            with patch("src.utils._compute_storage_breakdown", side_effect=_fake_compute):
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    futures = [pool.submit(get_storage_breakdown, False) for _ in range(6)]
+                    self.assertTrue(first_entered.wait(timeout=1.0))
+                    release_scan.set()
+                    results = [f.result(timeout=3.0) for f in futures]
+
+                self.assertEqual(scan_count, 1)
+                self.assertTrue(all(r["app_total"]["bytes"] == 42 for r in results))
+
+                # Within 60s TTL -> 0 extra scans
+                cached = get_storage_breakdown(False)
+                self.assertEqual(cached["app_total"]["bytes"], 42)
+                self.assertEqual(scan_count, 1)
+
+                # force_refresh=True triggers fresh scan
+                refreshed = get_storage_breakdown(True)
+                self.assertEqual(refreshed["app_total"]["bytes"], 42)
+                self.assertEqual(scan_count, 2)
+        finally:
+            with utils._storage_cond:
+                utils._storage_cache = orig_cache
+                utils._storage_cache_mono = orig_mono
+                utils._storage_last_scan_started_mono = orig_started
+                utils._storage_scan_seq = orig_seq
+                utils._storage_scanning = orig_scanning
+                utils._storage_cond.notify_all()
+
 
 if __name__ == "__main__":
     unittest.main()

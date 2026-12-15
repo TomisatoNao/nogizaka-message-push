@@ -30,7 +30,7 @@ _IG_SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 _IG_SHORTCODE_CHAR_MAP = {ch: idx for idx, ch in enumerate(_IG_SHORTCODE_ALPHABET)}
 _IG_MIN_EPOCH_SEC = 1314220021.0  # 2011-08-24T21:07:01Z (Instagram Snowflake epoch)
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -148,20 +148,51 @@ def _timestamp_from_value(value: str | int | float) -> str:
         return ""
 
 
-def _timestamp_from_media_id(media_id: int | str) -> str:
-    """从 Instagram 64-bit Snowflake Media ID 解码真实发帖时间（误差通常 <1 秒，零额外请求）。"""
+def _epoch_from_media_id(media_id: int | str) -> int:
+    """从 Instagram 64-bit Snowflake Media ID 解码 Unix 秒级时间戳，失败返回 0。"""
     raw = str(media_id or "").strip()
     if not raw or not raw.isdigit():
-        return ""
+        return 0
     try:
         mid = int(raw)
         if mid <= 0:
-            return ""
+            return 0
         ts_sec = ((mid >> 23) + _IG_SNOWFLAKE_EPOCH_MS) / 1000.0
         max_sec = datetime.now(timezone.utc).timestamp() + 86400.0
         if not (_IG_MIN_EPOCH_SEC < ts_sec <= max_sec):
-            return ""
-        dt = datetime.fromtimestamp(ts_sec, tz=timezone.utc).astimezone(_JST)
+            return 0
+        return int(ts_sec)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _epoch_from_shortcode(shortcode: str) -> int:
+    """从标准 Instagram 帖子/Reel shortcode（<=11 位 base64）解码 Unix 秒级时间戳。"""
+    sc = str(shortcode or "").strip()
+    # 标准公开帖子/Reel shortcode 为 11 位；超过 11 位通常为私密/自定义分享码，不解码
+    if not sc or len(sc) > 11:
+        return 0
+    mid = 0
+    for ch in sc:
+        digit = _IG_SHORTCODE_CHAR_MAP.get(ch)
+        if digit is None:
+            return 0
+        mid = mid * 64 + digit
+    return _epoch_from_media_id(mid)
+
+
+def snowflake_epoch_seconds(media_id: str = "", shortcode: str = "") -> int:
+    """优先从 Snowflake media_id 解码发帖时间戳，缺失时回退 shortcode 解码。"""
+    return _epoch_from_media_id(media_id) or _epoch_from_shortcode(shortcode)
+
+
+def _timestamp_from_media_id(media_id: int | str) -> str:
+    """从 Instagram 64-bit Snowflake Media ID 解码真实发帖时间（误差通常 <1 秒，零额外请求）。"""
+    ts_sec = _epoch_from_media_id(media_id)
+    if not ts_sec:
+        return ""
+    try:
+        dt = datetime.fromtimestamp(float(ts_sec), tz=timezone.utc).astimezone(_JST)
         return dt.strftime("%Y-%m-%d %H:%M:%S JST")
     except (TypeError, ValueError, OSError, OverflowError):
         return ""
@@ -169,17 +200,14 @@ def _timestamp_from_media_id(media_id: int | str) -> str:
 
 def _timestamp_from_shortcode(shortcode: str) -> str:
     """从标准 Instagram 帖子/Reel shortcode（<=11 位 base64）还原 Snowflake ID 并解码发帖时间。"""
-    sc = str(shortcode or "").strip()
-    # 标准公开帖子/Reel shortcode 为 11 位；超过 11 位通常为私密/自定义分享码，不解码
-    if not sc or len(sc) > 11:
+    ts_sec = _epoch_from_shortcode(shortcode)
+    if not ts_sec:
         return ""
-    mid = 0
-    for ch in sc:
-        digit = _IG_SHORTCODE_CHAR_MAP.get(ch)
-        if digit is None:
-            return ""
-        mid = mid * 64 + digit
-    return _timestamp_from_media_id(mid)
+    try:
+        dt = datetime.fromtimestamp(float(ts_sec), tz=timezone.utc).astimezone(_JST)
+        return dt.strftime("%Y-%m-%d %H:%M:%S JST")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return ""
 
 
 _CONTEXT_JSON_RE = re.compile(r'"contextJSON"\s*:\s*"((?:[^"\\]|\\.)*)"')

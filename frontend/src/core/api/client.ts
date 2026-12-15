@@ -111,3 +111,62 @@ export async function apiRequest<T>(
 
   return data as T;
 }
+
+export async function apiBlobRequest(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Blob> {
+  const headers: Record<string, string> = {
+    Accept: "image/png, application/json",
+    ...(options.headers ?? {}),
+  };
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+
+  const doFetch = () =>
+    fetch(path, {
+      method: options.method ?? "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers,
+      body,
+      signal: options.signal,
+    });
+
+  let res = await doFetch();
+
+  if (
+    res.status === 401 &&
+    !options.skipAuthRefresh &&
+    !path.startsWith("/api/auth/")
+  ) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
+
+  if (!res.ok) {
+    const text = await res.text();
+    let data: Record<string, unknown> = {};
+    if (text) {
+      try {
+        data = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        throw new ApiError(`HTTP ${res.status}`, res.status);
+      }
+    }
+    const errs = Array.isArray(data.errors) ? data.errors.map(String) : [];
+    const msg =
+      errs[0] ||
+      (typeof data.msg === "string" && data.msg) ||
+      (typeof data.error === "string" && data.error) ||
+      `HTTP ${res.status}`;
+    throw new ApiError(msg, res.status, data);
+  }
+
+  return await res.blob();
+}

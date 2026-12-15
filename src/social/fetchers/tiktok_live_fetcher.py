@@ -32,6 +32,7 @@ import os
 import re
 import threading
 import time
+from typing import Any
 
 import httpx
 
@@ -45,7 +46,7 @@ from src.social.tiktok_live_api import (
     best_stream_url,
 )
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -181,6 +182,18 @@ class TikTokLiveFetcher(SocialFetcher):
         注意：notified_start 标记在 mark_synced() 里（即**发送成功后**）才写，
         因此 QQ 发送失败时下一轮会自动补发，不会静默丢失开播提醒。
         """
+        extra: dict[str, Any] = {
+            "account": account,
+            "kind": "live_start",
+            "url": live_url,
+            "session_key": session_key,
+            "room_id": room_id,
+            # 该文本已是最终格式，通知 forwarder 原样发送（不套模板、不翻译）
+            "raw_message": True,
+        }
+        m_name = self.member_name(account)
+        if m_name:
+            extra["member_name"] = m_name
         return Post(
             platform="tiktok_live",
             post_id=f"{session_key}_start",
@@ -192,15 +205,7 @@ class TikTokLiveFetcher(SocialFetcher):
             ),
             media=[],
             timestamp="",
-            extra={
-                "account": account,
-                "kind": "live_start",
-                "url": live_url,
-                "session_key": session_key,
-                "room_id": room_id,
-                # 该文本已是最终格式，通知 forwarder 原样发送（不套模板、不翻译）
-                "raw_message": True,
-            },
+            extra=extra,
         )
 
     def _resolve_stream(self, account: str, room_id: str) -> str | None:

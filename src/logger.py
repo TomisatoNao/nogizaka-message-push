@@ -227,7 +227,7 @@ def _extract_exc_details(exc: BaseException | bool | None) -> tuple[str, str]:
 
 
 class _StdlibLogBridge(logging.Handler):
-    """将项目内标准 logging 模块（src.* / collink / social.*）统一桥接至 log_all。"""
+    """将项目内标准 logging 模块（src.* / social.*）统一桥接至 log_all。"""
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -239,7 +239,7 @@ class _StdlibLogBridge(logging.Handler):
             if record.levelno >= logging.ERROR:
                 log_all(msg, is_error=True, exc=exc_obj, module=mod)
             elif record.levelno >= logging.WARNING:
-                prefix = "" if msg.startswith("⚠️") else "⚠️ "
+                prefix = "" if "⚠️" in msg[:16] else "⚠️ "
                 log_all(f"{prefix}{msg}", is_warning=True, exc=exc_obj, module=mod)
             elif record.levelno >= logging.INFO:
                 log_all(msg, module=mod)
@@ -249,7 +249,7 @@ class _StdlibLogBridge(logging.Handler):
             pass
 
 
-_STDLIB_BRIDGE_NAMES = ("src", "collink", "social")
+_STDLIB_BRIDGE_NAMES = ("src", "social")
 _STDLIB_BRIDGE_HANDLER = _StdlibLogBridge()
 
 
@@ -302,7 +302,7 @@ def redact_sensitive(content: str) -> str:
         flags=re.IGNORECASE,
     )
     safe = re.sub(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', "***JWT***", safe)
-    safe = re.sub(r'\bBearer\s+[A-Za-z0-9._~+/=-]+', "Bearer ***HIDDEN***", safe, flags=re.IGNORECASE)
+    safe = re.sub(r'\bBearer\s+(?!token\b)[A-Za-z0-9._~+/=-]+', "Bearer ***HIDDEN***", safe, flags=re.IGNORECASE)
     safe = re.sub(r'\bQQBot\s+[A-Za-z0-9._~+/=-]+', "QQBot ***HIDDEN***", safe, flags=re.IGNORECASE)
     safe = re.sub(
         r'\b(X-Auth-Token|Set-Cookie|Cookie)\s*:\s*[^\r\n;]+',

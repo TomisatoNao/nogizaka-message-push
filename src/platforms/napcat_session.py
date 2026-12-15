@@ -43,8 +43,10 @@ class NapCatSessionAlertTracker:
     报告 ``online`` 后才发送恢复通知。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, unreachable_threshold: int = 3) -> None:
         self._offline_alerted = False
+        self._unreachable_streak = 0
+        self._unreachable_threshold = max(0, int(unreachable_threshold))
 
     @property
     def offline_alerted(self) -> bool:
@@ -57,13 +59,27 @@ class NapCatSessionAlertTracker:
 
         normalized = str(state or "unknown").lower()
         if normalized == "offline":
+            self._unreachable_streak = 0
             if self._offline_alerted:
                 return None
             self._offline_alerted = True
             return "offline"
-        if normalized == "online" and self._offline_alerted:
-            self._offline_alerted = False
-            return "recovered"
+        if normalized == "unreachable":
+            self._unreachable_streak += 1
+            if (
+                not self._offline_alerted
+                and self._unreachable_threshold > 0
+                and self._unreachable_streak >= self._unreachable_threshold
+            ):
+                self._offline_alerted = True
+                return "offline"
+            return None
+        if normalized == "online":
+            self._unreachable_streak = 0
+            if self._offline_alerted:
+                self._offline_alerted = False
+                return "recovered"
+            return None
         return None
 
 

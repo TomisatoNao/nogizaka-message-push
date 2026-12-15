@@ -59,3 +59,8 @@ When releasing changes to production on the Synology NAS, always follow this 4-s
 4. **Baseline verification before enabling new features**:
    - Confirm `docker ps` shows `sakamichi-push` on the target `sha-<7-char-sha>` image in `(healthy)` state, `http://127.0.0.1:46046/api/health/status` returns healthy, and `docker logs --tail 80 sakamichi-push` has zero startup/config/import errors with existing production `config/config.json` and `.env` untouched.
    - Only after baseline stability is verified should new features or AI provider routing changes be enabled incrementally.
+
+## Engineering & Architecture Principles (DRY & Unified Pipelines)
+
+- **Reuse & Single Source of Truth**: Cross-channel normalization, subscription inheritance, and delivery/translation policy rules belong in shared modules (such as `src/delivery_policy.py` and `src/social/adapters.py`) rather than duplicated per-module copies. Before adding new normalization, forwarding, or formatting helpers, check existing shared helpers and extend/reuse them cleanly.
+- **Passive Parse == Active Push for Single Social Posts**: Passive inbound single-post parsing (NapCat OneBot groups, QQ Official commands, WebUI manual single-link push) and scheduled active social monitoring must share the same `RoutePlanner` / `DeliveryService` / `Adapter` target construction and rendering policies (including `social_card_mode`, `translation_mode`, `forward_user_id`, and media bundle rules), differing only in how the target context is selected.

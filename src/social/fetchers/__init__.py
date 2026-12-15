@@ -6,6 +6,7 @@ from src.social.fetchers.x_fetcher import XFetcher
 from src.social.fetchers.instagram_fetcher import InstagramFetcher
 from src.social.fetchers.tiktok_fetcher import TikTokFetcher
 from src.social.fetchers.tiktok_live_fetcher import TikTokLiveFetcher
+from src.social.fetchers.showroom_fetcher import ShowroomFetcher
 
 __all__ = [
     "BaseFetcher",
@@ -14,4 +15,5 @@ __all__ = [
     "InstagramFetcher",
     "TikTokFetcher",
     "TikTokLiveFetcher",
+    "ShowroomFetcher",
 ]

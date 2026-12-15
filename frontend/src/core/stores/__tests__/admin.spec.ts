@@ -103,4 +103,53 @@ describe("useAdminStore", () => {
     expect(store.logStats?.error).toBe(1);
     expect(store.recentLogs[1]).toContain("[ERROR]");
   });
+
+  it("deduplicates concurrent /api/system/storage calls and caches within TTL", async () => {
+    const store = useAdminStore();
+    let storageCalls = 0;
+    let resolveStorage!: (resp: Response) => void;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.startsWith("/api/system/storage")) {
+        storageCalls += 1;
+        if (storageCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveStorage = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ ok: true, storage: { app_total: { human: "2.0 GB" } } }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+
+    const p1 = store.fetchStorageSummary();
+    const p2 = store.fetchStorageSummary();
+    expect(storageCalls).toBe(1);
+
+    resolveStorage(
+      new Response(
+        JSON.stringify({ ok: true, storage: { app_total: { human: "1.5 GB" } } }),
+        { status: 200 },
+      ),
+    );
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toBeTruthy();
+    expect(r2).toBeTruthy();
+    expect(store.storageHuman).toBe("1.5 GB");
+
+    // Within TTL -> 0 extra fetches
+    await store.fetchStorageSummary();
+    expect(storageCalls).toBe(1);
+
+    // Force refresh -> issues ?refresh=1
+    await store.fetchStorageSummary({ force: true });
+    expect(storageCalls).toBe(2);
+    expect(store.storageHuman).toBe("2.0 GB");
+  });
 });

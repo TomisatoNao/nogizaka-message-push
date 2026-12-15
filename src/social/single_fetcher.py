@@ -18,7 +18,7 @@ from src.logger import redact_sensitive
 from src.social.instagram_embed import InstagramEmbedUnavailable, fetch_public_post
 from src.social.models import MediaItem, Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _JST = timezone(timedelta(hours=9))
 _UA = (
@@ -138,11 +138,11 @@ class SocialUrlParser:
         # 2. 判定 Instagram
         elif "instagram.com" in url:
             post = self._parse_instagram(url)
-        # 3. 判定 TikTok / 抖音
-        elif "tiktok.com" in url or "douyin.com" in url:
+        # 3. 判定 TikTok
+        elif "tiktok.com" in url:
             post = self._parse_tiktok(url)
         else:
-            raise ValueError("不支持的平台链接，仅支持 X (Twitter)、Instagram、TikTok 或 抖音")
+            raise ValueError("不支持的平台链接，仅支持 X (Twitter)、Instagram 或 TikTok")
 
         post.extra["source_url"] = url
         return post
@@ -624,7 +624,7 @@ class SocialUrlParser:
     def _parse_tiktok(self, url: str) -> Post:
         # 1. 预处理短链接与追踪参数
         raw_url = url
-        if any(x in url for x in ("vt.tiktok.com", "vm.tiktok.com", "v.douyin.com", "/t/")):
+        if any(x in url for x in ("vt.tiktok.com", "vm.tiktok.com", "/t/")):
             try:
                 r = self.session.head(url, follow_redirects=True, timeout=10)
                 url = str(r.url)

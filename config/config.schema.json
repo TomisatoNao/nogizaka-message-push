@@ -247,6 +247,57 @@
         }
       }
     },
+    "onebot_qr": {
+      "type": "object",
+      "description": "OneBot 只读登录画面 / 二维码抓取与掉线私聊附图告警配置（支持 vnc / http_image）。密钥请放在 .env 的 ONEBOT_QR_VNC_PASSWORD / ONEBOT_QR_HTTP_TOKEN。",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["vnc", "http_image"],
+          "default": "vnc"
+        },
+        "vnc_host": {
+          "type": "string",
+          "default": ""
+        },
+        "vnc_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 5900
+        },
+        "http_url": {
+          "type": "string",
+          "default": ""
+        },
+        "timeout_seconds": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 10
+        },
+        "alert_send_snapshot": {
+          "type": "boolean",
+          "default": true
+        },
+        "command_cooldown_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 10
+        },
+        "unreachable_alert_threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        }
+      }
+    },
     "napcat_media_base_url": {
       "type": "string",
       "format": "uri-reference"
@@ -302,6 +353,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -335,6 +394,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -385,6 +461,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -418,6 +502,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -463,6 +564,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -500,6 +609,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -758,6 +884,14 @@
     "translate": {
       "type": "boolean"
     },
+    "social_card_mode": {
+      "type": "string",
+      "enum": [
+        "overview_card_and_media",
+        "header_card_and_media",
+        "text_and_media"
+      ]
+    },
     "ai_providers": {
       "type": "array",
       "description": "统一多 AI 渠道仓库（API Key 仅存于 .env，通过 api_key_env 引用）",
@@ -977,6 +1111,10 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "translate": {
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -1020,6 +1158,10 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "translate": {
+          "type": "boolean",
+          "default": true
         },
         "hinatazaka": {
           "type": "boolean"
@@ -1113,6 +1255,19 @@
           "properties": {
             "interval_seconds": {"type": "integer", "minimum": 1},
             "night_interval_seconds": {"type": "integer", "minimum": 0}
+          }
+        },
+        "showroom": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval_seconds": {"type": "integer", "minimum": 1},
+            "night_interval_seconds": {"type": "integer", "minimum": 0},
+            "record_enabled": {"type": "boolean"},
+            "push_stream_url": {"type": "boolean"},
+            "download_url_base": {"type": "string"},
+            "accounts": {"type": "array", "items": {"type": "string"}},
+            "room_slugs": {"type": "array", "items": {"type": "string"}}
           }
         }
       }

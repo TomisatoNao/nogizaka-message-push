@@ -164,6 +164,7 @@ class MonitorConfig:
 @dataclass(frozen=True)
 class TranslationConfig:
     enable_translation: bool = True
+    enable_message_translation: bool = True
     enable_voice_transcription: bool = True
     translate_voice_timeout: float = 60.0
     translate_voice_max_bytes: int = 18 * 1024 * 1024
@@ -213,6 +214,7 @@ class DeliveryConfig:
     napcat_inbound: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     napcat_photo: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     napcat_ai_chat: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    onebot_qr: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     napcat_media_base_url: str = ""
     napcat_media_signing_secret: str = ""
     tg_bots: tuple[Mapping[str, Any], ...] = ()
@@ -224,6 +226,7 @@ class SocialConfig:
     platforms: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     social: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     media: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    social_card_mode: str = "overview_card_and_media"
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,7 @@ class AppConfig:
 
         translation = TranslationConfig(
             enable_translation=_as_bool(merged, "enable_translation", True),
+            enable_message_translation=_as_bool(merged, "enable_message_translation", True),
             enable_voice_transcription=_as_bool(merged, "enable_voice_transcription", True),
             translate_voice_timeout=_as_float(merged, "translate_voice_timeout", 60.0),
             translate_voice_max_bytes=_as_int(merged, "translate_voice_max_bytes", 18 * 1024 * 1024),
@@ -382,6 +386,7 @@ class AppConfig:
             napcat_inbound=_as_mapping(merged, "napcat_inbound"),
             napcat_photo=_as_mapping(merged, "napcat_photo"),
             napcat_ai_chat=_as_mapping(merged, "napcat_ai_chat"),
+            onebot_qr=_as_mapping(merged, "onebot_qr"),
             napcat_media_base_url=_as_str(merged, "napcat_media_base_url", ""),
             napcat_media_signing_secret=_as_str(merged, "napcat_media_signing_secret", ""),
             tg_bots=_as_tuple(merged, "tg_bots"),
@@ -392,6 +397,7 @@ class AppConfig:
             platforms=_as_mapping(merged, "platforms"),
             social=_as_mapping(merged, "social"),
             media=_as_mapping(merged, "media"),
+            social_card_mode=_as_str(merged, "social_card_mode", "overview_card_and_media"),
         )
 
         archive = ArchiveConfig(

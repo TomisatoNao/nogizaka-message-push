@@ -125,10 +125,9 @@ const xMonitorStatus = computed(() => {
 });
 
 async function loadExtraOverview() {
-  const [diagRes, storRes] = await Promise.all([
-    apiRequest<{ ok: boolean; diagnostics?: Array<Record<string, unknown>> }>("/api/route-diagnostics").catch(() => null),
-    apiRequest<{ ok: boolean; storage?: { app_total?: { human?: string } }; app_total?: { human?: string } }>("/api/system/storage").catch(() => null),
-  ]);
+  const diagRes = await apiRequest<{ ok: boolean; diagnostics?: Array<Record<string, unknown>> }>(
+    "/api/route-diagnostics",
+  ).catch(() => null);
   if (diagRes && Array.isArray(diagRes.diagnostics)) {
     const issues = diagRes.diagnostics.filter((r) => {
       const rs = r.route_summary as Record<string, unknown> | undefined;
@@ -136,8 +135,10 @@ async function loadExtraOverview() {
     }).length;
     diagSummary.value = { total: diagRes.diagnostics.length, issues };
   }
-  if (storRes) {
-    storageHuman.value = storRes.storage?.app_total?.human || storRes.app_total?.human || "—";
+  if (store.storageHuman) {
+    storageHuman.value = store.storageHuman;
+  } else if (!store.storageLoading) {
+    void store.loadStorageSummary(false);
   }
 }
 

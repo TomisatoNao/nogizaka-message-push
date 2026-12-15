@@ -38,6 +38,7 @@ from src.webui_modules.config_service import (
     commit_config_and_secrets,
     config_state_revision,
     config_preview_diff,
+    extract_touched_account_ids,
     redact_config_error_messages,
     redact_config_preview,
     _trigger_reload,
@@ -470,7 +471,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle_archive(self, sub: str) -> None:
         _mod_handle_archive(self, sub, self._guard, self._read_body_json)
 
-    async def _smart_parse_credentials_text(self, raw: str, account: str = "") -> dict:
+    async def _smart_parse_credentials_text(self, raw: str, account: str = "", group: str = "") -> dict:
+        if group:
+            return await _sys_smart_parse(raw, account, group=group)
         return await _sys_smart_parse(raw, account)
 
     def _serve_file_range(self, path: Path) -> None:
@@ -1159,6 +1162,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             raw_text = str(body.get("raw", "")).strip()
             account = str(body.get("account", "")).strip()
+            group = str(body.get("group", "")).strip()
             if not raw_text:
                 self._send_json({"ok": False, "errors": ["缺少 raw 文本"]}, 400)
                 return
@@ -1171,13 +1175,16 @@ class _Handler(BaseHTTPRequestHandler):
                 except ImportError:
                     pass
 
+                coro = (
+                    self._smart_parse_credentials_text(raw_text, account, group=group)
+                    if group
+                    else self._smart_parse_credentials_text(raw_text, account)
+                )
                 if main_loop is not None and main_loop.is_running():
-                    fut = asyncio.run_coroutine_threadsafe(
-                        self._smart_parse_credentials_text(raw_text, account), main_loop
-                    )
+                    fut = asyncio.run_coroutine_threadsafe(coro, main_loop)
                     res = fut.result(timeout=30)
                 else:
-                    res = asyncio.run(self._smart_parse_credentials_text(raw_text, account))
+                    res = asyncio.run(coro)
                 self._send_json({"ok": True, **res})
             except Exception as e:
                 self._send_json({"ok": False, "errors": [f"智能解析异常: {e}"]}, 500)
@@ -1268,6 +1275,9 @@ class _Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._send_json({"ok": False, "errors": [f"组合提交失败: {type(e).__name__}"]}, 500)
                     return
+                touched_keys = set(result.get("updated") or []) | set(result.get("removed") or [])
+                for acc_id in extract_touched_account_ids(raw, touched_keys):
+                    _rotate_account_creds(acc_id)
                 revision = config_state_revision(CONFIG_PATH, ENV_PATH)
                 report = _trigger_reload_report()
             _log_saved_reload("组合配置与 Bot 凭证", report)

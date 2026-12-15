@@ -204,6 +204,37 @@ def test_logger_redacts_extra_secrets_and_bridges_stdlib_src_loggers():
     assert any(marker in item["text"] for item in issues)
 
 
+def test_logger_preserves_bearer_token_phrase_and_dedups_warning_icon(monkeypatch):
+    assert "Bearer Token" in app_logger.redact_sensitive("API v2 未配置 Bearer Token")
+    assert "Bearer ***HIDDEN***" == app_logger.redact_sensitive("Bearer secret_abc123")
+    assert "Bearer ***HIDDEN***" == app_logger.redact_sensitive("Bearer token_999")
+
+    emitted: list[str] = []
+
+    def fake_log_all(msg: str, **_kwargs):
+        emitted.append(str(msg))
+
+    monkeypatch.setattr(app_logger, "log_all", fake_log_all)
+    social_logger = logging.getLogger("social")
+    old_handlers = list(social_logger.handlers)
+    old_propagate = social_logger.propagate
+    old_level = social_logger.level
+    try:
+        social_logger.handlers.clear()
+        app_logger.install_stdlib_log_bridge()
+        social_logger.setLevel(logging.INFO)
+        social_logger.warning("[x] ⚠️ @demo 抓取失败")
+        social_logger.warning("[x] 异常")
+        assert len(emitted) == 2
+        assert emitted[0].count("⚠️") == 1
+        assert emitted[0] == "[x] ⚠️ @demo 抓取失败"
+        assert emitted[1] == "⚠️ [x] 异常"
+    finally:
+        social_logger.handlers[:] = old_handlers
+        social_logger.propagate = old_propagate
+        social_logger.setLevel(old_level)
+
+
 def test_fastapi_native_routes_health_diagnostics_logs_and_sse_stream(monkeypatch):
     monkeypatch.setattr(webui, "_enforce_host_check", True)
     monkeypatch.setattr(webui, "_on_poll_cb", None)

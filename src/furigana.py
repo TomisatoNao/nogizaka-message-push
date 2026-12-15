@@ -11,7 +11,7 @@ import re
 from typing import Any
 from bs4 import BeautifulSoup
 
-log = logging.getLogger("collink")
+log = logging.getLogger(__name__)
 
 try:
     import pykakasi

@@ -106,7 +106,23 @@ async function toggleOpenidCapture(action: "start" | "stop") {
 }
 
 async function handleSave() {
-  const payload: Record<string, unknown> = {};
+  const payload: Record<string, unknown> =
+    store.channelDialogMode === "create"
+      ? {
+          push_message: true,
+          push_blog: false,
+          push_x: false,
+          push_instagram: false,
+          push_tiktok: false,
+          push_tiktok_live: false,
+          push_showroom: false,
+          push_live: false,
+          push_alert: false,
+          member_filter: [],
+          blog_filter: [],
+          social_filter: [],
+        }
+      : {};
   const secretsToCommit: Record<string, string> = {};
 
   if (section.value === "qq_official_bots") {

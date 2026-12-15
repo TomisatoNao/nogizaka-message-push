@@ -26,7 +26,7 @@ from src.social.downloader import MediaDownloader
 from src.social.formatter import fmt_duration, fmt_size, fmt_ts
 from src.social.store import SocialStore
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -85,7 +85,10 @@ class RecordingResult:
                  started_at: float, ended_at: float,
                  output_dir: str, parts: list[str],
                  total_bytes: int, total_duration: float,
-                 container: str, note: str = ""):
+                 container: str, note: str = "",
+                 platform: str = "tiktok_live",
+                 platform_label: str = "",
+                 member_name: str | None = None):
         self.session_key = session_key
         self.account = account
         self.display_name = display_name
@@ -100,6 +103,9 @@ class RecordingResult:
         self.total_duration = total_duration
         self.container = container
         self.note = note
+        self.platform = platform
+        self.platform_label = platform_label
+        self.member_name = member_name
         # Completion delivery is confirmed by SocialForwarder only after every
         # required QQ message/file succeeds; the fetcher persists that outcome.
         self.delivery_succeeded = False
@@ -134,7 +140,7 @@ class LiveRecorder(threading.Thread):
                  downloader: MediaDownloader, store: SocialStore,
                  session_key: str, session: dict,
                  on_finish=None, initial_stream_url: str = "",
-                 stream_resolver=None):
+                 stream_resolver=None, member_name: str | None = None):
         """
         :param initial_stream_url: 检测阶段已拿到的拉流地址 —— 首段录制直接用它，
             省掉一次 yt-dlp 解析（约 1 秒），做到「发现即开录」
@@ -157,6 +163,7 @@ class LiveRecorder(threading.Thread):
         self._on_finish = on_finish
         self._initial_stream_url = initial_stream_url or ""
         self._stream_resolver = stream_resolver
+        self._member_name = member_name
 
         self._stop_evt = threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -169,7 +176,7 @@ class LiveRecorder(threading.Thread):
     # ── 目录 ─────────────────────────────────────────────
 
     def _make_session_dir(self) -> str:
-        root = self._platform_cfg.get("output_dir") or "recordings/tiktok_live"
+        root = self._platform_cfg.get("output_dir") or f"recordings/{self._platform}"
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(self._started_at))
         rid = safe_name(self._room_id) if self._room_id else "room"
         d = os.path.join(root, safe_name(self._account), f"{stamp}_{rid}")
@@ -338,6 +345,34 @@ class LiveRecorder(threading.Thread):
                 continue
         return max_idx + 1
 
+    def _stream_headers(self) -> str:
+        """按直播平台构造 ffmpeg 拉流请求头，避免 SHOWROOM 流携带 TikTok Referer。"""
+        plat = str(self._platform or "").strip().lower()
+        if plat == "showroom":
+            return (
+                "Referer: https://www.showroom-live.com/\r\n"
+                "Origin: https://www.showroom-live.com\r\n"
+            )
+        if plat in {"tiktok_live", "tiktok"}:
+            return "Referer: https://www.tiktok.com/\r\n"
+        return ""
+
+    def _ffmpeg_env(self) -> dict[str, str] | None:
+        """为 ffmpeg 子进程注入与下载器一致的代理环境变量。"""
+        raw_proxy = self._platform_cfg.get("proxy")
+        if not isinstance(raw_proxy, str) or not raw_proxy.strip():
+            dl_proxy = getattr(self._dl, "proxy", "")
+            raw_proxy = dl_proxy if isinstance(dl_proxy, str) else ""
+        proxy = raw_proxy.strip()
+        if not proxy:
+            return None
+        env = os.environ.copy()
+        env["http_proxy"] = proxy
+        env["https_proxy"] = proxy
+        env["HTTP_PROXY"] = proxy
+        env["HTTPS_PROXY"] = proxy
+        return env
+
     def _run_ffmpeg(self, stream_url: str, start_no: int, container: str) -> int:
         """启动一次 ffmpeg 录制，阻塞直到退出。返回本次新写出的文件数。"""
         ffmpeg = self._dl.ffmpeg_path()
@@ -354,7 +389,11 @@ class LiveRecorder(threading.Thread):
         cmd = [
             ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
             "-user_agent", _UA,
-            "-headers", "Referer: https://www.tiktok.com/\r\n",
+        ]
+        stream_headers = self._stream_headers()
+        if stream_headers:
+            cmd += ["-headers", stream_headers]
+        cmd += [
             # HTTP 层自动重连（网络抖动不会立刻中断录制）
             "-reconnect", "1",
             "-reconnect_streamed", "1",
@@ -409,6 +448,7 @@ class LiveRecorder(threading.Thread):
                 self._proc = subprocess.Popen(  # nosec B603
                     cmd, stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    env=self._ffmpeg_env(),
                     creationflags=_NO_WINDOW | _NEW_GROUP,
                 )
             proc = self._proc
@@ -616,6 +656,9 @@ class LiveRecorder(threading.Thread):
                 total_duration=total_duration,
                 container=self._container,
                 note="；".join(notes),
+                platform=self._platform,
+                platform_label=("SHOWROOM" if self._platform == "showroom" else "TikTok"),
+                member_name=self._member_name,
             )
             try:
                 self._on_finish(result)

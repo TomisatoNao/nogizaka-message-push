@@ -361,7 +361,7 @@ onMounted(() => {
           <div class="min-w-0">
             <div class="font-semibold flex items-center gap-2">
               <span>{{ u.username }}</span>
-              <span class="text-[10px] px-1.5 py-0.5 border border-[var(--skin-border)]">{{ u.role === "admin" ? "系统管理员" : "只读访客" }}</span>
+              <span class="text-[10.5px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]">{{ u.role === "admin" ? "系统管理员" : "只读访客" }}</span>
               <span v-if="u.is_me" class="text-[10px] text-emerald-500">(当前登录)</span>
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
