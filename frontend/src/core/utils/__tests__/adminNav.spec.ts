@@ -37,6 +37,8 @@ describe("adminNav 7-module two-character architecture", () => {
     expect(normalizeSubTab("security", "users")).toBe("users");
     expect(normalizeSubTab("security", "nonexistent")).toBe("overview");
     expect(normalizeSubTab("system", "appearance")).toBe("appearance");
+    expect(normalizeSubTab("ai", "capabilities")).toBe("capabilities");
+    expect(ADMIN_SUB_TABS.ai.map((s) => s.id)).toEqual(["providers", "routes", "capabilities"]);
     expect(ADMIN_SUB_TABS.security.map((s) => s.id)).toEqual([
       "overview",
       "visitors",

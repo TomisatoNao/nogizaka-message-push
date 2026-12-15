@@ -807,7 +807,7 @@ async def render_social_card_png_async(
     alt_translations: dict | None = None,
     mode: str = "header",
 ) -> Path | None:
-    """使用 Playwright 将社媒动态渲染为视网膜级 PNG 信息卡，失败时返回 ``None``。"""
+    """使用 Playwright 将社媒动态渲染为视网膜级 JPEG 信息卡，失败时返回 ``None``。"""
     try:
         from playwright.async_api import async_playwright
     except ImportError:
@@ -822,7 +822,7 @@ async def render_social_card_png_async(
     out_dir = Path(tempfile.gettempdir()) / "sakamichi_social_cards"
     out_dir.mkdir(parents=True, exist_ok=True)
     safe_id = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in (post.post_id or "card"))[:40]
-    out_path = out_dir / f"social_{safe_id}_{int(time.time() * 1000)}.png"
+    out_path = out_dir / f"social_{safe_id}_{int(time.time() * 1000)}.jpg"
 
     try:
         async with async_playwright() as p:
@@ -836,7 +836,7 @@ async def render_social_card_png_async(
                     device_scale_factor=2,
                 )
                 await page.set_content(html_content, wait_until="load", timeout=10000)
-                await page.locator(".frame").screenshot(path=str(out_path), type="png")
+                await page.locator(".frame").screenshot(path=str(out_path), type="jpeg", quality=88)
             finally:
                 await browser.close()
         if out_path.is_file() and out_path.stat().st_size > 200:

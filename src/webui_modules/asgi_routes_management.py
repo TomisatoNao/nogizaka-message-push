@@ -185,6 +185,9 @@ async def route_config_commit(request: Request) -> Response:
                 return json_response({"ok": False, "errors": [f"组合提交失败: {e}"]}, 400)
             except Exception as e:
                 return json_response({"ok": False, "errors": [f"组合提交失败: {type(e).__name__}"]}, 500)
+            touched_keys = set(result.get("updated") or []) | set(result.get("removed") or [])
+            for acc_id in webui.extract_touched_account_ids(raw, touched_keys):
+                webui._rotate_account_creds(acc_id)
             revision = webui.config_state_revision(webui.CONFIG_PATH, webui.ENV_PATH)
             report = webui._trigger_reload_report()
         webui._log_saved_reload("组合配置与 Bot 凭证", report)

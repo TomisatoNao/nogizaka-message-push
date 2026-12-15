@@ -29,9 +29,9 @@ import json
 import logging
 import time
 
-import httpx
+from src.social.http_client import new_social_http_client
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -68,7 +68,7 @@ class TikTokLiveApi:
 
     def __init__(self, timeout: int = 15, proxy: str = ""):
         self._timeout = timeout
-        self._session = httpx.Client(
+        self._session = new_social_http_client(
             headers={
                 "User-Agent": _UA,
                 "Referer": "https://www.tiktok.com/",

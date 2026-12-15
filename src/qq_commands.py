@@ -15,7 +15,7 @@ JST = timezone(timedelta(hours=9))
 MAX_REPLY_CHARS = 1400       # 官方 Bot 单条消息上限保守值
 
 _SOCIAL_URL_RE = re.compile(
-    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com|douyin\.com)/[^\s]+"
+    r"https?://(?:[a-zA-Z0-9_-]+\.)*(?:twitter\.com|x\.com|instagram\.com|tiktok\.com)/[^\s]+"
 )
 
 
@@ -230,29 +230,20 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
             log_all("⚠️ [社媒解析] 未找到可用的 QQ 官方 Bot 实例", is_error=True)
             return
 
-        from src.social.adapters import OfficialTarget
+        from src.social.route_planner import build_official_direct_target
         service = SocialService(raw_cfg)
-        normalized_scope = "groups" if scope == "groups" else "users"
-        social_card_mode = str(
+        card_override = str(
             raw_cfg.get("qq_commands_social_card_mode")
             or getattr(cfg, "QQ_COMMANDS_SOCIAL_CARD_MODE", "")
-            or raw_cfg.get("social_card_mode")
-            or "overview_card_and_media"
+            or ""
         ).strip().lower()
-        target = DeliveryTarget(
-            channel="qq_official",
+        target = build_official_direct_target(
+            raw_cfg,
+            target_bot,
+            scope=scope,
             target_id=str(target_id),
-            scope=normalized_scope,
-            bot_name=str(getattr(target_bot, "name", "") or ""),
-        ).bind_runtime(
-            OfficialTarget(
-                target_bot,
-                scope=normalized_scope,
-                target_id=str(target_id),
-                allow_missing_media=True,
-                card_mode=social_card_mode,
-            ),
-            route_id=f"official:direct:{normalized_scope}:{target_id}",
+            card_mode=card_override,
+            allow_missing_media=True,
         )
         log_all(
             f"📤 [社媒解析] 开始向 {scope}:{target_id[:8]}… 处理社媒动态 "

@@ -16,7 +16,6 @@ SOCIAL_HOSTS = frozenset({
     "x.com", "www.x.com", "twitter.com", "www.twitter.com",
     "vxtwitter.com", "www.vxtwitter.com", "fixupx.com", "www.fixupx.com",
     "tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
-    "douyin.com", "www.douyin.com", "v.douyin.com",
 })
 
 # 不使用 ``\b``：Python 将中文视为 word 字符，导致“看这里https://…”

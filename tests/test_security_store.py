@@ -434,3 +434,145 @@ def test_auth_lockout_falls_back_to_memory_on_db_error(
     assert auth.is_locked_out("203.0.113.77") == float(auth.LOCK_SECONDS)
     auth.clear_failures("203.0.113.77")
     assert auth.is_locked_out("203.0.113.77") == 0.0
+
+
+def test_private_ip_detection_and_geo_normalization():
+    from src.security.geoip import format_geo_display, is_private_lan_ip, normalize_geo_fields
+
+    for priv in ("10.0.0.1", "172.20.0.1", "192.168.1.50", "127.0.0.1", "::1", "::ffff:172.18.0.1", "fc00::1", "fe80::1"):
+        assert is_private_lan_ip(priv) is True, priv
+    for pub in ("198.51.100.77", "203.0.113.50", "192.0.2.1", "8.8.8.8", "", "?"):
+        assert is_private_lan_ip(pub) is False, pub
+
+    assert normalize_geo_fields("Japan", "Tokyo", "Tokyo") == ("日本", "东京", "")
+    assert format_geo_display("Japan", "Tokyo", "Tokyo") == "日本 · 东京"
+    assert format_geo_display("US", "California", "Los Angeles") == "美国 · 加利福尼亚 · 洛杉矶"
+    assert normalize_geo_fields("日本", "東京都", "渋谷区") == ("日本", "東京都", "渋谷区")
+    assert format_geo_display("HK", "Hong Kong", "") == "中国香港"
+
+
+def test_overview_and_visitors_scope_private_and_geo_merge(tmp_path: Path):
+    from src.security.store import SecurityStore
+
+    s = SecurityStore(tmp_path / "sec_filter.db")
+    try:
+        now = time.time()
+        events = [
+            {
+                "ts": now - 10,
+                "ip": "172.20.0.1",
+                "actor": "admin1",
+                "role": "admin",
+                "method": "GET",
+                "path_group": "/api/ai/presets",
+                "raw_path": "/api/ai/presets",
+                "module": "admin",
+                "status": 200,
+                "latency_ms": 5.0,
+                "bytes_sent": 100,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 9,
+                "ip": "192.168.1.50",
+                "actor": "",
+                "role": "",
+                "method": "GET",
+                "path_group": "/api/archive/blogs",
+                "raw_path": "/api/archive/blogs",
+                "module": "blogs",
+                "status": 200,
+                "latency_ms": 6.0,
+                "bytes_sent": 200,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 8,
+                "ip": "203.0.113.10",
+                "geo_country": "Japan",
+                "geo_province": "Tokyo",
+                "geo_city": "",
+                "geo_label": "Japan · Tokyo · JP",
+                "actor": "",
+                "role": "",
+                "method": "GET",
+                "path_group": "/api/archive/blogs",
+                "raw_path": "/api/archive/blogs",
+                "module": "blogs",
+                "status": 200,
+                "latency_ms": 8.0,
+                "bytes_sent": 300,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 7,
+                "ip": "203.0.113.11",
+                "geo_country": "日本",
+                "geo_province": "东京",
+                "geo_city": "东京",
+                "geo_label": "日本 · 东京",
+                "actor": "viewer1",
+                "role": "viewer",
+                "method": "GET",
+                "path_group": "/api/archive/messages",
+                "raw_path": "/api/archive/messages",
+                "module": "messages",
+                "status": 200,
+                "latency_ms": 9.0,
+                "bytes_sent": 400,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 6,
+                "ip": "203.0.113.12",
+                "actor": "viewer1",
+                "role": "viewer",
+                "method": "POST",
+                "path_group": "/api/auth/login",
+                "raw_path": "/api/auth/login",
+                "module": "auth",
+                "status": 200,
+                "latency_ms": 7.0,
+                "bytes_sent": 150,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 5,
+                "ip": "198.51.100.77",
+                "actor": "",
+                "role": "",
+                "method": "GET",
+                "path_group": "/.env",
+                "raw_path": "/.env",
+                "module": "other",
+                "status": 403,
+                "latency_ms": 1.0,
+                "bytes_sent": 50,
+                "blocked_reason": "waf_probe",
+            },
+        ]
+        s.write_access_batch(events, [], detail_days=30, max_detail_rows=1000)
+
+        ov_ex = s.query_overview(7, scope="exclude_admin", exclude_private=True)
+        assert ov_ex["data_source"] == "events"
+        assert ov_ex["summary"]["pv"] == 3
+        assert ov_ex["summary"]["uv"] == 3
+        assert ov_ex["summary"]["blocked_count"] == 1
+        assert ov_ex["summary"]["unique_regions"] == 1
+        assert len(ov_ex["geo_top"]) == 1
+        assert ov_ex["geo_top"][0]["label"] == "日本 · 东京"
+        assert ov_ex["geo_top"][0]["hits"] == 2
+        assert all(it["ip"] not in {"172.20.0.1", "192.168.1.50"} for it in ov_ex["top_ips"])
+
+        ov_arch = s.query_overview(7, scope="archive_only", exclude_private=True)
+        assert ov_arch["summary"]["pv"] == 2
+        assert ov_arch["summary"]["blocked_count"] == 0
+
+        vis_ex = s.query_visitors(page=1, limit=50, days=7, scope="exclude_admin", exclude_private=True)
+        assert vis_ex["total"] == 4
+        assert all(it["ip"] not in {"172.20.0.1", "192.168.1.50"} for it in vis_ex["items"])
+
+        vis_arch = s.query_visitors(page=1, limit=50, days=7, scope="archive_only", exclude_private=True)
+        assert vis_arch["total"] == 2
+    finally:
+        s.close()

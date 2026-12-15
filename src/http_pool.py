@@ -13,7 +13,7 @@ import httpx
 import src.config.config as cfg
 from src.proxy_transport import new_async_client
 
-log = logging.getLogger("collink")
+log = logging.getLogger(__name__)
 
 _general_client: httpx.AsyncClient | None = None
 _auth_client: httpx.AsyncClient | None = None

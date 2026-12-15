@@ -353,6 +353,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -386,6 +394,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -436,6 +461,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -469,6 +502,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -514,6 +564,14 @@
             "type": "boolean",
             "default": true
           },
+          "push_tiktok_live": {
+            "type": "boolean",
+            "default": true
+          },
+          "push_showroom": {
+            "type": "boolean",
+            "default": true
+          },
           "push_alert": {
             "type": "boolean",
             "default": false
@@ -551,6 +609,23 @@
               "text_and_images"
             ],
             "default": "card_and_images"
+          },
+          "social_card_mode": {
+            "type": "string",
+            "enum": [
+              "overview_card_and_media",
+              "header_card_and_media",
+              "text_and_media"
+            ],
+            "default": "overview_card_and_media"
+          },
+          "translation_mode": {
+            "type": "string",
+            "enum": [
+              "bilingual",
+              "original_only"
+            ],
+            "default": "bilingual"
           }
         }
       }
@@ -809,6 +884,14 @@
     "translate": {
       "type": "boolean"
     },
+    "social_card_mode": {
+      "type": "string",
+      "enum": [
+        "overview_card_and_media",
+        "header_card_and_media",
+        "text_and_media"
+      ]
+    },
     "ai_providers": {
       "type": "array",
       "description": "统一多 AI 渠道仓库（API Key 仅存于 .env，通过 api_key_env 引用）",
@@ -1028,6 +1111,10 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "translate": {
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -1071,6 +1158,10 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "translate": {
+          "type": "boolean",
+          "default": true
         },
         "hinatazaka": {
           "type": "boolean"
@@ -1164,6 +1255,19 @@
           "properties": {
             "interval_seconds": {"type": "integer", "minimum": 1},
             "night_interval_seconds": {"type": "integer", "minimum": 0}
+          }
+        },
+        "showroom": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval_seconds": {"type": "integer", "minimum": 1},
+            "night_interval_seconds": {"type": "integer", "minimum": 0},
+            "record_enabled": {"type": "boolean"},
+            "push_stream_url": {"type": "boolean"},
+            "download_url_base": {"type": "string"},
+            "accounts": {"type": "array", "items": {"type": "string"}},
+            "room_slugs": {"type": "array", "items": {"type": "string"}}
           }
         }
       }

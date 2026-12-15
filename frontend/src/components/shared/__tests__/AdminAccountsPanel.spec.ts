@@ -102,4 +102,239 @@ describe("AdminAccountsPanel cross-group member picker", () => {
     expect(wrapper.findAll("button").find((b) => b.text().trim() === "+ 添加")).toBeUndefined();
     expect(wrapper.text()).toContain("✓ 已监控");
   });
+
+  it("creates a new account with smart-parsed credentials atomically via PUT /api/config/commit and preserves unrelated monitor drafts", async () => {
+    const store = useAdminStore();
+    const initialConfig = {
+      accounts: {
+        nogi_main: { group: "nogizaka46", auth: "web" },
+      },
+      monitor: [{ id: "1", name: "成员甲", account: "nogi_main" }],
+    };
+
+    const requests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method || "GET";
+        const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        requests.push({ url, method, body });
+
+        if (url.endsWith("/api/health")) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (url.endsWith("/api/status")) {
+          return new Response(JSON.stringify({ ok: true, tokens: {} }), { status: 200 });
+        }
+        if (url.endsWith("/api/config")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              config: initialConfig,
+              revision: "rev-1",
+              cred_status: { nogi_main: { ok: true, expected: ["NOGI_MAIN_TOKEN", "NOGI_MAIN_COOKIE"] } },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/logs")) {
+          return new Response(JSON.stringify({ ok: true, entries: [] }), { status: 200 });
+        }
+        if (url.includes("/api/system/storage")) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (url.includes("/api/subscriptions")) {
+          return new Response(JSON.stringify({ ok: true, subscriptions: {} }), { status: 200 });
+        }
+        if (url.endsWith("/api/accounts/smart_parse")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              token: "jwt_parsed_123",
+              cookie: "session=sess_parsed_456",
+              extracted: ["access_token", "session Cookie"],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/config/commit") && method === "PUT") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              revision: "rev-2",
+              updated: ["SAKU_NEW_COOKIE", "SAKU_NEW_TOKEN"],
+              cred_status: {
+                nogi_main: { ok: true },
+                saku_new: { ok: true, expected: ["SAKU_NEW_TOKEN", "SAKU_NEW_COOKIE"] },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/accounts/verify")) {
+          return new Response(JSON.stringify({ ok: true, msg: "握手成功" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+
+    await store.loadOverview();
+    // Simulate unsaved monitor draft on the same page
+    (store.config!.monitor as Array<Record<string, unknown>>).push({
+      id: "99",
+      name: "未保存成员乙",
+      account: "nogi_main",
+    });
+
+    const wrapper = mount(AdminAccountsPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const openCreateBtn = wrapper.findAll("button").find((b) => b.text().includes("新增账号"));
+    expect(openCreateBtn).toBeTruthy();
+    await openCreateBtn!.trigger("click");
+    await flushPromises();
+
+    const idInput = wrapper.find("input[placeholder='如 nogi_main']");
+    await idInput.setValue("123-bad");
+    await flushPromises();
+    expect(wrapper.text()).toContain("仅支持小写字母开头");
+
+    await idInput.setValue("saku_new");
+    const groupSelect = wrapper.findAll("select").find((s) => s.find("option[value='sakurazaka46']").exists());
+    expect(groupSelect).toBeTruthy();
+    await groupSelect!.setValue("sakurazaka46");
+
+    const curlBox = wrapper.find("textarea");
+    await curlBox.setValue('curl "https://api.message.sakurazaka46.com/v2/signin" --data-raw "{}"');
+    const parseBtn = wrapper.findAll("button").find((b) => b.text().includes("一键解析填入"));
+    await parseBtn!.trigger("click");
+    await flushPromises();
+
+    const smartReq = requests.find((r) => r.url.endsWith("/api/accounts/smart_parse"));
+    expect(smartReq?.body).toMatchObject({ account: "saku_new", group: "sakurazaka46" });
+
+    const submitBtn = wrapper.findAll("button").find((b) => b.text().includes("创建并自动握手"));
+    expect(submitBtn).toBeTruthy();
+    await submitBtn!.trigger("click");
+    await flushPromises();
+
+    const commitReq = requests.find((r) => r.url.endsWith("/api/config/commit"));
+    expect(commitReq).toBeTruthy();
+    expect(commitReq!.body?.secret_updates).toEqual({
+      SAKU_NEW_TOKEN: "jwt_parsed_123",
+      SAKU_NEW_COOKIE: "session=sess_parsed_456",
+    });
+    const committedCfg = commitReq!.body?.config as { accounts: Record<string, unknown>; monitor: unknown[] };
+    expect(committedCfg.accounts.saku_new).toEqual({ group: "sakurazaka46", auth: "web" });
+    // Unsaved monitor draft is NOT accidentally committed by account creation
+    expect(committedCfg.monitor).toEqual([{ id: "1", name: "成员甲", account: "nogi_main" }]);
+    // And local unsaved monitor draft stays intact afterwards
+    expect(store.config!.monitor).toHaveLength(2);
+    expect(requests.some((r) => r.url.endsWith("/api/accounts/verify") && r.body?.account === "saku_new")).toBe(true);
+    expect(store.revision).toBe("rev-2");
+  });
+
+  it("falls back to PUT /api/config/commit when saving credentials for an unsaved draft account, and preserves drafts on persisted credential update", async () => {
+    const store = useAdminStore();
+    const initialConfig = {
+      accounts: {
+        nogi_main: { group: "nogizaka46", auth: "web" },
+      },
+      monitor: [{ id: "1", name: "成员甲", account: "nogi_main" }],
+    };
+
+    const requests: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method || "GET";
+        const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        requests.push({ url, method, body });
+
+        if (url.endsWith("/api/health")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (url.endsWith("/api/status")) return new Response(JSON.stringify({ ok: true, tokens: {} }), { status: 200 });
+        if (url.endsWith("/api/config")) {
+          return new Response(
+            JSON.stringify({ ok: true, config: initialConfig, revision: "rev-10", cred_status: {} }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/logs")) return new Response(JSON.stringify({ ok: true, entries: [] }), { status: 200 });
+        if (url.includes("/api/system/storage")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (url.includes("/api/subscriptions")) return new Response(JSON.stringify({ ok: true, subscriptions: {} }), { status: 200 });
+        if (url.endsWith("/api/config/commit")) {
+          return new Response(
+            JSON.stringify({ ok: true, revision: "rev-11", updated: ["DRAFT_ACC_TOKEN"] }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/secrets")) {
+          return new Response(
+            JSON.stringify({ ok: true, revision: "rev-12", updated: ["NOGI_MAIN_TOKEN"] }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/api/accounts/verify")) {
+          return new Response(JSON.stringify({ ok: true, msg: "凭证有效" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+
+    await store.loadOverview();
+    (store.config!.accounts as Record<string, Record<string, unknown>>).draft_acc = {
+      group: "hinatazaka46",
+      auth: "web",
+    };
+    (store.config!.monitor as Array<Record<string, unknown>>).push({
+      id: "88",
+      name: "保留草稿成员",
+      account: "nogi_main",
+    });
+
+    const wrapper = mount(AdminAccountsPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("未保存草稿");
+
+    // 1. Open credential modal on unsaved draft_acc -> must commit via /api/config/commit, not /api/secrets
+    const credButtons = wrapper.findAll("button").filter((b) => b.text().includes("凭证 / 续期"));
+    expect(credButtons).toHaveLength(2);
+    await credButtons[1].trigger("click");
+    await flushPromises();
+
+    const tokenInput = wrapper.find("input[placeholder*='留空则保持原值不变']");
+    await tokenInput.setValue("Bearer draft_jwt_tok");
+    const saveCredBtn = wrapper.findAll("button").find((b) => b.text().includes("保存并自动握手"));
+    await saveCredBtn!.trigger("click");
+    await flushPromises();
+
+    expect(requests.some((r) => r.url.endsWith("/api/secrets"))).toBe(false);
+    const draftCommit = requests.find((r) => r.url.endsWith("/api/config/commit"));
+    expect(draftCommit?.body?.secret_updates).toEqual({ DRAFT_ACC_TOKEN: "draft_jwt_tok" });
+    expect(store.config!.monitor).toHaveLength(2);
+
+    // 2. Open credential modal on persisted nogi_main -> uses /api/secrets and keeps monitor draft
+    await credButtons[0].trigger("click");
+    await flushPromises();
+    const tokenInput2 = wrapper.find("input[placeholder*='留空则保持原值不变']");
+    await tokenInput2.setValue("persisted_jwt_tok");
+    const saveCredBtn2 = wrapper.findAll("button").find((b) => b.text().includes("保存并自动握手"));
+    await saveCredBtn2!.trigger("click");
+    await flushPromises();
+
+    const secretsReq = requests.find((r) => r.url.endsWith("/api/secrets"));
+    expect(secretsReq?.body).toMatchObject({
+      account: "nogi_main",
+      values: { NOGI_MAIN_TOKEN: "persisted_jwt_tok" },
+    });
+    expect(store.config!.monitor).toHaveLength(2);
+    expect(store.revision).toBe("rev-12");
+  });
 });

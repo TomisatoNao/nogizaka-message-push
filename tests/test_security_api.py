@@ -383,3 +383,106 @@ def test_security_openapi_schemas_and_operation_ids():
         "SecurityIpDiagnosticResponse",
     ):
         assert model_name in schemas, f"Missing OpenAPI schema {model_name}"
+
+
+def test_security_overview_visitors_filters_and_peer_lan_lockout_guard():
+    _setup_users()
+    store = sec_store.get_store()
+    now = time.time()
+    store.write_access_batch(
+        events=[
+            {
+                "ts": now - 20,
+                "ip": "172.20.0.1",
+                "actor": "admin_sec",
+                "role": "admin",
+                "method": "GET",
+                "path_group": "/api/ai/presets",
+                "raw_path": "/api/ai/presets",
+                "module": "admin",
+                "status": 200,
+                "latency_ms": 2.0,
+                "bytes_sent": 100,
+                "blocked_reason": "",
+            },
+            {
+                "ts": now - 10,
+                "ip": "203.0.113.55",
+                "actor": "",
+                "role": "",
+                "method": "GET",
+                "path_group": "/api/archive/blogs",
+                "raw_path": "/api/archive/blogs",
+                "module": "blogs",
+                "status": 200,
+                "latency_ms": 5.0,
+                "bytes_sent": 300,
+                "blocked_reason": "",
+            },
+        ],
+        agg_deltas=[],
+        detail_days=30,
+        max_detail_rows=1000,
+    )
+
+    app = asgi_app.create_fastapi_app()
+    proxy_headers = {"X-Forwarded-For": "203.0.113.50"}
+    with TestClient(app, base_url="http://127.0.0.1:46046", client=("172.20.0.1", 50000)) as admin:
+        r_login = admin.post(
+            "/api/auth/login",
+            json={"username": "admin_sec", "password": "AdminPass123!"},
+            headers=proxy_headers,
+        )
+        assert r_login.status_code == 200
+
+        r_ov = admin.get(
+            "/api/security/overview?days=7&scope=exclude_admin&exclude_private=true",
+            headers=proxy_headers,
+        )
+        assert r_ov.status_code == 200
+        ov = r_ov.json()
+        SecurityOverviewResponse.model_validate(ov)
+        assert ov["filters"] == {"scope": "exclude_admin", "exclude_private": True}
+        assert ov["session_context"] == {"resolved_ip": "203.0.113.50", "peer_ip": "172.20.0.1"}
+        assert ov["summary"]["pv"] == 1
+
+        assert admin.get("/api/security/overview?days=7&scope=invalid", headers=proxy_headers).status_code == 400
+
+        r_vis = admin.get(
+            "/api/security/visitors?days=7&scope=archive_only&exclude_private=true",
+            headers=proxy_headers,
+        )
+        assert r_vis.status_code == 200
+        vis = r_vis.json()
+        SecurityVisitorsResponse.model_validate(vis)
+        assert vis["total"] == 1
+        assert vis["items"][0]["ip"] == "203.0.113.55"
+        assert vis["session_context"] == {"resolved_ip": "203.0.113.50", "peer_ip": "172.20.0.1"}
+
+        assert admin.get("/api/security/visitors?days=14", headers=proxy_headers).status_code == 400
+        assert admin.get("/api/security/visitors?scope=bad", headers=proxy_headers).status_code == 400
+
+        # Hard reject blocking current proxy/gateway peer_ip (even with confirm_private=True)
+        r_peer_blk = admin.post(
+            "/api/security/rules",
+            json={"cidr_or_ip": "172.20.0.1", "action": "block", "confirm_private": True},
+            headers=proxy_headers,
+        )
+        assert r_peer_blk.status_code == 400
+        assert "反代/网关" in r_peer_blk.json()["errors"][0]
+
+        # Private LAN IP requires confirm_private=True
+        r_lan_warn = admin.post(
+            "/api/security/rules",
+            json={"cidr_or_ip": "10.10.0.5", "action": "block"},
+            headers=proxy_headers,
+        )
+        assert r_lan_warn.status_code == 400
+        assert "强警告确认" in r_lan_warn.json()["errors"][0]
+
+        r_lan_ok = admin.post(
+            "/api/security/rules",
+            json={"cidr_or_ip": "10.10.0.5", "action": "block", "confirm_private": True},
+            headers=proxy_headers,
+        )
+        assert r_lan_ok.status_code == 200

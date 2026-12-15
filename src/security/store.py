@@ -39,6 +39,8 @@ import threading
 import time
 from typing import Any
 
+from src.security.geoip import format_geo_display, is_private_lan_ip, normalize_geo_fields
+
 SECURITY_DB_PATH: Path | None = None
 
 _store_lock = threading.RLock()
@@ -46,6 +48,81 @@ _store: SecurityStore | None = None
 _last_default_path: Path | None = None
 
 _VALID_ACTIONS = frozenset({"allow", "block"})
+_ALLOWED_SCOPES = frozenset({"all", "exclude_admin", "archive_only"})
+_LEGACY_ADMIN_EXCLUSION_CLAUSES: tuple[str, ...] = (
+    "raw_path NOT LIKE '/api/ai/%'",
+    "raw_path != '/api/ai'",
+    "raw_path NOT LIKE '/api/users%'",
+    "raw_path NOT LIKE '/api/reload%'",
+    "raw_path NOT LIKE '/api/proxy/%'",
+    "raw_path NOT LIKE '/api/member-delivery/%'",
+    "raw_path != '/api/openapi.json'",
+    "raw_path NOT LIKE '/api/archive/tasks%'",
+    "raw_path NOT LIKE '/api/archive/integrity%'",
+    "raw_path NOT LIKE '/api/archive/blogs/local_images_summary%'",
+    "raw_path NOT LIKE '/api/archive/blogs/purge_local_images%'",
+    "raw_path NOT LIKE '/api/archive/blogs/archive_%'",
+    "raw_path NOT LIKE '/api/archive/blogs/delete_translation%'",
+    "raw_path NOT LIKE '/api/archive/messages/backfill%'",
+)
+
+
+def _normalize_scope(raw: str) -> str:
+    val = str(raw or "all").strip().lower()
+    return val if val in _ALLOWED_SCOPES else "all"
+
+
+def _parse_bool_flag(raw: Any) -> bool:
+    if isinstance(raw, str):
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(raw)
+
+
+def _build_scope_private_clauses(
+    scope: str = "all", exclude_private: bool = False
+) -> tuple[list[str], list[Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    norm_scope = _normalize_scope(scope)
+    if norm_scope == "exclude_admin":
+        clauses.append("module != 'admin'")
+        clauses.extend(_LEGACY_ADMIN_EXCLUSION_CLAUSES)
+    elif norm_scope == "archive_only":
+        clauses.append("module IN ('home', 'messages', 'blogs', 'gallery', 'letters', 'search')")
+        clauses.extend(_LEGACY_ADMIN_EXCLUSION_CLAUSES)
+    if exclude_private:
+        clauses.append("is_private_ip(ip) = 0")
+    return clauses, params
+
+
+def _merge_normalized_geo_rows(rows: Iterable[Any], *, limit: int = 20) -> list[dict[str, Any]]:
+    merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for r in rows:
+        country, province, city = normalize_geo_fields(
+            str(r["geo_country"] or ""),
+            str(r["geo_province"] or ""),
+            str(r["geo_city"] or ""),
+        )
+        if not (country or province or city):
+            continue
+        key = (country, province, city)
+        bucket = merged.get(key)
+        hits = int(r["hits"] or 0)
+        uips = int(r["unique_ips"] or 0)
+        if bucket is None:
+            merged[key] = {
+                "geo_country": country,
+                "geo_province": province,
+                "geo_city": city,
+                "label": format_geo_display(country, province, city),
+                "hits": hits,
+                "unique_ips": uips,
+            }
+        else:
+            bucket["hits"] += hits
+            bucket["unique_ips"] += uips
+    ordered = sorted(merged.values(), key=lambda x: (-int(x["hits"]), str(x["label"])))
+    return ordered[:limit] if limit > 0 else ordered
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS ip_rules (
@@ -264,6 +341,12 @@ class SecurityStore:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
             conn.execute("PRAGMA busy_timeout=5000;")
+            conn.create_function(
+                "is_private_ip",
+                1,
+                lambda s: 1 if is_private_lan_ip(str(s or "")) else 0,
+                deterministic=True,
+            )
             conn.executescript(_SCHEMA_SQL)
 
     def close(self) -> None:
@@ -867,45 +950,28 @@ class SecurityStore:
                 "blocked": int(row["blocked_count"]),
             }
 
-    def query_overview(self, days: int) -> dict[str, Any]:
+    def query_overview(
+        self,
+        days: int,
+        *,
+        scope: str = "all",
+        exclude_private: bool = False,
+    ) -> dict[str, Any]:
         """Return aggregated KPI summary, trends, module/geo/user/IP rankings over ``days``."""
         window_days = max(1, int(days))
+        norm_scope = _normalize_scope(scope)
+        exclude_priv = bool(exclude_private)
         now_ts = time.time()
         start_ts = now_ts - window_days * 86400
         start_date_key = datetime.fromtimestamp(
             now_ts - (window_days - 1) * 86400
         ).strftime("%Y-%m-%d")
         hourly_hours = 24 if window_days == 1 else min(window_days, 90) * 24
-        start_hour_key = datetime.fromtimestamp(now_ts - hourly_hours * 3600).strftime(
-            "%Y-%m-%d %H:00"
-        )
+        start_hour_ts = now_ts - hourly_hours * 3600
+        start_hour_key = datetime.fromtimestamp(start_hour_ts).strftime("%Y-%m-%d %H:00")
 
         with self._lock:
             conn = self._require_conn()
-
-            totals = conn.execute(
-                """
-                SELECT
-                    COALESCE(SUM(pv), 0) AS pv,
-                    COALESCE(SUM(uv), 0) AS uv_sum,
-                    COALESCE(SUM(blocked_count), 0) AS blocked_count,
-                    COALESCE(SUM(rate_limited_count), 0) AS rate_limited_count,
-                    COALESCE(SUM(error_4xx), 0) AS error_4xx,
-                    COALESCE(SUM(error_5xx), 0) AS error_5xx,
-                    COALESCE(SUM(bytes_sent), 0) AS bytes_sent
-                FROM daily_stats
-                WHERE date_key >= ?;
-                """,
-                (start_date_key,),
-            ).fetchone()
-
-            distinct_uv = int(
-                conn.execute(
-                    "SELECT COUNT(DISTINCT ip) FROM daily_unique_ips WHERE date_key >= ?;",
-                    (start_date_key,),
-                ).fetchone()[0]
-            )
-            uv_val = distinct_uv if distinct_uv > 0 else int(totals["uv_sum"])
 
             active_bans = int(
                 conn.execute(
@@ -919,127 +985,386 @@ class SecurityStore:
                     (now_ts,),
                 ).fetchone()[0]
             )
-            unique_regions = int(
-                conn.execute(
+
+            if norm_scope == "all" and not exclude_priv:
+                totals = conn.execute(
                     """
-                    SELECT COUNT(DISTINCT geo_country || '|' || geo_province || '|' || geo_city)
-                    FROM geo_daily_stats
-                    WHERE date_key >= ?
-                      AND (geo_country != '' OR geo_province != '' OR geo_city != '');
+                    SELECT
+                        COALESCE(SUM(pv), 0) AS pv,
+                        COALESCE(SUM(uv), 0) AS uv_sum,
+                        COALESCE(SUM(blocked_count), 0) AS blocked_count,
+                        COALESCE(SUM(rate_limited_count), 0) AS rate_limited_count,
+                        COALESCE(SUM(error_4xx), 0) AS error_4xx,
+                        COALESCE(SUM(error_5xx), 0) AS error_5xx,
+                        COALESCE(SUM(bytes_sent), 0) AS bytes_sent
+                    FROM daily_stats
+                    WHERE date_key >= ?;
                     """,
                     (start_date_key,),
-                ).fetchone()[0]
-            )
+                ).fetchone()
+
+                distinct_uv = int(
+                    conn.execute(
+                        "SELECT COUNT(DISTINCT ip) FROM daily_unique_ips WHERE date_key >= ?;",
+                        (start_date_key,),
+                    ).fetchone()[0]
+                )
+                uv_val = distinct_uv if distinct_uv > 0 else int(totals["uv_sum"])
+
+                daily_rows = conn.execute(
+                    """
+                    SELECT date_key, pv, uv, blocked_count, rate_limited_count,
+                           error_4xx, error_5xx, bytes_sent, avg_latency_ms
+                    FROM daily_stats
+                    WHERE date_key >= ?
+                    ORDER BY date_key ASC;
+                    """,
+                    (start_date_key,),
+                ).fetchall()
+
+                hourly_rows = conn.execute(
+                    """
+                    SELECT hour_key, pv, unique_ips, blocked_count,
+                           error_4xx, error_5xx, avg_latency_ms
+                    FROM hourly_stats
+                    WHERE hour_key >= ?
+                    ORDER BY hour_key ASC;
+                    """,
+                    (start_hour_key,),
+                ).fetchall()
+
+                module_rows = conn.execute(
+                    """
+                    SELECT module, SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
+                    FROM module_daily_stats
+                    WHERE date_key >= ?
+                    GROUP BY module
+                    ORDER BY hits DESC
+                    LIMIT 20;
+                    """,
+                    (start_date_key,),
+                ).fetchall()
+
+                member_rows = conn.execute(
+                    """
+                    SELECT member_name, SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
+                    FROM module_daily_stats
+                    WHERE date_key >= ? AND member_name != ''
+                    GROUP BY member_name
+                    ORDER BY hits DESC
+                    LIMIT 20;
+                    """,
+                    (start_date_key,),
+                ).fetchall()
+
+                geo_rows = conn.execute(
+                    """
+                    SELECT geo_country, geo_province, geo_city,
+                           SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
+                    FROM geo_daily_stats
+                    WHERE date_key >= ?
+                      AND (geo_country != '' OR geo_province != '' OR geo_city != '')
+                    GROUP BY geo_country, geo_province, geo_city
+                    ORDER BY hits DESC
+                    LIMIT 500;
+                    """,
+                    (start_date_key,),
+                ).fetchall()
+                geo_merged = _merge_normalized_geo_rows(geo_rows, limit=0)
+                unique_regions = len(geo_merged)
+                geo_top = geo_merged[:20]
+
+                user_rows = conn.execute(
+                    """
+                    SELECT actor, role, COUNT(*) AS hits, MAX(ts) AS last_seen
+                    FROM access_events
+                    WHERE ts >= ? AND actor != ''
+                    GROUP BY actor, role
+                    ORDER BY hits DESC
+                    LIMIT 20;
+                    """,
+                    (start_ts,),
+                ).fetchall()
+
+                top_ip_rows = conn.execute(
+                    """
+                    SELECT ip,
+                           MAX(geo_label) AS geo_label,
+                           COUNT(*) AS hits,
+                           SUM(CASE WHEN blocked_reason != '' THEN 1 ELSE 0 END) AS blocked_hits,
+                           MAX(ts) AS last_seen
+                    FROM access_events
+                    WHERE ts >= ?
+                    GROUP BY ip
+                    ORDER BY hits DESC
+                    LIMIT 20;
+                    """,
+                    (start_ts,),
+                ).fetchall()
+
+                top_blocked_rows = conn.execute(
+                    """
+                    SELECT ip,
+                           MAX(geo_label) AS geo_label,
+                           COUNT(*) AS hits,
+                           MAX(blocked_reason) AS last_reason,
+                           MAX(ts) AS last_seen
+                    FROM access_events
+                    WHERE ts >= ? AND blocked_reason != ''
+                    GROUP BY ip
+                    ORDER BY hits DESC
+                    LIMIT 20;
+                    """,
+                    (start_ts,),
+                ).fetchall()
+
+                return {
+                    "days": window_days,
+                    "filters": {"scope": norm_scope, "exclude_private": exclude_priv},
+                    "data_source": "aggregated",
+                    "summary": {
+                        "pv": int(totals["pv"]),
+                        "uv": uv_val,
+                        "blocked_count": int(totals["blocked_count"]),
+                        "rate_limited_count": int(totals["rate_limited_count"]),
+                        "error_4xx": int(totals["error_4xx"]),
+                        "error_5xx": int(totals["error_5xx"]),
+                        "bytes_sent": int(totals["bytes_sent"]),
+                        "active_bans": active_bans,
+                        "active_rules": active_rules,
+                        "unique_regions": unique_regions,
+                    },
+                    "trend": {
+                        "daily": [
+                            {
+                                "date_key": str(r["date_key"]),
+                                "pv": int(r["pv"]),
+                                "uv": int(r["uv"]),
+                                "blocked_count": int(r["blocked_count"]),
+                                "rate_limited_count": int(r["rate_limited_count"]),
+                                "error_4xx": int(r["error_4xx"]),
+                                "error_5xx": int(r["error_5xx"]),
+                                "bytes_sent": int(r["bytes_sent"]),
+                                "avg_latency_ms": float(r["avg_latency_ms"]),
+                            }
+                            for r in daily_rows
+                        ],
+                        "hourly": [
+                            {
+                                "hour_key": str(r["hour_key"]),
+                                "pv": int(r["pv"]),
+                                "unique_ips": int(r["unique_ips"]),
+                                "blocked_count": int(r["blocked_count"]),
+                                "error_4xx": int(r["error_4xx"]),
+                                "error_5xx": int(r["error_5xx"]),
+                                "avg_latency_ms": float(r["avg_latency_ms"]),
+                            }
+                            for r in hourly_rows
+                        ],
+                    },
+                    "modules": [
+                        {
+                            "module": str(r["module"]),
+                            "hits": int(r["hits"]),
+                            "unique_ips": int(r["unique_ips"]),
+                        }
+                        for r in module_rows
+                    ],
+                    "top_members": [
+                        {
+                            "member_name": str(r["member_name"]),
+                            "hits": int(r["hits"]),
+                            "unique_ips": int(r["unique_ips"]),
+                        }
+                        for r in member_rows
+                    ],
+                    "geo_top": geo_top,
+                    "active_users": [
+                        {
+                            "actor": str(r["actor"]),
+                            "role": str(r["role"]),
+                            "hits": int(r["hits"]),
+                            "last_seen": float(r["last_seen"]),
+                        }
+                        for r in user_rows
+                    ],
+                    "top_ips": [
+                        {
+                            "ip": str(r["ip"]),
+                            "geo_label": str(r["geo_label"]),
+                            "hits": int(r["hits"]),
+                            "blocked_hits": int(r["blocked_hits"]),
+                            "last_seen": float(r["last_seen"]),
+                        }
+                        for r in top_ip_rows
+                    ],
+                    "top_blocked_ips": [
+                        {
+                            "ip": str(r["ip"]),
+                            "geo_label": str(r["geo_label"]),
+                            "hits": int(r["hits"]),
+                            "last_reason": str(r["last_reason"]),
+                            "last_seen": float(r["last_seen"]),
+                        }
+                        for r in top_blocked_rows
+                    ],
+                }
+
+            # Filtered event-level overview (scope != 'all' or exclude_private=True)
+            extra_clauses, extra_params = _build_scope_private_clauses(norm_scope, exclude_priv)
+            base_clauses = ["ts >= ?", *extra_clauses]
+            base_params: list[Any] = [start_ts, *extra_params]
+            where_sql = "WHERE " + " AND ".join(base_clauses)
+
+            totals = conn.execute(
+                f"""
+                SELECT
+                    COALESCE(SUM(CASE WHEN blocked_reason = '' THEN 1 ELSE 0 END), 0) AS pv,
+                    COUNT(DISTINCT CASE WHEN blocked_reason = '' THEN ip END) AS uv,
+                    COALESCE(SUM(CASE WHEN blocked_reason != '' THEN 1 ELSE 0 END), 0) AS blocked_count,
+                    COALESCE(SUM(CASE WHEN blocked_reason IN ('rate_limit', 'rate_limited') THEN 1 ELSE 0 END), 0) AS rate_limited_count,
+                    COALESCE(SUM(CASE WHEN status >= 400 AND status < 500 THEN 1 ELSE 0 END), 0) AS error_4xx,
+                    COALESCE(SUM(CASE WHEN status >= 500 AND status < 600 THEN 1 ELSE 0 END), 0) AS error_5xx,
+                    COALESCE(SUM(bytes_sent), 0) AS bytes_sent
+                FROM access_events
+                {where_sql};
+                """,
+                base_params,
+            ).fetchone()
 
             daily_rows = conn.execute(
-                """
-                SELECT date_key, pv, uv, blocked_count, rate_limited_count,
-                       error_4xx, error_5xx, bytes_sent, avg_latency_ms
-                FROM daily_stats
-                WHERE date_key >= ?
+                f"""
+                SELECT
+                    strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') AS date_key,
+                    COALESCE(SUM(CASE WHEN blocked_reason = '' THEN 1 ELSE 0 END), 0) AS pv,
+                    COUNT(DISTINCT CASE WHEN blocked_reason = '' THEN ip END) AS uv,
+                    COALESCE(SUM(CASE WHEN blocked_reason != '' THEN 1 ELSE 0 END), 0) AS blocked_count,
+                    COALESCE(SUM(CASE WHEN blocked_reason IN ('rate_limit', 'rate_limited') THEN 1 ELSE 0 END), 0) AS rate_limited_count,
+                    COALESCE(SUM(CASE WHEN status >= 400 AND status < 500 THEN 1 ELSE 0 END), 0) AS error_4xx,
+                    COALESCE(SUM(CASE WHEN status >= 500 AND status < 600 THEN 1 ELSE 0 END), 0) AS error_5xx,
+                    COALESCE(SUM(bytes_sent), 0) AS bytes_sent,
+                    COALESCE(AVG(CASE WHEN blocked_reason = '' THEN latency_ms END), 0.0) AS avg_latency_ms
+                FROM access_events
+                {where_sql}
+                GROUP BY date_key
                 ORDER BY date_key ASC;
                 """,
-                (start_date_key,),
+                base_params,
             ).fetchall()
 
+            hourly_where = "WHERE " + " AND ".join(["ts >= ?", *extra_clauses])
+            hourly_params: list[Any] = [start_hour_ts, *extra_params]
             hourly_rows = conn.execute(
-                """
-                SELECT hour_key, pv, unique_ips, blocked_count,
-                       error_4xx, error_5xx, avg_latency_ms
-                FROM hourly_stats
-                WHERE hour_key >= ?
+                f"""
+                SELECT
+                    strftime('%Y-%m-%d %H:00', ts, 'unixepoch', 'localtime') AS hour_key,
+                    COALESCE(SUM(CASE WHEN blocked_reason = '' THEN 1 ELSE 0 END), 0) AS pv,
+                    COUNT(DISTINCT CASE WHEN blocked_reason = '' THEN ip END) AS unique_ips,
+                    COALESCE(SUM(CASE WHEN blocked_reason != '' THEN 1 ELSE 0 END), 0) AS blocked_count,
+                    COALESCE(SUM(CASE WHEN status >= 400 AND status < 500 THEN 1 ELSE 0 END), 0) AS error_4xx,
+                    COALESCE(SUM(CASE WHEN status >= 500 AND status < 600 THEN 1 ELSE 0 END), 0) AS error_5xx,
+                    COALESCE(AVG(CASE WHEN blocked_reason = '' THEN latency_ms END), 0.0) AS avg_latency_ms
+                FROM access_events
+                {hourly_where}
+                GROUP BY hour_key
                 ORDER BY hour_key ASC;
                 """,
-                (start_hour_key,),
+                hourly_params,
             ).fetchall()
 
             module_rows = conn.execute(
-                """
-                SELECT module, SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
-                FROM module_daily_stats
-                WHERE date_key >= ?
+                f"""
+                SELECT module, COUNT(*) AS hits, COUNT(DISTINCT ip) AS unique_ips
+                FROM access_events
+                {where_sql} AND blocked_reason = ''
                 GROUP BY module
                 ORDER BY hits DESC
                 LIMIT 20;
                 """,
-                (start_date_key,),
+                base_params,
             ).fetchall()
 
             member_rows = conn.execute(
-                """
-                SELECT member_name, SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
-                FROM module_daily_stats
-                WHERE date_key >= ? AND member_name != ''
+                f"""
+                SELECT member_name, COUNT(*) AS hits, COUNT(DISTINCT ip) AS unique_ips
+                FROM access_events
+                {where_sql} AND blocked_reason = '' AND member_name != ''
                 GROUP BY member_name
                 ORDER BY hits DESC
                 LIMIT 20;
                 """,
-                (start_date_key,),
+                base_params,
             ).fetchall()
 
             geo_rows = conn.execute(
-                """
+                f"""
                 SELECT geo_country, geo_province, geo_city,
-                       SUM(hits) AS hits, SUM(unique_ips) AS unique_ips
-                FROM geo_daily_stats
-                WHERE date_key >= ?
+                       COUNT(*) AS hits, COUNT(DISTINCT ip) AS unique_ips
+                FROM access_events
+                {where_sql}
+                  AND blocked_reason = ''
                   AND (geo_country != '' OR geo_province != '' OR geo_city != '')
                 GROUP BY geo_country, geo_province, geo_city
                 ORDER BY hits DESC
-                LIMIT 20;
+                LIMIT 500;
                 """,
-                (start_date_key,),
+                base_params,
             ).fetchall()
+            geo_merged = _merge_normalized_geo_rows(geo_rows, limit=0)
+            unique_regions = len(geo_merged)
+            geo_top = geo_merged[:20]
 
             user_rows = conn.execute(
-                """
+                f"""
                 SELECT actor, role, COUNT(*) AS hits, MAX(ts) AS last_seen
                 FROM access_events
-                WHERE ts >= ? AND actor != ''
+                {where_sql} AND actor != ''
                 GROUP BY actor, role
                 ORDER BY hits DESC
                 LIMIT 20;
                 """,
-                (start_ts,),
+                base_params,
             ).fetchall()
 
             top_ip_rows = conn.execute(
-                """
+                f"""
                 SELECT ip,
                        MAX(geo_label) AS geo_label,
                        COUNT(*) AS hits,
                        SUM(CASE WHEN blocked_reason != '' THEN 1 ELSE 0 END) AS blocked_hits,
                        MAX(ts) AS last_seen
                 FROM access_events
-                WHERE ts >= ?
+                {where_sql}
                 GROUP BY ip
                 ORDER BY hits DESC
                 LIMIT 20;
                 """,
-                (start_ts,),
+                base_params,
             ).fetchall()
 
             top_blocked_rows = conn.execute(
-                """
+                f"""
                 SELECT ip,
                        MAX(geo_label) AS geo_label,
                        COUNT(*) AS hits,
                        MAX(blocked_reason) AS last_reason,
                        MAX(ts) AS last_seen
                 FROM access_events
-                WHERE ts >= ? AND blocked_reason != ''
+                {where_sql} AND blocked_reason != ''
                 GROUP BY ip
                 ORDER BY hits DESC
                 LIMIT 20;
                 """,
-                (start_ts,),
+                base_params,
             ).fetchall()
 
             return {
                 "days": window_days,
+                "filters": {"scope": norm_scope, "exclude_private": exclude_priv},
+                "data_source": "events",
                 "summary": {
                     "pv": int(totals["pv"]),
-                    "uv": uv_val,
+                    "uv": int(totals["uv"]),
                     "blocked_count": int(totals["blocked_count"]),
                     "rate_limited_count": int(totals["rate_limited_count"]),
                     "error_4xx": int(totals["error_4xx"]),
@@ -1093,16 +1418,7 @@ class SecurityStore:
                     }
                     for r in member_rows
                 ],
-                "geo_top": [
-                    {
-                        "geo_country": str(r["geo_country"]),
-                        "geo_province": str(r["geo_province"]),
-                        "geo_city": str(r["geo_city"]),
-                        "hits": int(r["hits"]),
-                        "unique_ips": int(r["unique_ips"]),
-                    }
-                    for r in geo_rows
-                ],
+                "geo_top": geo_top,
                 "active_users": [
                     {
                         "actor": str(r["actor"]),
@@ -1177,12 +1493,19 @@ class SecurityStore:
             params.append(int(status_class))
 
         blocked_only = filters.get("blocked_only")
-        if isinstance(blocked_only, str):
-            is_blocked = blocked_only.strip().lower() in {"1", "true", "yes", "on"}
-        else:
-            is_blocked = bool(blocked_only)
-        if is_blocked:
+        if _parse_bool_flag(blocked_only):
             clauses.append("blocked_reason != ''")
+
+        days_val = int(filters.get("days") or 0)
+        if days_val > 0:
+            clauses.append("ts >= ?")
+            params.append(time.time() - days_val * 86400)
+
+        scope_val = _normalize_scope(str(filters.get("scope") or "all"))
+        exclude_priv = _parse_bool_flag(filters.get("exclude_private"))
+        extra_clauses, extra_params = _build_scope_private_clauses(scope_val, exclude_priv)
+        clauses.extend(extra_clauses)
+        params.extend(extra_params)
 
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 

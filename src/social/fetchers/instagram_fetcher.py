@@ -22,6 +22,7 @@ fetchers/instagram_fetcher.py — Instagram 监控
 downloader 通过「扫描目录差集」把它们全部收集为 MediaItem。
 """
 
+import json
 import logging
 import os
 import random
@@ -32,10 +33,13 @@ from datetime import datetime, timezone, timedelta
 
 import httpx
 
+from src.monitor_schedule import MonitorSchedule
 from src.social.fetchers.social_base import SocialFetcher
+from src.social.http_client import new_social_http_client
+from src.social.instagram_embed import snowflake_epoch_seconds
 from src.social.models import Post
 
-log = logging.getLogger("collink")
+log = logging.getLogger("social")
 
 _JST = timezone(timedelta(hours=9))
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -48,6 +52,86 @@ WEB_PROFILE = ("https://www.instagram.com/api/v1/users/web_profile_info/"
                "?username={account}")
 # 公开的 Web App ID（Instagram 前端自身使用的常量）
 _IG_APP_ID = "936619743392459"
+_JSON_SCRIPT_RE = re.compile(
+    r'<script\b[^>]*\btype=["\']application/json["\'][^>]*>(.*?)</script>',
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _find_polaris_edges(obj: object) -> list[dict] | None:
+    """在嵌套 SSR JSON 中定位 polaris_ordered_timeline_connection.edges 列表。"""
+    stack: list[object] = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            conn = cur.get("polaris_ordered_timeline_connection")
+            if isinstance(conn, dict) and isinstance(conn.get("edges"), list):
+                return conn["edges"]
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return None
+
+
+def _extract_ssr_entries_from_html(html_text: str) -> list[dict] | None:
+    """从 Instagram 主页 HTML 的 SSR script 节点提取公开帖子列表。
+
+    若页面未包含 timeline SSR 数据（如壳页或登录墙），返回 ``None``，
+    以便上层将其识别为「发现源不可用」而非误判为「无新帖」。
+    """
+    if not html_text or "polaris_ordered_timeline_connection" not in html_text:
+        return None
+    for match in _JSON_SCRIPT_RE.finditer(html_text):
+        raw_json = (match.group(1) or "").strip()
+        if "polaris_ordered_timeline_connection" not in raw_json:
+            continue
+        try:
+            data = json.loads(raw_json)
+        except ValueError:
+            continue
+        edges = _find_polaris_edges(data)
+        if not edges:
+            continue
+        out: list[dict] = []
+        seen: set[str] = set()
+        for edge in edges:
+            node = edge.get("node") if isinstance(edge, dict) else None
+            if not isinstance(node, dict):
+                continue
+            code = str(node.get("code") or "").strip()
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            pk = str(node.get("pk") or node.get("id") or "").strip()
+            caption = str(((node.get("caption") or {}).get("text")) or "").strip()
+            mt = int(node.get("media_type") or 1)
+            ptype = str(node.get("product_type") or "").strip().lower()
+            carousel_cnt = int(node.get("carousel_media_count") or 0)
+            if mt == 8 or carousel_cnt > 1:
+                kind = "carousel"
+            elif mt == 2 or ptype in {"clips", "igtv"}:
+                kind = "reel"
+            else:
+                kind = "post"
+            url = (
+                f"https://www.instagram.com/reel/{code}/"
+                if kind == "reel"
+                else POST_URL.format(shortcode=code)
+            )
+            ts = int(node.get("taken_at") or 0) or snowflake_epoch_seconds(
+                media_id=pk, shortcode=code
+            )
+            out.append({
+                "id": code,
+                "url": url,
+                "timestamp": ts,
+                "title": caption,
+                "kind": kind,
+                "source": "anonymous_ssr",
+            })
+        if out:
+            return out
+    return None
 
 
 class InstagramSessionRejected(RuntimeError):
@@ -94,7 +178,7 @@ class InstagramFetcher(SocialFetcher):
             or ""
         )
         self._proxy = str(proxy or "")
-        self._session = httpx.Client(
+        self._session = new_social_http_client(
             headers={
                 "User-Agent": _UA,
                 "X-IG-App-ID": _IG_APP_ID,
@@ -149,6 +233,8 @@ class InstagramFetcher(SocialFetcher):
         登录：路径可能失效、浏览器读取可能失败。Feed 的匿名路径应在这种
         情况下继续工作，而 Story 则应明确跳过。
         """
+        if self._warmed and self._session_source_fingerprint(self.cfg) != self._session_fingerprint:
+            self._warm_session()
         if self._session.cookies.get("sessionid"):
             return True
         if self._warmed:
@@ -161,6 +247,27 @@ class InstagramFetcher(SocialFetcher):
             return bool(ig_session.resolve_cookies(cfile, browser).get("sessionid"))
         except Exception:
             return False
+
+    def get_interval(self) -> int:
+        """Dual-mode polling interval: isolate anonymous SSR frequency from logged-in Cookies."""
+        cfg = self.cfg
+        if not self.has_cookies and cfg.get("anonymous_ssr_enabled", True) is not False:
+            now = datetime.now(timezone.utc)
+            schedule = MonitorSchedule.from_config(self._config)
+            is_night = schedule.interval_phase(now) == "night"
+            rng = (
+                cfg.get("anonymous_night_interval_range_seconds") if is_night else None
+            ) or cfg.get("anonymous_interval_range_seconds")
+            if isinstance(rng, (list, tuple)) and len(rng) == 2:
+                try:
+                    lo, hi = int(rng[0]), int(rng[1])
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    if lo > 0:
+                        return max(5, random.randint(lo, hi))  # nosec B311
+                except (TypeError, ValueError):
+                    pass
+        return super().get_interval()
 
     @staticmethod
     def _cookie_file_marker(cfile: str) -> tuple:
@@ -243,7 +350,7 @@ class InstagramFetcher(SocialFetcher):
             return          # 本来就没配 cookies，不算「失效」
         if not ig_session.mark_invalid(reason):
             return          # 之前已经标记过，不重复告警
-        msg = ("【collink 提醒】Instagram 登录态已失效\n"
+        msg = ("【社媒监控提醒】Instagram 登录态已失效\n"
                f"原因：{reason}\n"
                "影响：Instagram 的 Feed 与 Story 已停止抓取（其它平台不受影响）\n"
                "处理：在后台「Instagram 登录态」页重新粘贴 cookies 即可")
@@ -291,6 +398,9 @@ class InstagramFetcher(SocialFetcher):
             return posts
 
         guard = get_guard()
+        ssr_ok = 0
+        ssr_fail = 0
+        ssr_paused = 0
         for idx, account in enumerate(accounts):
             # 1. 检查是否处于熔断、静默时段或达到每小时上限；若是则直接中断整轮，不再继续请求后续账号
             try:
@@ -299,6 +409,7 @@ class InstagramFetcher(SocialFetcher):
                 if self.cfg.get("include_feed", True):
                     for pending_account in accounts[idx:]:
                         self._record_feed_status(pending_account, "paused", str(e))
+                ssr_paused += len(accounts) - idx
                 now = time.time()
                 if now - self._last_blocked_log > 60:
                     self._last_blocked_log = now
@@ -317,6 +428,14 @@ class InstagramFetcher(SocialFetcher):
                             _safe_feed_reason(e))
                 got = []
 
+            state = self.discovery_status().get(account, {}).get("state")
+            if state == "ok":
+                ssr_ok += 1
+            elif state == "paused":
+                ssr_paused += 1
+            elif state in ("unavailable", "error"):
+                ssr_fail += 1
+
             if got:
                 m_name = self.member_name(account)
                 for p in got:
@@ -326,7 +445,6 @@ class InstagramFetcher(SocialFetcher):
                 log.info("[%s] 🆕 @%s 发现 %s 条新内容", self.platform_name, account, len(got))
                 posts.extend(got)
             else:
-                state = self.discovery_status().get(account, {}).get("state")
                 if state in ("error", "unavailable", "paused"):
                     log.debug("[%s] @%s 未取得新内容（Feed 检查状态：%s）",
                               self.platform_name, account, state)
@@ -336,6 +454,25 @@ class InstagramFetcher(SocialFetcher):
             # 2. 若不是最后一个账号，在账号间增加 2.0 ~ 4.5 秒的随机休眠，模拟真人浏览节奏
             if idx < len(accounts) - 1:
                 time.sleep(random.uniform(2.0, 4.5))  # nosec B311
+
+        if (
+            not self.has_cookies
+            and self.cfg.get("include_feed", True)
+            and self.cfg.get("anonymous_ssr_enabled", True) is not False
+        ):
+            alert_msg = guard.record_ssr_round_result(
+                self._config,
+                ok_count=ssr_ok,
+                fail_count=ssr_fail,
+                paused_count=ssr_paused,
+            )
+            if alert_msg:
+                log.warning("[instagram] ⚠️ %s", alert_msg)
+                if self._on_session_lost:
+                    try:
+                        self._on_session_lost(f"【社媒告警】{alert_msg}")
+                    except Exception as exc:  # nosec B110
+                        log.debug("[instagram] 匿名 SSR 告警推送失败: %s", exc)
 
         return posts
 
@@ -362,7 +499,8 @@ class InstagramFetcher(SocialFetcher):
         if cfg.get("include_feed", True):
             try:
                 posts.extend(self._fetch_feed(account))
-                self._record_feed_status(account, "ok")
+                mode_note = "" if self.has_cookies else "anonymous_ssr"
+                self._record_feed_status(account, "ok", mode_note)
                 guard.record_ok()
             except Blocked as e:
                 self._record_feed_status(account, "paused", str(e))
@@ -457,6 +595,7 @@ class InstagramFetcher(SocialFetcher):
     def _fetch_feed(self, account: str) -> list[Post]:
         entries = self._list_feed_entries(account)
         if not entries:
+            self._touch_polled_if_bootstrapped(account, kind="feed")
             return []
 
         ids = [f"instagram_{e['id']}" for e in entries]
@@ -465,6 +604,13 @@ class InstagramFetcher(SocialFetcher):
 
         fresh = [e for e in entries
                  if not self.is_sent(f"instagram_{e['id']}")]
+        fresh = self._filter_stale_posts(
+            fresh,
+            account,
+            id_fn=lambda e: f"instagram_{e['id']}",
+            ts_fn=lambda e: e.get("timestamp") or 0,
+            kind="feed",
+        )
         fresh.sort(key=lambda e: e.get("timestamp") or 0)
         if len(fresh) > self.max_items_per_poll:
             log.info("[instagram] @%s Feed 新内容 %s 条，本轮先处理最新 %s 条",
@@ -607,18 +753,77 @@ class InstagramFetcher(SocialFetcher):
         log.debug("[instagram] Story 接口取得 @%s 的 %s 条", account, len(out))
         return out
 
-    def _list_feed_entries(self, account: str) -> list[dict]:
-        """List Feed posts only when a usable discovery session is available.
+    def _ssr_feed_entries(self, account: str) -> list[dict]:
+        """无登录态时的公开主页 HTML SSR 发现源（仅限公开 Feed，不含 Story）。"""
+        from src.social.ig_safety import get_guard
 
-        The yt-dlp ``instagram:user`` extractor is marked broken upstream, and
-        anonymous ``web_profile_info`` is rate-limited on our deployment IP.
-        Neither can establish that an empty response means "no new posts".
+        guard = get_guard()
+        guard.check(self._config, what="anonymous SSR feed")
+        url = USER_URL.format(account=account)
+        headers = {
+            "Accept": (
+                "text/html,application/xhtml+xml,application/xml;q=0.9,"
+                "image/avif,image/webp,image/apng,*/*;q=0.8"
+            ),
+            "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-User": "?1",
+            "Upgrade-Insecure-Requests": "1",
+        }
+        timeout = getattr(self._dl, "timeout", 20) or 20
+        try:
+            r = self._session.get(url, headers=headers, timeout=timeout)
+        except (httpx.HTTPError, OSError) as exc:
+            guard.record_ssr_outcome("error")
+            raise InstagramDiscoveryUnavailable(
+                "未配置有效登录态；匿名主页发现源网络异常，未进行 Feed 检查"
+            ) from exc
+
+        if r.status_code == 429:
+            guard.record_ssr_outcome("rate_limit")
+            guard.record_failure(self._config, 429, has_session=False)
+            raise InstagramDiscoveryUnavailable(
+                "未配置有效登录态；匿名主页发现源被限流 (HTTP 429)，已自动退避"
+            )
+        if r.status_code != 200:
+            guard.record_ssr_outcome("error")
+            raise InstagramDiscoveryUnavailable(
+                f"未配置有效登录态；匿名主页发现源暂不可用 (HTTP {r.status_code})"
+            )
+        if "/accounts/login" in str(getattr(r, "url", "")):
+            guard.record_ssr_outcome("shell")
+            raise InstagramDiscoveryUnavailable(
+                "未配置有效登录态；匿名主页触发登录墙，未进行 Feed 检查"
+            )
+
+        entries = _extract_ssr_entries_from_html(getattr(r, "text", "") or "")
+        if not entries:
+            guard.record_ssr_outcome("shell")
+            raise InstagramDiscoveryUnavailable(
+                "未配置有效登录态；匿名主页发现源暂不可用，未进行 Feed 检查"
+            )
+        guard.record_ssr_outcome("ok")
+        log.debug("[instagram] 匿名 SSR 发现 @%s 的 %s 条公开帖子", account, len(entries))
+        return entries
+
+    def _list_feed_entries(self, account: str) -> list[dict]:
+        """双模式 Feed 发现：有登录态走官方 API，无登录态退化为公开主页 SSR。
+
+        - 若已有 Cookies：严格只走 ``i.instagram.com`` 登录态 Feed API，绝不静默
+          降级为匿名请求，以免掩盖会话失效告警。
+        - 若无 Cookies：可通过 ``platforms.instagram.anonymous_ssr_enabled`` 控制
+          是否启用匿名 HTML SSR 发现（默认开启）。遇到壳页/登录墙/429 时抛出
+          ``InstagramDiscoveryUnavailable``，绝不误判为“无新帖”。
         """
         self._warm_session()
-        if not self.has_cookies:
+        if self.has_cookies:
+            return self._api_feed_entries(account)
+        if self.cfg.get("anonymous_ssr_enabled", True) is False:
             raise InstagramDiscoveryUnavailable(
                 "未配置有效登录态；匿名主页发现源暂不可用，未进行 Feed 检查")
-        return self._api_feed_entries(account)
+        return self._ssr_feed_entries(account)
 
     def _web_profile_entries(self, account: str) -> list[dict]:
         from src.social.ig_safety import get_guard
@@ -665,6 +870,34 @@ class InstagramFetcher(SocialFetcher):
                   account, len(out))
         return out
 
+    def _fetch_public_embed_for_feed(self, account: str, item_id: str, url: str) -> Post | None:
+        """为缺少直链媒体的 Feed 帖子执行一次匿名公开 Embed 补全。"""
+        if self.cfg.get("public_embed_enabled", True) is False:
+            return None
+        try:
+            from src.social.instagram_embed import fetch_public_post
+
+            public_embed_post = fetch_public_post(
+                url,
+                proxy=self._proxy,
+                timeout=self.cfg.get("public_embed_timeout_seconds", 25),
+                max_media=self.cfg.get("public_embed_max_media", 20),
+            )
+            log.info(
+                "[instagram] 公开 Embed 补全 @%s/%s | 媒体 %s 条",
+                account,
+                item_id,
+                len(public_embed_post.media),
+            )
+            return public_embed_post
+        except Exception as ex:
+            log.debug(
+                "[instagram] 公开 Embed 补全失败 %s: %s",
+                item_id,
+                str(ex).replace("\n", " ")[:160],
+            )
+            return None
+
     def _build_feed_post(self, account: str, entry: dict) -> Post | None:
         item_id = entry["id"]
         post_id = f"instagram_{item_id}"
@@ -673,38 +906,19 @@ class InstagramFetcher(SocialFetcher):
         self.mark_seen(post_id, account, kind)
 
         # 登录态 Feed API 已经给出正文、时间和媒体直链，不再对每条帖子
-        # 重复发起 yt-dlp 解析；仅缺少媒体时保留已知链接的兜底能力。
-        info = (self._dl.extract_info(url, platform_cfg=self.ytdlp_config()) or {}
-                if not entry.get("media") else {})
-        public_embed_post = None
-        # 用户主页列表在部分出口仍能列出公开帖子，但逐帖 yt-dlp 解析会
-        # 因 media/info 403 失败。只有没有 API 直链时才启动匿名 Embed，
-        # 避免对已经拿到媒体的登录态请求增加一次浏览器开销。
-        if (
-            not info
-            and not entry.get("media")
-            and self.cfg.get("public_embed_enabled", True) is not False
-        ):
-            try:
-                from src.social.instagram_embed import fetch_public_post
-                public_embed_post = fetch_public_post(
-                    url,
-                    proxy=self._proxy,
-                    timeout=self.cfg.get("public_embed_timeout_seconds", 25),
-                    max_media=self.cfg.get("public_embed_max_media", 20),
-                )
-                log.info(
-                    "[instagram] 公开 Embed 补全 @%s/%s | 媒体 %s 条",
-                    account,
-                    item_id,
-                    len(public_embed_post.media),
-                )
-            except Exception as ex:
-                log.debug(
-                    "[instagram] 公开 Embed 补全失败 %s: %s",
-                    item_id,
-                    str(ex).replace("\n", " ")[:160],
-                )
+        # 重复发起 yt-dlp 解析；匿名 SSR 发现的图文/轮播优先走公开 Embed，
+        # Reel 则直接走 yt-dlp 以拿到真实视频流。
+        info: dict = {}
+        public_embed_post: Post | None = None
+        if not entry.get("media"):
+            if not self.has_cookies and kind != "reel":
+                public_embed_post = self._fetch_public_embed_for_feed(account, item_id, url)
+                if public_embed_post is None:
+                    info = self._dl.extract_info(url, platform_cfg=self.ytdlp_config()) or {}
+            else:
+                info = self._dl.extract_info(url, platform_cfg=self.ytdlp_config()) or {}
+                if not info:
+                    public_embed_post = self._fetch_public_embed_for_feed(account, item_id, url)
 
         # 只推送本人发布的内容：作者可识别且不是被监控账号 → 跳过（转发/合拍等）
         uploader = str(
@@ -723,9 +937,12 @@ class InstagramFetcher(SocialFetcher):
                 or entry.get("title") or "")
         ts = info.get("timestamp") or entry.get("timestamp") or 0
         if not ts and public_embed_post and public_embed_post.timestamp:
+            ts_clean = public_embed_post.timestamp.strip()
+            if ts_clean.endswith(" JST"):
+                ts_clean = ts_clean[:-4].strip()
             try:
                 ts = datetime.strptime(
-                    public_embed_post.timestamp, "%Y-%m-%d %H:%M:%S"
+                    ts_clean, "%Y-%m-%d %H:%M:%S"
                 ).replace(tzinfo=_JST).timestamp()
             except ValueError:
                 ts = 0

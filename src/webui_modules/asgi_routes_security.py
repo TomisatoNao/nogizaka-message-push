@@ -19,6 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from src.audit import record_event
+from src.security import get_security_settings
 from src.security.ip_resolver import ResolvedClientIP, build_ip_diagnostic, resolve_client_ip
 from src.security.limiter import get_enforcer
 from src.security.store import get_store
@@ -36,9 +37,21 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 _ALLOWED_OVERVIEW_DAYS = frozenset({1, 7, 30, 90})
+_ALLOWED_VISITOR_DAYS = frozenset({0, 1, 7, 30, 90})
+_ALLOWED_SCOPES = frozenset({"all", "exclude_admin", "archive_only"})
 _VALID_RULE_ACTIONS = frozenset({"allow", "block"})
 _LOOPBACK_V4 = ipaddress.IPv4Network("127.0.0.0/8")
 _LOOPBACK_V6 = ipaddress.IPv6Network("::1/128")
+_PRIVATE_WARN_NETWORKS_V4 = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("169.254.0.0/16"),
+)
+_PRIVATE_WARN_NETWORKS_V6 = (
+    ipaddress.IPv6Network("fc00::/7"),
+    ipaddress.IPv6Network("fe80::/10"),
+)
 
 router = APIRouter()
 
@@ -98,15 +111,51 @@ def _parse_network_or_ip(raw: str) -> tuple[IPNetwork, str]:
     return net, canonical
 
 
-def _check_block_self_lockout(net: IPNetwork, canonical: str, admin_ip: str) -> str | None:
+def _is_private_or_trusted_proxy_network(net: IPNetwork) -> bool:
+    if net.version == 4:
+        if any(net.overlaps(priv) for priv in _PRIVATE_WARN_NETWORKS_V4):
+            return True
+    else:
+        if any(net.overlaps(priv) for priv in _PRIVATE_WARN_NETWORKS_V6):
+            return True
+
+    for raw_proxy in get_security_settings().ip_resolution.trusted_proxies:
+        try:
+            proxy_net, _ = _parse_network_or_ip(str(raw_proxy))
+        except ValueError:
+            continue
+        if proxy_net.version == net.version and net.overlaps(proxy_net):
+            return True
+    return False
+
+
+def _check_block_self_lockout(
+    net: IPNetwork,
+    canonical: str,
+    resolved: ResolvedClientIP,
+    *,
+    confirm_private: bool = False,
+) -> str | None:
     if net.version == 4 and net.overlaps(_LOOPBACK_V4):
         return "禁止封禁回环地址段（127.0.0.0/8），否则将导致本机与服务自锁"
     if net.version == 6 and net.overlaps(_LOOPBACK_V6):
         return "禁止封禁回环地址（::1），否则将导致本机与服务自锁"
 
+    admin_ip = resolved.ip
     admin_obj = _parse_ip_address(admin_ip)
     if admin_obj is not None and admin_obj.version == net.version and admin_obj in net:
         return f"禁止封禁包含当前管理员 IP ({admin_ip}) 的规则 ({canonical})，防止管理员自锁"
+
+    peer_ip = resolved.peer_ip
+    peer_obj = _parse_ip_address(peer_ip)
+    if peer_obj is not None and peer_obj.version == net.version and peer_obj in net:
+        return f"禁止封禁包含当前反代/网关连接 IP ({peer_ip}) 的规则 ({canonical})，防止误封网关导致失联"
+
+    if not confirm_private and _is_private_or_trusted_proxy_network(net):
+        return (
+            f"目标网段 ({canonical}) 属于局域网/Docker 网关或可信代理范围，"
+            "封禁可能导致反代或内网访问中断；如确需封禁请勾选强警告确认"
+        )
     return None
 
 
@@ -129,14 +178,37 @@ def _has_duplicate_rule(existing_rules: list[dict[str, Any]], net: IPNetwork, ca
     operation_id="get_security_overview",
     response_model=SecurityOverviewResponse,
 )
-def route_security_overview(request: Request, days: int = 7) -> Response:
+def route_security_overview(
+    request: Request,
+    days: int = 7,
+    scope: str = "all",
+    exclude_private: bool = False,
+) -> Response:
     _, rejected = require_guard(request, need_admin=True)
     if rejected is not None:
         return rejected
     if days not in _ALLOWED_OVERVIEW_DAYS:
         return json_response({"ok": False, "errors": ["days 参数仅支持 1、7、30 或 90"]}, 400)
-    overview = get_store().query_overview(days)
-    return json_response({"ok": True, **overview}, 200)
+    norm_scope = str(scope or "all").strip().lower()
+    if norm_scope not in _ALLOWED_SCOPES:
+        return json_response({"ok": False, "errors": ["scope 参数仅支持 all、exclude_admin 或 archive_only"]}, 400)
+    resolved = _get_resolved_client_ip(request)
+    overview = get_store().query_overview(
+        days,
+        scope=norm_scope,
+        exclude_private=exclude_private,
+    )
+    return json_response(
+        {
+            "ok": True,
+            **overview,
+            "session_context": {
+                "resolved_ip": resolved.ip,
+                "peer_ip": resolved.peer_ip,
+            },
+        },
+        200,
+    )
 
 
 @router.get(
@@ -153,10 +225,19 @@ def route_security_visitors(
     module: str = "",
     status_class: str = "",
     blocked_only: bool = False,
+    days: int = 0,
+    scope: str = "all",
+    exclude_private: bool = False,
 ) -> Response:
     _, rejected = require_guard(request, need_admin=True)
     if rejected is not None:
         return rejected
+    if days not in _ALLOWED_VISITOR_DAYS:
+        return json_response({"ok": False, "errors": ["days 参数仅支持 0、1、7、30 或 90"]}, 400)
+    norm_scope = str(scope or "all").strip().lower()
+    if norm_scope not in _ALLOWED_SCOPES:
+        return json_response({"ok": False, "errors": ["scope 参数仅支持 all、exclude_admin 或 archive_only"]}, 400)
+    resolved = _get_resolved_client_ip(request)
     data = get_store().query_visitors(
         page=page,
         limit=limit,
@@ -165,8 +246,21 @@ def route_security_visitors(
         module=module,
         status_class=status_class,
         blocked_only=blocked_only,
+        days=days,
+        scope=norm_scope,
+        exclude_private=exclude_private,
     )
-    return json_response({"ok": True, **data}, 200)
+    return json_response(
+        {
+            "ok": True,
+            **data,
+            "session_context": {
+                "resolved_ip": resolved.ip,
+                "peer_ip": resolved.peer_ip,
+            },
+        },
+        200,
+    )
 
 
 @router.get(
@@ -221,9 +315,15 @@ async def route_security_rules_post(request: Request) -> Response:
             return json_response({"ok": False, "errors": ["expires_seconds 必须是正整数（秒）或 null"]}, 400)
         expires_at = time.time() + float(expires_raw)
 
+    confirm_private = bool(body.get("confirm_private", False))
     resolved = _get_resolved_client_ip(request)
     if action == "block":
-        lockout_err = _check_block_self_lockout(net, canonical, resolved.ip)
+        lockout_err = _check_block_self_lockout(
+            net,
+            canonical,
+            resolved,
+            confirm_private=confirm_private,
+        )
         if lockout_err is not None:
             return json_response({"ok": False, "errors": [lockout_err]}, 400)
 
