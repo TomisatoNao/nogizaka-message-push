@@ -80,14 +80,12 @@ class InstagramFetcher(SocialFetcher):
         super().__init__(config, store, downloader)
         # 登录态失效时的告警回调（由 SyncManager 注入，用于推送 QQ）
         self._on_session_lost = on_session_lost
-        try:
-            import src.config.config as cfg
-        except Exception:
-            cfg = None
+        from src.config.store import get_config
+
         proxy = (
             self.cfg.get("proxy")
             or config.get("proxy")
-            or (getattr(cfg, "PROXY", "") if cfg else "")
+            or get_config().runtime.proxy
             or os.environ.get("HTTP_PROXY")
             or os.environ.get("HTTPS_PROXY")
             or os.environ.get("ALL_PROXY")

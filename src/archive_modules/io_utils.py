@@ -15,7 +15,7 @@ import tempfile
 
 import portalocker
 
-import src.config.config as cfg
+from src.config.store import get_config
 
 _BASE_DIR = Path(__file__).resolve().parent.parent.parent
 _FILENAME_ILLEGAL = re.compile(r'[<>:"/\\|?*]')
@@ -123,7 +123,7 @@ def member_dir_name(m_name: str) -> str:
 
 
 def archive_root() -> Path:
-    return Path(cfg.ARCHIVE_DIR)
+    return Path(get_config().archive.archive_dir)
 
 
 def _member_root(m_name: str) -> Path:
@@ -272,10 +272,9 @@ def extract_upload_time(msg: dict) -> str | None:
 
 def infer_member_group(name: str) -> str:
     """根据成员姓名或配置推断所属团体：'nogizaka' | 'sakurazaka' | 'hinatazaka' | 'yodel' | ''。"""
-    import src.config.config as cfg
     from src.sakamichi_roster import infer_group
     norm = name.replace(" ", "").replace("　", "").replace("_", "")
-    for m in getattr(cfg, "MONITOR_LIST", []):
+    for m in get_config().monitor.monitor_list:
         m_norm = m.get("m_name", "").replace(" ", "").replace("　", "").replace("_", "")
         if m_norm == norm:
             gt = m.get("group_type", "")

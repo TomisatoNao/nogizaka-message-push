@@ -54,9 +54,9 @@ class TaskNotRetryable(ValueError):
 
 
 def _db_path() -> Path:
-    import src.config.config as cfg
+    from src.config.store import get_config
 
-    return Path(cfg.ARCHIVE_DIR) / "tasks.sqlite3"
+    return Path(get_config().archive.archive_dir) / "tasks.sqlite3"
 
 
 def _now() -> str:

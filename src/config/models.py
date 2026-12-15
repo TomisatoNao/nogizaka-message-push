@@ -470,3 +470,16 @@ class AppConfig:
         if lower in self.extras:
             return self.extras[lower]
         return default
+
+    def get_var(self, name: str, default: Any = None) -> Any:
+        """按兼容变量名或 JSON 键读取配置值，并将冻结容器还原为常规 dict/list。"""
+        flat = self.to_flat_dict()
+        norm_k = _VAR_TO_KEY.get(name, name)
+        if norm_k in flat:
+            return thaw_value(flat[norm_k])
+        lower = norm_k.lower()
+        if lower in flat:
+            return thaw_value(flat[lower])
+        if name in self.extras:
+            return thaw_value(self.extras[name])
+        return default

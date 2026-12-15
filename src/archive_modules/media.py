@@ -186,9 +186,9 @@ def _media_headers_for_message(m_name: str, msg: dict) -> dict[str, str] | None:
         account_id = msg.get("account_id", "")
         group_type = msg.get("group_type", "")
         if not account_id or not group_type:
-            from src.config.config import MONITOR_LIST
+            from src.config.store import get_config
 
-            for monitor in MONITOR_LIST:
+            for monitor in get_config().monitor.monitor_list:
                 if monitor.get("m_name") == m_name or monitor.get("name") == m_name:
                     account_id = account_id or monitor.get("account_id", "")
                     group_type = group_type or monitor.get("group_type", "")

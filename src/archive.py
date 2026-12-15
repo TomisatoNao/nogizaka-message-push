@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-import src.config.config as cfg
+from src.config.store import get_config
 from src.logger import log_all
 from src.async_utils import cancel_tasks_bounded, gather_cancel_safe
 from src.archive_modules import (  # noqa: F401
@@ -858,7 +858,7 @@ async def archive_message(member: dict, msg: dict, translated: str = "") -> None
     try:
         await _merge_write(m_name, dt, record)
         _local_file = ""
-        if cfg.ARCHIVE_MEDIA and msg.get("file") and msg.get("type") in _MEDIA_TYPES:
+        if get_config().archive.archive_media and msg.get("file") and msg.get("type") in _MEDIA_TYPES:
             from src.config.credentials import get_source_headers_for_account
             headers = get_source_headers_for_account(
                 member.get("account_id", "") or msg.get("account_id", ""),
@@ -903,8 +903,9 @@ async def archive_messages_batch(
 
     # 1. 过滤与时间戳解析
     to_process: list[tuple[datetime, dict]] = []
+    skip_types = get_config().monitor.skip_publish_types
     for msg in msgs:
-        if msg.get("publish_type") in cfg.SKIP_PUBLISH_TYPES:
+        if msg.get("publish_type") in skip_types:
             continue
         mid = str(msg.get("id", ""))
         if not mid:
@@ -927,8 +928,10 @@ async def archive_messages_batch(
     # 2. 受控并发下载媒体
     sem = asyncio.Semaphore(max_concurrency)
 
+    archive_media = get_config().archive.archive_media
+
     async def _dl_worker(dt: datetime, msg: dict) -> tuple[dict, str]:
-        if cfg.ARCHIVE_MEDIA and msg.get("file") and msg.get("type") in _MEDIA_TYPES:
+        if archive_media and msg.get("file") and msg.get("type") in _MEDIA_TYPES:
             async with sem:
                 delta = await _download_media(m_name, dt, msg, headers=headers)
                 msg.update(delta)
@@ -965,7 +968,7 @@ async def archive_messages_batch(
 
 def schedule_archive(member: dict, msg: dict, translated: str = "") -> None:
     """后台归档（不阻塞推送管线）。ARCHIVE_ENABLED 关闭时为 no-op。"""
-    if not cfg.ARCHIVE_ENABLED:
+    if not get_config().archive.archive_enabled:
         return
     task = asyncio.create_task(archive_message(member, msg, translated))
     _bg_tasks.add(task)
