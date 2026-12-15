@@ -56,7 +56,7 @@ def test_supported_protocols_and_all_presets_registered():
             "x-api-key",
             "bearer",
             False,
-            False,
+            True,
         ),
         "glm": (
             "智谱 GLM",

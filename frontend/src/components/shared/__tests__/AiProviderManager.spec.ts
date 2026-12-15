@@ -1077,4 +1077,80 @@ describe("AiScenarioRouter", () => {
     const routes = store.config.ai_routes as Record<string, Array<{ model: string }>>;
     expect(routes.blog[0].model).toBe("deepseek-chat");
   });
+
+  it("badges non-voice custom gateways, recognizes DeepSeek ASR, and filters unsupported models when syncing message -> voice", async () => {
+    const store = useAdminStore();
+    store.config = {
+      ai_providers: [
+        {
+          id: "coarena",
+          name: "coarena",
+          preset: "custom",
+          protocol: "openai_chat",
+          base_url: "https://coarena.ai/api/v1/chat/completions",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_COARENA_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "deepseek",
+          name: "DeepSeek",
+          preset: "deepseek",
+          protocol: "anthropic_messages",
+          base_url: "https://api.deepseek.com",
+          auth_mode: "api_key",
+          api_key_env: "AI_PROVIDER_DEEPSEEK_API_KEY",
+          enabled: true,
+        },
+        {
+          id: "gemini_default",
+          name: "Google Gemini",
+          preset: "gemini",
+          protocol: "gemini",
+          base_url: "https://generativelanguage.googleapis.com",
+          auth_mode: "api_key",
+          api_key_env: "GEMINI_API_KEY",
+          enabled: true,
+        },
+      ],
+      ai_routes: {
+        message: [
+          { provider_id: "coarena", model: "deepseek-v4-1-flash-1017", thinking: "auto", enabled: true },
+          { provider_id: "deepseek", model: "deepseek-flash", thinking: "auto", enabled: true },
+          { provider_id: "gemini_default", model: "gemini-2.5-flash", thinking: "auto", enabled: true },
+        ],
+        voice: [
+          { provider_id: "coarena", model: "deepseek-v4-1-flash-1017", thinking: "auto", enabled: true },
+          { provider_id: "deepseek", model: "deepseek-flash", thinking: "auto", enabled: true },
+          { provider_id: "gemini_default", model: "gemini-2.5-flash", thinking: "auto", enabled: true },
+        ],
+      },
+    };
+    vi.stubGlobal("fetch", mockFetchHandler());
+
+    const router = mount(AiScenarioRouter);
+    await flushPromises();
+
+    await router.find("button[data-testid='ai-scenario-tab-voice']").trigger("click");
+    await flushPromises();
+
+    // Custom relay coarena gets unsupported badge, while DeepSeek & Gemini do not
+    expect(router.find("[data-testid='ai-route-voice-unsupported-0']").exists()).toBe(true);
+    expect(router.find("[data-testid='ai-route-voice-unsupported-1']").exists()).toBe(false);
+    expect(router.find("[data-testid='ai-route-voice-unsupported-2']").exists()).toBe(false);
+
+    // Selecting custom relay in add picker shows warning hint
+    await router.find("select[data-testid='ai-route-provider-select']").setValue("coarena");
+    await flushPromises();
+    expect(router.find("[data-testid='ai-route-voice-provider-hint']").exists()).toBe(true);
+
+    // Syncing from message skips coarena and keeps DeepSeek + Gemini
+    await router.find("button[data-testid='ai-route-sync-from-message']").trigger("click");
+    await flushPromises();
+    const routes = store.config.ai_routes as Record<string, Array<{ provider_id: string; model: string }>>;
+    expect(routes.voice).toEqual([
+      { provider_id: "deepseek", model: "deepseek-flash", thinking: "auto", enabled: true },
+      { provider_id: "gemini_default", model: "gemini-2.5-flash", thinking: "auto", enabled: true },
+    ]);
+  });
 });

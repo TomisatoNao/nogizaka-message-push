@@ -610,18 +610,26 @@ def _resolve_scenario_candidates_unsorted(scenario: str) -> list[RouteCandidate]
             )
 
         if norm == "voice":
+            from src.translation.protocols import supports_voice_provider
+
             voice_entries = _enabled_route_entries(routes_cfg.get("voice"))
             if voice_entries:
-                return _build_explicit_candidates(voice_entries, provider_map)
+                explicit_voice = _build_explicit_candidates(
+                    voice_entries,
+                    provider_map,
+                    filter_fn=lambda p, _m: supports_voice_provider(p),
+                )
+                if explicit_voice:
+                    return explicit_voice
             from_msg = _build_explicit_candidates(
                 _enabled_route_entries(routes_cfg.get("message")),
                 provider_map,
-                filter_fn=lambda p, _m: p.protocol == "gemini",
+                filter_fn=lambda p, _m: supports_voice_provider(p),
             )
             from_blog = _build_explicit_candidates(
                 _enabled_route_entries(routes_cfg.get("blog")),
                 provider_map,
-                filter_fn=lambda p, _m: p.protocol == "gemini",
+                filter_fn=lambda p, _m: supports_voice_provider(p),
             )
             return _dedupe_candidates(from_msg + from_blog)
 

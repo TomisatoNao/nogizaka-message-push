@@ -88,8 +88,8 @@ PROVIDER_PRESETS: dict[str, ProviderPreset] = {
         auth_header_style="x-api-key",
         models_auth_header_style="bearer",
         supports_vision=False,
-        supports_audio=False,
-        description="DeepSeek 官方 Anthropic 兼容端点（deepseek-chat / deepseek-reasoner）",
+        supports_audio=True,
+        description="DeepSeek 官方端点（Anthropic 兼容对话 + /v1/tools/asr 语音转写）",
     ),
     "glm": ProviderPreset(
         id="glm",
