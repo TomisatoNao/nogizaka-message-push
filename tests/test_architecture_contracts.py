@@ -85,6 +85,65 @@ def test_rule2_archive_data_layer_does_not_import_webui():
     )
 
 
+_CONFIG_MIGRATION_ALLOWLIST: frozenset[str] = frozenset({
+    "src/app.py",
+    "src/app_modules/daily_summary.py",
+    "src/app_modules/message_worker.py",
+    "src/archive.py",
+    "src/archive_modules/io_utils.py",
+    "src/archive_modules/media.py",
+    "src/archive_tasks.py",
+    "src/audit.py",
+    "src/config/credentials.py",
+    "src/config/watcher.py",
+    "src/dedup.py",
+    "src/fetcher.py",
+    "src/http_pool.py",
+    "src/logger.py",
+    "src/member_directory.py",
+    "src/notifier.py",
+    "src/platforms/napcat.py",
+    "src/platforms/napcat_chat.py",
+    "src/platforms/napcat_commands.py",
+    "src/platforms/napcat_listener.py",
+    "src/platforms/napcat_session.py",
+    "src/platforms/qq_official.py",
+    "src/platforms/qq_official_client.py",
+    "src/platforms/qq_official_media.py",
+    "src/platforms/tgbot.py",
+    "src/qq_commands.py",
+    "src/qq_openid.py",
+    "src/route_diagnostics.py",
+    "src/security/__init__.py",
+    "src/security/alerts.py",
+    "src/social/downloader.py",
+    "src/social/fetchers/instagram_fetcher.py",
+    "src/social/fetchers/tiktok_fetcher.py",
+    "src/social/fetchers/x_fetcher.py",
+    "src/social/ig_session.py",
+    "src/social/settings.py",
+    "src/social/single_fetcher.py",
+    "src/tagger.py",
+    "src/translation/presets.py",
+    "src/translation/protocols.py",
+    "src/translation/providers.py",
+    "src/translation/router.py",
+    "src/translator.py",
+    "src/webui.py",
+    "src/webui_modules/archive/blogs.py",
+    "src/webui_modules/archive/home.py",
+    "src/webui_modules/archive/integrity.py",
+    "src/webui_modules/archive/letters.py",
+    "src/webui_modules/archive/messages.py",
+    "src/webui_modules/asgi_routes_static.py",
+    "src/webui_modules/auth_handlers.py",
+    "src/webui_modules/config_service.py",
+    "src/webui_modules/social_handlers.py",
+    "src/webui_modules/social_media_service.py",
+    "src/webui_modules/system_handlers.py",
+})
+
+
 def test_rule3_config_layer_does_not_import_notifier_or_webui():
     files = sorted((SRC_DIR / "config").glob("*.py"))
     violations: list[str] = []
@@ -101,4 +160,38 @@ def test_rule3_config_layer_does_not_import_notifier_or_webui():
     assert not violations, (
         "Config layer must not reverse-depend on notifier or WebUI modules:\n"
         + "\n".join(f"  - {v}" for v in violations)
+    )
+
+
+def test_rule5_config_migration_ratchet():
+    """New or already-migrated src modules must consume src.config.store instead of src.config.config."""
+    violations: list[str] = []
+    for path in sorted(SRC_DIR.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in ("src/config/config.py", "src/config/__init__.py"):
+            continue
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+        uses_legacy_cfg = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in ("src.config.config", "config.config"):
+                        uses_legacy_cfg = True
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if mod in ("src.config.config", "config.config"):
+                    uses_legacy_cfg = True
+                elif mod in ("src.config", "config") and any(
+                    a.name in ("config", "cfg") for a in node.names
+                ):
+                    uses_legacy_cfg = True
+                elif node.level > 0 and rel.startswith("src/config/") and mod == "config":
+                    uses_legacy_cfg = True
+        if uses_legacy_cfg and rel not in _CONFIG_MIGRATION_ALLOWLIST:
+            violations.append(rel)
+
+    assert not violations, (
+        "Modules outside _CONFIG_MIGRATION_ALLOWLIST must not import src.config.config:\n"
+        + "\n".join(f"  - {item}" for item in violations)
     )

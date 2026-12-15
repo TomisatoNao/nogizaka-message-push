@@ -12,6 +12,8 @@ import sys
 import threading
 from typing import Any
 
+from src.config.store import register_reload_hook
+
 DEFAULT_TRUSTED_PROXIES: tuple[str, ...] = (
     "127.0.0.0/8",
     "::1/128",
@@ -298,6 +300,13 @@ def reload_security_config(raw: dict[str, Any] | None = None) -> SecuritySetting
         result = _settings
     _notify_limiter_if_loaded()
     return result
+
+
+def _on_config_reloaded() -> None:
+    reload_security_config(None)
+
+
+register_reload_hook(_on_config_reloaded)
 
 
 def init_security(db_path: Path | None = None) -> None:

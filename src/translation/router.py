@@ -10,6 +10,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import src.config.config as cfg
+from src.config.store import register_reload_hook
 from src.logger import log_all
 from src.translation.presets import PROVIDER_PRESETS
 
@@ -862,3 +863,20 @@ def _get_ordered_models(scenario: str = "default") -> list[dict]:
 def _get_round_robin_models(scenario: str = "default") -> list[dict]:
     """向后兼容别名：返回当前经过场景、健康与优先级排序的模型尝试序列。"""
     return _get_ordered_models(scenario=scenario)
+
+
+def _on_config_reloaded() -> None:
+    """配置热重载后清零主 Key、模型与渠道冷却状态。"""
+    t_mod = sys.modules.get("src.translator")
+    target = t_mod if t_mod is not None else sys.modules[__name__]
+    for fn_name in (
+        "clear_primary_key_cooldown",
+        "clear_all_model_cooldowns",
+        "clear_provider_auth_cooldown",
+    ):
+        fn = getattr(target, fn_name, None)
+        if callable(fn):
+            fn()
+
+
+register_reload_hook(_on_config_reloaded)
