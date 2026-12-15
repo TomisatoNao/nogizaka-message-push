@@ -39,7 +39,23 @@ async def test_social_card_renders_jpeg_with_quality_88(
         def locator(self, _selector: str):
             return _FakeLocator()
 
+        async def close(self):
+            return None
+
+    class _FakeContext:
+        async def new_page(self):
+            return _FakePage()
+
+        async def close(self):
+            return None
+
     class _FakeBrowser:
+        def is_connected(self) -> bool:
+            return True
+
+        async def new_context(self, **_kwargs):
+            return _FakeContext()
+
         async def new_page(self, **_kwargs):
             return _FakePage()
 
@@ -50,13 +66,27 @@ async def test_social_card_renders_jpeg_with_quality_88(
         async def launch(self, **_kwargs):
             return _FakeBrowser()
 
+    class _FakePW:
+        def __init__(self):
+            self.chromium = _FakeChromium()
+
+        async def stop(self):
+            return None
+
     class _FakePlaywrightCtx:
+        async def start(self):
+            return _FakePW()
+
         async def __aenter__(self):
             return SimpleNamespace(chromium=_FakeChromium())
 
         async def __aexit__(self, *_args):
             return False
 
+    from src.browser_pool import ChromiumPool
+
+    pool = ChromiumPool(idle_seconds=10.0)
+    monkeypatch.setattr(card_renderer, "get_chromium_pool", lambda: pool)
     fake_playwright_async = SimpleNamespace(async_playwright=lambda: _FakePlaywrightCtx())
     monkeypatch.setitem(
         __import__("sys").modules,
@@ -71,7 +101,10 @@ async def test_social_card_renders_jpeg_with_quality_88(
         text="hello",
         timestamp="2026-12-14 21:00:00 JST",
     )
-    out = await _REAL_RENDER_CARD_ASYNC(post, translated="你好", mode="header")
+    try:
+        out = await _REAL_RENDER_CARD_ASYNC(post, translated="你好", mode="header")
+    finally:
+        await pool.close()
 
     assert out is not None
     assert out.suffix == ".jpg"

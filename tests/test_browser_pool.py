@@ -9,7 +9,10 @@ import threading
 import types
 
 from src.browser_pool import ChromiumPool
+from src.social import card_renderer as _card_renderer_mod
 from src.social.models import MediaItem, Post
+
+_REAL_RENDER_CARD_ASYNC = _card_renderer_mod.render_social_card_png_async
 
 
 def _make_fake_playwright_factory(events: dict):
@@ -173,7 +176,7 @@ def test_social_card_renderer_uses_shared_pool_and_reuses_browser(monkeypatch):
         media=[MediaItem(type="image", url="https://example.com/a.jpg")],
     )
 
-    render_fn = card_renderer.render_social_card_png_async
+    render_fn = _REAL_RENDER_CARD_ASYNC
 
     async def _run():
         p1 = await render_fn(post, translated="你好", mode="header")
