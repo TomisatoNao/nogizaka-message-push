@@ -247,6 +247,57 @@
         }
       }
     },
+    "onebot_qr": {
+      "type": "object",
+      "description": "OneBot 只读登录画面 / 二维码抓取与掉线私聊附图告警配置（支持 vnc / http_image）。密钥请放在 .env 的 ONEBOT_QR_VNC_PASSWORD / ONEBOT_QR_HTTP_TOKEN。",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["vnc", "http_image"],
+          "default": "vnc"
+        },
+        "vnc_host": {
+          "type": "string",
+          "default": ""
+        },
+        "vnc_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 5900
+        },
+        "http_url": {
+          "type": "string",
+          "default": ""
+        },
+        "timeout_seconds": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 10
+        },
+        "alert_send_snapshot": {
+          "type": "boolean",
+          "default": true
+        },
+        "command_cooldown_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 10
+        },
+        "unreachable_alert_threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        }
+      }
+    },
     "napcat_media_base_url": {
       "type": "string",
       "format": "uri-reference"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell, GitBranch } from "lucide-vue-next";
-import { apiRequest } from "@/core/api/client";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell, GitBranch, Monitor, RefreshCw } from "lucide-vue-next";
+import { apiBlobRequest, apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import {
   BLOG_GROUP_OPTIONS,
@@ -56,6 +56,128 @@ function setTopNum(key: string, raw: string) {
   if (!Number.isNaN(n)) store.config[key] = n;
 }
 
+// OneBot Login QR / Screen Capture (only rendered when channels.napcat is enabled; collapsed by default)
+interface OneBotQrStatusPayload {
+  ok?: boolean;
+  enabled?: boolean;
+  provider?: string;
+  configured?: boolean;
+  secret_set?: boolean;
+  vnc_host?: string;
+  vnc_port?: number;
+  http_url?: string;
+  last_captured_at?: number | null;
+  last_error?: string | null;
+}
+
+const isOneBotEnabled = computed(() => {
+  const ch = (store.config?.channels as Record<string, unknown>) ?? {};
+  return ch.napcat !== false;
+});
+
+function getQrObj(): Record<string, unknown> {
+  const raw = store.config?.onebot_qr;
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+}
+
+function getQrBool(key: string, fallback: boolean): boolean {
+  const val = getQrObj()[key];
+  return typeof val === "boolean" ? val : fallback;
+}
+
+function getQrStr(key: string, fallback = ""): string {
+  const val = getQrObj()[key];
+  return val === undefined || val === null ? fallback : String(val);
+}
+
+function getQrNum(key: string, fallback: number): number {
+  const val = getQrObj()[key];
+  const parsed = typeof val === "number" ? val : Number(val ?? fallback);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function setQrField(key: string, val: unknown) {
+  if (!store.config) return;
+  if (!store.config.onebot_qr || typeof store.config.onebot_qr !== "object" || Array.isArray(store.config.onebot_qr)) {
+    store.config.onebot_qr = {
+      enabled: false,
+      provider: "vnc",
+      vnc_host: "",
+      vnc_port: 5900,
+      http_url: "",
+      timeout_seconds: 10,
+      alert_send_snapshot: true,
+      command_cooldown_seconds: 10,
+      unreachable_alert_threshold: 3,
+    };
+  }
+  (store.config.onebot_qr as Record<string, unknown>)[key] = val;
+}
+
+const qrProvider = computed(() => {
+  const p = getQrStr("provider", "vnc").trim().toLowerCase();
+  return p === "http_image" ? "http_image" : "vnc";
+});
+
+const qrExpanded = ref(false);
+const qrStatusLoading = ref(false);
+const qrStatus = ref<OneBotQrStatusPayload | null>(null);
+const qrSnapshotLoading = ref(false);
+const qrSnapshotUrl = ref("");
+const qrSnapshotAt = ref("");
+const qrSnapshotError = ref("");
+
+function revokeQrSnapshotUrl() {
+  if (qrSnapshotUrl.value && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(qrSnapshotUrl.value);
+  }
+  qrSnapshotUrl.value = "";
+}
+
+async function loadQrStatus() {
+  qrStatusLoading.value = true;
+  try {
+    qrStatus.value = await apiRequest<OneBotQrStatusPayload>("/api/onebot/login_qr/status");
+  } catch {
+    qrStatus.value = null;
+  } finally {
+    qrStatusLoading.value = false;
+  }
+}
+
+function onQrToggle(event: Event) {
+  const details = event.target as HTMLDetailsElement | null;
+  const opened = Boolean(details?.open);
+  qrExpanded.value = opened;
+  if (opened && !qrStatus.value && !qrStatusLoading.value) {
+    void loadQrStatus();
+  }
+}
+
+async function fetchQrSnapshot() {
+  qrSnapshotLoading.value = true;
+  qrSnapshotError.value = "";
+  try {
+    const blob = await apiBlobRequest("/api/onebot/login_qr/snapshot", { method: "POST" });
+    revokeQrSnapshotUrl();
+    if (typeof URL.createObjectURL === "function") {
+      qrSnapshotUrl.value = URL.createObjectURL(blob);
+    }
+    qrSnapshotAt.value = new Date().toLocaleTimeString();
+    void loadQrStatus();
+  } catch (err) {
+    qrSnapshotError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    qrSnapshotLoading.value = false;
+  }
+}
+
+onBeforeUnmount(() => {
+  revokeQrSnapshotUrl();
+});
+
 const matrixTab = ref<"message" | "blog" | "social">("message");
 
 const messageMatrixRows = computed(() =>
@@ -90,7 +212,6 @@ function formatChannelSocialLabels(handles: string[]): string {
   if (clean.length <= 3) return clean.join("、");
   return `${clean.slice(0, 2).join("、")} 等 ${clean.length} 项`;
 }
-
 // Inline Test Push (/api/test_push) & Manual Social Link Parse/Push
 const testChannel = ref<"napcat" | "qq_official" | "telegram">("napcat");
 const testTarget = ref("");
@@ -758,6 +879,170 @@ async function manualPushSocial() {
             />
           </div>
         </div>
+
+        <details
+          v-if="isOneBotEnabled"
+          class="border border-[var(--skin-border)] bg-[var(--skin-surface-2)] p-3"
+          style="border-radius: var(--skin-radius-sm);"
+          @toggle="onQrToggle"
+        >
+          <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 font-medium">
+            <span class="inline-flex items-center gap-1.5">
+              <Monitor class="w-3.5 h-3.5" />
+              OneBot 登录画面 / 二维码抓取
+            </span>
+            <span
+              class="px-2 py-0.5 font-mono text-[10px] rounded border border-[var(--skin-border)]"
+              :class="getQrBool('enabled', false) ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--skin-muted)]'"
+            >
+              {{ getQrBool('enabled', false) ? "已启用" : "未启用" }}
+            </span>
+          </summary>
+
+          <div class="mt-3 pt-3 border-t border-[var(--skin-border)] space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
+              <span>
+                只读抓取并仅私聊推送，密钥请在 .env 中配置
+                <code>{{ qrProvider === "http_image" ? "ONEBOT_QR_HTTP_TOKEN" : "ONEBOT_QR_VNC_PASSWORD" }}</code>。
+              </span>
+              <span
+                v-if="qrStatus"
+                class="px-2 py-0.5 font-mono text-[10px] border border-[var(--skin-border)]"
+                style="border-radius: var(--skin-radius-sm);"
+                :class="qrStatus.secret_set ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+              >
+                {{
+                  qrStatus.secret_set
+                    ? ".env 密钥已配置"
+                    : (qrProvider === "http_image" ? ".env 令牌未配置（可选）" : ".env 密码未配置")
+                }}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+                <span>启用登录画面抓取</span>
+                <input
+                  type="checkbox"
+                  :checked="getQrBool('enabled', false)"
+                  @change="setQrField('enabled', ($event.target as HTMLInputElement).checked)"
+                />
+              </label>
+              <label class="flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+                <span>掉线时私聊附带截图</span>
+                <input
+                  type="checkbox"
+                  :checked="getQrBool('alert_send_snapshot', true)"
+                  @change="setQrField('alert_send_snapshot', ($event.target as HTMLInputElement).checked)"
+                />
+              </label>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">取码提供方 (<code>provider</code>)</label>
+                <select
+                  :value="qrProvider"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @change="setQrField('provider', ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="vnc">VNC 虚拟桌面只读截帧 (vnc)</option>
+                  <option value="http_image">自定义 HTTP 图片接口 (http_image)</option>
+                </select>
+              </div>
+              <template v-if="qrProvider === 'vnc'">
+                <div>
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 主机 (<code>vnc_host</code>)</label>
+                  <input
+                    type="text"
+                    :value="getQrStr('vnc_host', '')"
+                    placeholder="例如 127.0.0.1 或内网容器名"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_host', ($event.target as HTMLInputElement).value)"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">VNC 端口 (<code>vnc_port</code>)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="65535"
+                    :value="getQrNum('vnc_port', 5900)"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_port', Number(($event.target as HTMLInputElement).value) || 5900)"
+                  />
+                </div>
+              </template>
+              <div v-else class="sm:col-span-2">
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">HTTP 取码接口 URL (<code>http_url</code>)</label>
+                <input
+                  type="text"
+                  :value="getQrStr('http_url', '')"
+                  placeholder="http://127.0.0.1:8080/qrcode.png"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @input="setQrField('http_url', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">/qr 私聊冷却（秒）</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="300"
+                  :value="getQrNum('command_cooldown_seconds', 10)"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @input="setQrField('command_cooldown_seconds', Math.max(0, Number(($event.target as HTMLInputElement).value) || 0))"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-[var(--skin-muted)] mb-1">连续不可达告警阈值（次）</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  :value="getQrNum('unreachable_alert_threshold', 3)"
+                  class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                  @input="setQrField('unreachable_alert_threshold', Math.max(1, Number(($event.target as HTMLInputElement).value) || 3))"
+                />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-white font-medium disabled:opacity-50"
+                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                :disabled="qrSnapshotLoading"
+                @click="fetchQrSnapshot"
+              >
+                <RefreshCw class="w-3.5 h-3.5" :class="qrSnapshotLoading ? 'animate-spin' : ''" />
+                <span>{{ qrSnapshotLoading ? "抓取中…" : "抓取当前 OneBot 登录画面" }}</span>
+              </button>
+              <span v-if="qrSnapshotAt" class="text-[11px] text-[var(--skin-muted)] font-mono">
+                最近抓取: {{ qrSnapshotAt }}
+              </span>
+            </div>
+
+            <div v-if="qrSnapshotError" class="text-[11px] text-rose-500 font-mono">
+              {{ qrSnapshotError }}
+            </div>
+
+            <div
+              v-if="qrSnapshotUrl"
+              class="border border-[var(--skin-border)] bg-[var(--skin-surface)] p-2 space-y-1.5"
+              style="border-radius: var(--skin-radius-sm);"
+            >
+              <img
+                :src="qrSnapshotUrl"
+                alt="OneBot 当前登录画面"
+                class="max-w-full max-h-80 object-contain mx-auto"
+              />
+            </div>
+          </div>
+        </details>
       </div>
 
       <div

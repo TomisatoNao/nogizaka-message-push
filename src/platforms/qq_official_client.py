@@ -703,16 +703,26 @@ class QQOfficialClient:
             return None
         return file_info
 
-    async def _send_uploaded_media(self, file_info: str,
-                                    *, scope: str = "users", target_openid: str | None = None) -> bool:
+    async def _send_uploaded_media(
+        self,
+        file_info: str,
+        *,
+        scope: str = "users",
+        target_openid: str | None = None,
+        msg_id: str = "",
+        msg_seq: int = 1,
+    ) -> bool:
         openid = target_openid or self.target_openid
         url = f"{self._target_base(scope, openid)}/messages"
-        payload = {
+        payload: dict[str, object] = {
             "msg_type": 7,
             "media": {
                 "file_info": file_info,
             },
         }
+        if msg_id:
+            payload["msg_id"] = msg_id
+            payload["msg_seq"] = max(1, int(msg_seq))
         # 发送消息本身也是非幂等操作；响应超时不自动重发，避免“日志失败但
         # 群里已经收到”时产生重复消息。
         return await self._post_json(url, payload, max_retries=1) is not None

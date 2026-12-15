@@ -558,6 +558,43 @@ class TGBot:
         prefix = f"<b>{_escape_html(title)}</b>\n" if title else ""
         return await self._send_html(self.target_chat, prefix + body)
 
+    async def send_photo_bytes(
+        self,
+        image_bytes: bytes,
+        *,
+        caption: str = "",
+        filename: str = "image.png",
+    ) -> bool:
+        """向配置的 Telegram 目标直接上传 PNG/JPEG 字节图片（用于私聊告警截图）。"""
+        if not self._bot or not self.target_chat or not image_bytes:
+            return False
+        from telegram.constants import ParseMode
+
+        safe_caption = _to_html(caption, _TELEGRAM_CAPTION_MAX) if caption else ""
+
+        async def _action() -> None:
+            try:
+                await self._bot.send_photo(  # type: ignore[union-attr]
+                    chat_id=self.target_chat,
+                    photo=image_bytes,
+                    filename=filename or "image.png",
+                    caption=safe_caption or None,
+                    parse_mode=ParseMode.HTML if safe_caption else None,
+                )
+            except Exception as ex:
+                if "invalid_dimensions" in str(ex).lower():
+                    await self._bot.send_document(  # type: ignore[union-attr]
+                        chat_id=self.target_chat,
+                        document=image_bytes,
+                        filename=filename or "image.png",
+                        caption=safe_caption or None,
+                        parse_mode=ParseMode.HTML if safe_caption else None,
+                    )
+                else:
+                    raise
+
+        return await self._send_with_retry("发送告警截图", _action)
+
 
 # ──────────────────────────────────────────────
 # 全局 API

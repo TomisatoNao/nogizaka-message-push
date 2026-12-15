@@ -186,7 +186,15 @@ class QQOfficialBot(QQOfficialClient):
             url = f"{self._target_base('groups', group_openid)}/messages"
             return await self._post_json(url, {"content": text[:1900], "msg_type": 0}, max_retries) is not None
 
-    async def send_private_text(self, target_openid: str, text: str, max_retries: int = 3) -> bool:
+    async def send_private_text(
+        self,
+        target_openid: str,
+        text: str,
+        max_retries: int = 3,
+        *,
+        msg_id: str = "",
+        msg_seq: int = 1,
+    ) -> bool:
         """向指定用户发送纯文本消息。"""
         if not text.strip():
             return False
@@ -194,14 +202,29 @@ class QQOfficialBot(QQOfficialClient):
             if not await self.ensure_access_token():
                 return False
             url = f"{self._target_base('users', target_openid)}/messages"
-            return await self._post_json(url, {"content": text[:1900], "msg_type": 0}, max_retries) is not None
+            payload: dict[str, object] = {"content": text[:1900], "msg_type": 0}
+            if msg_id:
+                payload["msg_id"] = msg_id
+                payload["msg_seq"] = max(1, int(msg_seq))
+            return await self._post_json(url, payload, max_retries) is not None
 
     # 兼容别名
     _send_c2c_text = send_private_text
     _send_group_text = send_group_text
 
-    async def send_media_file(self, scope: str, target_openid: str, media_type: str, content: bytes,
-                              filename: str = "", mime_type: str = "", source_url: str = "") -> bool:
+    async def send_media_file(
+        self,
+        scope: str,
+        target_openid: str,
+        media_type: str,
+        content: bytes,
+        filename: str = "",
+        mime_type: str = "",
+        source_url: str = "",
+        *,
+        msg_id: str = "",
+        msg_seq: int = 1,
+    ) -> bool:
         """向指定用户/群聊发送单个图片、视频或音频媒体。scope: 'users' | 'groups'。"""
         if not content or not target_openid:
             return False
@@ -219,7 +242,13 @@ class QQOfficialBot(QQOfficialClient):
             )
             if not file_info:
                 return False
-            return await self._send_uploaded_media(file_info, scope=scope, target_openid=target_openid)
+            return await self._send_uploaded_media(
+                file_info,
+                scope=scope,
+                target_openid=target_openid,
+                msg_id=msg_id,
+                msg_seq=msg_seq,
+            )
 
     async def send_media_url(self, scope: str, target_openid: str, media_type: str,
                              source_url: str, filename: str = "", mime_type: str = "") -> tuple[bool, bool]:

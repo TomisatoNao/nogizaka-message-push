@@ -313,7 +313,16 @@ async def listen_forever(
                         log_all(f"📩 收到官方 Bot [{app_id[:6]}] {t}: scope={scope}, target={target_id[:8]}…, sender={sender[:8]}…, 内容={content!r}")
 
                         try:
-                            reply = on_message(content, sender, app_id=app_id, group_openid=group_openid)
+                            try:
+                                reply = on_message(
+                                    content,
+                                    sender,
+                                    app_id=app_id,
+                                    group_openid=group_openid,
+                                    msg_id=msg_id,
+                                )
+                            except TypeError:
+                                reply = on_message(content, sender, app_id=app_id, group_openid=group_openid)
                         except TypeError:
                             try:
                                 reply = on_message(content, sender, app_id=app_id)

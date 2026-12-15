@@ -473,4 +473,57 @@ async def route_openid_stop(request: Request) -> Response:
     return await _serve_openid_action(request, "stop")
 
 
+@router.get("/api/onebot/login_qr/status", operation_id="get_onebot_login_qr_status")
+def route_onebot_login_qr_status(request: Request) -> Response:
+    rejected = guard_or_reject(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    from src import health
+    from src.platforms.onebot_qr import qr_status_snapshot
+
+    return json_response(
+        {
+            "ok": True,
+            **qr_status_snapshot(),
+            "session": health.get_tracker().napcat_session_snapshot(),
+        },
+        200,
+    )
+
+
+@router.post("/api/onebot/login_qr/snapshot", operation_id="post_onebot_login_qr_snapshot")
+async def route_onebot_login_qr_snapshot(request: Request) -> Response:
+    adapter, rejected = require_guard(request, need_admin=True)
+    if rejected is not None:
+        return rejected
+    from src.platforms.onebot_qr import OneBotQrError, capture_login_qr_png
+
+    try:
+        png_bytes = await capture_login_qr_png()
+    except OneBotQrError as exc:
+        status_map = {
+            "disabled": 400,
+            "invalid_config": 400,
+            "unsupported_provider": 400,
+            "timeout": 504,
+        }
+        status_code = status_map.get(exc.error_code, 502)
+        return json_response(
+            {"ok": False, "error": exc.error_code, "errors": [str(exc)]},
+            status_code,
+        )
+    except Exception as exc:
+        return json_response(
+            {"ok": False, "error": "capture_failed", "errors": [f"抓取失败: {type(exc).__name__}"]},
+            500,
+        )
+
+    adapter._audit("onebot.login_qr_snapshot")
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 __all__ = ["router"]

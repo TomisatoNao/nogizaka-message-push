@@ -17,6 +17,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping
 import hmac
 import http.server
+import inspect
 import json
 import os
 import queue
@@ -398,10 +399,12 @@ class NapCatInboundListener:
         logger: Callable[..., object] | None = None,
         event_token: str | None = None,
         db_path: Path | str | None = None,
+        on_bot_offline: Callable[[Mapping[str, object]], object] | None = None,
     ) -> None:
         self._config_provider = config_provider or self._default_config
         self._uses_default_config = config_provider is None
         self._service_provider = service_provider
+        self._on_bot_offline = on_bot_offline
         self._log = logger or log_all
         self._event_token = (
             str(event_token).strip()
@@ -447,6 +450,7 @@ class NapCatInboundListener:
             "queue_full": 0,
             "succeeded": 0,
             "failed": 0,
+            "bot_offline": 0,
         }
         # 允许单元测试/嵌入式调用在 start() 前直接提交事件，同时让自定义
         # config_provider 的设置立即生效；正式启动时仍会再次刷新快照。
@@ -481,6 +485,47 @@ class NapCatInboundListener:
     @property
     def cmd_handler(self):
         return self._cmd_handler
+
+    def set_bot_offline_callback(
+        self,
+        callback: Callable[[Mapping[str, object]], object] | None,
+    ) -> None:
+        """注册 OneBot bot_offline / lifecycle.offline 掉线事件回调。"""
+        self._on_bot_offline = callback
+
+    def _dispatch_bot_offline(self, event: Mapping[str, object]) -> None:
+        cb = self._on_bot_offline
+        if cb is None:
+            return
+        try:
+            result = cb(event)
+        except Exception as exc:
+            self._emit(f"⚠️ OneBot 掉线回调异常: {type(exc).__name__}", is_warning=True)
+            return
+        if not inspect.isawaitable(result):
+            return
+        loop = self._loop
+        try:
+            running_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            running_loop = None
+
+        async def _run_awaitable() -> None:
+            try:
+                await result
+            except Exception as exc:
+                self._emit(f"⚠️ OneBot 掉线异步回调异常: {type(exc).__name__}", is_warning=True)
+
+        if running_loop is not None and running_loop.is_running():
+            running_loop.create_task(_run_awaitable())
+        elif loop is not None and loop.is_running():
+            asyncio.run_coroutine_threadsafe(_run_awaitable(), loop)
+        else:
+            coro = _run_awaitable()
+            try:
+                asyncio.run(coro)
+            except Exception:
+                coro.close()
 
     def _emit(self, message: str, **kwargs) -> None:
         try:
@@ -745,7 +790,23 @@ class NapCatInboundListener:
         if not isinstance(event, Mapping):
             self._mark("rejected")
             return "invalid_event"
-        if str(event.get("post_type") or "").lower() != "message":
+        post_type = str(event.get("post_type") or "").lower()
+        notice_type = str(event.get("notice_type") or "").lower()
+        meta_type = str(event.get("meta_event_type") or "").lower()
+        sub_type = str(event.get("sub_type") or "").lower()
+        if (post_type == "notice" and notice_type == "bot_offline") or (
+            post_type == "meta_event" and meta_type == "lifecycle" and sub_type == "offline"
+        ):
+            self._mark("bot_offline")
+            tag = _safe_log_text(event.get("tag") or "", limit=48)
+            msg = _safe_log_text(event.get("message") or "", limit=120)
+            self._emit(
+                f"⚠️ 收到 OneBot 入站掉线事件 | type={notice_type or sub_type} | tag={tag} | msg={msg}",
+                is_warning=True,
+            )
+            self._dispatch_bot_offline(event)
+            return "bot_offline"
+        if post_type != "message":
             self._mark("ignored")
             return "ignored_type"
         if str(event.get("message_type") or "").lower() != "group":

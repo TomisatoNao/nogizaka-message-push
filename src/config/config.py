@@ -242,6 +242,18 @@ _DEFAULTS: dict = {
         "workers": 2,
         "system_prompt": "",
     },
+    # OneBot 登录画面 / 二维码只读抓取（默认关闭；密钥仅从 .env 读取）
+    "onebot_qr":                {
+        "enabled": False,
+        "provider": "vnc",
+        "vnc_host": "",
+        "vnc_port": 5900,
+        "http_url": "",
+        "timeout_seconds": 10,
+        "alert_send_snapshot": True,
+        "command_cooldown_seconds": 10,
+        "unreachable_alert_threshold": 3,
+    },
     "napcat_media_base_url":    "",
     "napcat_media_signing_secret": "",
     # 访客 IP 安全与访问分析（config.json 的 security 可覆盖）
@@ -491,6 +503,12 @@ def _normalize_config(raw: dict) -> dict:
             normalized_top_sm = _normalize_social_card_mode(cfg.get("social_card_mode"))
             if normalized_top_sm:
                 cfg["social_card_mode"] = normalized_top_sm
+
+        if "onebot_qr" in cfg and isinstance(cfg["onebot_qr"], dict):
+            qr_cfg = dict(cfg["onebot_qr"])
+            for secret_key in ("password", "vnc_password", "token", "http_token"):
+                qr_cfg.pop(secret_key, None)
+            cfg["onebot_qr"] = qr_cfg
 
         if "monitor" in cfg:
             accounts = cfg.get("accounts", {})
@@ -906,6 +924,7 @@ _KEY_TO_VAR: dict[str, str] = {
     "napcat_routes":                "NAPCAT_ROUTES",
     "napcat_inbound":               "NAPCAT_INBOUND",
     "napcat_ai_chat":               "NAPCAT_AI_CHAT",
+    "onebot_qr":                    "ONEBOT_QR",
     "napcat_media_base_url":         "NAPCAT_MEDIA_BASE_URL",
     "napcat_media_signing_secret":   "NAPCAT_MEDIA_SIGNING_SECRET",
     "tg_bots":                      "TG_BOTS",
@@ -920,7 +939,7 @@ _CONTAINER_KEYS = frozenset({
     "gemini_models", "gemini_blog_models", "gemini_primary_models", "gemini_primary_blog_models", "gemini_tag_models",
     "skip_publish_types", "media_type_map",
     "platforms", "blog_monitor", "blog_records",
-    "media", "social", "napcat_routes", "napcat_inbound", "tg_bots",
+    "media", "social", "napcat_routes", "napcat_inbound", "napcat_ai_chat", "onebot_qr", "tg_bots",
     "monitor_schedule", "security",
 })
 
