@@ -1236,7 +1236,7 @@ async def main() -> None:
             napcat_monitor.start()
 
         # 6. 可选启动 config.json 文件监控
-        config_path = get_config_paths()[0]
+        _, config_path, _, _ = get_config_paths()
         observer = start_watcher(config_path, on_reload=_on_config_reload)
 
         # 6.5 启动社交媒体监控守护（X / Instagram / TikTok / TikTok Live）

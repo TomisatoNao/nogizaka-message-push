@@ -116,3 +116,21 @@ def test_batch1_translation_and_security_reload_effectiveness():
         assert _model_timeout() == 21.0
         assert get_config().security.security["rate_limit"]["api_per_minute"] == 88
     assert get_security_settings() is not None
+
+
+def test_get_config_paths_tuple_order_and_app_unpacking():
+    """get_config_paths() returns (base_dir, config_path, example_path, schema_path)."""
+    from pathlib import Path
+
+    from src.config.store import get_config_paths
+
+    base_dir, config_path, example_path, schema_path = get_config_paths()
+    assert base_dir.is_dir()
+    assert config_path.name == "config.json"
+    assert config_path.parent == base_dir / "config"
+    assert example_path.name == "config.example.json"
+    assert schema_path.name == "config.schema.json"
+
+    app_src = (Path(__file__).resolve().parents[1] / "src" / "app.py").read_text(encoding="utf-8")
+    assert "get_config_paths()[0]" not in app_src
+    assert "_, config_path, _, _ = get_config_paths()" in app_src
