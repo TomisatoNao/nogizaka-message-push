@@ -173,3 +173,79 @@ def test_showroom_formatter_labels():
     )
     assert "SHOWROOM 直播录制完成" in end_msg
     assert platform_label(Post(platform="showroom", post_id="1", author="a")) == "📺 SHOWROOM"
+
+
+def test_live_recorder_ffmpeg_passes_proxy_and_platform_referer(monkeypatch, tmp_path):
+    import subprocess
+    from unittest.mock import MagicMock
+
+    from src.social.live_recorder import LiveRecorder
+
+    captured: list[tuple[list[str], dict[str, str] | None]] = []
+
+    class FakeProc:
+        returncode = 0
+
+        def poll(self):
+            return 0
+
+        def communicate(self):
+            return (b"", b"")
+
+    def fake_popen(cmd, **kwargs):
+        captured.append((list(cmd), kwargs.get("env")))
+        return FakeProc()
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+
+    dl = MagicMock()
+    dl.ffmpeg_path.return_value = "ffmpeg"
+    dl.proxy = "http://127.0.0.1:7890"
+    store = MagicMock()
+
+    sr_recorder = LiveRecorder(
+        platform="showroom",
+        account="46_endosakura",
+        display_name="遠藤さくら",
+        room_id="199902",
+        live_url="https://www.showroom-live.com/r/46_endosakura",
+        title="showroom live",
+        config={"proxy": "http://127.0.0.1:7890"},
+        platform_cfg={"output_dir": str(tmp_path / "sr")},
+        downloader=dl,
+        store=store,
+        session_key="sr_1",
+        session={"output_dir": str(tmp_path / "sr_sess"), "started_at": 1700000000},
+    )
+    sr_recorder._run_ffmpeg("https://cdn.example.com/live.m3u8", 0, "mp4")
+
+    sr_cmd, sr_env = captured[-1]
+    hdr_idx = sr_cmd.index("-headers")
+    assert "https://www.showroom-live.com/" in sr_cmd[hdr_idx + 1]
+    assert "tiktok.com" not in sr_cmd[hdr_idx + 1]
+    assert sr_env is not None
+    assert sr_env["http_proxy"] == "http://127.0.0.1:7890"
+    assert sr_env["https_proxy"] == "http://127.0.0.1:7890"
+    assert sr_env["HTTP_PROXY"] == "http://127.0.0.1:7890"
+    assert sr_env["HTTPS_PROXY"] == "http://127.0.0.1:7890"
+
+    dl.proxy = ""
+    tt_recorder = LiveRecorder(
+        platform="tiktok_live",
+        account="demo",
+        display_name="Demo",
+        room_id="1",
+        live_url="https://www.tiktok.com/@demo/live",
+        title="tt live",
+        config={},
+        platform_cfg={"output_dir": str(tmp_path / "tt")},
+        downloader=dl,
+        store=store,
+        session_key="tt_1",
+        session={"output_dir": str(tmp_path / "tt_sess"), "started_at": 1700000000},
+    )
+    tt_recorder._run_ffmpeg("https://cdn.example.com/tt.flv", 0, "mp4")
+    tt_cmd, tt_env = captured[-1]
+    tt_hdr_idx = tt_cmd.index("-headers")
+    assert "https://www.tiktok.com/" in tt_cmd[tt_hdr_idx + 1]
+    assert tt_env is None

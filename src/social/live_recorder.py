@@ -345,6 +345,34 @@ class LiveRecorder(threading.Thread):
                 continue
         return max_idx + 1
 
+    def _stream_headers(self) -> str:
+        """按直播平台构造 ffmpeg 拉流请求头，避免 SHOWROOM 流携带 TikTok Referer。"""
+        plat = str(self._platform or "").strip().lower()
+        if plat == "showroom":
+            return (
+                "Referer: https://www.showroom-live.com/\r\n"
+                "Origin: https://www.showroom-live.com\r\n"
+            )
+        if plat in {"tiktok_live", "tiktok"}:
+            return "Referer: https://www.tiktok.com/\r\n"
+        return ""
+
+    def _ffmpeg_env(self) -> dict[str, str] | None:
+        """为 ffmpeg 子进程注入与下载器一致的代理环境变量。"""
+        raw_proxy = self._platform_cfg.get("proxy")
+        if not isinstance(raw_proxy, str) or not raw_proxy.strip():
+            dl_proxy = getattr(self._dl, "proxy", "")
+            raw_proxy = dl_proxy if isinstance(dl_proxy, str) else ""
+        proxy = raw_proxy.strip()
+        if not proxy:
+            return None
+        env = os.environ.copy()
+        env["http_proxy"] = proxy
+        env["https_proxy"] = proxy
+        env["HTTP_PROXY"] = proxy
+        env["HTTPS_PROXY"] = proxy
+        return env
+
     def _run_ffmpeg(self, stream_url: str, start_no: int, container: str) -> int:
         """启动一次 ffmpeg 录制，阻塞直到退出。返回本次新写出的文件数。"""
         ffmpeg = self._dl.ffmpeg_path()
@@ -361,7 +389,11 @@ class LiveRecorder(threading.Thread):
         cmd = [
             ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
             "-user_agent", _UA,
-            "-headers", "Referer: https://www.tiktok.com/\r\n",
+        ]
+        stream_headers = self._stream_headers()
+        if stream_headers:
+            cmd += ["-headers", stream_headers]
+        cmd += [
             # HTTP 层自动重连（网络抖动不会立刻中断录制）
             "-reconnect", "1",
             "-reconnect_streamed", "1",
@@ -416,6 +448,7 @@ class LiveRecorder(threading.Thread):
                 self._proc = subprocess.Popen(  # nosec B603
                     cmd, stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    env=self._ffmpeg_env(),
                     creationflags=_NO_WINDOW | _NEW_GROUP,
                 )
             proc = self._proc
