@@ -423,8 +423,8 @@ async function manualPushSocial() {
         >
           <span class="font-medium">{{ gc.label }}</span>
           <span
-            class="px-2 py-0.5 font-mono text-[10px] rounded"
-            :class="gc.enabled ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--skin-muted)]'"
+            class="px-2 py-0.5 font-mono text-[10px] rounded-full border"
+            :class="gc.enabled ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]'"
           >
             {{ gc.enabled ? "已开启" : "已关闭" }}
           </span>
@@ -445,8 +445,8 @@ async function manualPushSocial() {
         <div class="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 text-white font-medium"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
+            style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('qq_official_bots')"
           >
             <Plus class="w-3.5 h-3.5" />
@@ -454,7 +454,7 @@ async function manualPushSocial() {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('napcat_routes')"
           >
@@ -463,7 +463,7 @@ async function manualPushSocial() {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('tg_bots')"
           >
