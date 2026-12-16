@@ -66,6 +66,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     // Letters
     letters: [],
     // Carousel & Calendar & Modals
+    spreadPage: 0,
     carouselTimer: null,
     carouselPaused: false,
     carouselIdx: 0,
@@ -171,6 +172,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function setPageAura(aura) {
+    const k = normGroup(aura);
+    const val = (k === "nogizaka" || k === "sakurazaka" || k === "hinatazaka") ? k : "tri";
+    document.documentElement.setAttribute("data-aura", val);
   }
 
   function normGroup(raw) {
@@ -444,6 +451,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function renderHome() {
+    setPageAura(state.homeGalleryGroup === "all" ? "tri" : state.homeGalleryGroup);
     const main = document.getElementById("appMain");
     const h = state.home || {};
     const sum = h.summary || {};
@@ -473,7 +481,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (state.homeGalleryGroup === "all") return true;
       return normGroup(p.group) === state.homeGalleryGroup;
     });
-    const showPhotos = photos.slice(0, 12);
+    const showPhotos = photos.slice(0, 15);
+    const pageSize = 5;
+    const totalSpreads = Math.max(1, Math.ceil(showPhotos.length / pageSize));
+    state.spreadPage = Math.max(0, Math.min(state.spreadPage || 0, totalSpreads - 1));
+    const spreadBaseIdx = state.spreadPage * pageSize;
+    const spreadSlice = showPhotos.slice(spreadBaseIdx, spreadBaseIdx + pageSize);
+    const spreadFeat = spreadSlice[0] || null;
+    const spreadTiles = spreadSlice.slice(1);
 
     const bgMap = {};
     (h.blog_groups || []).forEach((g) => {
@@ -505,6 +520,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       : `3 个团体 · 今日 +${todayBlogs}`;
 
     main.innerHTML = `
+      <div class="hero-vault">
       <section class="hero-card">
         <div class="hero-left">
           <div class="hero-kicker"><img src="${assets.triSlash || ''}" alt="" /><span>SAKAMICHI ARCHIVE</span></div>
@@ -543,17 +559,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
         <div class="stats-foot">
           <span class="live-dot"></span>
-          <span>实时监控中</span>
-          <span>|</span>
-          <span>历史消息与官方博客已同步</span>
+          <span>实时监控中 · 历史消息与官方博客已同步</span>
         </div>
       </section>
+      </div>
 
       <section>
         <div class="sec-head">
           <div class="sec-title-wrap">
             <h2 class="sec-title"><img src="${assets.triSlash || ''}" alt="" /><span>综合写真画廊</span></h2>
-            <span class="sec-en">PHOTO GALLERY</span>
+            <span class="sec-en">Photobook Spread</span>
           </div>
           <div class="sec-tools">
             <div class="pill-group" id="homePhotoGroupPills">
@@ -562,32 +577,49 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "sakurazaka" ? "active" : ""}" data-g="sakurazaka"><span class="gdot" style="background:#e27ba6"></span>櫻坂</button>
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "hinatazaka" ? "active" : ""}" data-g="hinatazaka"><span class="gdot" style="background:#4aa8e0"></span>日向坂</button>
             </div>
+            ${totalSpreads > 1 ? `
+              <div class="spread-nav-arrows">
+                <button type="button" class="spread-arrow" id="carPrev" aria-label="上一组">‹</button>
+                <button type="button" class="spread-arrow" id="carNext" aria-label="下一组">›</button>
+              </div>
+            ` : ""}
             <button type="button" class="more-link" id="homeMoreGallery">查看相册 ↗</button>
           </div>
         </div>
         <div class="carousel-wrap" id="homeCarouselWrap">
-          ${showPhotos.length > 1 ? '<button type="button" class="carousel-arrow prev" id="carPrev" aria-label="上一张">‹</button>' : ""}
-          <div class="carousel-track" id="homePhotoGrid">
-            ${showPhotos.length ? showPhotos.map((p, idx) => `
-              <article class="carousel-card" data-pidx="${idx}" style="width:${carouselWidthStyle(p)}">
-                <div class="carousel-thumb-wrap">
-                  <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
-                  <span class="photo-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
-                  <span class="photo-zoom">⤢</span>
-                </div>
-                <div class="photo-meta">
-                  <div class="photo-meta-top">
-                    <span class="photo-author">${esc(p.member)}</span>
-                    <span class="photo-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
+          ${spreadFeat ? `
+            <div class="spread-grid ${spreadTiles.length === 0 ? "is-single" : ""}" id="homePhotoGrid">
+              <article class="spread-featured carousel-card" data-pidx="${spreadBaseIdx}">
+                <div class="spread-featured-inner">
+                  <img src="${esc(spreadFeat.thumb || spreadFeat.url)}" alt="" loading="lazy" />
+                  <div class="spread-featured-scrim">
+                    <span class="spread-kicker"><span class="gdot" style="background:${groupColor(spreadFeat.group)}"></span>FEATURED · 精选画报</span>
+                    <div class="spread-caption">
+                      <div class="spread-caption-meta"><span class="gdot" style="background:${groupColor(spreadFeat.group)}"></span>${esc(groupLabel(spreadFeat.group))} · ${esc(spreadFeat.member)} · ${spreadFeat.source === "blog" ? "官方博客" : "消息写真"}</div>
+                      <h3 class="spread-caption-title">${esc(spreadFeat.caption || spreadFeat.published_at || "高清写真典藏")}</h3>
+                    </div>
                   </div>
-                  <div class="photo-cap">${esc(p.caption || p.published_at || "高清写真")}</div>
                 </div>
               </article>
-            `).join("") : '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>'}
-          </div>
-          ${showPhotos.length > 1 ? '<button type="button" class="carousel-arrow next" id="carNext" aria-label="下一张">›</button>' : ""}
+              ${spreadTiles.map((p, idx) => `
+                <article class="spread-tile carousel-card" data-pidx="${spreadBaseIdx + 1 + idx}">
+                  <div class="spread-tile-thumb">
+                    <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
+                    <span class="photo-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
+                    <span class="photo-zoom">⤢</span>
+                  </div>
+                  <div class="photo-meta">
+                    <div class="photo-meta-top">
+                      <span class="photo-author">${esc(p.member)}</span>
+                      <span class="photo-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
+                    </div>
+                  </div>
+                </article>
+              `).join("")}
+            </div>
+          ` : '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>'}
         </div>
-        ${showPhotos.length > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>` : ""}
+        ${totalSpreads > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${Array.from({ length: totalSpreads }, (_, i) => `<button type="button" class="carousel-dot ${i === state.spreadPage ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 组"></button>`).join("")}</div>` : ""}
       </section>
 
       <section id="channelSection">
@@ -682,6 +714,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.homeGalleryGroup = btn.getAttribute("data-g") || "all";
+        state.spreadPage = 0;
         renderHome();
       });
     });
@@ -692,38 +725,20 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
     });
 
-    // Equal-height variable-width autoplay carousel wiring
+    // 1+4 Photobook Spread pagination wiring
     stopCarouselTimer();
-    const track = document.getElementById("homePhotoGrid");
     const wrap = document.getElementById("homeCarouselWrap");
-    const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
-    state.carouselIdx = 0;
-    function syncDots(idx) {
-      state.carouselIdx = idx;
-      dots.forEach((d, i) => d.classList.toggle("active", i === idx));
+    function goSpread(nextPage) {
+      if (totalSpreads <= 1) return;
+      state.spreadPage = ((nextPage % totalSpreads) + totalSpreads) % totalSpreads;
+      renderHome();
     }
-    function scrollToCard(idx) {
-      if (!track) return;
-      const cards = track.querySelectorAll(".carousel-card");
-      const target = cards[idx];
-      if (!target) return;
-      track.scrollTo({ left: target.offsetLeft - track.offsetLeft, behavior: "smooth" });
-      syncDots(idx);
-    }
-    if (track && showPhotos.length > 1) {
-      track.addEventListener("scroll", () => {
-        const cards = Array.from(track.querySelectorAll(".carousel-card"));
-        let best = 0;
-        let bestDist = Infinity;
-        cards.forEach((c, i) => {
-          const dist = Math.abs(c.offsetLeft - track.offsetLeft - track.scrollLeft);
-          if (dist < bestDist) { bestDist = dist; best = i; }
-        });
-        syncDots(best);
-      }, { passive: true });
-      dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
-      document.getElementById("carPrev")?.addEventListener("click", () => scrollToCard(Math.max(0, state.carouselIdx - 1)));
-      document.getElementById("carNext")?.addEventListener("click", () => scrollToCard((state.carouselIdx + 1) % showPhotos.length));
+    if (totalSpreads > 1) {
+      document.querySelectorAll("#homeCarouselDots .carousel-dot").forEach((d) => {
+        d.addEventListener("click", () => goSpread(Number(d.getAttribute("data-dot") || 0)));
+      });
+      document.getElementById("carPrev")?.addEventListener("click", () => goSpread(state.spreadPage - 1));
+      document.getElementById("carNext")?.addEventListener("click", () => goSpread(state.spreadPage + 1));
       wrap?.addEventListener("mouseenter", () => { state.carouselPaused = true; });
       wrap?.addEventListener("mouseleave", () => { state.carouselPaused = false; });
       wrap?.addEventListener("touchstart", () => { state.carouselPaused = true; }, { passive: true });
@@ -731,9 +746,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.carouselTimer = setInterval(() => {
         if (state.section !== "home" || state.carouselPaused || document.hidden) return;
         if (!document.getElementById("lightbox").classList.contains("hidden")) return;
-        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
-        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
-      }, 4500);
+        goSpread(state.spreadPage + 1);
+      }, 6500);
     }
     main.querySelectorAll("[data-channel]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -904,6 +918,121 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     scrollObserver.observe(el);
   }
 
+  // ---------------- MEDIA FOCUS & VISIBILITY AUTO-PAUSE ----------------
+  const MEDIA_VISIBILITY_THRESHOLD = 0.25;
+  let mediaObserver = null;
+  const observedMediaTargets = new Map();
+  let mediaFallbackBound = false;
+  let mediaFallbackFrame = 0;
+
+  function isMediaInFullscreenOrPiP(media) {
+    if (!media) return false;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+    if (fsEl && (fsEl === media || (typeof fsEl.contains === "function" && fsEl.contains(media)))) {
+      return true;
+    }
+    if (document.pictureInPictureElement && document.pictureInPictureElement === media) {
+      return true;
+    }
+    return false;
+  }
+
+  function pauseMediaEl(media, { force = false } = {}) {
+    if (!media || typeof media.pause !== "function" || media.paused) return;
+    if (!force && isMediaInFullscreenOrPiP(media)) return;
+    try {
+      media.pause();
+    } catch (_) {}
+  }
+
+  function pauseAllActiveMedia(except = null, { force = false } = {}) {
+    const scope = document.getElementById("appMain") || document;
+    scope.querySelectorAll("video, audio").forEach((media) => {
+      if (media !== except) pauseMediaEl(media, { force });
+    });
+    for (const media of observedMediaTargets.values()) {
+      if (media !== except) pauseMediaEl(media, { force });
+    }
+  }
+
+  function isElementMostlyVisible(el) {
+    if (!el || typeof el.getBoundingClientRect !== "function") return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const visW = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+    const visH = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+    return (visW * visH) / (rect.width * rect.height) >= MEDIA_VISIBILITY_THRESHOLD;
+  }
+
+  function scheduleMediaVisibilityFallback() {
+    if (mediaFallbackFrame) return;
+    const raf = typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame.bind(window)
+      : (cb) => window.setTimeout(cb, 16);
+    mediaFallbackFrame = raf(() => {
+      mediaFallbackFrame = 0;
+      for (const [target, media] of observedMediaTargets.entries()) {
+        if (!isElementMostlyVisible(target)) {
+          pauseMediaEl(media);
+        }
+      }
+    });
+  }
+
+  function ensureMediaObserver() {
+    if (typeof IntersectionObserver === "function") {
+      if (!mediaObserver) {
+        mediaObserver = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting || entry.intersectionRatio < MEDIA_VISIBILITY_THRESHOLD) {
+              const media = observedMediaTargets.get(entry.target);
+              if (media) pauseMediaEl(media);
+            }
+          }
+        }, { threshold: [0, MEDIA_VISIBILITY_THRESHOLD] });
+      }
+      return mediaObserver;
+    }
+    if (!mediaFallbackBound) {
+      mediaFallbackBound = true;
+      trackWin("scroll", scheduleMediaVisibilityFallback, { passive: true });
+      trackWin("resize", scheduleMediaVisibilityFallback, { passive: true });
+    }
+    return null;
+  }
+
+  function observeMessageMedia(media) {
+    if (!media || (media.tagName !== "VIDEO" && media.tagName !== "AUDIO")) return;
+    const target = media.tagName === "AUDIO" ? (media.closest(".msg-voice-card") || media) : media;
+    if (observedMediaTargets.has(target)) return;
+    observedMediaTargets.set(target, media);
+    const observer = ensureMediaObserver();
+    if (observer) {
+      observer.observe(target);
+    } else {
+      scheduleMediaVisibilityFallback();
+    }
+  }
+
+  function clearMediaObservers() {
+    if (mediaObserver) {
+      for (const target of observedMediaTargets.keys()) {
+        try { mediaObserver.unobserve(target); } catch (_) {}
+      }
+    }
+    observedMediaTargets.clear();
+  }
+
+  trackDoc("visibilitychange", () => {
+    if (document.hidden || document.visibilityState !== "visible") {
+      pauseAllActiveMedia(null, { force: true });
+    }
+  });
+  trackWin("pagehide", () => pauseAllActiveMedia(null, { force: true }));
+  trackWin("blur", () => pauseAllActiveMedia(null, { force: false }));
+
   // ---------------- MESSAGES ----------------
   async function loadMessages(reset = true) {
     setActiveNav("messages");
@@ -1039,6 +1168,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function renderMessages() {
+    pauseAllActiveMedia(null, { force: true });
+    clearMediaObservers();
     const main = document.getElementById("appMain");
     const memberOpts = state.members.map((m) =>
       `<option value="${esc(m.name)}" ${m.name === state.selectedMember ? "selected" : ""}>${esc((m.display || m.name).replace(/_/g, " "))} (${m.count || 0})</option>`
@@ -1054,9 +1185,96 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const msgCollapsed = isFilterCollapsed("messages");
     const curMemObj = state.members.find((m) => m.name === state.selectedMember);
+    setPageAura(curMemObj && curMemObj.group ? curMemObj.group : "tri");
     const msgTypeLabels = { "": "全部类型", text: "文字", picture: "图片", voice: "语音", video: "视频" };
     const msgTypeLabel = msgTypeLabels[state.msgType] || state.msgType || "全部类型";
     const msgSummary = [curMemObj ? curMemObj.display : state.selectedMember, state.selectedDate || state.selectedMonth || "全部时间", msgTypeLabel].filter(Boolean).join(" · ");
+
+    const msgDateAnchors = [];
+    const seenDateAnchors = new Set();
+    const msgListHtml = state.messages.length ? (() => {
+      let lastDateKey = "";
+      return state.messages.map((m, idx) => {
+        const mediaUrl = m.media_url || m.url || m.file_url || "";
+        const mtype = String(m.type || "").toLowerCase();
+        const zhText = m.translated_text || m.translation || "";
+        const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
+        const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
+        const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
+        let dividerHtml = "";
+        if (dateKey && dateKey !== lastDateKey) {
+          lastDateKey = dateKey;
+          if (!seenDateAnchors.has(dateKey)) {
+            seenDateAnchors.add(dateKey);
+            msgDateAnchors.push({ key: dateKey, shortLabel: dateKey.slice(5) });
+          }
+          dividerHtml = `<div class="msg-date-divider" data-msg-date-anchor="${esc(dateKey)}"><span class="msg-date-pill">${esc(dateLabel)}</span></div>`;
+        }
+        let mediaHtml = "";
+        if (mediaUrl) {
+          if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
+            mediaHtml = `
+              <div class="msg-media">
+                <div class="msg-video-card">
+                  <div class="msg-video-head"><span>● VIDEO · 成员影像</span><span>${esc(groupLabel(mGroup) || "ARCHIVE")}</span></div>
+                  <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
+                </div>
+              </div>`;
+          } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
+            mediaHtml = `
+              <div class="msg-media">
+                <div class="msg-voice-card" data-group="${esc(mGroup)}">
+                  ${buildVinylStageHtml(mGroup, idx)}
+                  <div class="voice-deck">
+                    <div class="voice-deck-head">
+                      <span class="voice-eyebrow">
+                        <span class="voice-live-dot"></span>
+                        <span class="voice-state-text">ON AIR · 成员语音</span>
+                        <span class="voice-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                      </span>
+                      <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
+                    </div>
+                    <audio src="${esc(mediaUrl)}" controls></audio>
+                  </div>
+                </div>
+              </div>`;
+          } else {
+            mediaHtml = `<div class="msg-media"><img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" /></div>`;
+          }
+        }
+        const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
+        return `
+          ${dividerHtml}
+          <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
+            <div class="msg-head">
+              <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
+              <span class="feed-time">${esc(timeText)}</span>
+            </div>
+            ${m.text ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(m.text, state.msgQuery)}</div>` : ""}
+            ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
+            ${mediaHtml}
+          </article>
+        `;
+      }).join("");
+    })() : '<div class="loading-box">暂无匹配消息</div>';
+
+    const railMonths = (state.months || []).slice(0, 8);
+    let lastRailYear = "";
+    const railItemsHtml = railMonths.map((mo) => {
+      const val = monthKey(mo);
+      if (!val) return "";
+      const yr = val.slice(0, 4);
+      const monLabel = `${Number(val.slice(5, 7)) || val.slice(5, 7)}月`;
+      const cnt = typeof mo === "object" && mo && mo.count != null ? mo.count : "";
+      const isAct = val === state.selectedMonth;
+      const yearHtml = yr && yr !== lastRailYear ? `<div class="tl-year">${esc(yr)}</div>` : "";
+      lastRailYear = yr || lastRailYear;
+      const daysHtml = isAct && msgDateAnchors.length
+        ? `<div class="tl-days">${msgDateAnchors.slice(0, 8).map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
+        : "";
+      return `${yearHtml}<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
+    }).filter(Boolean).join("");
+    const hasRail = Boolean(railItemsHtml);
 
     main.innerHTML = `
       <section class="filter-bar ${msgCollapsed ? "is-collapsed-bar" : ""}">
@@ -1084,90 +1302,51 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </div>
         </div>
       </section>
-      <div class="msg-list">
-        ${state.messages.length ? (() => {
-          let lastDateKey = "";
-          return state.messages.map((m, idx) => {
-            const mediaUrl = m.media_url || m.url || m.file_url || "";
-            const mtype = String(m.type || "").toLowerCase();
-            const zhText = m.translated_text || m.translation || "";
-            const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
-            const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
-            const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
-            let dividerHtml = "";
-            if (dateKey && dateKey !== lastDateKey) {
-              lastDateKey = dateKey;
-              dividerHtml = `<div class="msg-date-divider"><span class="msg-date-pill">${esc(dateLabel)}</span></div>`;
-            }
-            let mediaHtml = "";
-            if (mediaUrl) {
-              if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
-                mediaHtml = `
-                  <div class="msg-media">
-                    <div class="msg-video-card">
-                      <div class="msg-video-head"><span>● VIDEO · 成员影像</span><span>${esc(groupLabel(mGroup) || "ARCHIVE")}</span></div>
-                      <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
-                    </div>
-                  </div>`;
-              } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
-                mediaHtml = `
-                  <div class="msg-media">
-                    <div class="msg-voice-card" data-group="${esc(mGroup)}">
-                      ${buildVinylStageHtml(mGroup, idx)}
-                      <div class="voice-deck">
-                        <div class="voice-deck-head">
-                          <span class="voice-eyebrow">
-                            <span class="voice-live-dot"></span>
-                            <span class="voice-state-text">ON AIR · 成员语音</span>
-                            <span class="voice-eq" aria-hidden="true"><span></span><span></span><span></span></span>
-                          </span>
-                          <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
-                        </div>
-                        <audio src="${esc(mediaUrl)}" controls></audio>
-                      </div>
-                    </div>
-                  </div>`;
-              } else {
-                mediaHtml = `<div class="msg-media"><img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" /></div>`;
-              }
-            }
-            const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
-            return `
-              ${dividerHtml}
-              <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
-                <div class="msg-head">
-                  <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
-                  <span class="feed-time">${esc(timeText)}</span>
-                </div>
-                ${m.text ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(m.text, state.msgQuery)}</div>` : ""}
-                ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
-                ${mediaHtml}
-              </article>
-            `;
-          }).join("");
-        })() : '<div class="loading-box">暂无匹配消息</div>'}
+      <div class="msg-layout ${hasRail ? "" : "no-rail"}">
+        <div class="msg-stream-col">
+          <div class="msg-list">${msgListHtml}</div>
+          ${state.msgHasMore ? '<div class="load-more-wrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
+        </div>
+        ${hasRail ? `<aside class="timeline-rail" id="msgTimelineRail" aria-label="时间标尺">${railItemsHtml}</aside>` : ""}
       </div>
-      ${state.msgHasMore ? '<div class="load-more-wrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
     `;
 
-    main.querySelectorAll(".msg-voice-card audio").forEach((aud) => {
-      const card = aud.closest(".msg-voice-card");
+    main.querySelectorAll("#msgTimelineRail [data-tl-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ym = btn.getAttribute("data-tl-month") || "";
+        if (!ym) return;
+        state.selectedMonth = ym;
+        state.selectedDate = "";
+        loadMessages(true);
+      });
+    });
+    main.querySelectorAll("#msgTimelineRail [data-tl-day]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-tl-day") || "";
+        const target = main.querySelector(`[data-msg-date-anchor="${key}"]`);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        main.querySelectorAll("#msgTimelineRail .tl-day").forEach((el) => el.classList.toggle("active", el === btn));
+      });
+    });
+
+    main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
+      observeMessageMedia(media);
+      const isAudio = media.tagName === "AUDIO";
+      const card = isAudio ? media.closest(".msg-voice-card") : null;
       const labelEl = card?.querySelector(".voice-state-text");
-      aud.addEventListener("play", () => {
-        main.querySelectorAll(".msg-voice-card audio").forEach((other) => {
-          if (other !== aud && !other.paused) {
-            try { other.pause(); } catch (_) {}
-          }
-        });
-        card?.classList.add("is-playing");
+      media.addEventListener("play", () => {
+        pauseAllActiveMedia(media, { force: true });
+        if (card) card.classList.add("is-playing");
         if (labelEl) labelEl.textContent = "ON AIR · 播放中";
       });
-      const stop = () => {
-        card?.classList.remove("is-playing");
-        if (labelEl) labelEl.textContent = "ON AIR · 成员语音";
-      };
-      aud.addEventListener("pause", stop);
-      aud.addEventListener("ended", stop);
+      if (isAudio) {
+        const stop = () => {
+          card?.classList.remove("is-playing");
+          if (labelEl) labelEl.textContent = "ON AIR · 成员语音";
+        };
+        media.addEventListener("pause", stop);
+        media.addEventListener("ended", stop);
+      }
     });
     document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("messages");
@@ -1403,6 +1582,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function renderBlogs() {
+    setPageAura(state.blogGroup === "all" ? "tri" : state.blogGroup);
     const main = document.getElementById("appMain");
     const blogCollapsed = isFilterCollapsed("blogs");
     const blogSummary = [state.blogGroup === "all" ? "全部团体" : groupLabel(state.blogGroup), state.blogAuthor || "全部作者", state.blogDate || "全部日期"].join(" · ");
@@ -1559,6 +1739,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
   async function openBlogById(id) {
     if (!id) return;
+    pauseAllActiveMedia(null, { force: true });
     const modal = document.getElementById("blogModal");
     const body = document.getElementById("bmBody");
     const progEl = document.getElementById("bmReadProgress");
@@ -2039,6 +2220,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function renderGallery() {
+    const curGalMem = (state.galleryMembers || []).find((m) => (typeof m === "object" ? (m.name === state.galleryMember || m.display === state.galleryMember) : false));
+    setPageAura((curGalMem && curGalMem.group) ? curGalMem.group : "tri");
     const main = document.getElementById("appMain");
     const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
       const yv = String(typeof y === "object" ? y.year : y);
@@ -2183,7 +2366,20 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     renderLetters();
   }
 
+  function ensureWebFontStylesheet(id, href) {
+    try {
+      if (document.getElementById(id)) return;
+      const link = document.createElement("link");
+      link.id = id;
+      link.rel = "stylesheet";
+      link.href = href;
+      document.head.appendChild(link);
+    } catch (_) {}
+  }
+
   function renderLetters() {
+    setPageAura("tri");
+    ensureWebFontStylesheet("sakamichi-letter-fonts", "https://fontsapi.zeoseven.com/292/main/result.css");
     const main = document.getElementById("appMain");
     const activeMember = state.letterMember || state.selectedMember;
     const curMem = state.members.find((m) => m.name === activeMember);
@@ -2734,6 +2930,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
   function openLightbox(items, idx) {
     if (!items || !items.length) return;
+    pauseAllActiveMedia(null, { force: true });
     state.lbItems = items;
     state.lbIndex = Math.max(0, Math.min(idx, items.length - 1));
     renderLightbox();
@@ -2827,6 +3024,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function navigate(sec) {
+    pauseAllActiveMedia(null, { force: true });
+    clearMediaObservers();
     stopCarouselTimer();
     if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -2857,6 +3056,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   async function init() {
+    ensureWebFontStylesheet(
+      "sakamichi-editorial-fonts",
+      "https://fonts.loli.net/css2?family=Cormorant+Garamond:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600;700&family=Noto+Serif+SC:wght@500;700&family=Shippori+Mincho:wght@500;700&display=swap"
+    );
     applyThemeSettings();
     initColorScheme();
 
@@ -3242,6 +3445,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   init();
 
   return function unmountSakamichiEngine() {
+    document.documentElement.removeAttribute("data-aura");
+    pauseAllActiveMedia(null, { force: true });
+    clearMediaObservers();
+    if (mediaObserver) {
+      try { mediaObserver.disconnect(); } catch (_) {}
+      mediaObserver = null;
+    }
+    if (scrollObserver) {
+      try { scrollObserver.disconnect(); } catch (_) {}
+      scrollObserver = null;
+    }
     lifecycleAC.abort();
     try { resetAbortSignal(); } catch (_) {}
     _trackedListeners.forEach(([target, type, fn, opts]) => {

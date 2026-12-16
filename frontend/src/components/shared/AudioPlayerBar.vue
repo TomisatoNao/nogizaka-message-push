@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { Play, Pause } from "lucide-vue-next";
 
 defineProps<{
@@ -7,16 +7,50 @@ defineProps<{
   label?: string;
 }>();
 
+const rootEl = ref<HTMLElement | null>(null);
 const audioRef = ref<HTMLAudioElement | null>(null);
 const playing = ref(false);
 const progress = ref(0);
 const durationText = ref("0:00");
+let observer: IntersectionObserver | null = null;
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return "0:00";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function pauseIfPlaying() {
+  const el = audioRef.value;
+  if (el && !el.paused) {
+    try {
+      el.pause();
+    } catch {
+      // ignore pause rejection during unmount/navigation
+    }
+  }
+  playing.value = false;
+}
+
+function onPlay() {
+  playing.value = true;
+  const self = audioRef.value;
+  if (!self || typeof document === "undefined") return;
+  document.querySelectorAll("video, audio").forEach((node) => {
+    const media = node as HTMLMediaElement;
+    if (media !== self && !media.paused) {
+      media.pause();
+    }
+  });
+}
+
+function onPause() {
+  playing.value = false;
+}
+
+function onVisibilityChange() {
+  if (document.hidden) pauseIfPlaying();
 }
 
 async function toggle() {
@@ -46,10 +80,44 @@ function onLoadedMetadata() {
   const el = audioRef.value;
   if (el) durationText.value = formatTime(el.duration);
 }
+
+onMounted(() => {
+  if (typeof window === "undefined") return;
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("blur", pauseIfPlaying);
+  window.addEventListener("pagehide", pauseIfPlaying);
+  if (rootEl.value && typeof IntersectionObserver !== "undefined") {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
+            pauseIfPlaying();
+          }
+        }
+      },
+      { threshold: [0, 0.25] },
+    );
+    observer.observe(rootEl.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined") {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("blur", pauseIfPlaying);
+    window.removeEventListener("pagehide", pauseIfPlaying);
+  }
+  if (observer) {
+    observer.disconnect();
+    observer = null;
+  }
+  pauseIfPlaying();
+});
 </script>
 
 <template>
   <div
+    ref="rootEl"
     class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center gap-3 text-xs"
     style="border-radius: var(--skin-radius-sm);"
   >
@@ -57,6 +125,8 @@ function onLoadedMetadata() {
       ref="audioRef"
       :src="src"
       preload="metadata"
+      @play="onPlay"
+      @pause="onPause"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @ended="playing = false; progress = 0"
