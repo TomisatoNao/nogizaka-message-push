@@ -225,7 +225,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function isFilterCollapsed(pageKey) {
-    try { return sessionStorage.getItem("st_spa_fc_" + pageKey) === "1"; } catch { return false; }
+    try {
+      const saved = sessionStorage.getItem("st_spa_fc_" + pageKey);
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+      return true;
+    } catch {
+      return true;
+    }
   }
   function toggleFilterCollapsed(pageKey) {
     const next = !isFilterCollapsed(pageKey);
@@ -978,26 +985,32 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const msgCollapsed = isFilterCollapsed("messages");
     const curMemObj = state.members.find((m) => m.name === state.selectedMember);
-    const msgSummary = [curMemObj ? curMemObj.display : state.selectedMember, state.selectedDate || state.selectedMonth || "全部时间", state.msgType || "全部类型"].filter(Boolean).join(" · ");
+    const msgTypeLabels = { "": "全部类型", text: "文字", picture: "图片", voice: "语音", video: "视频" };
+    const msgTypeLabel = msgTypeLabels[state.msgType] || state.msgType || "全部类型";
+    const msgSummary = [curMemObj ? curMemObj.display : state.selectedMember, state.selectedDate || state.selectedMonth || "全部时间", msgTypeLabel].filter(Boolean).join(" · ");
 
     main.innerHTML = `
-      <section class="filter-bar">
-        <div class="filter-collapse-hd">
-          <span class="filter-collapse-summary">${esc(msgCollapsed ? msgSummary : "消息筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="msgCollapseBtn">${msgCollapsed ? "展开 ▾" : "收起 ▴"}</button>
+      <section class="filter-bar ${msgCollapsed ? "is-collapsed-bar" : ""}">
+        <div class="filter-collapse-hd" id="msgCollapseHd">
+          <span class="filter-collapse-summary ${msgCollapsed ? "is-summary" : ""}">${esc(msgCollapsed ? msgSummary : "消息筛选条件")}</span>
+          <button type="button" class="filter-collapse-btn" id="msgCollapseBtn" aria-expanded="${!msgCollapsed}">${msgCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
         </div>
         <div class="filter-body ${msgCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row">
-            <div id="msgMemberMount"></div>
-            <select class="ctrl-select" id="msgMonthSel">${monthOpts}</select>
-            <button type="button" class="chip-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">📅 ${state.selectedDate || "月历定位"}</button>
-            ${state.selectedDate ? '<button type="button" class="chip-btn" id="msgCalClear">✕</button>' : ""}
-            ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
-              `<button type="button" class="chip-btn ${state.msgType === k ? "active" : ""}" data-mtype="${k}">${lbl}</button>`
-            ).join("")}
+          <div class="filter-row filter-row-msg-primary">
+            <div id="msgMemberMount" class="gm-host gm-host-full"></div>
+            <div class="filter-inline-pair">
+              <select class="ctrl-select" id="msgMonthSel">${monthOpts}</select>
+              <button type="button" class="chip-btn filter-cal-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">📅 ${state.selectedDate || "月历定位"}</button>
+              ${state.selectedDate ? '<button type="button" class="chip-btn filter-clear-btn" id="msgCalClear" aria-label="清除日期">✕</button>' : ""}
+            </div>
+            <div class="filter-chip-strip filter-chip-strip-5">
+              ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
+                `<button type="button" class="chip-btn ${state.msgType === k ? "active" : ""}" data-mtype="${k}">${lbl}</button>`
+              ).join("")}
+            </div>
           </div>
-          <div class="filter-row">
-            <button type="button" class="chip-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
+          <div class="filter-row filter-row-search-pair">
+            <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
             <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="检索当前成员消息…" />
           </div>
         </div>
@@ -1035,7 +1048,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       ${state.msgHasMore ? '<div class="load-more-wrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
     `;
 
-    document.getElementById("msgCollapseBtn")?.addEventListener("click", () => {
+    document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("messages");
       renderMessages();
     });
@@ -1273,19 +1286,23 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const blogCollapsed = isFilterCollapsed("blogs");
     const blogSummary = [state.blogGroup === "all" ? "全部团体" : groupLabel(state.blogGroup), state.blogAuthor || "全部作者", state.blogDate || "全部日期"].join(" · ");
     main.innerHTML = `
-      <section class="filter-bar">
-        <div class="filter-collapse-hd">
-          <span class="filter-collapse-summary">${esc(blogCollapsed ? blogSummary : "博客筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="blogCollapseBtn">${blogCollapsed ? "展开 ▾" : "收起 ▴"}</button>
+      <section class="filter-bar ${blogCollapsed ? "is-collapsed-bar" : ""}">
+        <div class="filter-collapse-hd" id="blogCollapseHd">
+          <span class="filter-collapse-summary ${blogCollapsed ? "is-summary" : ""}">${esc(blogCollapsed ? blogSummary : "博客筛选条件")}</span>
+          <button type="button" class="filter-collapse-btn" id="blogCollapseBtn" aria-expanded="${!blogCollapsed}">${blogCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
         </div>
         <div class="filter-body ${blogCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row">
-            ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
-              `<button type="button" class="chip-btn ${state.blogGroup === k ? "active" : ""}" data-bgroup="${k}">${lbl}</button>`
-            ).join("")}
-            <div id="blogAuthorMount"></div>
-            <button type="button" class="chip-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">📅 ${state.blogDate || "博客月历"}</button>
-            ${state.blogDate ? '<button type="button" class="chip-btn" id="blogCalClear">✕</button>' : ""}
+          <div class="filter-row filter-row-blog-primary">
+            <div class="filter-chip-strip filter-chip-strip-4">
+              ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
+                `<button type="button" class="chip-btn ${state.blogGroup === k ? "active" : ""}" data-bgroup="${k}">${lbl}</button>`
+              ).join("")}
+            </div>
+            <div class="filter-inline-pair">
+              <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
+              <button type="button" class="chip-btn filter-cal-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">📅 ${state.blogDate || "博客月历"}</button>
+              ${state.blogDate ? '<button type="button" class="chip-btn filter-clear-btn" id="blogCalClear" aria-label="清除日期">✕</button>' : ""}
+            </div>
           </div>
           <div class="filter-row">
             <input type="search" class="ctrl-input" id="blogSearchInput" value="${esc(state.blogQuery)}" placeholder="检索博客标题或正文…" />
@@ -1297,17 +1314,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           const cover = b.cover ? toThumbUrl(resolveBlogImg(b.cover)) : "";
           const cleanExcerpt = String(b.excerpt || b.preview || "").replace(/【图片\d+】/g, "").trim();
           return `
-            <article class="blog-row-card" data-open-blog="${esc(b.id)}">
-              <div class="blog-row-main">
-                <div class="blog-row-meta">
+            <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
+              <div class="blog-row-meta">
+                <span class="blog-meta-who">
                   <span class="gdot" style="background:${groupColor(b.group || b.group_key)}"></span>
-                  <span>${esc(groupLabel(b.group || b.group_key))}</span>
-                  <span>·</span>
-                  <strong>${esc(b.author || "")}</strong>
-                  <span>·</span>
-                  <span>${esc(b.date || b.published_at || "")}</span>
+                  <span class="blog-meta-group">${esc(groupLabel(b.group || b.group_key))}</span>
+                  <span class="blog-meta-sep" aria-hidden="true">·</span>
+                  <strong class="blog-meta-author">${esc(b.author || "")}</strong>
+                </span>
+                <span class="blog-meta-sep blog-meta-sep-mid" aria-hidden="true">·</span>
+                <span class="blog-meta-tail">
+                  <span class="blog-meta-date">${esc(b.date || b.published_at || "")}</span>
                   ${b.has_translation || b.translated ? '<span class="tag-trans">已翻译</span>' : ""}
-                </div>
+                </span>
+              </div>
+              <div class="blog-row-main">
                 ${b.title_zh && b.title_zh !== b.title ? `<div class="blog-row-title-jp">${escHighlight(b.title || "", state.blogQuery)}</div>` : ""}
                 <h3 class="blog-row-title">${escHighlight((b.title_zh && b.title_zh !== b.title) ? b.title_zh : (b.title || "无标题"), state.blogQuery)}</h3>
                 <div class="blog-row-excerpt">${escHighlight(cleanExcerpt, state.blogQuery)}</div>
@@ -1320,7 +1341,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       ${buildBlogPagerHtml()}
     `;
 
-    document.getElementById("blogCollapseBtn")?.addEventListener("click", () => {
+    document.getElementById("blogCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("blogs");
       renderBlogs();
     });
@@ -1921,31 +1942,33 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const galSummary = [state.gallerySource === "all" ? "全部图片" : state.gallerySource === "blog" ? "博客配图" : "消息配图", state.galleryMember ? cleanMemberLabel(state.galleryMember) : "全部成员", state.galleryYear || "全部年份"].join(" · ");
 
     main.innerHTML = `
-      <section class="filter-bar">
-        <div class="filter-collapse-hd">
-          <span class="filter-collapse-summary">${esc(galCollapsed ? galSummary : "相册筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="galCollapseBtn">${galCollapsed ? "展开 ▾" : "收起 ▴"}</button>
+      <section class="filter-bar ${galCollapsed ? "is-collapsed-bar" : ""}">
+        <div class="filter-collapse-hd" id="galCollapseHd">
+          <span class="filter-collapse-summary ${galCollapsed ? "is-summary" : ""}">${esc(galCollapsed ? galSummary : "相册筛选条件")}</span>
+          <button type="button" class="filter-collapse-btn" id="galCollapseBtn" aria-expanded="${!galCollapsed}">${galCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
         </div>
         <div class="filter-body ${galCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row">
-            ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
-              `<button type="button" class="chip-btn ${state.gallerySource === k ? "active" : ""}" data-gsrc="${k}">${lbl}</button>`
-            ).join("")}
-            <div id="galMemberMount"></div>
+          <div class="filter-row filter-row-gal-primary">
+            <div class="filter-chip-strip filter-chip-strip-3">
+              ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
+                `<button type="button" class="chip-btn ${state.gallerySource === k ? "active" : ""}" data-gsrc="${k}">${lbl}</button>`
+              ).join("")}
+            </div>
+            <div id="galMemberMount" class="gm-host gm-host-full"></div>
           </div>
-          <div class="filter-row">
-            <button type="button" class="chip-btn" id="galOrderBtn">${state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
+          <div class="filter-row filter-row-gal-tools">
+            <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">${state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
             <button type="button" class="chip-btn ${state.galleryLayout === "masonry" ? "active" : ""}" data-glayout="masonry">瀑布流</button>
             <button type="button" class="chip-btn ${state.galleryLayout === "grid" ? "active" : ""}" data-glayout="grid">网格</button>
           </div>
-          <div class="filter-row" id="galYearsRow" style="width:100%;${yearBtns ? "" : "display:none;"}">${yearBtns}</div>
+          <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;${yearBtns ? "" : "display:none;"}">${yearBtns}</div>
         </div>
       </section>
       ${galleryBodyHtml}
       ${state.galleryHasMore ? '<div class="load-more-wrap" id="galMoreWrap"><button type="button" class="btn-primary" id="galMoreBtn">加载更多写真</button></div>' : ""}
     `;
 
-    document.getElementById("galCollapseBtn")?.addEventListener("click", () => {
+    document.getElementById("galCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("gallery");
       renderGallery();
     });
@@ -2024,7 +2047,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const main = document.getElementById("appMain");
     const activeMember = state.letterMember || state.selectedMember;
     const curMem = state.members.find((m) => m.name === activeMember);
-    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")}（${state.letters.length}）`;
+    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
     const letterLightboxItems = state.letters
       .map((l) => {
         const u = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
@@ -2040,10 +2063,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       .filter(Boolean);
 
     main.innerHTML = `
-      <section class="filter-bar">
-        <div class="filter-row">
-          <div id="letMemberMount"></div>
-          <button type="button" class="btn-primary" id="letSyncBtn" style="height:36px;padding:0 14px;font-size:12.5px;">同步信件</button>
+      <section class="filter-bar filter-bar-letters">
+        <div class="filter-row filter-inline-pair">
+          <div id="letMemberMount" class="gm-host gm-host-grow"></div>
+          <button type="button" class="btn-primary let-sync-btn" id="letSyncBtn">同步信件</button>
         </div>
         <span class="letter-count-info">共 ${state.letters.length} 封信件</span>
       </section>

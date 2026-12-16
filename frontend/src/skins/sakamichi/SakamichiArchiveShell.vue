@@ -127,16 +127,16 @@ import triSlashUrl from "./assets/tri-slash.svg";
             <h2 id="bmTitle" class="modal-title" />
           </div>
           <div class="modal-head-actions">
-            <button id="bmFuriganaBtn" type="button" class="chip-btn" style="height:30px;padding:0 10px;font-size:12px;">振假名</button>
-            <button id="bmTranslateBtn" type="button" class="chip-btn hidden" style="height:30px;padding:0 10px;font-size:12px;">✨ 翻译</button>
-            <button id="bmDelTransBtn" type="button" class="chip-btn hidden" style="height:30px;padding:0 10px;font-size:12px;color:#dc2626;" title="删除译文">删译</button>
-            <button id="bmCardBtn" type="button" class="chip-btn" style="height:30px;padding:0 10px;font-size:12px;">长图</button>
+            <button id="bmFuriganaBtn" type="button" class="chip-btn bm-tool-btn">振假名</button>
+            <button id="bmTranslateBtn" type="button" class="chip-btn bm-tool-btn hidden">✨ 翻译</button>
+            <button id="bmDelTransBtn" type="button" class="chip-btn bm-tool-btn bm-tool-btn-danger hidden" title="删除译文">删译</button>
+            <button id="bmCardBtn" type="button" class="chip-btn bm-tool-btn">长图</button>
             <div id="bmModeGroup" class="seg-group hidden">
               <button type="button" class="seg-btn active" data-mode="ja-zh">对照</button>
               <button type="button" class="seg-btn" data-mode="ja">原文</button>
               <button type="button" class="seg-btn" data-mode="zh">中文</button>
             </div>
-            <button id="bmClose" type="button" class="icon-btn" aria-label="关闭">✕</button>
+            <button id="bmClose" type="button" class="icon-btn bm-close-btn" aria-label="关闭">✕</button>
           </div>
         </div>
         <div id="bmBody" class="modal-body" />
