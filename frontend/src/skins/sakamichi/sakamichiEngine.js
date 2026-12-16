@@ -313,12 +313,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
-  function carouselWidthStyle(p) {
+  function carouselCardWidth(ratio) {
     const isDesktop = window.innerWidth >= 769;
-    const h = isDesktop ? 240 : 250;
-    const ratio = p.w > 0 && p.h > 0 ? p.w / p.h : 0.78;
-    const px = Math.max(165, Math.round(h * ratio));
-    return isDesktop ? `min(400px, ${px}px)` : `min(82vw, ${px}px)`;
+    const isSmall = window.innerWidth <= 640;
+    const thumbH = isDesktop ? 250 : 236;
+    const padX = isSmall ? 10 : 14;
+    const safeRatio = ratio > 0 ? ratio : 0.78;
+    const px = Math.max(168, Math.round(thumbH * safeRatio) + padX);
+    return isDesktop ? `min(440px, ${px}px)` : `min(82vw, ${px}px)`;
+  }
+
+  function carouselWidthStyle(p) {
+    const ratio = p && p.w > 0 && p.h > 0 ? p.w / p.h : 0.78;
+    return carouselCardWidth(ratio);
   }
 
   function monthKey(mo) {
@@ -481,14 +488,35 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (state.homeGalleryGroup === "all") return true;
       return normGroup(p.group) === state.homeGalleryGroup;
     });
-    const showPhotos = photos.slice(0, 15);
-    const pageSize = 5;
-    const totalSpreads = Math.max(1, Math.ceil(showPhotos.length / pageSize));
-    state.spreadPage = Math.max(0, Math.min(state.spreadPage || 0, totalSpreads - 1));
-    const spreadBaseIdx = state.spreadPage * pageSize;
-    const spreadSlice = showPhotos.slice(spreadBaseIdx, spreadBaseIdx + pageSize);
-    const spreadFeat = spreadSlice[0] || null;
-    const spreadTiles = spreadSlice.slice(1);
+    const showPhotos = photos.slice(0, 12);
+    const buildCarouselHtml = () => {
+      if (!showPhotos.length) {
+        return '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>';
+      }
+      return `
+        <div class="carousel-track gallery-showcase-track" id="homePhotoGrid">
+          ${showPhotos.map((p, idx) => {
+            const capText = String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : "")).trim();
+            return `
+              <article class="showcase-card carousel-card" data-pidx="${idx}" style="width:${carouselWidthStyle(p)}">
+                <div class="showcase-thumb">
+                  <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
+                  <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
+                  <span class="showcase-zoom" aria-hidden="true">⤢</span>
+                </div>
+                <div class="showcase-meta">
+                  <div class="showcase-meta-top">
+                    <span class="showcase-author">${esc(p.member)}</span>
+                    <span class="showcase-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
+                  </div>
+                  ${capText ? `<div class="showcase-caption">${esc(capText)}</div>` : ""}
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      `;
+    };
 
     const bgMap = {};
     (h.blog_groups || []).forEach((g) => {
@@ -568,7 +596,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         <div class="sec-head">
           <div class="sec-title-wrap">
             <h2 class="sec-title"><img src="${assets.triSlash || ''}" alt="" /><span>综合写真画廊</span></h2>
-            <span class="sec-en">Photobook Spread</span>
+            <span class="sec-en">Photo Gallery</span>
           </div>
           <div class="sec-tools">
             <div class="pill-group" id="homePhotoGroupPills">
@@ -577,49 +605,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "sakurazaka" ? "active" : ""}" data-g="sakurazaka"><span class="gdot" style="background:#e27ba6"></span>櫻坂</button>
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "hinatazaka" ? "active" : ""}" data-g="hinatazaka"><span class="gdot" style="background:#4aa8e0"></span>日向坂</button>
             </div>
-            ${totalSpreads > 1 ? `
+            ${showPhotos.length > 1 ? `
               <div class="spread-nav-arrows">
-                <button type="button" class="spread-arrow" id="carPrev" aria-label="上一组">‹</button>
-                <button type="button" class="spread-arrow" id="carNext" aria-label="下一组">›</button>
+                <button type="button" class="spread-arrow" id="carPrev" aria-label="上一张">‹</button>
+                <button type="button" class="spread-arrow" id="carNext" aria-label="下一张">›</button>
               </div>
             ` : ""}
             <button type="button" class="more-link" id="homeMoreGallery">查看相册 ↗</button>
           </div>
         </div>
         <div class="carousel-wrap" id="homeCarouselWrap">
-          ${spreadFeat ? `
-            <div class="spread-grid ${spreadTiles.length === 0 ? "is-single" : ""}" id="homePhotoGrid">
-              <article class="spread-featured carousel-card" data-pidx="${spreadBaseIdx}">
-                <div class="spread-featured-inner">
-                  <img src="${esc(spreadFeat.thumb || spreadFeat.url)}" alt="" loading="lazy" />
-                  <div class="spread-featured-scrim">
-                    <span class="spread-kicker"><span class="gdot" style="background:${groupColor(spreadFeat.group)}"></span>FEATURED · 精选画报</span>
-                    <div class="spread-caption">
-                      <div class="spread-caption-meta"><span class="gdot" style="background:${groupColor(spreadFeat.group)}"></span>${esc(groupLabel(spreadFeat.group))} · ${esc(spreadFeat.member)} · ${spreadFeat.source === "blog" ? "官方博客" : "消息写真"}</div>
-                      <h3 class="spread-caption-title">${esc(spreadFeat.caption || spreadFeat.published_at || "高清写真典藏")}</h3>
-                    </div>
-                  </div>
-                </div>
-              </article>
-              ${spreadTiles.map((p, idx) => `
-                <article class="spread-tile carousel-card" data-pidx="${spreadBaseIdx + 1 + idx}">
-                  <div class="spread-tile-thumb">
-                    <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
-                    <span class="photo-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
-                    <span class="photo-zoom">⤢</span>
-                  </div>
-                  <div class="photo-meta">
-                    <div class="photo-meta-top">
-                      <span class="photo-author">${esc(p.member)}</span>
-                      <span class="photo-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
-                    </div>
-                  </div>
-                </article>
-              `).join("")}
-            </div>
-          ` : '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>'}
+          ${buildCarouselHtml()}
         </div>
-        ${totalSpreads > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${Array.from({ length: totalSpreads }, (_, i) => `<button type="button" class="carousel-dot ${i === state.spreadPage ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 组"></button>`).join("")}</div>` : ""}
+        ${showPhotos.length > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>` : ""}
       </section>
 
       <section id="channelSection">
@@ -714,7 +712,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.homeGalleryGroup = btn.getAttribute("data-g") || "all";
-        state.spreadPage = 0;
+        state.carouselIdx = 0;
         renderHome();
       });
     });
@@ -723,22 +721,62 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         const idx = Number(card.getAttribute("data-pidx") || 0);
         openLightbox(showPhotos, idx);
       });
+      const img = card.querySelector(".showcase-thumb img");
+      if (img) {
+        const syncNaturalWidth = () => {
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            card.style.width = carouselCardWidth(img.naturalWidth / img.naturalHeight);
+          }
+        };
+        if (img.complete && img.naturalWidth > 0) {
+          syncNaturalWidth();
+        } else {
+          img.addEventListener("load", syncNaturalWidth, { once: true });
+        }
+      }
     });
 
-    // 1+4 Photobook Spread pagination wiring
+    // Equal-height variable-width moving carousel wiring
     stopCarouselTimer();
+    const track = document.getElementById("homePhotoGrid");
     const wrap = document.getElementById("homeCarouselWrap");
-    function goSpread(nextPage) {
-      if (totalSpreads <= 1) return;
-      state.spreadPage = ((nextPage % totalSpreads) + totalSpreads) % totalSpreads;
-      renderHome();
+    const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
+    state.carouselIdx = 0;
+    function syncDots(idx) {
+      state.carouselIdx = idx;
+      dots.forEach((d, i) => d.classList.toggle("active", i === idx));
     }
-    if (totalSpreads > 1) {
-      document.querySelectorAll("#homeCarouselDots .carousel-dot").forEach((d) => {
-        d.addEventListener("click", () => goSpread(Number(d.getAttribute("data-dot") || 0)));
+    function scrollToCard(idx) {
+      if (!track) return;
+      const cards = track.querySelectorAll(".carousel-card");
+      const target = cards[idx];
+      if (!target) return;
+      track.scrollTo({ left: Math.max(0, target.offsetLeft), behavior: "smooth" });
+      syncDots(idx);
+    }
+    if (track && showPhotos.length > 1) {
+      track.addEventListener("scroll", () => {
+        const cards = Array.from(track.querySelectorAll(".carousel-card"));
+        let best = 0;
+        let bestDist = Infinity;
+        cards.forEach((c, i) => {
+          const dist = Math.abs(c.offsetLeft - track.scrollLeft);
+          if (dist < bestDist) { bestDist = dist; best = i; }
+        });
+        syncDots(best);
+      }, { passive: true });
+      dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
+      document.getElementById("carPrev")?.addEventListener("click", () => {
+        if (track.scrollLeft <= 4) {
+          track.scrollTo({ left: Math.max(0, track.scrollWidth - track.clientWidth), behavior: "smooth" });
+        } else {
+          scrollToCard(Math.max(0, state.carouselIdx - 1));
+        }
       });
-      document.getElementById("carPrev")?.addEventListener("click", () => goSpread(state.spreadPage - 1));
-      document.getElementById("carNext")?.addEventListener("click", () => goSpread(state.spreadPage + 1));
+      document.getElementById("carNext")?.addEventListener("click", () => {
+        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
+      });
       wrap?.addEventListener("mouseenter", () => { state.carouselPaused = true; });
       wrap?.addEventListener("mouseleave", () => { state.carouselPaused = false; });
       wrap?.addEventListener("touchstart", () => { state.carouselPaused = true; }, { passive: true });
@@ -746,8 +784,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.carouselTimer = setInterval(() => {
         if (state.section !== "home" || state.carouselPaused || document.hidden) return;
         if (!document.getElementById("lightbox").classList.contains("hidden")) return;
-        goSpread(state.spreadPage + 1);
-      }, 6500);
+        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
+      }, 4500);
     }
     main.querySelectorAll("[data-channel]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1025,6 +1064,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     observedMediaTargets.clear();
   }
 
+  let msgTimelineScrollCleanup = null;
+  function clearTimelineScrollSpy() {
+    if (msgTimelineScrollCleanup) {
+      msgTimelineScrollCleanup();
+      msgTimelineScrollCleanup = null;
+    }
+  }
+
   trackDoc("visibilitychange", () => {
     if (document.hidden || document.visibilityState !== "visible") {
       pauseAllActiveMedia(null, { force: true });
@@ -1170,6 +1217,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function renderMessages() {
     pauseAllActiveMedia(null, { force: true });
     clearMediaObservers();
+    clearTimelineScrollSpy();
     const main = document.getElementById("appMain");
     const memberOpts = state.members.map((m) =>
       `<option value="${esc(m.name)}" ${m.name === state.selectedMember ? "selected" : ""}>${esc((m.display || m.name).replace(/_/g, " "))} (${m.count || 0})</option>`
@@ -1193,22 +1241,22 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const msgDateAnchors = [];
     const seenDateAnchors = new Set();
     const msgListHtml = state.messages.length ? (() => {
-      let lastDateKey = "";
-      return state.messages.map((m, idx) => {
+      const dayGroups = [];
+      let currentGroup = null;
+      state.messages.forEach((m, idx) => {
         const mediaUrl = m.media_url || m.url || m.file_url || "";
         const mtype = String(m.type || "").toLowerCase();
         const zhText = m.translated_text || m.translation || "";
         const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
         const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
         const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
-        let dividerHtml = "";
-        if (dateKey && dateKey !== lastDateKey) {
-          lastDateKey = dateKey;
-          if (!seenDateAnchors.has(dateKey)) {
+        if (!currentGroup || (dateKey && dateKey !== currentGroup.key)) {
+          if (dateKey && !seenDateAnchors.has(dateKey)) {
             seenDateAnchors.add(dateKey);
             msgDateAnchors.push({ key: dateKey, shortLabel: dateKey.slice(5) });
           }
-          dividerHtml = `<div class="msg-date-divider" data-msg-date-anchor="${esc(dateKey)}"><span class="msg-date-pill">${esc(dateLabel)}</span></div>`;
+          currentGroup = { key: dateKey || "", label: dateLabel || "", cards: [] };
+          dayGroups.push(currentGroup);
         }
         let mediaHtml = "";
         if (mediaUrl) {
@@ -1243,8 +1291,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           }
         }
         const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
-        return `
-          ${dividerHtml}
+        currentGroup.cards.push(`
           <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
             <div class="msg-head">
               <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
@@ -1254,8 +1301,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
             ${mediaHtml}
           </article>
-        `;
-      }).join("");
+        `);
+      });
+      return dayGroups.map((g) => `
+        <section class="msg-day-group" ${g.key ? `data-msg-date-anchor="${esc(g.key)}"` : ""}>
+          ${g.label ? `<div class="msg-date-divider"><span class="msg-date-pill">${esc(g.label)}</span></div>` : ""}
+          ${g.cards.join("")}
+        </section>
+      `).join("");
     })() : '<div class="loading-box">暂无匹配消息</div>';
 
     const railMonths = (state.months || []).slice(0, 8);
@@ -1270,7 +1323,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const yearHtml = yr && yr !== lastRailYear ? `<div class="tl-year">${esc(yr)}</div>` : "";
       lastRailYear = yr || lastRailYear;
       const daysHtml = isAct && msgDateAnchors.length
-        ? `<div class="tl-days">${msgDateAnchors.slice(0, 8).map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
+        ? `<div class="tl-days">${msgDateAnchors.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
         : "";
       return `${yearHtml}<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
     }).filter(Boolean).join("");
@@ -1320,14 +1373,59 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         loadMessages(true);
       });
     });
+    const setActiveTimelineDay = (key) => {
+      if (!key) return;
+      const rail = document.getElementById("msgTimelineRail");
+      main.querySelectorAll("#msgTimelineRail .tl-day").forEach((el) => {
+        const isMatch = (el.getAttribute("data-tl-day") || "") === key;
+        el.classList.toggle("active", isMatch);
+        if (isMatch && rail && rail.scrollHeight > rail.clientHeight) {
+          el.scrollIntoView({ block: "nearest" });
+        }
+      });
+    };
+
     main.querySelectorAll("#msgTimelineRail [data-tl-day]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-tl-day") || "";
-        const target = main.querySelector(`[data-msg-date-anchor="${key}"]`);
+        const target = main.querySelector(`.msg-day-group[data-msg-date-anchor="${key}"]`)
+          || main.querySelector(`[data-msg-date-anchor="${key}"]`);
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-        main.querySelectorAll("#msgTimelineRail .tl-day").forEach((el) => el.classList.toggle("active", el === btn));
+        setActiveTimelineDay(key);
       });
     });
+
+    const daySections = Array.from(main.querySelectorAll(".msg-day-group[data-msg-date-anchor]"));
+    if (daySections.length) {
+      let scrollRaf = 0;
+      const syncActiveTimelineDay = () => {
+        scrollRaf = 0;
+        let activeKey = daySections[0].getAttribute("data-msg-date-anchor") || "";
+        for (const sec of daySections) {
+          const rect = sec.getBoundingClientRect();
+          if (rect.top <= 136) {
+            activeKey = sec.getAttribute("data-msg-date-anchor") || activeKey;
+          } else {
+            break;
+          }
+        }
+        setActiveTimelineDay(activeKey);
+      };
+      const onTimelineScroll = () => {
+        if (!scrollRaf) {
+          scrollRaf = window.requestAnimationFrame(syncActiveTimelineDay);
+        }
+      };
+      window.addEventListener("scroll", onTimelineScroll, { passive: true });
+      msgTimelineScrollCleanup = () => {
+        window.removeEventListener("scroll", onTimelineScroll);
+        if (scrollRaf) {
+          window.cancelAnimationFrame(scrollRaf);
+          scrollRaf = 0;
+        }
+      };
+      syncActiveTimelineDay();
+    }
 
     main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
       observeMessageMedia(media);
@@ -3026,6 +3124,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function navigate(sec) {
     pauseAllActiveMedia(null, { force: true });
     clearMediaObservers();
+    clearTimelineScrollSpy();
     stopCarouselTimer();
     if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -3448,6 +3547,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     document.documentElement.removeAttribute("data-aura");
     pauseAllActiveMedia(null, { force: true });
     clearMediaObservers();
+    clearTimelineScrollSpy();
     if (mediaObserver) {
       try { mediaObserver.disconnect(); } catch (_) {}
       mediaObserver = null;
