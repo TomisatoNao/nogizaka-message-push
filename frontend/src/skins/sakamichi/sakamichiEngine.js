@@ -1950,7 +1950,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (!b) return;
     const progEl = document.getElementById("bmReadProgress");
     if (progEl) progEl.setAttribute("data-group", normGroup(b.group || b.group_key));
-    document.getElementById("bmMeta").textContent = `${groupLabel(b.group || b.group_key)} · ${b.author || ""} · ${fmtTime(b.date || b.published_at || "")}`;
+    const metaEl = document.getElementById("bmMeta");
+    if (metaEl) {
+      metaEl.innerHTML = `${esc(groupLabel(b.group || b.group_key))} · <span class="bm-meta-author">${esc(b.author || "")}</span> · <span class="bm-meta-time">${esc(fmtTime(b.date || b.published_at || ""))}</span>`;
+    }
     const rawT = String(b.title || "无标题").trim();
     const zhT = String(b.title_zh || "").trim();
     const hasZh = Boolean(zhT && zhT !== rawT);
@@ -1965,13 +1968,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         else titleJpEl.textContent = rawT;
         titleJpEl.classList.toggle("hidden", state.blogReadMode === "zh");
       }
-      if (titleEl) titleEl.textContent = zhT;
+      if (titleEl) {
+        titleEl.setAttribute("data-lang", "zh");
+        titleEl.textContent = zhT;
+      }
     } else {
       if (titleJpEl) {
         titleJpEl.textContent = "";
         titleJpEl.classList.add("hidden");
       }
       if (titleEl) {
+        titleEl.setAttribute("data-lang", "ja");
         if (safeTitleRuby) titleEl.innerHTML = safeTitleRuby;
         else titleEl.textContent = rawT;
       }
@@ -2074,6 +2081,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
 
     const body = document.getElementById("bmBody");
+    body.setAttribute("data-read-mode", effectiveMode);
     body.innerHTML = renderedHtml;
     body.querySelectorAll("img").forEach((imgEl) => {
       imgEl.addEventListener("error", () => {
@@ -3157,7 +3165,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   async function init() {
     ensureWebFontStylesheet(
       "sakamichi-editorial-fonts",
-      "https://fonts.loli.net/css2?family=Cormorant+Garamond:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600;700&family=Noto+Serif+SC:wght@500;700&family=Shippori+Mincho:wght@500;700&display=swap"
+      "https://fonts.loli.net/css2?family=Cormorant+Garamond:ital,wght@1,500;1,600&family=JetBrains+Mono:wght@500;600;700&family=Noto+Serif+SC:wght@400;500;700&family=Shippori+Mincho:wght@400;500;700&display=swap"
     );
     applyThemeSettings();
     initColorScheme();
