@@ -120,6 +120,9 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <!-- Blog Reader Modal -->
     <div id="blogModal" class="modal-mask hidden" role="dialog" aria-modal="true">
       <div class="modal-card blog-modal-card">
+        <div id="bmReadProgress" class="blog-read-progress" aria-hidden="true">
+          <div id="bmReadProgressFill" class="blog-read-progress-fill" />
+        </div>
         <div class="modal-head">
           <div class="modal-head-meta">
             <div id="bmMeta" class="modal-kicker" />
@@ -228,6 +231,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
           <span id="lbHdBadge" class="lb-hd-badge hidden">原图加载中…</span>
         </div>
         <div class="lb-bar">
+          <span id="lbCount" class="lb-count-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>

@@ -2248,3 +2248,741 @@ html[data-skin="sakamichi"] select option, html[data-skin="sakamichi"] .ctrl-sel
     background-position: right 6px center;
   }
 }
+
+/* ==========================================================================
+   Sakamichi Editorial Craft Polish (SVG companions, minimal chrome & tactile cards)
+   ========================================================================== */
+
+/* 1. Topbar Hand-Drawn Tilted Underline */
+html[data-skin="sakamichi"] .topbar {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+}
+html[data-skin="sakamichi"] .nav-item {
+  font-weight: 500;
+}
+html[data-skin="sakamichi"] .nav-item.active {
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-skin="sakamichi"] .nav-item.active::after {
+  left: 50%;
+  right: auto;
+  bottom: 10px;
+  width: 20px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateX(-50%) rotate(-4deg);
+}
+
+/* 2. Minimal Frameless Filter Bar & Pill Controls */
+html[data-skin="sakamichi"] .filter-bar {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 0 16px;
+  margin-bottom: 22px;
+}
+html[data-skin="sakamichi"] .filter-bar .chip-btn {
+  border-color: transparent;
+  border-radius: 999px;
+  background: transparent;
+  padding: 0 13px;
+}
+html[data-skin="sakamichi"] .filter-bar .chip-btn:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+html[data-skin="sakamichi"] .filter-bar .chip-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+html[data-skin="sakamichi"] .ctrl-input,
+html[data-skin="sakamichi"] .ctrl-select,
+html[data-skin="sakamichi"] .gm-trigger {
+  border-radius: 999px;
+  border-color: transparent;
+  background-color: color-mix(in srgb, var(--surface-2) 85%, var(--surface));
+}
+html[data-skin="sakamichi"] .ctrl-input:focus,
+html[data-skin="sakamichi"] .ctrl-select:hover,
+html[data-skin="sakamichi"] .gm-trigger:hover {
+  border-color: var(--accent);
+}
+
+/* 3. Home: Hairline Stats Ledger, Photo-Print Carousel & Open Editorial Dual Feed */
+html[data-skin="sakamichi"] .stats-card {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: 34px;
+}
+html[data-skin="sakamichi"] .stat-cell {
+  padding: 16px 20px;
+  border-right-style: dashed;
+}
+html[data-skin="sakamichi"] .stat-cell:hover {
+  background: var(--accent-soft);
+}
+html[data-skin="sakamichi"] .stat-val {
+  font-size: 25px;
+  font-weight: 700;
+}
+html[data-skin="sakamichi"] .stat-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+html[data-skin="sakamichi"] .stats-foot {
+  background: transparent;
+  border-top: 1px dashed var(--border);
+  padding: 8px 20px;
+}
+html[data-skin="sakamichi"] .carousel-card {
+  padding: 6px 6px 2px;
+  border-radius: 13px;
+  box-shadow: 0 10px 24px -16px rgba(24, 18, 42, 0.25);
+}
+html[data-skin="sakamichi"] .carousel-thumb-wrap {
+  border-radius: 8px;
+}
+html[data-skin="sakamichi"] .dual-grid {
+  gap: 28px;
+}
+html[data-skin="sakamichi"] .panel-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 4px 0;
+}
+html[data-skin="sakamichi"] .panel-head {
+  padding-bottom: 11px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+html[data-skin="sakamichi"] .panel-title {
+  font-size: 17px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+html[data-skin="sakamichi"] .panel-title-en {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--accent);
+}
+html[data-skin="sakamichi"] .feed-row {
+  padding: 12px 12px;
+  border-radius: 11px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+html[data-skin="sakamichi"] .panel-card .panel-head + .feed-row {
+  background: linear-gradient(90deg, var(--accent-soft) 0%, color-mix(in srgb, var(--surface-2) 65%, transparent) 100%);
+  border-bottom-color: transparent;
+  margin-bottom: 4px;
+}
+html[data-skin="sakamichi"] .feed-row:hover {
+  background: var(--accent-soft);
+}
+
+/* 4. Gallery: Pure-Photo Borderless Cards & Frosted Floating Island Lightbox */
+html[data-skin="sakamichi"] .gallery-grid {
+  gap: 22px 16px;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-card,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-card:hover,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card:hover {
+  transform: translateY(-2px);
+  box-shadow: none;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-thumb-wrap,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card img {
+  border-radius: 14px;
+  box-shadow: 0 10px 26px -14px rgba(20, 16, 36, 0.35);
+  transition: box-shadow 0.25s ease;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-card:hover .photo-thumb-wrap,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card:hover img {
+  box-shadow: 0 16px 34px -14px rgba(20, 16, 36, 0.50);
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-meta,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-meta {
+  padding: 8px 2px 0;
+  background: transparent;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-author,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-author {
+  font-size: 13px;
+  font-weight: 600;
+}
+html[data-skin="sakamichi"] .gallery-grid .photo-src-tag,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-src-tag {
+  background: transparent;
+  border: 1px solid var(--border);
+  padding: 0 6px;
+  font-size: 10px;
+}
+html[data-skin="sakamichi"] .lb-bar {
+  max-width: calc(100vw - 28px);
+  padding: 6px 10px 6px 14px;
+  border-radius: 999px;
+  background: rgba(24, 22, 36, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  gap: 10px;
+}
+html[data-skin="sakamichi"] .lb-count-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+  padding-right: 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  white-space: nowrap;
+}
+
+/* 5. Blogs: Preserved Horizontal Row + Photo-Count Badge + Reader Modal Progress & Typography */
+html[data-skin="sakamichi"] .blog-cover-wrap {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .blog-cover-wrap .blog-row-cover {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: transform 0.25s ease;
+}
+html[data-skin="sakamichi"] .blog-row-card:hover .blog-cover-wrap .blog-row-cover {
+  transform: scale(1.05);
+}
+html[data-skin="sakamichi"] .blog-img-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(16, 15, 24, 0.72);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .blog-img-badge svg {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .tag-trans {
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+html[data-skin="sakamichi"] .blog-modal-card {
+  position: relative;
+}
+html[data-skin="sakamichi"] .blog-read-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  z-index: 6;
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .blog-read-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #7dd3fc));
+  border-radius: 0 999px 999px 0;
+  transition: width 0.08s linear;
+}
+html[data-skin="sakamichi"] .blog-read-progress[data-group="nogizaka"] .blog-read-progress-fill {
+  background: linear-gradient(90deg, #8b5cf6, #c4b5fd);
+}
+html[data-skin="sakamichi"] .blog-read-progress[data-group="sakurazaka"] .blog-read-progress-fill {
+  background: linear-gradient(90deg, #ec4899, #f9a8d4);
+}
+html[data-skin="sakamichi"] .blog-read-progress[data-group="hinatazaka"] .blog-read-progress-fill {
+  background: linear-gradient(90deg, #0ea5e9, #7dd3fc);
+}
+html[data-skin="sakamichi"] .blog-modal-card .bm-tool-btn,
+html[data-skin="sakamichi"] .blog-modal-card .seg-group,
+html[data-skin="sakamichi"] .blog-modal-card .seg-btn {
+  border-radius: 999px;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body {
+  padding: 24px 28px 30px;
+  line-height: 1.92;
+  font-size: 15px;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body em {
+  display: block;
+  font-style: normal;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+  margin-top: 12px;
+  margin-bottom: 2px;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body img:not(.blog-inline-emoji) {
+  border-radius: 14px;
+  box-shadow: 0 12px 28px -14px rgba(18, 16, 30, 0.35);
+}
+
+/* 6. Messages: Date Dividers + Cinema Video Card + On-Air Vinyl Voice Card */
+html[data-skin="sakamichi"] .msg-date-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+html[data-skin="sakamichi"] .msg-date-divider:first-child {
+  margin-top: 0;
+}
+html[data-skin="sakamichi"] .msg-date-divider::before,
+html[data-skin="sakamichi"] .msg-date-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+html[data-skin="sakamichi"] .msg-date-pill {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+html[data-skin="sakamichi"] .msg-card {
+  border-radius: 15px;
+}
+html[data-skin="sakamichi"] .msg-text {
+  font-size: 13px;
+  color: color-mix(in srgb, var(--muted) 88%, var(--text));
+}
+html[data-skin="sakamichi"] .msg-zh {
+  border-top: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  font-size: 15px;
+  line-height: 1.82;
+}
+html[data-skin="sakamichi"] .msg-video-card {
+  max-width: 520px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: #12111a;
+  overflow: hidden;
+  box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.55);
+}
+html[data-skin="sakamichi"] .msg-video-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+}
+html[data-skin="sakamichi"] .msg-video-card video {
+  width: 100%;
+  max-width: 100%;
+  display: block;
+  border-radius: 0;
+}
+html[data-skin="sakamichi"] .msg-voice-card {
+  padding: 14px 18px;
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 7%, var(--surface)) 0%, var(--surface-2) 100%);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+html[data-skin="sakamichi"] .msg-voice-card[data-group="nogizaka"] {
+  --v-accent: #7c4fb8;
+  background: linear-gradient(135deg, #f8f4fd 0%, #f1eaf9 100%);
+}
+html[data-skin="sakamichi"] .msg-voice-card[data-group="sakurazaka"] {
+  --v-accent: #d45b8e;
+  background: linear-gradient(135deg, #fef5f9 0%, #fae9f0 100%);
+}
+html[data-skin="sakamichi"] .msg-voice-card[data-group="hinatazaka"] {
+  --v-accent: #2c8bc4;
+  background: linear-gradient(135deg, #f3fafe 0%, #e7f4fc 100%);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-voice-card {
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-voice-card[data-group="nogizaka"] {
+  --v-accent: #b794f4;
+  background: linear-gradient(135deg, #211c33 0%, #191626 100%);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-voice-card[data-group="sakurazaka"] {
+  --v-accent: #f48fb9;
+  background: linear-gradient(135deg, #2b1c27 0%, #1e1620 100%);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-voice-card[data-group="hinatazaka"] {
+  --v-accent: #68c4f4;
+  background: linear-gradient(135deg, #182534 0%, #151b26 100%);
+}
+html[data-skin="sakamichi"] .msg-voice-card.is-playing {
+  border-color: color-mix(in srgb, var(--v-accent, var(--accent)) 52%, var(--border));
+  box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--v-accent, var(--accent)) 48%, transparent);
+}
+html[data-skin="sakamichi"] .voice-vinyl-stage {
+  position: relative;
+  width: 108px;
+  height: 76px;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .voice-sleeve {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  z-index: 2;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -8px rgba(16, 14, 28, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+}
+html[data-skin="sakamichi"] .voice-sleeve-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  opacity: 0.84;
+}
+html[data-skin="sakamichi"] .voice-sleeve-code {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+html[data-skin="sakamichi"] .voice-vinyl-disc {
+  position: absolute;
+  left: 32px;
+  top: 1px;
+  width: 74px;
+  height: 74px;
+  z-index: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-skin="sakamichi"] .msg-voice-card:hover .voice-vinyl-disc {
+  transform: translateX(4px) rotate(12deg);
+}
+@keyframes sakamichiVinylSpin {
+  from { transform: translateX(7px) rotate(0deg); }
+  to { transform: translateX(7px) rotate(360deg); }
+}
+html[data-skin="sakamichi"] .msg-voice-card.is-playing .voice-vinyl-disc {
+  animation: sakamichiVinylSpin 8s linear infinite;
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--v-accent, var(--accent)) 45%, rgba(0, 0, 0, 0.35)));
+}
+html[data-skin="sakamichi"] .voice-deck {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html[data-skin="sakamichi"] .voice-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+html[data-skin="sakamichi"] .voice-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--v-accent, var(--accent));
+}
+html[data-skin="sakamichi"] .voice-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--v-accent, var(--accent));
+  opacity: 0.72;
+}
+html[data-skin="sakamichi"] .msg-voice-card.is-playing .voice-live-dot {
+  opacity: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--v-accent, var(--accent)) 28%, transparent);
+}
+html[data-skin="sakamichi"] .voice-eq {
+  display: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+  margin-left: 2px;
+}
+html[data-skin="sakamichi"] .msg-voice-card.is-playing .voice-eq {
+  display: inline-flex;
+}
+html[data-skin="sakamichi"] .voice-eq span {
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--v-accent, var(--accent));
+}
+html[data-skin="sakamichi"] .voice-eq span:nth-child(1) { height: 5px; }
+html[data-skin="sakamichi"] .voice-eq span:nth-child(2) { height: 11px; }
+html[data-skin="sakamichi"] .voice-eq span:nth-child(3) { height: 7px; }
+html[data-skin="sakamichi"] .voice-group-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+}
+html[data-skin="sakamichi"] .msg-voice-card audio {
+  width: 100%;
+  max-width: 100%;
+  height: 38px;
+  display: block;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-voice-card audio {
+  color-scheme: dark;
+}
+
+/* 7. Letters: Washi-Tape Polaroid Frame + Ruled Stationery Paper */
+html[data-skin="sakamichi"] .letter-grid {
+  gap: 28px 20px;
+  padding-top: 14px;
+}
+html[data-skin="sakamichi"] .letter-card {
+  position: relative;
+  overflow: visible;
+  padding: 10px 10px 4px;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -14px rgba(24, 20, 44, 0.22), 0 2px 6px rgba(24, 20, 44, 0.05);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .letter-card {
+  background: linear-gradient(165deg, #211f30 0%, #191725 100%);
+  box-shadow: 0 16px 34px -14px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+}
+html[data-skin="sakamichi"] .letter-card:nth-child(3n+1) { transform: rotate(-0.55deg); }
+html[data-skin="sakamichi"] .letter-card:nth-child(3n+2) { transform: rotate(0.45deg); }
+html[data-skin="sakamichi"] .letter-card:nth-child(3n)   { transform: rotate(-0.35deg); }
+html[data-skin="sakamichi"] .letter-card:hover {
+  transform: translateY(-3px) rotate(0deg);
+  box-shadow: var(--shadow-hover);
+}
+html[data-skin="sakamichi"] .letter-card::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 82px;
+  height: 20px;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(247, 231, 179, 0.90) 0%, rgba(238, 214, 149, 0.84) 100%);
+  clip-path: polygon(
+    2% 0%, 98% 2%, 96% 24%, 100% 50%, 97% 76%, 99% 98%,
+    2% 100%, 0% 74%, 3% 48%, 0% 22%
+  );
+  filter: drop-shadow(0 2px 3px rgba(24, 18, 42, 0.16));
+  transform: translateX(-50%) rotate(-2.8deg);
+}
+html[data-skin="sakamichi"] .letter-card:nth-child(3n+2)::before {
+  transform: translateX(-50%) rotate(2.2deg);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(245, 214, 224, 0.88) 0%, rgba(235, 194, 209, 0.82) 100%);
+}
+html[data-skin="sakamichi"] .letter-card:nth-child(3n)::before {
+  transform: translateX(-50%) rotate(-1.4deg);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(212, 234, 248, 0.90) 0%, rgba(190, 222, 244, 0.84) 100%);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .letter-card::before {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(235, 210, 148, 0.56) 0%, rgba(212, 184, 120, 0.46) 100%);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.42));
+}
+html[data-skin="sakamichi"][data-theme="dark"] .letter-card:nth-child(3n+2)::before {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(226, 152, 184, 0.50) 0%, rgba(198, 124, 156, 0.42) 100%);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .letter-card:nth-child(3n)::before {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(146, 204, 238, 0.50) 0%, rgba(114, 178, 218, 0.42) 100%);
+}
+html[data-skin="sakamichi"] .letter-img-wrap {
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+html[data-skin="sakamichi"] .letter-card-body {
+  padding: 12px 6px 10px;
+}
+html[data-skin="sakamichi"] .letter-text-box {
+  padding: 10px 14px;
+  line-height: 24px;
+  background-color: color-mix(in srgb, var(--surface-2) 78%, var(--surface));
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 23px,
+    color-mix(in srgb, var(--border) 72%, transparent) 23px,
+    color-mix(in srgb, var(--border) 72%, transparent) 24px
+  );
+  background-attachment: local;
+  background-position: 0 10px;
+}
+
+/* 8. Mobile Responsive Overrides for Editorial Craft Polish */
+@media (max-width: 768px) {
+  html[data-skin="sakamichi"] .nav-item.active::after {
+    bottom: 2px;
+    width: 18px;
+  }
+  html[data-skin="sakamichi"] .filter-bar,
+  html[data-skin="sakamichi"] .filter-bar.is-collapsed-bar {
+    padding: 8px 0 12px;
+  }
+  html[data-skin="sakamichi"] .gallery-grid .photo-meta,
+  html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-meta {
+    padding: 7px 2px 0;
+  }
+  html[data-skin="sakamichi"] .blog-cover-wrap {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+  }
+  html[data-skin="sakamichi"] .blog-modal-card .modal-body {
+    padding: 16px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    font-size: 15px;
+    line-height: 1.88;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-skin="sakamichi"] .letter-grid {
+    gap: 24px;
+    padding-top: 12px;
+  }
+  html[data-skin="sakamichi"] .letter-card:nth-child(n) {
+    transform: none;
+  }
+  html[data-skin="sakamichi"] .letter-card::before {
+    width: 72px;
+    height: 18px;
+    top: -9px;
+  }
+}
+
+@media (max-width: 560px) {
+  html[data-skin="sakamichi"] .msg-voice-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 10px;
+    padding: 12px 13px;
+  }
+  html[data-skin="sakamichi"] .voice-vinyl-stage {
+    width: 82px;
+    height: 54px;
+  }
+  html[data-skin="sakamichi"] .voice-sleeve {
+    width: 50px;
+    height: 50px;
+    padding: 5px 6px;
+    border-radius: 8px;
+  }
+  html[data-skin="sakamichi"] .voice-sleeve-kicker {
+    font-size: 6.5px;
+  }
+  html[data-skin="sakamichi"] .voice-sleeve-code {
+    font-size: 14px;
+  }
+  html[data-skin="sakamichi"] .voice-vinyl-disc {
+    left: 24px;
+    top: 0;
+    width: 52px;
+    height: 52px;
+  }
+  html[data-skin="sakamichi"] .voice-deck {
+    display: contents;
+  }
+  html[data-skin="sakamichi"] .voice-deck-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  html[data-skin="sakamichi"] .msg-voice-card audio {
+    grid-column: 1 / -1;
+  }
+}

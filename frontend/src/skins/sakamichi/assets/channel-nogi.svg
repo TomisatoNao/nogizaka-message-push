@@ -1,17 +1,146 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 120" preserveAspectRatio="xMaxYMid slice">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 120" preserveAspectRatio="xMaxYMid slice" fill="none">
   <defs>
-    <linearGradient id="ng" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f4effb"/>
-      <stop offset="55%" stop-color="#eae0f7"/>
-      <stop offset="100%" stop-color="#d5c0ee"/>
+    <clipPath id="cn-clip">
+      <rect width="380" height="120"/>
+    </clipPath>
+
+    <!-- Atmospheric Base & Radial Mist -->
+    <linearGradient id="cn-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7f3fc"/>
+      <stop offset="48%" stop-color="#ece1f9"/>
+      <stop offset="100%" stop-color="#d2b9ee"/>
+    </linearGradient>
+    <radialGradient id="cn-spot" cx="81%" cy="60%" r="44%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
+      <stop offset="52%" stop-color="#eadcfb" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#d2b9ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cn-champagne" cx="86%" cy="92%" r="34%">
+      <stop offset="0%" stop-color="#f7e7c6" stop-opacity="0.56"/>
+      <stop offset="100%" stop-color="#f7e7c6" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Archival Dot-Matrix Pattern & Right-Side Fade Mask -->
+    <pattern id="cn-dots" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.65" fill="#6b3fa6" fill-opacity="0.16"/>
+    </pattern>
+    <linearGradient id="cn-mask-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#000000"/>
+      <stop offset="46%" stop-color="#000000"/>
+      <stop offset="68%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <mask id="cn-right-mask">
+      <rect width="380" height="120" fill="url(#cn-mask-grad)"/>
+    </mask>
+
+    <!-- Concert Stage Shafts & 46° Velvet Prism Gradients -->
+    <linearGradient id="cn-shaft-a" x1="0.3" y1="1" x2="0.8" y2="0">
+      <stop offset="0%" stop-color="#7c4fb8" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#9b72d6" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cn-shaft-b" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
+      <stop offset="70%" stop-color="#f4edfd" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cn-facet-1" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6b3fa6" stop-opacity="0.34"/>
+      <stop offset="62%" stop-color="#9468cf" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="cn-facet-2" x1="0.1" y1="1" x2="0.9" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="55%" stop-color="#ede2fb" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#8758c4" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="cn-facet-3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#7c4fb8" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="cn-wisteria" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9e74d6" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.56"/>
+    </linearGradient>
+    <linearGradient id="cn-line" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#6b3fa6" stop-opacity="0.42"/>
     </linearGradient>
   </defs>
-  <rect width="380" height="120" fill="url(#ng)"/>
-  <g transform="translate(275 128)" opacity="0.42" fill="#8b62b8">
-    <polygon points="0,0 -88,-130 -64,-136"/>
-    <polygon points="0,0 -50,-138 -24,-140"/>
-    <polygon points="0,0 -10,-140 16,-138"/>
-    <polygon points="0,0 30,-134 56,-126"/>
-    <polygon points="0,0 68,-118 92,-104"/>
+
+  <g clip-path="url(#cn-clip)">
+    <rect width="380" height="120" fill="url(#cn-bg)"/>
+    <rect width="380" height="120" fill="url(#cn-spot)"/>
+    <rect width="380" height="120" fill="url(#cn-champagne)"/>
+
+    <!-- Archival Micro Dot Matrix (right side only) -->
+    <rect width="380" height="120" fill="url(#cn-dots)" mask="url(#cn-right-mask)"/>
+
+    <!-- Veiled Editorial 46 Watermark -->
+    <text x="242" y="102" fill="#6b3fa6" fill-opacity="0.09" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-style="italic" font-weight="700" letter-spacing="-0.04em">46</text>
+
+    <!-- Soft Radiating Stage Light Shafts -->
+    <polygon points="196,124 274,-6 306,-6 234,124" fill="url(#cn-shaft-b)"/>
+    <polygon points="222,124 316,-6 364,-6 290,124" fill="url(#cn-shaft-a)"/>
+    <polygon points="268,124 348,18 390,46 332,124" fill="url(#cn-shaft-b)"/>
+
+    <!-- Cascading Wisteria (藤の花) Petals at Upper-Mid-Right (clear of left text & top-right arrow) -->
+    <g opacity="0.86">
+      <!-- Branch & Fine Hanging Stems -->
+      <path d="M 196,0 Q 228,8 266,4" stroke="#7c4fb8" stroke-opacity="0.24" stroke-width="0.9" stroke-linecap="round"/>
+      <line x1="216" y1="3" x2="216" y2="38" stroke="#7c4fb8" stroke-opacity="0.22" stroke-width="0.7"/>
+      <line x1="234" y1="5" x2="234" y2="50" stroke="#7c4fb8" stroke-opacity="0.26" stroke-width="0.75"/>
+      <line x1="252" y1="4" x2="252" y2="34" stroke="#7c4fb8" stroke-opacity="0.20" stroke-width="0.65"/>
+
+      <!-- Stem 1 Cluster -->
+      <ellipse cx="212" cy="11" rx="4.2" ry="5.5" transform="rotate(-14 212 11)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="220" cy="14" rx="4.0" ry="5.2" transform="rotate(12 220 14)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="213" cy="21" rx="3.4" ry="4.5" transform="rotate(-10 213 21)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="219" cy="25" rx="3.0" ry="4.0" transform="rotate(14 219 25)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="216" cy="34" rx="2.3" ry="3.2" fill="#ffffff" fill-opacity="0.62"/>
+
+      <!-- Stem 2 Hero Cluster -->
+      <ellipse cx="229" cy="12" rx="4.8" ry="6.2" transform="rotate(-16 229 12)" fill="url(#cn-wisteria)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.4"/>
+      <ellipse cx="239" cy="15" rx="4.6" ry="5.8" transform="rotate(15 239 15)" fill="url(#cn-wisteria)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.4"/>
+      <ellipse cx="230" cy="24" rx="4.0" ry="5.2" transform="rotate(-12 230 24)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="238" cy="28" rx="3.7" ry="4.8" transform="rotate(14 238 28)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="232" cy="36" rx="3.1" ry="4.1" transform="rotate(-8 232 36)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="236" cy="44" rx="2.4" ry="3.3" fill="#ffffff" fill-opacity="0.66"/>
+
+      <!-- Stem 3 Delicate Cluster -->
+      <ellipse cx="249" cy="11" rx="3.8" ry="5.0" transform="rotate(-12 249 11)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="256" cy="15" rx="3.5" ry="4.5" transform="rotate(14 256 15)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="251" cy="24" rx="2.8" ry="3.8" transform="rotate(-10 251 24)" fill="url(#cn-wisteria)"/>
+      <ellipse cx="253" cy="32" rx="2.1" ry="2.9" fill="#ffffff" fill-opacity="0.58"/>
+    </g>
+
+    <!-- Multi-Faceted 46° Sakamichi Sloped Glass Prism Crest -->
+    <g>
+      <polygon points="246,115 316,42 332,115" fill="url(#cn-facet-1)"/>
+      <polygon points="268,115 316,42 356,96 332,115" fill="url(#cn-facet-2)"/>
+      <polygon points="292,107 328,60 342,107" fill="url(#cn-facet-3)"/>
+      <polygon points="256,112 316,42 332,112" stroke="url(#cn-line)" stroke-width="0.95"/>
+      <polygon points="274,105 320,52 334,105" stroke="#ffffff" stroke-opacity="0.62" stroke-width="0.7"/>
+      <polygon points="294,100 324,65 335,100" stroke="#6b3fa6" stroke-opacity="0.28" stroke-width="0.6"/>
+
+      <!-- 46° Slope Guide & Horizon Line -->
+      <line x1="202" y1="116" x2="322" y2="-4" stroke="#6b3fa6" stroke-opacity="0.28" stroke-width="0.85" stroke-dasharray="2 3.5"/>
+      <line x1="226" y1="122" x2="346" y2="2" stroke="#ffffff" stroke-opacity="0.58" stroke-width="0.8"/>
+    </g>
+
+    <!-- Luminous Bokeh & 4-Point Vector Sparkles -->
+    <circle cx="248" cy="70" r="5" fill="#ffffff" fill-opacity="0.24"/>
+    <circle cx="272" cy="38" r="3" fill="#ffffff" fill-opacity="0.46"/>
+    <circle cx="352" cy="68" r="4" fill="#f7e7c6" fill-opacity="0.42"/>
+    <circle cx="212" cy="88" r="2.2" fill="#7c4fb8" fill-opacity="0.20"/>
+
+    <path d="M 282,22 L 283.4,26.6 L 288,28 L 283.4,29.4 L 282,34 L 280.6,29.4 L 276,28 L 280.6,26.6 Z" fill="#ffffff" fill-opacity="0.90"/>
+    <path d="M 332,74 L 333.1,77.9 L 337,79 L 333.1,80.1 L 332,84 L 330.9,80.1 L 327,79 L 330.9,77.9 Z" fill="#6b3fa6" fill-opacity="0.34"/>
+    <path d="M 224,72 L 224.9,75.1 L 228,76 L 224.9,76.9 L 224,80 L 223.1,76.9 L 220,76 L 223.1,75.1 Z" fill="#ffffff" fill-opacity="0.80"/>
+    <path d="M 358,96 L 358.8,98.7 L 361.5,99.5 L 358.8,100.3 L 358,103 L 357.2,100.3 L 354.5,99.5 L 357.2,98.7 Z" fill="#ffffff" fill-opacity="0.78"/>
+
+    <!-- Archival Corner Registration Tick -->
+    <path d="M 362,113 H 372 V 103" stroke="#6b3fa6" stroke-opacity="0.28" stroke-width="0.75"/>
   </g>
 </svg>

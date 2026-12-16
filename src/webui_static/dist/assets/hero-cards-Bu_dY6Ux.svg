@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 200" fill="none">
+  <defs>
+    <!-- Soft Multi-Layer Card Shadow (works on both dark & light heroes) -->
+    <filter id="hc-shadow" x="-18%" y="-18%" width="142%" height="148%">
+      <feDropShadow dx="0" dy="10" stdDeviation="7.5" flood-color="#19122e" flood-opacity="0.22"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#19122e" flood-opacity="0.12"/>
+    </filter>
+    <filter id="hc-tape-shadow" x="-20%" y="-40%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#1e1726" flood-opacity="0.16"/>
+    </filter>
+
+    <!-- Ambient Tri-Color Aura -->
+    <radialGradient id="hc-aura-n" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#9b74d6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#9b74d6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hc-aura-s" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ec8fb6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ec8fb6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hc-aura-h" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#63b8ec" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#63b8ec" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Pearl-Ivory Keepsake Ticket Stock -->
+    <linearGradient id="hc-paper" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0%" stop-color="#fffdf9"/>
+      <stop offset="100%" stop-color="#f6f1e8"/>
+    </linearGradient>
+    <linearGradient id="hc-tape" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f4df9e" stop-opacity="0.80"/>
+      <stop offset="50%" stop-color="#faeaba" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#f1da93" stop-opacity="0.78"/>
+    </linearGradient>
+
+    <!-- Window Gradients -->
+    <linearGradient id="hc-bg-n" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9268c6"/>
+      <stop offset="52%" stop-color="#633d99"/>
+      <stop offset="100%" stop-color="#492878"/>
+    </linearGradient>
+    <linearGradient id="hc-bg-s" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f2a3c2"/>
+      <stop offset="52%" stop-color="#db6f9d"/>
+      <stop offset="100%" stop-color="#b94d7c"/>
+    </linearGradient>
+    <linearGradient id="hc-bg-h" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7cc9f4"/>
+      <stop offset="52%" stop-color="#46a4df"/>
+      <stop offset="100%" stop-color="#267cb8"/>
+    </linearGradient>
+
+    <radialGradient id="hc-sun-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#fef08a" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Shared Notched Ticket Contour & Artwork Window Clips -->
+    <path id="hc-ticket-shape" d="M 11,0 H 115 A 11,11 0 0 1 126,11 V 113 A 5,5 0 0 0 126,123 V 149 A 11,11 0 0 1 115,160 H 11 A 11,11 0 0 1 0,149 V 123 A 5,5 0 0 0 0,113 V 11 A 11,11 0 0 1 11,0 Z"/>
+    <clipPath id="hc-clip-win">
+      <rect x="7" y="7" width="112" height="106" rx="7.5"/>
+    </clipPath>
+
+    <!-- Notched Sakura Petal for Card 2 & Ambient -->
+    <path id="hc-sakura-petal" d="M 0,-2.5 C -4.2,-5.5 -7.8,-13 -5.4,-19.8 C -3.8,-23 -1.2,-23 0,-19.6 C 1.2,-23 3.8,-23 5.4,-19.8 C 7.8,-13 4.2,-5.5 0,-2.5 Z"/>
+  </defs>
+
+  <!-- Ambient Tri-Color Aura -->
+  <ellipse cx="105" cy="108" rx="95" ry="72" fill="url(#hc-aura-n)"/>
+  <ellipse cx="232" cy="96" rx="102" ry="78" fill="url(#hc-aura-s)"/>
+  <ellipse cx="362" cy="106" rx="95" ry="72" fill="url(#hc-aura-h)"/>
+
+  <!-- Editorial Curved Dashed Ribbon Behind Fan & Floating Micro Accents -->
+  <path d="M 14,142 Q 110,182 232,162 T 444,126" stroke="#c8bedb" stroke-opacity="0.42" stroke-width="1" stroke-dasharray="2.5 4"/>
+  <path d="M 18,50 L 19.3,54.2 L 23.5,55.5 L 19.3,56.8 L 18,61 L 16.7,56.8 L 12.5,55.5 L 16.7,54.2 Z" fill="#d8c8f2" fill-opacity="0.88"/>
+  <path d="M 438,44 L 439.1,47.9 L 443,49 L 439.1,50.1 L 438,54 L 436.9,50.1 L 433,49 L 436.9,47.9 Z" fill="#a8ddf8" fill-opacity="0.88"/>
+  <path d="M 142,18 L 142.8,20.7 L 145.5,21.5 L 142.8,22.3 L 142,25 L 141.2,22.3 L 138.5,21.5 L 141.2,20.7 Z" fill="#f7c8dc" fill-opacity="0.9"/>
+  <g transform="translate(316 14) rotate(36) scale(0.42)" opacity="0.72">
+    <use href="#hc-sakura-petal" fill="#f7bad3"/>
+  </g>
+  <g transform="translate(132 178) rotate(-48) scale(0.36)" opacity="0.62">
+    <use href="#hc-sakura-petal" fill="#e5c8f6"/>
+  </g>
+
+  <!-- ==================== 1. LEFT CARD: NOGIZAKA46 (01) ==================== -->
+  <g transform="translate(26 24) rotate(-7.5)" filter="url(#hc-shadow)">
+    <use href="#hc-ticket-shape" fill="url(#hc-paper)" stroke="#e7dfd1" stroke-width="0.8"/>
+
+    <!-- Window Art -->
+    <g clip-path="url(#hc-clip-win)">
+      <rect x="7" y="7" width="112" height="106" fill="url(#hc-bg-n)"/>
+      <!-- 46° Layered Translucent Silk Prisms -->
+      <polygon points="32,114 119,22 119,114" fill="#ffffff" fill-opacity="0.11"/>
+      <polygon points="56,114 119,46 119,114" fill="#d9c2f8" fill-opacity="0.16"/>
+      <polygon points="7,7 72,7 7,72" fill="#ffffff" fill-opacity="0.06"/>
+      <polygon points="52,102 104,48 112,102" stroke="#ffffff" stroke-opacity="0.30" stroke-width="0.75"/>
+      <line x1="22" y1="112" x2="112" y2="18" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="2 3"/>
+      <path d="M 96,34 L 97,37 L 100,38 L 97,39 L 96,42 L 95,39 L 92,38 L 95,37 Z" fill="#ffffff" fill-opacity="0.75"/>
+    </g>
+
+    <!-- Typography inside Window -->
+    <text x="15" y="22" fill="#ffffff" fill-opacity="0.90" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="700" letter-spacing="0.06em">NOGIZAKA46</text>
+    <text x="111" y="22" text-anchor="end" fill="#ffffff" fill-opacity="0.58" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="600">01</text>
+    <text x="64" y="83" fill="#ffffff" fill-opacity="0.96" font-family="Georgia, 'Times New Roman', serif" font-size="35" font-style="italic" font-weight="700" letter-spacing="-0.03em">46</text>
+    <text x="15" y="102" fill="#ffffff" fill-opacity="0.94" font-family="'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.06em">乃木坂</text>
+
+    <!-- Ticket Perforation & Clean Stub -->
+    <line x1="8" y1="118" x2="118" y2="118" stroke="#d5c8e0" stroke-width="0.9" stroke-dasharray="2.5 2.5"/>
+    <text x="14" y="140" fill="#71628a" font-family="'SF Mono', Consolas, monospace" font-size="7" font-weight="600" letter-spacing="0.12em">ARCHIVE · 46</text>
+    <polygon points="103,142 110,131 114,142" fill="#8b62b8" fill-opacity="0.28" stroke="#7c4fb8" stroke-opacity="0.65" stroke-width="0.8"/>
+  </g>
+
+  <!-- ==================== 3. RIGHT CARD: HINATAZAKA46 (03) ==================== -->
+  <!-- Drawn before Center Card so Center Card sits cleanly in foreground -->
+  <g transform="translate(308 21) rotate(7.5)" filter="url(#hc-shadow)">
+    <use href="#hc-ticket-shape" fill="url(#hc-paper)" stroke="#e7dfd1" stroke-width="0.8"/>
+
+    <!-- Window Art -->
+    <g clip-path="url(#hc-clip-win)">
+      <rect x="7" y="7" width="112" height="106" fill="url(#hc-bg-h)"/>
+      <!-- 46° Sunbeam -->
+      <polygon points="24,113 108,7 119,7 119,30 52,113" fill="#ffffff" fill-opacity="0.13"/>
+      <!-- Multi-Ring Sun Halo -->
+      <circle cx="88" cy="40" r="26" fill="url(#hc-sun-glow)"/>
+      <circle cx="88" cy="40" r="10.5" fill="#fef9c3" fill-opacity="0.88"/>
+      <!-- Scalloped Horizon Clouds -->
+      <path d="M 7,102 C 18,90 36,90 46,98 C 58,86 80,86 92,96 C 102,88 114,91 119,96 L 119,113 L 7,113 Z" fill="#ffffff" fill-opacity="0.28"/>
+      <path d="M 38,108 C 48,98 66,97 76,104 C 88,94 106,95 119,103 L 119,113 L 38,113 Z" fill="#ffffff" fill-opacity="0.42"/>
+      <!-- Miniature Paper Plane & Dashed Trail -->
+      <path d="M 16,74 Q 34,62 48,48" stroke="#ffffff" stroke-opacity="0.48" stroke-width="0.8" stroke-dasharray="1.8 2.6"/>
+      <polygon points="48,46 58,44 50,51 50,48" fill="#ffffff" fill-opacity="0.88"/>
+    </g>
+
+    <!-- Typography inside Window -->
+    <text x="15" y="22" fill="#ffffff" fill-opacity="0.94" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="700" letter-spacing="0.05em">HINATAZAKA46</text>
+    <text x="111" y="22" text-anchor="end" fill="#ffffff" fill-opacity="0.62" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="600">03</text>
+    <text x="64" y="83" fill="#ffffff" fill-opacity="0.96" font-family="Georgia, 'Times New Roman', serif" font-size="35" font-style="italic" font-weight="700" letter-spacing="-0.03em">46</text>
+    <text x="15" y="102" fill="#ffffff" fill-opacity="0.96" font-family="'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.06em">日向坂</text>
+
+    <!-- Ticket Perforation & Clean Stub -->
+    <line x1="8" y1="118" x2="118" y2="118" stroke="#c5dce9" stroke-width="0.9" stroke-dasharray="2.5 2.5"/>
+    <text x="14" y="140" fill="#4f7b99" font-family="'SF Mono', Consolas, monospace" font-size="7" font-weight="600" letter-spacing="0.12em">ARCHIVE · 46</text>
+    <g transform="translate(108 137)">
+      <circle cx="0" cy="-1" r="4" fill="#fde047" fill-opacity="0.85" stroke="#46a4df" stroke-opacity="0.45" stroke-width="0.7"/>
+      <line x1="-6.5" y1="4.5" x2="6.5" y2="4.5" stroke="#46a4df" stroke-opacity="0.65" stroke-width="0.9" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- ==================== 2. CENTER FOREGROUND CARD: SAKURAZAKA46 (02) ==================== -->
+  <g transform="translate(167 15) rotate(-1.5)" filter="url(#hc-shadow)">
+    <use href="#hc-ticket-shape" fill="url(#hc-paper)" stroke="#e7dfd1" stroke-width="0.85"/>
+
+    <!-- Window Art -->
+    <g clip-path="url(#hc-clip-win)">
+      <rect x="7" y="7" width="112" height="106" fill="url(#hc-bg-s)"/>
+      <!-- Soft Diagonal Light -->
+      <polygon points="7,113 96,7 119,7 119,44 48,113" fill="#ffffff" fill-opacity="0.11"/>
+      <!-- Real 5-Petal Notched Sakura Blossom -->
+      <g transform="translate(80 56) rotate(-14) scale(1.22)">
+        <g fill="#ffffff" fill-opacity="0.34" stroke="#ffffff" stroke-opacity="0.58" stroke-width="0.55">
+          <use href="#hc-sakura-petal"/>
+          <use href="#hc-sakura-petal" transform="rotate(72)"/>
+          <use href="#hc-sakura-petal" transform="rotate(144)"/>
+          <use href="#hc-sakura-petal" transform="rotate(216)"/>
+          <use href="#hc-sakura-petal" transform="rotate(288)"/>
+        </g>
+        <circle cx="0" cy="0" r="2.8" fill="#fef3c7" fill-opacity="0.92"/>
+      </g>
+      <!-- Drifting Petals -->
+      <g transform="translate(32 66) rotate(42) scale(0.55)" opacity="0.55">
+        <use href="#hc-sakura-petal" fill="#ffffff"/>
+      </g>
+      <g transform="translate(102 92) rotate(-32) scale(0.48)" opacity="0.50">
+        <use href="#hc-sakura-petal" fill="#ffffff"/>
+      </g>
+    </g>
+
+    <!-- Typography inside Window -->
+    <text x="15" y="22" fill="#ffffff" fill-opacity="0.94" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="700" letter-spacing="0.05em">SAKURAZAKA46</text>
+    <text x="111" y="22" text-anchor="end" fill="#ffffff" fill-opacity="0.62" font-family="'SF Mono', Consolas, monospace" font-size="7.5" font-weight="600">02</text>
+    <text x="64" y="83" fill="#ffffff" fill-opacity="0.98" font-family="Georgia, 'Times New Roman', serif" font-size="35" font-style="italic" font-weight="700" letter-spacing="-0.03em">46</text>
+    <text x="15" y="102" fill="#ffffff" fill-opacity="0.96" font-family="'PingFang SC', 'Hiragino Sans GB', sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.06em">櫻坂</text>
+
+    <!-- Ticket Perforation & Clean Stub -->
+    <line x1="8" y1="118" x2="118" y2="118" stroke="#e5c7d6" stroke-width="0.9" stroke-dasharray="2.5 2.5"/>
+    <text x="14" y="140" fill="#8f5c76" font-family="'SF Mono', Consolas, monospace" font-size="7" font-weight="600" letter-spacing="0.12em">ARCHIVE · 46</text>
+    <g transform="translate(108 137) scale(0.24)">
+      <g fill="#db6f9d" fill-opacity="0.55" stroke="#b94d7c" stroke-opacity="0.7" stroke-width="1.4">
+        <use href="#hc-sakura-petal"/>
+        <use href="#hc-sakura-petal" transform="rotate(72)"/>
+        <use href="#hc-sakura-petal" transform="rotate(144)"/>
+        <use href="#hc-sakura-petal" transform="rotate(216)"/>
+        <use href="#hc-sakura-petal" transform="rotate(288)"/>
+      </g>
+    </g>
+
+    <!-- Cream-Gold Translucent Washi Tape Strip (slightly torn edges) -->
+    <g transform="translate(39 -6) rotate(-3.5)" filter="url(#hc-tape-shadow)">
+      <path d="M 1.2,0 L 48,0.4 L 47,3.5 L 49,7 L 47.4,10.5 L 48.2,13.5 L 1.4,13 L 0,9.5 L 1.6,6 L 0.2,2.8 Z" fill="url(#hc-tape)" stroke="#e5cf8e" stroke-opacity="0.55" stroke-width="0.45"/>
+      <line x1="6" y1="2.6" x2="42" y2="2.8" stroke="#ffffff" stroke-opacity="0.48" stroke-width="0.7"/>
+    </g>
+  </g>
+</svg>

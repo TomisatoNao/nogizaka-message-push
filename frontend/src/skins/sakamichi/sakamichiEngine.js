@@ -497,6 +497,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         : (feed.filter((x) => x.type === "blog").length ? feed.filter((x) => x.type === "blog") : (h.latest_blogs || []))
     ).slice(0, 6);
 
+    const msgDeltaHtml = todayMsgs > 0
+      ? `持续归档 <span class="stat-delta-pill">+${todayMsgs} 今日</span>`
+      : `今日 +${todayMsgs}`;
+    const blogDeltaHtml = todayBlogs > 0
+      ? `3 个团体 <span class="stat-delta-pill">+${todayBlogs} 今日</span>`
+      : `3 个团体 · 今日 +${todayBlogs}`;
+
     main.innerHTML = `
       <section class="hero-card">
         <div class="hero-left">
@@ -516,12 +523,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           <div class="stat-cell" data-jump="messages">
             <div class="stat-label"><span class="stat-dot" style="background:#7c4da8"></span><span>Message 消息</span></div>
             <div class="stat-val">${fmtNum(totalMessages)}<span class="stat-unit">条</span></div>
-            <div class="stat-sub">${memberCount} 位归档成员 · 今日 +${todayMsgs}</div>
+            <div class="stat-sub">${memberCount} 位归档成员 · ${msgDeltaHtml}</div>
           </div>
           <div class="stat-cell" data-jump="blogs">
             <div class="stat-label"><span class="stat-dot" style="background:#e27ba6"></span><span>官方博客</span></div>
             <div class="stat-val">${fmtNum(totalBlogs)}<span class="stat-unit">篇</span></div>
-            <div class="stat-sub">3 个团体 · 今日 +${todayBlogs}</div>
+            <div class="stat-sub">${blogDeltaHtml}</div>
           </div>
           <div class="stat-cell" data-jump="gallery">
             <div class="stat-label"><span class="stat-dot" style="background:#4aa8e0"></span><span>全域媒体</span></div>
@@ -621,7 +628,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       <section class="dual-grid">
         <div class="panel-card">
           <div class="panel-head">
-            <h3 class="panel-title">最新消息动态</h3>
+            <h3 class="panel-title">最新消息动态 <span class="panel-title-en">Messages</span></h3>
             <button type="button" class="more-link" data-jump="messages">更多 →</button>
           </div>
           ${latestMsgs.map((m, idx) => {
@@ -642,7 +649,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
         <div class="panel-card">
           <div class="panel-head">
-            <h3 class="panel-title">最新公式博客</h3>
+            <h3 class="panel-title">最新公式博客 <span class="panel-title-en">Blog</span></h3>
             <button type="button" class="more-link" data-jump="blogs">更多 →</button>
           </div>
           ${latestBlogs.map((b) => {
@@ -969,6 +976,68 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  function formatMsgDateDivider(rawTime) {
+    const m = String(rawTime || "").match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
+    if (!m) return { key: "", label: "" };
+    const key = `${m[1]}.${m[2]}.${m[3]}`;
+    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+    const w = Number.isNaN(dt.getTime()) ? "" : weekdays[dt.getDay()];
+    return { key, label: w ? `${key} · ${w}` : key };
+  }
+
+  function groupVoiceBadge(group) {
+    const k = normGroup(group);
+    if (k === "nogizaka") return "NOGIZAKA46 VOICE";
+    if (k === "sakurazaka") return "SAKURAZAKA46 VOICE";
+    if (k === "hinatazaka") return "HINATAZAKA46 VOICE";
+    return "MEMBER VOICE";
+  }
+
+  function buildVinylStageHtml(group, uid) {
+    const k = normGroup(group) || "hinatazaka";
+    const palettes = {
+      nogizaka: ["#8f65c4", "#5c3690", "#cbb2f0", "N46"],
+      sakurazaka: ["#ee9fc0", "#c95384", "#f8d4e3", "S46"],
+      hinatazaka: ["#72c3f2", "#328ec9", "#c8ebfc", "H46"],
+    };
+    const [cLight, cDark, cRing, code] = palettes[k] || palettes.hinatazaka;
+    const gid = `v-${esc(k)}-${esc(String(uid))}`;
+    return `
+      <div class="voice-vinyl-stage" aria-hidden="true">
+        <svg class="voice-vinyl-disc" viewBox="0 0 88 88" fill="none">
+          <defs>
+            <radialGradient id="vd-${gid}" cx="45%" cy="40%" r="55%">
+              <stop offset="0%" stop-color="#35384a"/>
+              <stop offset="55%" stop-color="#181924"/>
+              <stop offset="100%" stop-color="#0d0e15"/>
+            </radialGradient>
+            <linearGradient id="vs-${gid}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+              <stop offset="45%" stop-color="#ffffff" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.14"/>
+            </linearGradient>
+          </defs>
+          <circle cx="44" cy="44" r="41" fill="url(#vd-${gid})" stroke="rgba(255,255,255,0.18)" stroke-width="0.9"/>
+          <circle cx="44" cy="44" r="36.5" stroke="rgba(255,255,255,0.09)" stroke-width="0.6"/>
+          <circle cx="44" cy="44" r="32" stroke="rgba(255,255,255,0.08)" stroke-width="0.6"/>
+          <circle cx="44" cy="44" r="27.5" stroke="rgba(255,255,255,0.09)" stroke-width="0.6"/>
+          <circle cx="44" cy="44" r="23" stroke="rgba(255,255,255,0.07)" stroke-width="0.6"/>
+          <path d="M 15,24 A 34,34 0 0 1 64,15 L 44,44 Z" fill="url(#vs-${gid})"/>
+          <path d="M 73,64 A 34,34 0 0 1 24,73 L 44,44 Z" fill="url(#vs-${gid})"/>
+          <circle cx="44" cy="44" r="15.5" fill="${cLight}"/>
+          <circle cx="44" cy="44" r="13" stroke="${cRing}" stroke-opacity="0.65" stroke-width="0.8"/>
+          <text x="44" y="48" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="10.5" font-style="italic" font-weight="700">46</text>
+          <circle cx="44" cy="44" r="3.2" fill="#181924" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.8"/>
+        </svg>
+        <div class="voice-sleeve" style="background:linear-gradient(135deg, ${cLight}, ${cDark});">
+          <span class="voice-sleeve-kicker">ON AIR</span>
+          <span class="voice-sleeve-code">${code}</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderMessages() {
     const main = document.getElementById("appMain");
     const memberOpts = state.members.map((m) =>
@@ -1016,38 +1085,90 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
       </section>
       <div class="msg-list">
-        ${state.messages.length ? state.messages.map((m, idx) => {
-          const mediaUrl = m.media_url || m.url || m.file_url || "";
-          const mtype = String(m.type || "").toLowerCase();
-          const zhText = m.translated_text || m.translation || "";
-          const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
-          let mediaHtml = "";
-          if (mediaUrl) {
-            if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
-              mediaHtml = `<div class="msg-media"><video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video></div>`;
-            } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
-              mediaHtml = `<div class="msg-media"><audio src="${esc(mediaUrl)}" controls></audio></div>`;
-            } else {
-              mediaHtml = `<div class="msg-media"><img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" /></div>`;
+        ${state.messages.length ? (() => {
+          let lastDateKey = "";
+          return state.messages.map((m, idx) => {
+            const mediaUrl = m.media_url || m.url || m.file_url || "";
+            const mtype = String(m.type || "").toLowerCase();
+            const zhText = m.translated_text || m.translation || "";
+            const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
+            const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
+            const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
+            let dividerHtml = "";
+            if (dateKey && dateKey !== lastDateKey) {
+              lastDateKey = dateKey;
+              dividerHtml = `<div class="msg-date-divider"><span class="msg-date-pill">${esc(dateLabel)}</span></div>`;
             }
-          }
-          const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
-          return `
-            <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
-              <div class="msg-head">
-                <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
-                <span class="feed-time">${esc(timeText)}</span>
-              </div>
-              ${m.text ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(m.text, state.msgQuery)}</div>` : ""}
-              ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
-              ${mediaHtml}
-            </article>
-          `;
-        }).join("") : '<div class="loading-box">暂无匹配消息</div>'}
+            let mediaHtml = "";
+            if (mediaUrl) {
+              if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
+                mediaHtml = `
+                  <div class="msg-media">
+                    <div class="msg-video-card">
+                      <div class="msg-video-head"><span>● VIDEO · 成员影像</span><span>${esc(groupLabel(mGroup) || "ARCHIVE")}</span></div>
+                      <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
+                    </div>
+                  </div>`;
+              } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
+                mediaHtml = `
+                  <div class="msg-media">
+                    <div class="msg-voice-card" data-group="${esc(mGroup)}">
+                      ${buildVinylStageHtml(mGroup, idx)}
+                      <div class="voice-deck">
+                        <div class="voice-deck-head">
+                          <span class="voice-eyebrow">
+                            <span class="voice-live-dot"></span>
+                            <span class="voice-state-text">ON AIR · 成员语音</span>
+                            <span class="voice-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                          </span>
+                          <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
+                        </div>
+                        <audio src="${esc(mediaUrl)}" controls></audio>
+                      </div>
+                    </div>
+                  </div>`;
+              } else {
+                mediaHtml = `<div class="msg-media"><img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" /></div>`;
+              }
+            }
+            const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
+            return `
+              ${dividerHtml}
+              <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
+                <div class="msg-head">
+                  <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
+                  <span class="feed-time">${esc(timeText)}</span>
+                </div>
+                ${m.text ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(m.text, state.msgQuery)}</div>` : ""}
+                ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
+                ${mediaHtml}
+              </article>
+            `;
+          }).join("");
+        })() : '<div class="loading-box">暂无匹配消息</div>'}
       </div>
       ${state.msgHasMore ? '<div class="load-more-wrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
     `;
 
+    main.querySelectorAll(".msg-voice-card audio").forEach((aud) => {
+      const card = aud.closest(".msg-voice-card");
+      const labelEl = card?.querySelector(".voice-state-text");
+      aud.addEventListener("play", () => {
+        main.querySelectorAll(".msg-voice-card audio").forEach((other) => {
+          if (other !== aud && !other.paused) {
+            try { other.pause(); } catch (_) {}
+          }
+        });
+        card?.classList.add("is-playing");
+        if (labelEl) labelEl.textContent = "ON AIR · 播放中";
+      });
+      const stop = () => {
+        card?.classList.remove("is-playing");
+        if (labelEl) labelEl.textContent = "ON AIR · 成员语音";
+      };
+      aud.addEventListener("pause", stop);
+      aud.addEventListener("ended", stop);
+    });
     document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("messages");
       renderMessages();
@@ -1313,6 +1434,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ${state.blogs.length ? state.blogs.map((b) => {
           const cover = b.cover ? toThumbUrl(resolveBlogImg(b.cover)) : "";
           const cleanExcerpt = String(b.excerpt || b.preview || "").replace(/【图片\d+】/g, "").trim();
+          const imgCount = Number(b.image_count || (Array.isArray(b.images) ? b.images.length : 0) || 0);
           return `
             <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
               <div class="blog-row-meta">
@@ -1333,7 +1455,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                 <h3 class="blog-row-title">${escHighlight((b.title_zh && b.title_zh !== b.title) ? b.title_zh : (b.title || "无标题"), state.blogQuery)}</h3>
                 <div class="blog-row-excerpt">${escHighlight(cleanExcerpt, state.blogQuery)}</div>
               </div>
-              ${cover ? `<img class="blog-row-cover" src="${esc(cover)}" alt="" loading="lazy" />` : ""}
+              ${cover ? `<div class="blog-cover-wrap"><img class="blog-row-cover" src="${esc(cover)}" alt="" loading="lazy" />${imgCount > 0 ? `<span class="blog-img-badge" aria-label="含 ${imgCount} 张图片"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.8" cy="6.5" r="1"/><path d="M2.5 11.5l3.2-3 2.5 2.2 2.2-1.8 3.1 2.6"/></svg>${imgCount}</span>` : ""}</div>` : ""}
             </article>
           `;
         }).join("") : '<div class="loading-box">暂无匹配博客</div>'}
@@ -1426,10 +1548,24 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
   }
 
+  function updateBlogReadProgress() {
+    const bodyEl = document.getElementById("bmBody");
+    const fillEl = document.getElementById("bmReadProgressFill");
+    if (!bodyEl || !fillEl) return;
+    const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
+    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (bodyEl.scrollTop / maxScroll) * 100)) : 0;
+    fillEl.style.width = `${pct.toFixed(1)}%`;
+  }
+
   async function openBlogById(id) {
     if (!id) return;
     const modal = document.getElementById("blogModal");
     const body = document.getElementById("bmBody");
+    const progEl = document.getElementById("bmReadProgress");
+    const fillEl = document.getElementById("bmReadProgressFill");
+    if (progEl) progEl.setAttribute("data-group", "");
+    if (fillEl) fillEl.style.width = "0%";
+    body.scrollTop = 0;
     modal.classList.remove("hidden");
     body.innerHTML = '<div class="loading-box">正在加载博客正文…</div>';
     try {
@@ -1441,6 +1577,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const data = await api(`/api/archive/blogs?id=${encodeURIComponent(id)}`);
       state.activeBlog = data.post || data.blog || data;
       renderBlogModal();
+      body.scrollTop = 0;
+      updateBlogReadProgress();
     } catch {
       body.innerHTML = '<div class="loading-box">加载博客失败</div>';
     }
@@ -1531,6 +1669,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function renderBlogModal() {
     const b = state.activeBlog;
     if (!b) return;
+    const progEl = document.getElementById("bmReadProgress");
+    if (progEl) progEl.setAttribute("data-group", normGroup(b.group || b.group_key));
     document.getElementById("bmMeta").textContent = `${groupLabel(b.group || b.group_key)} · ${b.author || ""} · ${fmtTime(b.date || b.published_at || "")}`;
     const rawT = String(b.title || "无标题").trim();
     const zhT = String(b.title_zh || "").trim();
@@ -2631,7 +2771,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       badgeEl?.classList.add("hidden");
     }
 
-    const cap = [it.member || it.author || "", it.caption || it.title || "", `${state.lbIndex + 1} / ${state.lbItems.length}`]
+    const countEl = document.getElementById("lbCount");
+    if (countEl) {
+      if (state.lbItems.length > 1) {
+        countEl.textContent = `${state.lbIndex + 1} / ${state.lbItems.length}`;
+        countEl.classList.remove("hidden");
+      } else {
+        countEl.textContent = "";
+        countEl.classList.add("hidden");
+      }
+    }
+
+    const cap = [it.member || it.author || "", it.caption || it.title || ""]
       .filter(Boolean).join(" · ");
     document.getElementById("lbCaption").textContent = cap;
 
@@ -2945,6 +3096,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         btn.textContent = "长图";
       }
     });
+
+    const bmBodyEl = document.getElementById("bmBody");
+    if (bmBodyEl) {
+      bmBodyEl.addEventListener("scroll", updateBlogReadProgress, { passive: true });
+      _trackedListeners.push([bmBodyEl, "scroll", updateBlogReadProgress, { passive: true }]);
+    }
 
     // Calendar modal wiring
     document.getElementById("calClose")?.addEventListener("click", () => document.getElementById("calModal").classList.add("hidden"));
