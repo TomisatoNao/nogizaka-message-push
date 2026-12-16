@@ -109,18 +109,6 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <slot />
 
     <footer class="site-footer">
-      <div class="footer-colophon" aria-hidden="true">
-        <div class="colophon-watermark">Sakamichi Archive</div>
-        <div class="colophon-meta">
-          <div class="colophon-dots">
-            <span style="background:#7c4da8" />
-            <span style="background:#e27ba6" />
-            <span style="background:#4aa8e0" />
-          </div>
-          <div class="colophon-year">2017 — 2026 · MONOGRAPH EDITION</div>
-          <div class="colophon-note">すべての瞬間を、静かに美しく残すために。</div>
-        </div>
-      </div>
       <div class="footer-inner">
         <div class="footer-left">
           <img :src="triSlashUrl" alt="" class="footer-logo" />

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sqlite3
 import threading
+from typing import Any
 from urllib.parse import quote
 
 from src import archive as _archive
@@ -453,7 +454,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 mw = rj.get("thumbnail_width")
                 mh = rj.get("thumbnail_height")
                 if not (mw and mh):
-                    local_media = _archive.get_archive_root() / canonical_m / row[3]
+                    local_media = _archive.archive_root() / canonical_m / row[3]
                     m_size = _probe_image_size(local_media)
                     if m_size:
                         mw, mh = m_size
@@ -469,6 +470,180 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
             pass
 
     agg_pics = sorted(msg_pics + blog_pics[:6], key=lambda x: x.get("published_at", ""), reverse=True)
+
+    # Curate up to 4 Hero Artbook covers disjoint from recent_pics[:12] when deeper archive photos exist.
+    member_group_by_name: dict[str, str] = {}
+    for m in members:
+        member_group_by_name[m["name"]] = m["group"]
+        member_group_by_name[m["display"]] = m["group"]
+
+    top_gallery_urls = {p["url"] for p in agg_pics[:12] if p.get("url")}
+    hero_candidates: list[dict[str, Any]] = []
+    seen_candidate_urls: set[str] = set()
+
+    if blog_db:
+        try:
+            from src.webui_modules.archive.common import _blog_table_columns
+            hero_title_zh_col = "title_zh" if "title_zh" in _blog_table_columns(blog_db) else "'' AS title_zh"
+            for gkey in ("nogizaka", "sakurazaka", "hinatazaka"):
+                gname = GROUP_INFO.get(gkey, {}).get("name", gkey)
+                gicon = GROUP_INFO.get(gkey, {}).get("icon", "📝")
+                rows = blog_db.execute(
+                    f"SELECT id, group_key, author, title, {hero_title_zh_col}, date, image_paths_json "
+                    "FROM blog_posts WHERE group_key=? AND image_paths_json IS NOT NULL "
+                    "AND image_paths_json != '' AND image_paths_json != '[]' "
+                    "ORDER BY date DESC LIMIT 8",
+                    (gkey,),
+                ).fetchall()
+                for r in rows:
+                    bp = dict(r)
+                    imgs = json.loads(bp.get("image_paths_json") or "[]")
+                    first_img = imgs[0].replace("\\", "/") if imgs and imgs[0] else ""
+                    cover = _encode_blog_media_url(first_img) if first_img else ""
+                    if not cover or cover in top_gallery_urls or cover in seen_candidate_urls:
+                        continue
+                    seen_candidate_urls.add(cover)
+                    thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"
+                    clean_first = first_img.lstrip("/")
+                    if clean_first.lower().startswith("data/blog_images/"):
+                        clean_first = clean_first[len("data/blog_images/"):].lstrip("/")
+                    b_size = _probe_image_size(Path(_archive_common.BLOG_IMAGE_DIR) / clean_first)
+                    hero_candidates.append({
+                        "type": "blog",
+                        "id": bp["id"],
+                        "group_key": bp["group_key"],
+                        "member": bp["author"],
+                        "member_display": f"{gicon} {gname} · {bp['author']}",
+                        "text": bp["title"],
+                        "url": cover,
+                        "thumb_url": thumb_url,
+                        "w": b_size[0] if b_size else None,
+                        "h": b_size[1] if b_size else None,
+                        "published_at": bp["date"],
+                        "year": int(bp["date"][:4]) if len(bp["date"]) >= 4 and bp["date"][:4].isdigit() else 2026,
+                        "month": int(bp["date"][5:7]) if len(bp["date"]) >= 7 and bp["date"][5:7].isdigit() else 8,
+                    })
+        except Exception:
+            pass
+
+    if db:
+        try:
+            older_rows = db.execute(
+                "SELECT id, member_name, text, local_file, published_at, updated_at, raw_json "
+                "FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' "
+                "ORDER BY published_at DESC LIMIT 24 OFFSET 12"
+            ).fetchall()
+            for row in older_rows:
+                canonical_m = _archive.member_dir_name(row[1])
+                msg_url = f"/api/archive/media/{canonical_m}/{row[3]}"
+                if msg_url in top_gallery_urls or msg_url in seen_candidate_urls:
+                    continue
+                seen_candidate_urls.add(msg_url)
+                rj = json.loads(row[6]) if row[6] else {}
+                pub = row[4] or row[5] or ""
+                norm_m = row[1].replace(" ", "").replace("　", "").replace("_", "")
+                disp = monitor_names.get(norm_m) or row[1].replace("_", " ")
+                mw = rj.get("thumbnail_width")
+                mh = rj.get("thumbnail_height")
+                if not (mw and mh):
+                    local_media = _archive.archive_root() / canonical_m / row[3]
+                    m_size = _probe_image_size(local_media)
+                    if m_size:
+                        mw, mh = m_size
+                gkey = member_group_by_name.get(canonical_m) or member_group_by_name.get(disp) or _archive.infer_member_group(canonical_m)
+                hero_candidates.append({
+                    "type": "msg",
+                    "group_key": gkey,
+                    "member": canonical_m,
+                    "member_display": disp,
+                    "id": row[0],
+                    "text": row[2] or "",
+                    "url": msg_url,
+                    "thumb_url": f"{msg_url}?thumb=1",
+                    "w": mw,
+                    "h": mh,
+                    "published_at": pub,
+                    "year": _ym(pub)[0],
+                    "month": _ym(pub)[1],
+                })
+        except Exception:
+            pass
+
+    for extra_pic in agg_pics[12:]:
+        u = extra_pic.get("url")
+        if u and u not in top_gallery_urls and u not in seen_candidate_urls:
+            seen_candidate_urls.add(u)
+            copied = dict(extra_pic)
+            if not copied.get("group_key"):
+                copied["group_key"] = member_group_by_name.get(copied.get("member", ""), "")
+            hero_candidates.append(copied)
+
+    def _portrait_rank(item: dict[str, Any]) -> int:
+        w = item.get("w") or 0
+        h = item.get("h") or 0
+        if w > 0 and h > 0:
+            return 0 if h > w else (1 if h == w else 2)
+        return 1
+
+    buckets: dict[str, list[dict[str, Any]]] = {
+        "nogizaka": [],
+        "sakurazaka": [],
+        "hinatazaka": [],
+        "other": [],
+    }
+    for cand in hero_candidates:
+        gk = cand.get("group_key") or member_group_by_name.get(cand.get("member", ""), "")
+        buckets[gk if gk in buckets else "other"].append(cand)
+    for bucket in buckets.values():
+        bucket.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+        bucket.sort(key=_portrait_rank)
+
+    hero_pics: list[dict[str, Any]] = []
+    picked_hero_urls: set[str] = set()
+    picked_members: set[str] = set()
+    bucket_order = ("nogizaka", "sakurazaka", "hinatazaka", "other")
+
+    for allow_repeat_member in (False, True):
+        while len(hero_pics) < 4:
+            progressed = False
+            for gk in bucket_order:
+                if len(hero_pics) >= 4:
+                    break
+                for cand in buckets[gk]:
+                    u = cand.get("url") or ""
+                    mem_key = (cand.get("member") or cand.get("member_display") or "").strip()
+                    if not u or u in picked_hero_urls:
+                        continue
+                    if not allow_repeat_member and mem_key and mem_key in picked_members:
+                        continue
+                    hero_pics.append(cand)
+                    picked_hero_urls.add(u)
+                    if mem_key:
+                        picked_members.add(mem_key)
+                    progressed = True
+                    break
+            if not progressed:
+                break
+
+    if len(hero_pics) < 4:
+        for fallback_pic in agg_pics[12:]:
+            if len(hero_pics) >= 4:
+                break
+            u = fallback_pic.get("url") or ""
+            if not u or u in picked_hero_urls:
+                continue
+            hero_pics.append(fallback_pic)
+            picked_hero_urls.add(u)
+
+    if not hero_pics:
+        for fallback_pic in reversed(agg_pics):
+            if len(hero_pics) >= 4:
+                break
+            u = fallback_pic.get("url") or ""
+            if not u or u in picked_hero_urls:
+                continue
+            hero_pics.append(fallback_pic)
+            picked_hero_urls.add(u)
     agg_msgs = []
     member_display_by_name = {m["name"]: m["display"] for m in members}
     for name in archive_members:
@@ -523,6 +698,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         "members": members,
         "blog_groups": blog_groups,
         "recent_pics": agg_pics,
+        "hero_pics": hero_pics,
         "recent_feed": recent_feed,
         "recent_blogs": recent_blogs[:6],
     }

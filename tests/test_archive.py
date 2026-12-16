@@ -178,6 +178,31 @@ def main() -> None:
             assert j_home.get("ok") is True and "summary" in j_home and "members" in j_home
             for pic in j_home.get("recent_pics", []):
                 assert "thumb_url" in pic, f"写真卡片应提供 thumb_url: {pic}"
+
+            # 当归档写真超过 12 张时，hero_pics 与 recent_pics[:12] 应完全互斥（避免首页画册封面与画廊前排重复）
+            from src.webui_modules.archive import home as home_mod
+            db_conn = archive.init_db()
+            for idx in range(18):
+                rel = f"2026/07/images/20260705_{100000 + idx:06d}_{110 + idx}.jpg"
+                fp = tmpdir / "测试_成员" / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(b"JPEGDATA-0123456789")
+                ts = f"2026-07-05T10:{idx:02d}:00Z"
+                db_conn.execute(
+                    "INSERT OR REPLACE INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (str(110 + idx), "测试 成员", "测试_成员", 2026, 7, "picture", ts, ts, f"pic {idx}", "", "", rel, "{}"),
+                )
+            db_conn.commit()
+            home_mod._home_cache = None
+            home_mod._home_cache_key = None
+            code2, body2, _ = _http("GET", base + "/api/archive/home")
+            assert code2 == 200, f"补充图片后首页接口应 200: {code2}"
+            j_home2 = json.loads(body2)
+            hero_urls = [p.get("url") for p in j_home2.get("hero_pics", [])]
+            gallery_top12 = {p.get("url") for p in j_home2.get("recent_pics", [])[:12]}
+            assert len(hero_urls) == 4, f"hero_pics 应返回 4 张候选封面: {j_home2.get('hero_pics')}"
+            assert not (set(hero_urls) & gallery_top12), f"hero_pics 不应与 recent_pics[:12] 重叠: hero={hero_urls}, top12={gallery_top12}"
         finally:
             server.shutdown()
             server.server_close()
