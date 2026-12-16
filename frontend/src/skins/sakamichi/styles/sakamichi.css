@@ -2256,10 +2256,12 @@ html[data-skin="sakamichi"] select option, html[data-skin="sakamichi"] .ctrl-sel
 
 /* 1. Option C Font Stack & Refined Luxury Surface Tokens */
 html[data-skin="sakamichi"] {
-  --font-serif: "Shippori Mincho", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STZhongsong", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --font-serif-zh: "Noto Serif SC", "Source Han Serif SC", "Shippori Mincho", "Songti SC", "STZhongsong", Georgia, serif;
+  --font-serif-jp: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif SC", Georgia, serif;
+  --font-serif: var(--font-serif-zh);
   --font-en-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-letter: "LXGW WenKai", "Shippori Mincho", "Noto Serif SC", "Songti SC", serif;
+  --font-letter: "LXGW WenKai", "Noto Serif SC", "Shippori Mincho", "Songti SC", serif;
   --bg: #f5f4f9;
   --surface: #ffffff;
   --surface-2: #eeecf5;
@@ -2333,16 +2335,26 @@ html[data-skin="sakamichi"][data-theme="dark"][data-aura="hinatazaka"] {
 }
 
 /* Option C Editorial Typography Hierarchy */
+html[data-skin="sakamichi"] .brand-name,
 html[data-skin="sakamichi"] .hero-title,
 html[data-skin="sakamichi"] .sec-title,
 html[data-skin="sakamichi"] .channel-name,
 html[data-skin="sakamichi"] .panel-title,
 html[data-skin="sakamichi"] .blog-row-title,
 html[data-skin="sakamichi"] .blog-modal-card .modal-title,
-html[data-skin="sakamichi"] .showcase-author {
-  font-family: var(--font-serif);
+html[data-skin="sakamichi"] .showcase-author,
+html[data-skin="sakamichi"] .msg-head .feed-author,
+html[data-skin="sakamichi"] .gallery-grid .photo-author,
+html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-author {
+  font-family: var(--font-serif-zh);
   font-feature-settings: "palt" 1;
   letter-spacing: 0.015em;
+}
+html[data-skin="sakamichi"] .blog-row-title-jp,
+html[data-skin="sakamichi"] .blog-modal-card .modal-title-jp,
+html[data-skin="sakamichi"] .blog-modal-card .modal-title[data-lang="ja"] {
+  font-family: var(--font-serif-jp);
+  font-feature-settings: "palt" 1;
 }
 html[data-skin="sakamichi"] .sec-en,
 html[data-skin="sakamichi"] .panel-title-en {
@@ -2359,15 +2371,17 @@ html[data-skin="sakamichi"] .msg-date-pill,
 html[data-skin="sakamichi"] .tl-year,
 html[data-skin="sakamichi"] .tl-day,
 html[data-skin="sakamichi"] .feed-time,
+html[data-skin="sakamichi"] .gm-opt-cnt,
+html[data-skin="sakamichi"] .back-top-fab,
+html[data-skin="sakamichi"] .blog-img-badge,
+html[data-skin="sakamichi"] .bm-meta-time,
 html[data-skin="sakamichi"] .lb-count-pill,
 html[data-skin="sakamichi"] .letter-time,
 html[data-skin="sakamichi"] .letter-stat-pill {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-html[data-skin="sakamichi"] .msg-text,
-html[data-skin="sakamichi"] .blog-row-title-jp,
-html[data-skin="sakamichi"] .blog-modal-card .modal-body em {
+html[data-skin="sakamichi"] .msg-text {
   font-feature-settings: "palt" 1;
 }
 
@@ -2959,19 +2973,51 @@ html[data-skin="sakamichi"] .blog-modal-card .seg-group,
 html[data-skin="sakamichi"] .blog-modal-card .seg-btn {
   border-radius: 999px;
 }
+html[data-skin="sakamichi"] .blog-modal-card .bm-meta-author {
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-title {
+  font-size: 20px;
+  line-height: 1.4;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-title-jp {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
 html[data-skin="sakamichi"] .blog-modal-card .modal-body {
-  padding: 24px 28px 30px;
+  padding: 24px 28px 32px;
+  font-family: var(--font-serif-zh);
+  font-weight: 400;
+  line-height: 1.98;
+  font-size: 15.5px;
+  letter-spacing: 0.02em;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body[data-read-mode="ja"] {
+  font-family: var(--font-serif-jp);
+  font-feature-settings: "palt" 1;
   line-height: 1.92;
-  font-size: 15px;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body > div {
+  margin-bottom: 6px;
 }
 html[data-skin="sakamichi"] .blog-modal-card .modal-body em {
   display: block;
   font-style: normal;
-  font-size: 13px;
+  font-family: var(--font-serif-jp);
+  font-feature-settings: "palt" 1;
+  font-weight: 400;
+  font-size: 13.5px;
   color: var(--muted);
-  line-height: 1.65;
-  margin-top: 12px;
-  margin-bottom: 2px;
+  line-height: 1.75;
+  margin-top: 16px;
+  margin-bottom: 4px;
+}
+html[data-skin="sakamichi"] .blog-modal-card .modal-body rt {
+  font-family: var(--font);
+  font-size: 0.58em;
+  font-weight: 500;
 }
 html[data-skin="sakamichi"] .blog-modal-card .modal-body img:not(.blog-inline-emoji) {
   border-radius: 14px;
