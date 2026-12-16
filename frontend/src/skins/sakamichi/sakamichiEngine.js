@@ -67,6 +67,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     letters: [],
     // Carousel & Calendar & Modals
     spreadPage: 0,
+    heroIssueTimer: null,
+    heroIssueIdx: 0,
+    heroIssuePaused: false,
     carouselTimer: null,
     carouselPaused: false,
     carouselIdx: 0,
@@ -137,15 +140,28 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  function withViewTransition(fn) {
+    try {
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (typeof document.startViewTransition === "function" && !reduced) {
+        document.startViewTransition(() => fn());
+        return;
+      }
+    } catch (_) {}
+    fn();
+  }
+
   // Color scheme toggle
   function initColorScheme() {
     const saved = localStorage.getItem("sakamichi_v2_color_scheme");
     if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
     document.getElementById("themeToggle")?.addEventListener("click", () => {
       const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      if (typeof options.onThemeChange === "function") options.onThemeChange(next);
-      localStorage.setItem("sakamichi_v2_color_scheme", next);
+      withViewTransition(() => {
+        document.documentElement.setAttribute("data-theme", next);
+        if (typeof options.onThemeChange === "function") options.onThemeChange(next);
+        localStorage.setItem("sakamichi_v2_color_scheme", next);
+      });
     });
   }
 
@@ -281,7 +297,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function cleanMemberLabel(raw) {
     return String(raw || "")
       .replace(/_/g, " ")
-      .replace(/^[💜🌸💙🤍💚💛\s]*(?:乃木坂46|櫻坂46|樱坂46|日向坂46)\s*[·•・]\s*/u, "")
+      .replace(/^.*?(?:乃木坂46|櫻坂46|樱坂46|日向坂46)\s*[·•・]\s*/u, "")
       .trim();
   }
 
@@ -304,6 +320,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       w: Number(p.w || p.width || 0),
       h: Number(p.h || p.height || 0),
     };
+  }
+
+  function stopHeroIssueTimer() {
+    if (state.heroIssueTimer) {
+      clearInterval(state.heroIssueTimer);
+      state.heroIssueTimer = null;
+    }
   }
 
   function stopCarouselTimer() {
@@ -488,6 +511,38 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (state.homeGalleryGroup === "all") return true;
       return normGroup(p.group) === state.homeGalleryGroup;
     });
+    const issueCovers = allPhotos.slice(0, 4);
+    state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
+    const activeIssue = issueCovers[state.heroIssueIdx] || null;
+    const formatIssueYm = (p) => {
+      const t = String((p && p.published_at) || "").slice(0, 7).replace(/-/g, ".");
+      return t || "2026.12";
+    };
+    const heroArtHtml = activeIssue
+      ? `
+        <div class="hero-art artbook-stage" id="heroArtbookStage">
+          <div class="artbook-edges" aria-hidden="true">
+            <div class="artbook-edge e1"></div>
+            <div class="artbook-edge e2"></div>
+            <div class="artbook-edge e3"></div>
+          </div>
+          <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
+            <div class="artbook-cover-inner">
+              <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
+              <span class="artbook-top-tag">LIVE ISSUE · MONOGRAPH</span>
+              <div class="artbook-foot">
+                <div class="artbook-foot-meta">
+                  <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
+                  <div class="artbook-member" id="heroCoverMember">${esc(cleanMemberLabel(activeIssue.member || ""))}</div>
+                </div>
+                <span class="artbook-page-num" id="heroCoverPage">${String(state.heroIssueIdx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `
+      : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
+
     const showPhotos = photos.slice(0, 12);
     const buildCarouselHtml = () => {
       if (!showPhotos.length) {
@@ -502,6 +557,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                 <div class="showcase-thumb">
                   <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
                   <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
+                  <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
                   <span class="showcase-zoom" aria-hidden="true">⤢</span>
                 </div>
                 <div class="showcase-meta">
@@ -549,6 +605,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     main.innerHTML = `
       <div class="hero-vault">
+      <div class="hero-vertical-marginalia" aria-hidden="true">SAKAMICHI ARCHIVE · VOL. ${esc(dateSpan.replace(/\s+/g, ""))}</div>
       <section class="hero-card">
         <div class="hero-left">
           <div class="hero-kicker"><img src="${assets.triSlash || ''}" alt="" /><span>SAKAMICHI ARCHIVE</span></div>
@@ -559,7 +616,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <button type="button" class="btn-link" id="heroChannelBtn">进入归档频道 ›</button>
           </div>
         </div>
-        <div class="hero-art"><img src="${assets.heroCards || ''}" alt="三坂46典藏票根" /></div>
+        ${heroArtHtml}
       </section>
 
       <section class="stats-card">
@@ -629,6 +686,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
         <div class="channel-grid">
           <article class="channel-card nogi" data-channel="nogizaka">
+            <div class="channel-tategaki" aria-hidden="true">乃木坂四十六</div>
             <span class="channel-arrow">↗</span>
             <div>
               <div class="channel-en">NOGIZAKA46</div>
@@ -637,6 +695,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div class="channel-stats">Message ${fmtNum(msgByGroup.nogizaka)} · 博客 ${fmtNum(bgMap.nogizaka?.total)}</div>
           </article>
           <article class="channel-card saku" data-channel="sakurazaka">
+            <div class="channel-tategaki" aria-hidden="true">櫻坂四十六</div>
             <span class="channel-arrow">↗</span>
             <div>
               <div class="channel-en">SAKURAZAKA46</div>
@@ -645,6 +704,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div class="channel-stats">Message ${fmtNum(msgByGroup.sakurazaka)} · 博客 ${fmtNum(bgMap.sakurazaka?.total)}</div>
           </article>
           <article class="channel-card hina" data-channel="hinatazaka">
+            <div class="channel-tategaki" aria-hidden="true">日向坂四十六</div>
             <span class="channel-arrow">↗</span>
             <div>
               <div class="channel-en">HINATAZAKA46</div>
@@ -735,6 +795,54 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         }
       }
     });
+
+    // Hero Tri-Edge Artbook Cover interactive showcase
+    stopHeroIssueTimer();
+    const artbookCoverEl = document.getElementById("heroArtbookCover");
+    if (artbookCoverEl && issueCovers.length) {
+      const updateHeroCoverUi = () => {
+        const cur = issueCovers[state.heroIssueIdx];
+        if (!cur) return;
+        const imgEl = document.getElementById("heroCoverImg");
+        const issEl = document.getElementById("heroCoverIssue");
+        const memEl = document.getElementById("heroCoverMember");
+        const pgEl = document.getElementById("heroCoverPage");
+        if (imgEl) imgEl.src = cur.thumb || cur.url;
+        if (issEl) issEl.textContent = `ISSUE ${formatIssueYm(cur)} · ${groupLabel(cur.group)}`;
+        if (memEl) memEl.textContent = cleanMemberLabel(cur.member || "");
+        if (pgEl) pgEl.textContent = `${String(state.heroIssueIdx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}`;
+      };
+      artbookCoverEl.addEventListener("click", () => openLightbox(issueCovers, state.heroIssueIdx));
+      artbookCoverEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openLightbox(issueCovers, state.heroIssueIdx);
+        }
+      });
+      artbookCoverEl.addEventListener("mouseenter", () => { state.heroIssuePaused = true; });
+      artbookCoverEl.addEventListener("mouseleave", () => {
+        state.heroIssuePaused = false;
+        artbookCoverEl.style.removeProperty("--tilt-x");
+        artbookCoverEl.style.removeProperty("--tilt-y");
+      });
+      artbookCoverEl.addEventListener("pointermove", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const r = artbookCoverEl.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const rx = ((e.clientX - r.left) / r.width - 0.5) * 6;
+        const ry = -((e.clientY - r.top) / r.height - 0.5) * 6;
+        artbookCoverEl.style.setProperty("--tilt-x", `${rx.toFixed(2)}deg`);
+        artbookCoverEl.style.setProperty("--tilt-y", `${ry.toFixed(2)}deg`);
+      });
+      if (issueCovers.length > 1) {
+        state.heroIssueTimer = setInterval(() => {
+          if (state.section !== "home" || state.heroIssuePaused || document.hidden) return;
+          if (!document.getElementById("lightbox").classList.contains("hidden")) return;
+          state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
+          updateHeroCoverUi();
+        }, 6000);
+      }
+    }
 
     // Equal-height variable-width moving carousel wiring
     stopCarouselTimer();
@@ -1950,6 +2058,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (!b) return;
     const progEl = document.getElementById("bmReadProgress");
     if (progEl) progEl.setAttribute("data-group", normGroup(b.group || b.group_key));
+    const margEl = document.getElementById("bmLeftMarginalia");
+    if (margEl) {
+      const gKey = normGroup(b.group || b.group_key);
+      const gEn = gKey === "nogizaka" ? "NOGIZAKA46" : gKey === "sakurazaka" ? "SAKURAZAKA46" : gKey === "hinatazaka" ? "HINATAZAKA46" : "SAKAMICHI";
+      const dtShort = fmtTime(b.date || b.published_at || "").slice(0, 10).replace(/-/g, ".");
+      margEl.textContent = [dtShort, b.author || "", gEn].filter(Boolean).join(" · ");
+    }
     const metaEl = document.getElementById("bmMeta");
     if (metaEl) {
       metaEl.innerHTML = `${esc(groupLabel(b.group || b.group_key))} · <span class="bm-meta-author">${esc(b.author || "")}</span> · <span class="bm-meta-time">${esc(fmtTime(b.date || b.published_at || ""))}</span>`;
@@ -2483,12 +2598,36 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     } catch (_) {}
   }
 
+  function buildLetterPostmarkSvg(groupKey, rawTime) {
+    const g = normGroup(groupKey);
+    const palette = g === "nogizaka"
+      ? { color: "#a78bfa", label: "NOGIZAKA" }
+      : g === "sakurazaka"
+        ? { color: "#f472b6", label: "SAKURAZAKA" }
+        : g === "hinatazaka"
+          ? { color: "#38bdf8", label: "HINATAZAKA" }
+          : { color: "#a78bfa", label: "SAKAMICHI" };
+    const dt = (rawTime ? rawTime.replace(/-/g, ".").slice(0, 10) : "2026.12") || "2026.12";
+    return `
+      <svg class="letter-postmark" viewBox="0 0 110 110" fill="none" aria-hidden="true">
+        <circle cx="55" cy="55" r="46" stroke="${palette.color}" stroke-width="2.2" stroke-dasharray="5 2.5"/>
+        <circle cx="55" cy="55" r="38" stroke="${palette.color}" stroke-width="1"/>
+        <line x1="17" y1="46" x2="93" y2="46" stroke="${palette.color}" stroke-width="1"/>
+        <line x1="17" y1="64" x2="93" y2="64" stroke="${palette.color}" stroke-width="1"/>
+        <text x="55" y="34" text-anchor="middle" fill="${palette.color}" font-family="ui-monospace, monospace" font-size="6.8" font-weight="700" letter-spacing="0.8">${palette.label}</text>
+        <text x="55" y="58.5" text-anchor="middle" fill="${palette.color}" font-family="ui-monospace, monospace" font-size="9.2" font-weight="700">${esc(dt)}</text>
+        <text x="55" y="79" text-anchor="middle" fill="${palette.color}" font-family="ui-monospace, monospace" font-size="6.8" font-weight="700" letter-spacing="0.9">POST · 46</text>
+      </svg>
+    `;
+  }
+
   function renderLetters() {
     setPageAura("tri");
     ensureWebFontStylesheet("sakamichi-letter-fonts", "https://fontsapi.zeoseven.com/292/main/result.css");
     const main = document.getElementById("appMain");
     const activeMember = state.letterMember || state.selectedMember;
     const curMem = state.members.find((m) => m.name === activeMember);
+    const activeLetterGroup = (curMem && curMem.group) || "";
     const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
     const letterLightboxItems = state.letters
       .map((l) => {
@@ -2531,6 +2670,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               </div>
             ` : ""}
             <div class="letter-card-body">
+              ${buildLetterPostmarkSvg(l.group || l.group_key || activeLetterGroup, rawTime)}
               <div class="letter-meta">
                 <span class="letter-time">${lTime ? `📅 ${esc(lTime)}` : ""}</span>
                 <div class="letter-meta-right">
@@ -3042,6 +3182,85 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     renderLightbox();
     document.getElementById("lightbox").classList.remove("hidden");
   }
+  function setLightboxGlowRgb(rgbStr) {
+    const glowEl = document.getElementById("lbAmbientGlow");
+    if (glowEl && rgbStr) glowEl.style.setProperty("--lb-glow-rgb", rgbStr);
+  }
+
+  function updateLightboxAmbientGlow(imgEl, groupKey) {
+    const g = normGroup(groupKey);
+    const fallback = g === "nogizaka"
+      ? "139, 92, 246"
+      : g === "sakurazaka"
+        ? "236, 72, 153"
+        : g === "hinatazaka"
+          ? "56, 189, 248"
+          : "167, 139, 250";
+    setLightboxGlowRgb(fallback);
+    if (!imgEl) return;
+    const sample = () => {
+      try {
+        if (!imgEl.naturalWidth || !imgEl.naturalHeight) return;
+        const cv = document.createElement("canvas");
+        cv.width = 16;
+        cv.height = 16;
+        const ctx = cv.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return;
+        ctx.drawImage(imgEl, 0, 0, 16, 16);
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        let r = 0, gr = 0, b = 0, wSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+          const maxc = Math.max(pr, pg, pb);
+          const minc = Math.min(pr, pg, pb);
+          const w = 1 + (maxc - minc) / 128;
+          r += pr * w;
+          gr += pg * w;
+          b += pb * w;
+          wSum += w;
+        }
+        if (wSum > 0) {
+          const ar = Math.min(245, Math.max(45, Math.round(r / wSum)));
+          const ag = Math.min(245, Math.max(45, Math.round(gr / wSum)));
+          const ab = Math.min(245, Math.max(45, Math.round(b / wSum)));
+          setLightboxGlowRgb(`${ar}, ${ag}, ${ab}`);
+        }
+      } catch (_) {}
+    };
+    if (imgEl.complete && imgEl.naturalWidth > 0) sample();
+    else imgEl.addEventListener("load", sample, { once: true });
+  }
+
+  function renderLightboxFilmstrip() {
+    const stripEl = document.getElementById("lbFilmstrip");
+    if (!stripEl) return;
+    if (!Array.isArray(state.lbItems) || state.lbItems.length <= 1) {
+      stripEl.innerHTML = "";
+      stripEl.classList.add("hidden");
+      return;
+    }
+    const total = state.lbItems.length;
+    const win = 9;
+    let start = Math.max(0, state.lbIndex - Math.floor(win / 2));
+    let end = Math.min(total, start + win);
+    if (end - start < win) start = Math.max(0, end - win);
+    const buttons = [];
+    for (let i = start; i < end; i++) {
+      const item = state.lbItems[i];
+      if (!item) continue;
+      buttons.push(`<button type="button" class="lb-strip-btn ${i === state.lbIndex ? "active" : ""}" data-lb-jump="${i}" aria-label="第 ${i + 1} 张"><img src="${esc(item.thumb || item.url)}" alt="" loading="lazy" /></button>`);
+    }
+    stripEl.innerHTML = buttons.join("");
+    stripEl.classList.remove("hidden");
+    stripEl.querySelectorAll("[data-lb-jump]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.lbIndex = Number(btn.getAttribute("data-lb-jump") || 0);
+        renderLightbox();
+      });
+    });
+  }
+
   function renderLightbox() {
     const it = state.lbItems[state.lbIndex];
     if (!it) return;
@@ -3062,6 +3281,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (myVer !== lbLoadVer) return;
         imgEl.src = fullUrl;
         badgeEl?.classList.add("hidden");
+        updateLightboxAmbientGlow(imgEl, it.group);
       };
       loader.onerror = () => {
         if (myVer !== lbLoadVer) return;
@@ -3073,6 +3293,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       imgEl.src = fullUrl;
       badgeEl?.classList.add("hidden");
     }
+    updateLightboxAmbientGlow(imgEl, it.group);
+    renderLightboxFilmstrip();
 
     const countEl = document.getElementById("lbCount");
     if (countEl) {
@@ -3133,6 +3355,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     pauseAllActiveMedia(null, { force: true });
     clearMediaObservers();
     clearTimelineScrollSpy();
+    stopHeroIssueTimer();
     stopCarouselTimer();
     if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -3534,6 +3757,25 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       fabTimer = setTimeout(() => fabEl.classList.remove("scrolling"), 420);
     }, { passive: true });
 
+    // Specular Silk Rim-Light pointer tracking on fine-pointer desktop devices
+    if (window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      let lastRimCard = null;
+      trackDoc("pointermove", (e) => {
+        const targetEl = e.target && typeof e.target.closest === "function"
+          ? e.target.closest(".showcase-card, .channel-card, .blog-row-card, .msg-card, .panel-card")
+          : null;
+        if (lastRimCard && lastRimCard !== targetEl) {
+          lastRimCard.style.removeProperty("--rim-x");
+          lastRimCard.style.removeProperty("--rim-y");
+        }
+        lastRimCard = targetEl;
+        if (!targetEl) return;
+        const r = targetEl.getBoundingClientRect();
+        targetEl.style.setProperty("--rim-x", `${Math.round(e.clientX - r.left)}px`);
+        targetEl.style.setProperty("--rim-y", `${Math.round(e.clientY - r.top)}px`);
+      }, { passive: true });
+    }
+
     // Touch swipe for lightbox on mobile
     let lbTouchX = 0;
     const lbMask = document.getElementById("lightbox");
@@ -3556,6 +3798,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     pauseAllActiveMedia(null, { force: true });
     clearMediaObservers();
     clearTimelineScrollSpy();
+    stopHeroIssueTimer();
+    stopCarouselTimer();
     if (mediaObserver) {
       try { mediaObserver.disconnect(); } catch (_) {}
       mediaObserver = null;

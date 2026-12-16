@@ -2262,13 +2262,13 @@ html[data-skin="sakamichi"] {
   --font-en-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-letter: "LXGW WenKai", "Noto Serif SC", "Shippori Mincho", "Songti SC", serif;
-  --bg: #f5f4f9;
-  --surface: #ffffff;
-  --surface-2: #eeecf5;
-  --border: rgba(82, 66, 120, 0.088);
-  --border-strong: rgba(82, 66, 120, 0.14);
-  --sheen: rgba(255, 255, 255, 0.92);
-  --kpi-dock-bg: rgba(255, 255, 255, 0.72);
+  --bg: #f7f5f0;
+  --surface: #fdfcf8;
+  --surface-2: #f1ede4;
+  --border: rgba(82, 66, 120, 0.095);
+  --border-strong: rgba(82, 66, 120, 0.16);
+  --sheen: rgba(255, 255, 255, 0.94);
+  --kpi-dock-bg: rgba(250, 248, 243, 0.78);
   --kpi-dock-border: rgba(98, 82, 134, 0.11);
   --shadow: 0 14px 34px -18px rgba(48, 34, 82, 0.12), 0 1px 3px rgba(24, 18, 42, 0.04);
   --shadow-hover: 0 20px 42px -16px rgba(56, 38, 92, 0.18), 0 4px 10px rgba(24, 18, 42, 0.06);
@@ -2560,6 +2560,7 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
 
 /* 4. Home: Unified Hero Vault + Frosted KPI Dock + 1+4 Photobook Spread + Closed Dual Feed */
 html[data-skin="sakamichi"] .hero-vault {
+  position: relative;
   border-radius: 22px;
   background: var(--hero-bg);
   border: 1px solid var(--border-strong);
@@ -2573,7 +2574,7 @@ html[data-skin="sakamichi"] .hero-vault .hero-card {
   border-radius: 0;
   box-shadow: none;
   margin-bottom: 0;
-  padding: 34px 42px 26px;
+  padding: 32px 54px 26px 42px;
 }
 html[data-skin="sakamichi"] .hero-vault .hero-title {
   font-size: 38px;
@@ -3617,5 +3618,541 @@ html[data-skin="sakamichi"] .letter-text-box {
   }
   html[data-skin="sakamichi"] .msg-voice-card audio {
     grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
+   10. Sakamichi Monograph Craft Upgrades (Grain, Artbook Cover, Rim-Light,
+       Tategaki Marginalia, Letter Ink Postmarks, Ambient Lightbox & Colophon)
+   ========================================================================== */
+
+/* Archival Washi / Film Grain Overlay */
+html[data-skin="sakamichi"] .paper-grain-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+html[data-skin="sakamichi"][data-theme="dark"] .paper-grain-layer {
+  opacity: 0.036;
+}
+
+/* Hero Vertical Marginalia & Original Tri-Edge Artbook Slipcase Cover */
+html[data-skin="sakamichi"] .hero-vertical-marginalia {
+  position: absolute;
+  right: 14px;
+  top: 28px;
+  writing-mode: vertical-rl;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+html[data-skin="sakamichi"] .hero-art.artbook-stage {
+  position: relative;
+  width: auto;
+  max-width: none;
+  padding-right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+html[data-skin="sakamichi"] .artbook-edges {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  right: 4px;
+  width: 18px;
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .artbook-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 10px 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-left: 0;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-skin="sakamichi"] .artbook-edge.e1 {
+  transform: translateX(0px) translateY(0px);
+  background: linear-gradient(180deg, #8b5cf6, #6d28d9);
+  z-index: 3;
+}
+html[data-skin="sakamichi"] .artbook-edge.e2 {
+  transform: translateX(6px) translateY(3px);
+  background: linear-gradient(180deg, #f472b6, #db2777);
+  opacity: 0.92;
+  z-index: 2;
+}
+html[data-skin="sakamichi"] .artbook-edge.e3 {
+  transform: translateX(12px) translateY(6px);
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  opacity: 0.85;
+  z-index: 1;
+}
+html[data-skin="sakamichi"] .artbook-stage:hover .artbook-edge.e2 {
+  transform: translateX(8px) translateY(4px);
+}
+html[data-skin="sakamichi"] .artbook-stage:hover .artbook-edge.e3 {
+  transform: translateX(15px) translateY(8px);
+}
+html[data-skin="sakamichi"] .artbook-cover {
+  position: relative;
+  z-index: 4;
+  width: 228px;
+  height: 282px;
+  border-radius: 6px 13px 13px 6px;
+  padding: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: -8px 18px 34px -14px rgba(10, 8, 22, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) rotate(-1.2deg);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  outline: none;
+}
+html[data-skin="sakamichi"] .artbook-cover:hover,
+html[data-skin="sakamichi"] .artbook-cover:focus-visible {
+  box-shadow: -12px 24px 44px -14px rgba(10, 8, 22, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+html[data-skin="sakamichi"] .artbook-cover-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px 8px 8px 4px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+html[data-skin="sakamichi"] .artbook-cover-inner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-skin="sakamichi"] .artbook-cover:hover .artbook-cover-inner img {
+  transform: scale(1.03);
+}
+html[data-skin="sakamichi"] .artbook-cover-inner::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  z-index: 3;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.30), rgba(255, 255, 255, 0.22) 38%, transparent 100%);
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .artbook-cover-inner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.14) 0%, transparent 40%, rgba(12, 11, 20, 0.80) 100%);
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .artbook-top-tag {
+  position: absolute;
+  top: 10px;
+  left: 16px;
+  z-index: 4;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(14, 13, 24, 0.60);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.92);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+html[data-skin="sakamichi"] .artbook-foot {
+  position: absolute;
+  left: 16px;
+  right: 12px;
+  bottom: 11px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  color: #ffffff;
+}
+html[data-skin="sakamichi"] .artbook-foot-meta {
+  min-width: 0;
+}
+html[data-skin="sakamichi"] .artbook-issue {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.80);
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-skin="sakamichi"] .artbook-member {
+  font-family: var(--font-serif-zh);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.48);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-skin="sakamichi"] .artbook-page-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.80);
+  flex-shrink: 0;
+  padding-bottom: 2px;
+}
+
+/* Carousel Film Frame Tag */
+html[data-skin="sakamichi"] .showcase-frame-tag {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 15, 24, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.86);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+html[data-skin="sakamichi"] .showcase-card:hover .showcase-frame-tag {
+  opacity: 0;
+}
+
+/* Channel Vertical Kanji Marginalia */
+html[data-skin="sakamichi"] .channel-card {
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .channel-tategaki {
+  position: absolute;
+  right: 54px;
+  top: 16px;
+  writing-mode: vertical-rl;
+  font-family: var(--font-serif-jp);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: rgba(28, 25, 38, 0.36);
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+
+/* 1px Specular Silk Rim-Light on Hover */
+html[data-skin="sakamichi"] .showcase-card,
+html[data-skin="sakamichi"] .channel-card,
+html[data-skin="sakamichi"] .blog-row-card,
+html[data-skin="sakamichi"] .msg-card,
+html[data-skin="sakamichi"] .panel-card {
+  position: relative;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="sakamichi"] .showcase-card::after,
+  html[data-skin="sakamichi"] .channel-card::after,
+  html[data-skin="sakamichi"] .blog-row-card::after,
+  html[data-skin="sakamichi"] .msg-card::after,
+  html[data-skin="sakamichi"] .panel-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(
+      240px circle at var(--rim-x, 50%) var(--rim-y, 50%),
+      color-mix(in srgb, var(--accent) 68%, transparent),
+      color-mix(in srgb, var(--accent) 18%, transparent) 48%,
+      transparent 74%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.24s ease;
+    pointer-events: none;
+    z-index: 3;
+  }
+  html[data-skin="sakamichi"] .channel-card.nogi::after {
+    background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(139, 92, 246, 0.72), rgba(139, 92, 246, 0.20) 48%, transparent 74%);
+  }
+  html[data-skin="sakamichi"] .channel-card.saku::after {
+    background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(236, 72, 153, 0.72), rgba(236, 72, 153, 0.20) 48%, transparent 74%);
+  }
+  html[data-skin="sakamichi"] .channel-card.hina::after {
+    background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(56, 189, 248, 0.72), rgba(56, 189, 248, 0.20) 48%, transparent 74%);
+  }
+  html[data-skin="sakamichi"] .showcase-card:hover::after,
+  html[data-skin="sakamichi"] .channel-card:hover::after,
+  html[data-skin="sakamichi"] .blog-row-card:hover::after,
+  html[data-skin="sakamichi"] .msg-card:hover::after,
+  html[data-skin="sakamichi"] .panel-card:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Blog Reader Left Vertical Marginalia (preserves #bmBody scroll height for progress bar) */
+html[data-skin="sakamichi"] .blog-body-shell {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .blog-left-marginalia {
+  flex: 0 0 38px;
+  padding: 24px 6px 24px 12px;
+  writing-mode: vertical-rl;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  opacity: 0.45;
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .blog-modal-card .blog-body-shell .modal-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+/* Letters Original Circular Postmark Ink Stamp */
+html[data-skin="sakamichi"] .letter-card-body {
+  position: relative;
+}
+html[data-skin="sakamichi"] .letter-text-box {
+  position: relative;
+  z-index: 2;
+}
+html[data-skin="sakamichi"] .letter-postmark {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  width: 78px;
+  height: 78px;
+  transform: rotate(-9deg);
+  opacity: 0.62;
+  pointer-events: none;
+  z-index: 3;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .letter-postmark {
+  opacity: 0.68;
+}
+
+/* Ambient Backlight Lightbox & Filmstrip Preview */
+html[data-skin="sakamichi"] .lightbox-mask {
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .lb-ambient-glow {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 48% 54% at 50% 44%,
+    rgba(var(--lb-glow-rgb, 167, 139, 250), 0.34),
+    rgba(var(--lb-glow-rgb, 167, 139, 250), 0.10) 48%,
+    transparent 76%
+  );
+  filter: blur(44px);
+  transition: background 0.55s ease;
+}
+html[data-skin="sakamichi"] .lb-stage {
+  position: relative;
+  z-index: 2;
+}
+html[data-skin="sakamichi"] .lb-filmstrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  max-width: min(88vw, 560px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px 6px;
+}
+html[data-skin="sakamichi"] .lb-filmstrip::-webkit-scrollbar {
+  display: none;
+}
+html[data-skin="sakamichi"] .lb-strip-btn {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 52px;
+  padding: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 18, 30, 0.65);
+  opacity: 0.52;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+html[data-skin="sakamichi"] .lb-strip-btn:hover {
+  opacity: 0.88;
+  transform: translateY(-2px);
+}
+html[data-skin="sakamichi"] .lb-strip-btn.active {
+  opacity: 1;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+html[data-skin="sakamichi"] .lb-strip-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Editorial Colophon Footer */
+html[data-skin="sakamichi"] .footer-colophon {
+  position: relative;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 36px 24px 20px;
+  text-align: center;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+html[data-skin="sakamichi"] .colophon-watermark {
+  font-family: var(--font-en-serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(40px, 6.5vw, 76px);
+  line-height: 1;
+  color: var(--text);
+  opacity: 0.055;
+  letter-spacing: 0.03em;
+  user-select: none;
+  pointer-events: none;
+  margin-bottom: 6px;
+}
+html[data-skin="sakamichi"] .colophon-meta {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+html[data-skin="sakamichi"] .colophon-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-skin="sakamichi"] .colophon-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+}
+html[data-skin="sakamichi"] .colophon-year {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+}
+html[data-skin="sakamichi"] .colophon-note {
+  font-family: var(--font-serif-jp);
+  font-feature-settings: "palt" 1;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.86;
+  letter-spacing: 0.06em;
+}
+
+/* Staggered Soft Print Reveal + View Transitions */
+@keyframes monographCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-skin="sakamichi"] .channel-card,
+  html[data-skin="sakamichi"] .blog-row-card,
+  html[data-skin="sakamichi"] .letter-card {
+    animation: monographCardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(2),
+  html[data-skin="sakamichi"] .letter-card:nth-child(2),
+  html[data-skin="sakamichi"] .channel-card:nth-child(2) { animation-delay: 25ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(3),
+  html[data-skin="sakamichi"] .letter-card:nth-child(3),
+  html[data-skin="sakamichi"] .channel-card:nth-child(3) { animation-delay: 50ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(4),
+  html[data-skin="sakamichi"] .letter-card:nth-child(4) { animation-delay: 75ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(5),
+  html[data-skin="sakamichi"] .letter-card:nth-child(5) { animation-delay: 100ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(6),
+  html[data-skin="sakamichi"] .letter-card:nth-child(6) { animation-delay: 125ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(7),
+  html[data-skin="sakamichi"] .letter-card:nth-child(7) { animation-delay: 150ms; }
+  html[data-skin="sakamichi"] .blog-row-card:nth-child(8),
+  html[data-skin="sakamichi"] .letter-card:nth-child(8) { animation-delay: 175ms; }
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.24s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Monograph Mobile Adjustments */
+@media (max-width: 980px) {
+  html[data-skin="sakamichi"] .hero-vertical-marginalia {
+    display: none;
+  }
+  html[data-skin="sakamichi"] .hero-vault .hero-card {
+    padding: 26px 24px 22px;
+  }
+}
+@media (max-width: 768px) {
+  html[data-skin="sakamichi"] .hero-art.artbook-stage {
+    padding-right: 14px;
+    justify-content: center;
+  }
+  html[data-skin="sakamichi"] .artbook-cover {
+    width: 192px;
+    height: 238px;
+  }
+  html[data-skin="sakamichi"] .blog-left-marginalia {
+    display: none;
+  }
+  html[data-skin="sakamichi"] .footer-colophon {
+    padding: 26px 14px 16px;
+  }
+}
+@media (max-width: 640px) {
+  html[data-skin="sakamichi"] .lb-filmstrip {
+    display: none;
   }
 }

@@ -5,6 +5,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
 
 <template>
   <div class="sakamichi-skin-root">
+    <div class="paper-grain-layer" aria-hidden="true" />
     <!-- Topbar: Single-Row on Desktop; Two-Row (Brand+Tools / Scrollable Tabs) on Mobile -->
     <header class="topbar">
       <div class="topbar-inner">
@@ -108,6 +109,18 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <slot />
 
     <footer class="site-footer">
+      <div class="footer-colophon" aria-hidden="true">
+        <div class="colophon-watermark">Sakamichi Archive</div>
+        <div class="colophon-meta">
+          <div class="colophon-dots">
+            <span style="background:#7c4da8" />
+            <span style="background:#e27ba6" />
+            <span style="background:#4aa8e0" />
+          </div>
+          <div class="colophon-year">2017 — 2026 · MONOGRAPH EDITION</div>
+          <div class="colophon-note">すべての瞬間を、静かに美しく残すために。</div>
+        </div>
+      </div>
       <div class="footer-inner">
         <div class="footer-left">
           <img :src="triSlashUrl" alt="" class="footer-logo" />
@@ -142,7 +155,10 @@ import triSlashUrl from "./assets/tri-slash.svg";
             <button id="bmClose" type="button" class="icon-btn bm-close-btn" aria-label="关闭">✕</button>
           </div>
         </div>
-        <div id="bmBody" class="modal-body" />
+        <div class="blog-body-shell">
+          <div id="bmLeftMarginalia" class="blog-left-marginalia" aria-hidden="true" />
+          <div id="bmBody" class="modal-body" />
+        </div>
       </div>
     </div>
 
@@ -223,6 +239,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
 
     <!-- Photo Lightbox -->
     <div id="lightbox" class="lightbox-mask hidden" role="dialog" aria-modal="true">
+      <div id="lbAmbientGlow" class="lb-ambient-glow" aria-hidden="true" />
       <button id="lbClose" type="button" class="lb-close" aria-label="关闭">✕</button>
       <button id="lbPrev" type="button" class="lb-nav lb-prev" aria-label="上一张">‹</button>
       <div class="lb-stage">
@@ -235,6 +252,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
           <div id="lbCaption" class="lb-caption" />
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>
+        <div id="lbFilmstrip" class="lb-filmstrip hidden" />
       </div>
       <button id="lbNext" type="button" class="lb-nav lb-next" aria-label="下一张">›</button>
     </div>
