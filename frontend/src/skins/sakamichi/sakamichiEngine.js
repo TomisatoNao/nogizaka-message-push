@@ -511,7 +511,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (state.homeGalleryGroup === "all") return true;
       return normGroup(p.group) === state.homeGalleryGroup;
     });
-    const issueCovers = allPhotos.slice(0, 4);
+    const rawHeroPics = Array.isArray(h.hero_pics) && h.hero_pics.length ? h.hero_pics : [];
+    const fallbackHeroPool = allPhotos.length > 12
+      ? allPhotos.slice(12)
+      : (allPhotos.length > 4 ? allPhotos.slice(4) : allPhotos);
+    const issueCovers = rawHeroPics.length
+      ? rawHeroPics.map((p) => normPic(p, memberGroupMap)).slice(0, 4)
+      : fallbackHeroPool.slice(0, 4);
+    const heroUrlSet = new Set(issueCovers.map((p) => p.url).filter(Boolean));
     state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
     const activeIssue = issueCovers[state.heroIssueIdx] || null;
     const formatIssueYm = (p) => {
@@ -529,7 +536,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
             <div class="artbook-cover-inner">
               <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
-              <span class="artbook-top-tag">LIVE ISSUE · MONOGRAPH</span>
+              <span class="artbook-top-tag">SELECTED · MONOGRAPH</span>
               <div class="artbook-foot">
                 <div class="artbook-foot-meta">
                   <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
@@ -543,7 +550,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
 
-    const showPhotos = photos.slice(0, 12);
+    const galleryPool = photos.filter((p) => !heroUrlSet.has(p.url));
+    const showPhotos = (galleryPool.length ? galleryPool : photos).slice(0, 12);
     const buildCarouselHtml = () => {
       if (!showPhotos.length) {
         return '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>';
@@ -1250,6 +1258,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
       state.messages = reset ? rows : state.messages.concat(rows);
       state.msgHasMore = !state.selectedDate && Boolean((data.total_pages && data.total_pages > state.msgPage) || data.has_more);
+      if (reset && !state._restoreFocusId && !state.jumpMsgId) {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
       renderMessages();
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -1478,6 +1489,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (!ym) return;
         state.selectedMonth = ym;
         state.selectedDate = "";
+        window.scrollTo({ top: 0, behavior: "instant" });
         loadMessages(true);
       });
     });

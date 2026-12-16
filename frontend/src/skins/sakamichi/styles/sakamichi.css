@@ -2814,10 +2814,6 @@ html[data-skin="sakamichi"] .feed-row {
   border-bottom: 0;
   margin-bottom: 5px;
 }
-html[data-skin="sakamichi"] .panel-card .panel-head + .feed-row {
-  background: linear-gradient(90deg, var(--accent-soft) 0%, color-mix(in srgb, var(--surface-2) 68%, transparent) 100%);
-  margin-bottom: 6px;
-}
 html[data-skin="sakamichi"] .feed-row:hover {
   background: var(--accent-soft);
   padding-left: 13px;
@@ -4028,64 +4024,6 @@ html[data-skin="sakamichi"] .lb-strip-btn img {
   display: block;
 }
 
-/* Editorial Colophon Footer */
-html[data-skin="sakamichi"] .footer-colophon {
-  position: relative;
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 36px 24px 20px;
-  text-align: center;
-  overflow: hidden;
-  border-bottom: 1px solid var(--border);
-}
-html[data-skin="sakamichi"] .colophon-watermark {
-  font-family: var(--font-en-serif);
-  font-style: italic;
-  font-weight: 500;
-  font-size: clamp(40px, 6.5vw, 76px);
-  line-height: 1;
-  color: var(--text);
-  opacity: 0.055;
-  letter-spacing: 0.03em;
-  user-select: none;
-  pointer-events: none;
-  margin-bottom: 6px;
-}
-html[data-skin="sakamichi"] .colophon-meta {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-html[data-skin="sakamichi"] .colophon-dots {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-html[data-skin="sakamichi"] .colophon-dots span {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  display: inline-block;
-}
-html[data-skin="sakamichi"] .colophon-year {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  color: var(--muted);
-}
-html[data-skin="sakamichi"] .colophon-note {
-  font-family: var(--font-serif-jp);
-  font-feature-settings: "palt" 1;
-  font-size: 12px;
-  color: var(--muted);
-  opacity: 0.86;
-  letter-spacing: 0.06em;
-}
-
 /* Staggered Soft Print Reveal + View Transitions */
 @keyframes monographCardIn {
   from {
@@ -4146,9 +4084,6 @@ html[data-skin="sakamichi"] .colophon-note {
   }
   html[data-skin="sakamichi"] .blog-left-marginalia {
     display: none;
-  }
-  html[data-skin="sakamichi"] .footer-colophon {
-    padding: 26px 14px 16px;
   }
 }
 @media (max-width: 640px) {

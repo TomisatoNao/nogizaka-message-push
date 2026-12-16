@@ -55,7 +55,7 @@
 | 接口 | 必守契约与常见坑 |
 | --- | --- |
 | `GET /api/auth/me` | 返回 `{ user: { username, role }, auth_enabled }`。**严禁**在首屏启动时串行 `await` 它阻塞首页渲染，必须与首页请求并行。 |
-| `GET /api/archive/home` | 统计字段位于 `summary.total_messages`、`total_blogs`、`total_media`、`member_count`、`today_stats.{messages,blogs}`、`first_date`、`last_date`、`last_updated`；成员消息总数位于 `member.stats.total`（或 `/api/archive/members` 的 `total`）；最新写真位于 `recent_pics`（带 `w`、`h`、`thumb_url`）；最新动态位于 `recent_feed`（按 `type === "msg" \| "blog"` 区分）与 `recent_blogs`。 |
+| `GET /api/archive/home` | 统计字段位于 `summary.total_messages`、`total_blogs`、`total_media`、`member_count`、`today_stats.{messages,blogs}`、`first_date`、`last_date`、`last_updated`；成员消息总数位于 `member.stats.total`（或 `/api/archive/members` 的 `total`）；最新写真位于 `recent_pics`（带 `w`、`h`、`thumb_url`）；精选画册封面候选位于 `hero_pics`（最多 4 张，当归档写真超过 12 张时与 `recent_pics[:12]` 互斥）；最新动态位于 `recent_feed`（按 `type === "msg" \| "blog"` 区分）与 `recent_blogs`。 |
 | `GET /api/archive/months?member=<name>` | 获取某成员有消息的月份列表，字段兼容 `mo.ym` / `mo.year + mo.month` / `string`。 |
 | `GET /api/archive/messages` | **必须传入整数 `year` 和 `month` 参数**（缺省会返回 HTTP 400）；应显式传 `order=desc` 以最新优先展示。若成员无任何月份，直接展示空态，不发非法请求。 |
 | `GET /api/archive/calendar` | `?member=<name>&year=<Y>&month=<M>`，返回 `{ days: { "YYYY-MM-DD": count } }`。 |
