@@ -890,22 +890,27 @@ html[data-skin="sakamichi"] .photo-src-tag {
   border-radius: 999px;
   flex-shrink: 0;
   line-height: 1.35;
+  border: 1px solid var(--border);
 }
 html[data-skin="sakamichi"] .photo-src-tag.blog {
-  background: rgba(212, 95, 144, 0.12);
-  color: #c7437c;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border-color: var(--border);
 }
 html[data-skin="sakamichi"] .photo-src-tag.msg {
-  background: rgba(46, 148, 209, 0.12);
-  color: #1f7eb8;
+  background: transparent;
+  color: var(--muted);
+  border-color: var(--border);
 }
 html[data-skin="sakamichi"][data-theme="dark"] .photo-src-tag.blog {
-  background: rgba(243, 168, 196, 0.16);
-  color: #f4a4c4;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(242, 239, 233, 0.82);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 html[data-skin="sakamichi"][data-theme="dark"] .photo-src-tag.msg {
-  background: rgba(126, 203, 242, 0.16);
-  color: #84cef4;
+  background: transparent;
+  color: var(--muted);
+  border-color: rgba(255, 255, 255, 0.11);
 }
 html[data-skin="sakamichi"] .photo-src { font-size: 10.5px; color: var(--muted); flex-shrink: 0; }
 html[data-skin="sakamichi"] .photo-cap {
@@ -1231,7 +1236,7 @@ html[data-skin="sakamichi"] .blog-row-card {
 html[data-skin="sakamichi"] .blog-row-card.has-cover {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-html[data-skin="sakamichi"] .blog-row-card:hover { transform: translateY(-1px); border-color: var(--accent); }
+html[data-skin="sakamichi"] .blog-row-card:hover { transform: translateY(-1px); border-color: var(--card-accent, var(--border-strong)); }
 html[data-skin="sakamichi"] .blog-row-main { grid-column: 1; grid-row: 2; min-width: 0; }
 html[data-skin="sakamichi"] .blog-row-meta {
   grid-column: 1;
@@ -1848,12 +1853,14 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   html[data-skin="sakamichi"] .filter-row-search-pair {
     flex-wrap: nowrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
+  html[data-skin="sakamichi"] .filter-row-search-pair .filter-fav-btn,
   html[data-skin="sakamichi"] .filter-row-search-pair .filter-order-btn {
     flex-shrink: 0;
     height: 40px;
     min-height: 40px;
+    padding: 0 10px;
     white-space: nowrap;
   }
   html[data-skin="sakamichi"] .filter-row-search-pair .ctrl-input {
@@ -2542,6 +2549,7 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
   }
   html[data-skin="sakamichi"] .filter-bar .ctrl-select,
   html[data-skin="sakamichi"] .filter-bar .filter-cal-btn,
+  html[data-skin="sakamichi"] .filter-bar .filter-fav-btn,
   html[data-skin="sakamichi"] .filter-bar .filter-order-btn,
   html[data-skin="sakamichi"] .filter-bar [data-glayout] {
     height: 34px;
@@ -2556,6 +2564,7 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
   }
   html[data-skin="sakamichi"] .filter-bar .ctrl-select,
   html[data-skin="sakamichi"] .filter-bar .filter-cal-btn,
+  html[data-skin="sakamichi"] .filter-bar .filter-fav-btn,
   html[data-skin="sakamichi"] .filter-bar .filter-order-btn,
   html[data-skin="sakamichi"] .filter-bar [data-glayout] {
     background-color: var(--surface-2);
@@ -2570,17 +2579,17 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
   }
   html[data-skin="sakamichi"] .filter-bar .gm-trigger {
     height: 34px;
-    min-width: 142px;
-    max-width: 192px;
+    min-width: 136px;
+    max-width: 184px;
     padding: 0 11px 0 12px;
     font-size: 12px;
   }
   html[data-skin="sakamichi"] .filter-bar .ctrl-input {
     height: 34px;
-    min-width: 115px;
-    width: 175px;
-    max-width: 220px;
-    flex: 1 1 140px;
+    min-width: 100px;
+    width: 155px;
+    max-width: 210px;
+    flex: 1 1 120px;
     font-size: 12px;
   }
   html[data-skin="sakamichi"] .filter-bar .filter-body > .filter-row.filter-years-row {
@@ -2904,8 +2913,6 @@ html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-author {
 }
 html[data-skin="sakamichi"] .gallery-grid .photo-src-tag,
 html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-src-tag {
-  background: transparent;
-  border: 1px solid var(--border);
   padding: 0 6px;
   font-size: 10px;
 }
@@ -4111,25 +4118,19 @@ html[data-skin="sakamichi"] .showcase-card:hover .showcase-frame-tag {
   opacity: 0;
 }
 
-/* Channel Vertical Kanji Marginalia */
+/* Channel Vertical Kanji Marginalia removed for clean Light/Dark artwork */
 html[data-skin="sakamichi"] .channel-card {
   overflow: hidden;
 }
-html[data-skin="sakamichi"] .channel-tategaki {
-  position: absolute;
-  right: 54px;
-  top: 16px;
-  writing-mode: vertical-rl;
-  font-family: var(--font-serif-jp);
-  font-size: 12px;
-  letter-spacing: 0.2em;
-  color: rgba(28, 25, 38, 0.36);
-  pointer-events: none;
-  user-select: none;
-  z-index: 2;
-}
 
-/* 1px Specular Silk Rim-Light on Hover */
+/* Per-group hover accent tokens & 1px Specular Silk Rim-Light */
+html[data-skin="sakamichi"] [data-group="nogizaka"] { --card-accent: #7c4fb8; }
+html[data-skin="sakamichi"] [data-group="sakurazaka"] { --card-accent: #d45b8e; }
+html[data-skin="sakamichi"] [data-group="hinatazaka"] { --card-accent: #2c8bc4; }
+html[data-skin="sakamichi"][data-theme="dark"] [data-group="nogizaka"] { --card-accent: #b794f4; }
+html[data-skin="sakamichi"][data-theme="dark"] [data-group="sakurazaka"] { --card-accent: #f48fb9; }
+html[data-skin="sakamichi"][data-theme="dark"] [data-group="hinatazaka"] { --card-accent: #68c4f4; }
+
 html[data-skin="sakamichi"] .showcase-card,
 html[data-skin="sakamichi"] .channel-card,
 html[data-skin="sakamichi"] .blog-row-card,
@@ -4150,8 +4151,8 @@ html[data-skin="sakamichi"] .panel-card {
     padding: 1px;
     background: radial-gradient(
       240px circle at var(--rim-x, 50%) var(--rim-y, 50%),
-      color-mix(in srgb, var(--accent) 68%, transparent),
-      color-mix(in srgb, var(--accent) 18%, transparent) 48%,
+      color-mix(in srgb, var(--card-accent, var(--border-strong)) 72%, transparent),
+      color-mix(in srgb, var(--card-accent, var(--border-strong)) 20%, transparent) 48%,
       transparent 74%
     );
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -4161,6 +4162,12 @@ html[data-skin="sakamichi"] .panel-card {
     transition: opacity 0.24s ease;
     pointer-events: none;
     z-index: 3;
+  }
+  html[data-skin="sakamichi"] .panel-card::after {
+    background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(120, 114, 138, 0.34), rgba(120, 114, 138, 0.10) 48%, transparent 74%);
+  }
+  html[data-skin="sakamichi"][data-theme="dark"] .panel-card::after {
+    background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(244, 238, 228, 0.24), rgba(244, 238, 228, 0.08) 48%, transparent 74%);
   }
   html[data-skin="sakamichi"] .channel-card.nogi::after {
     background: radial-gradient(240px circle at var(--rim-x, 50%) var(--rim-y, 50%), rgba(139, 92, 246, 0.72), rgba(139, 92, 246, 0.20) 48%, transparent 74%);
@@ -4566,32 +4573,13 @@ html[data-skin="sakamichi"] .lb-code-pill {
   border-right: 1px solid rgba(255, 255, 255, 0.16);
   white-space: nowrap;
 }
-html[data-skin="sakamichi"] .lb-zoom-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-}
-html[data-skin="sakamichi"] .lb-zoom-btn {
-  border: 0;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.86);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  cursor: pointer;
-  line-height: 1;
-}
-html[data-skin="sakamichi"] .lb-zoom-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
 html[data-skin="sakamichi"] #lbImg {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: center center;
+  cursor: zoom-in;
+}
+html[data-skin="sakamichi"] #lbImg.is-zoomed {
+  cursor: zoom-out;
 }
 
 /* Realtime Search Highlight & Keyboard Focus + Branded Empty State */
@@ -4648,4 +4636,304 @@ html[data-skin="sakamichi"] .empty-archival-sub {
   font-size: 10.5px;
   letter-spacing: 0.16em;
   color: var(--muted);
+}
+
+/* Message Card Option A: Top-Right Inline Star / Tag / Copy + Real Upload Time + Favorite Filter */
+html[data-skin="sakamichi"] .filter-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+html[data-skin="sakamichi"] .filter-fav-btn svg {
+  color: #d99b1e;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .filter-fav-btn svg {
+  color: #f3bd49;
+}
+html[data-skin="sakamichi"] .filter-bar .filter-fav-btn.active {
+  background: rgba(217, 155, 30, 0.12);
+  border-color: rgba(217, 155, 30, 0.42);
+  color: #b87b08;
+  font-weight: 600;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .filter-bar .filter-fav-btn.active {
+  background: rgba(243, 189, 73, 0.15);
+  border-color: rgba(243, 189, 73, 0.42);
+  color: #f3bd49;
+}
+
+html[data-skin="sakamichi"] .msg-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  position: relative;
+}
+html[data-skin="sakamichi"] .msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+html[data-skin="sakamichi"] .msg-act-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 0.16s ease, background 0.15s ease, color 0.15s ease;
+}
+html[data-skin="sakamichi"] .msg-act-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+html[data-skin="sakamichi"] .msg-act-btn.is-starred {
+  color: #d99b1e;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-act-btn.is-starred {
+  color: #f3bd49;
+}
+@media (min-width: 641px) {
+  html[data-skin="sakamichi"] .msg-actions .msg-act-btn:not(.is-starred) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  html[data-skin="sakamichi"] .msg-card:hover .msg-actions .msg-act-btn,
+  html[data-skin="sakamichi"] .msg-card:focus-within .msg-actions .msg-act-btn,
+  html[data-skin="sakamichi"] .msg-card.is-editing-tags .msg-actions .msg-act-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+html[data-skin="sakamichi"] .msg-more-wrap {
+  display: none;
+  position: relative;
+}
+html[data-skin="sakamichi"] .msg-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 28;
+  width: 132px;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 26px -10px rgba(20, 16, 30, 0.24);
+}
+html[data-skin="sakamichi"] .msg-more-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+html[data-skin="sakamichi"] .msg-more-item:hover {
+  background: var(--surface-2);
+}
+html[data-skin="sakamichi"] .msg-more-item svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+html[data-skin="sakamichi"] .msg-time-short { display: none; }
+html[data-skin="sakamichi"] .msg-time-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+html[data-skin="sakamichi"] .msg-time-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-decoration: underline dotted color-mix(in srgb, var(--card-accent, var(--accent)) 65%, var(--muted));
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+}
+html[data-skin="sakamichi"] .msg-time-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 25;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #1f1b2b;
+  color: #f5f3f9;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.36);
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-time-popover {
+  background: #2a2535;
+  color: #f4f1ea;
+}
+html[data-skin="sakamichi"] .msg-time-wrap:hover .msg-time-popover,
+html[data-skin="sakamichi"] .msg-time-wrap.is-time-pinned .msg-time-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+html[data-skin="sakamichi"] .mtp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .mtp-row + .mtp-row { margin-top: 3px; }
+html[data-skin="sakamichi"] .mtp-lbl { color: rgba(245, 243, 249, 0.66); }
+html[data-skin="sakamichi"] .mtp-val { font-family: var(--font-mono); font-size: 10.5px; }
+html[data-skin="sakamichi"] .mtp-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(104, 196, 244, 0.18);
+  color: #8dd6fb;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+html[data-skin="sakamichi"] .msg-time-inline-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  margin: 0 0 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .msg-time-inline-strip.hidden { display: none; }
+html[data-skin="sakamichi"] .msg-time-inline-strip strong {
+  font-family: var(--font-mono);
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-skin="sakamichi"] .mtp-inline-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--card-accent, var(--accent)) 14%, transparent);
+  color: var(--card-accent, var(--accent));
+  font-size: 10px;
+  font-weight: 600;
+}
+
+html[data-skin="sakamichi"] .msg-tags-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+html[data-skin="sakamichi"] .msg-tag-pill {
+  border: 1px solid transparent;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 500;
+  cursor: default;
+}
+html[data-skin="sakamichi"] button.msg-tag-pill[data-msg-tag] { cursor: pointer; }
+html[data-skin="sakamichi"] button.msg-tag-pill[data-msg-tag]:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-tag-pill {
+  border-color: rgba(255, 255, 255, 0.05);
+}
+
+html[data-skin="sakamichi"] .msg-tag-editor {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-skin="sakamichi"] .msg-tag-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+html[data-skin="sakamichi"] .msg-tag-input:focus {
+  border-color: var(--accent);
+}
+html[data-skin="sakamichi"] .msg-tag-save {
+  border: 0;
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+html[data-skin="sakamichi"] .msg-tag-cancel {
+  border: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  html[data-skin="sakamichi"] .msg-time-full { display: none; }
+  html[data-skin="sakamichi"] .msg-time-short { display: inline; }
+  html[data-skin="sakamichi"] .msg-actions .msg-tag-btn,
+  html[data-skin="sakamichi"] .msg-actions .msg-copy-btn {
+    display: none;
+  }
+  html[data-skin="sakamichi"] .msg-actions .msg-fav-btn:not(.is-starred) {
+    opacity: 0.36;
+  }
+  html[data-skin="sakamichi"] .msg-more-wrap {
+    display: inline-flex;
+  }
+  html[data-skin="sakamichi"] .msg-more-btn {
+    opacity: 0.42;
+  }
+  html[data-skin="sakamichi"] .msg-time-popover {
+    display: none !important;
+  }
 }

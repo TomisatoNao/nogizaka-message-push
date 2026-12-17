@@ -33,6 +33,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     selectedDate: "",
     jumpMsgId: "",
     msgType: "",
+    msgFavOnly: false,
     msgOrder: "desc",
     msgQuery: "",
     messages: [],
@@ -89,6 +90,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     furiganaTitleHtml: "",
     furiganaBlocks: [],
   };
+
+  let _toastTimer = null;
+  function showToast(text, isError = false) {
+    const el = document.getElementById("appToast");
+    if (!el) return;
+    el.textContent = String(text || "");
+    el.classList.toggle("err", Boolean(isError));
+    el.classList.remove("hidden");
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => el.classList.add("hidden"), isError ? 3600 : 2400);
+  }
 
   // Persistent user filter & member preferences (localStorage)
   const PREFS_KEY = "sakamichi_time_spa_prefs_v1";
@@ -211,6 +223,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   const ICO_EXPAND = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
   const ICO_ARROW_UR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>';
   const ICO_CLOSE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const ICO_STAR_OUTLINE = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+  const ICO_STAR_SOLID = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+  const ICO_TAG = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".75" fill="currentColor"/></svg>';
+  const ICO_COPY = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+  const ICO_MORE_H = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg>';
 
   function buildEmptyStateHtml(title = "当前条件下暂无归档内容", sub = "NO ARCHIVED ENTRIES · 2017—2026") {
     const triHtml = assets.triSlash
@@ -310,6 +327,109 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     }
     return s.replace("T", " ").slice(0, 16);
+  }
+
+  function parseMsgDate(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+      const d = new Date(s);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function buildUploadTimeInfo(pubRaw, uploadRaw) {
+    if (!uploadRaw) return null;
+    const pubDate = parseMsgDate(pubRaw);
+    const upDate = parseMsgDate(uploadRaw);
+    if (!pubDate || !upDate) return null;
+    const diffSec = Math.round((pubDate.getTime() - upDate.getTime()) / 1000);
+    if (Math.abs(diffSec) < 120) return null;
+    const pubText = fmtTime(pubRaw);
+    const uploadText = fmtTime(uploadRaw);
+    if (!pubText || !uploadText || pubText === uploadText) return null;
+    const absMin = Math.round(Math.abs(diffSec) / 60);
+    let dur = "";
+    if (absMin >= 1440) {
+      const days = Math.floor(absMin / 1440);
+      const hrs = Math.floor((absMin % 1440) / 60);
+      dur = hrs ? `${days}天 ${hrs}h` : `${days}天`;
+    } else if (absMin >= 60) {
+      const hrs = Math.floor(absMin / 60);
+      const mins = absMin % 60;
+      dur = mins ? `${hrs}h ${mins}m` : `${hrs}h`;
+    } else {
+      dur = `${absMin}分`;
+    }
+    return {
+      pubText,
+      uploadText,
+      uploadShort: uploadText.length >= 16 ? uploadText.slice(5) : uploadText,
+      deltaLabel: diffSec > 0 ? `提前 ${dur}` : `延后 ${dur}`,
+    };
+  }
+
+  function parseCustomTags(raw) {
+    const out = [];
+    const seen = new Set();
+    for (const part of String(raw || "").split(/[,，\n]+/)) {
+      const clean = part.trim().replace(/^#+/, "").trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function extractMsgYearMonth(m) {
+    const ts = String(m.published_at || m.time || m.created_at || "");
+    const hit = ts.match(/(\d{4})[-/](\d{1,2})/);
+    if (hit) return { year: Number(hit[1]), month: Number(hit[2]) };
+    if (state.selectedMonth && state.selectedMonth.includes("-")) {
+      const [y, mo] = state.selectedMonth.split("-");
+      const yn = Number(y);
+      const mn = Number(mo);
+      if (yn > 2000 && mn >= 1 && mn <= 12) return { year: yn, month: mn };
+    }
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  }
+
+  async function copyMessageContent(m) {
+    const memberName = String(m.member_display || m.member || state.selectedMember || "成员").replace(/_/g, " ");
+    const timeStr = fmtTime(m.published_at || m.time || m.created_at || "");
+    const parts = [timeStr ? `${memberName} ${timeStr}` : memberName];
+    const orig = cleanArchiveText(m.text || "").trim();
+    const trans = cleanArchiveText(m.translated_text || m.translation || "").trim();
+    if (!orig && !trans) return;
+    if (orig) parts.push(orig);
+    if (trans) {
+      parts.push("----------------------------------------");
+      parts.push(trans);
+    }
+    const fullText = parts.join("\n\n");
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(fullText);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = fullText;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      showToast("已复制原文与译文");
+    } catch {
+      showToast("复制失败，请手动选中复制", true);
+    }
   }
 
   function normMember(m) {
@@ -616,9 +736,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       return `
         <div class="carousel-track gallery-showcase-track" id="homePhotoGrid">
           ${showPhotos.map((p, idx) => {
-            const capText = String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : "")).trim();
+            const capText = cleanArchiveText(String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : ""))).trim();
             return `
-              <article class="showcase-card carousel-card" data-pidx="${idx}" style="width:${carouselWidthStyle(p)}">
+              <article class="showcase-card carousel-card" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)}">
                 <div class="showcase-thumb">
                   <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
                   <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
@@ -751,7 +871,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
         <div class="channel-grid">
           <article class="channel-card nogi" data-channel="nogizaka">
-            <div class="channel-tategaki" aria-hidden="true">乃木坂四十六</div>
             <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">NOGIZAKA46</div>
@@ -760,7 +879,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div class="channel-stats">Message ${fmtNum(msgByGroup.nogizaka)} · 博客 ${fmtNum(bgMap.nogizaka?.total)}</div>
           </article>
           <article class="channel-card saku" data-channel="sakurazaka">
-            <div class="channel-tategaki" aria-hidden="true">櫻坂四十六</div>
             <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">SAKURAZAKA46</div>
@@ -769,7 +887,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div class="channel-stats">Message ${fmtNum(msgByGroup.sakurazaka)} · 博客 ${fmtNum(bgMap.sakurazaka?.total)}</div>
           </article>
           <article class="channel-card hina" data-channel="hinatazaka">
-            <div class="channel-tategaki" aria-hidden="true">日向坂四十六</div>
             <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">HINATAZAKA46</div>
@@ -1294,14 +1411,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (reset) {
         state.msgPage = 1;
         state.messages = [];
-        const cachedMonths = state.monthsCache[state.selectedMember];
+        const monthsCacheKey = `${state.selectedMember}::${state.msgFavOnly ? "fav" : "all"}`;
+        const cachedMonths = state.monthsCache[monthsCacheKey];
         if (cachedMonths) {
           state.months = cachedMonths;
         } else {
-          const mo = await api(`/api/archive/months?member=${encodeURIComponent(state.selectedMember)}`).catch(() => ({ months: [] }));
+          const favParam = state.msgFavOnly ? "&favorite=1" : "";
+          const mo = await api(`/api/archive/months?member=${encodeURIComponent(state.selectedMember)}${favParam}`).catch(() => ({ months: [] }));
           if (ver !== state.msgReqVer) return;
           state.months = mo.months || [];
-          state.monthsCache[state.selectedMember] = state.months;
+          state.monthsCache[monthsCacheKey] = state.months;
         }
         const availableKeys = state.months.map(monthKey).filter(Boolean);
         if (!state.selectedMonth || !availableKeys.includes(state.selectedMonth)) {
@@ -1315,15 +1434,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         return;
       }
       let url;
+      const favParam = state.msgFavOnly ? "&favorite=1" : "";
       if (state.msgQuery.trim()) {
         const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
-        url = `/api/archive/search?member=${encodeURIComponent(state.selectedMember)}&q=${encodeURIComponent(state.msgQuery.trim())}&page=${state.msgPage}&order=${state.msgOrder}${tp}`;
+        url = `/api/archive/search?member=${encodeURIComponent(state.selectedMember)}&q=${encodeURIComponent(state.msgQuery.trim())}&page=${state.msgPage}&order=${state.msgOrder}${tp}${favParam}`;
       } else {
         const parts = state.selectedMonth.split("-");
         const ym = `&year=${Number(parts[0])}&month=${Number(parts[1])}`;
         const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
         const perPage = state.selectedDate ? 120 : 30;
-        url = `/api/archive/messages?member=${encodeURIComponent(state.selectedMember)}&page=${state.msgPage}&per_page=${perPage}&order=${state.msgOrder}${ym}${tp}`;
+        url = `/api/archive/messages?member=${encodeURIComponent(state.selectedMember)}&page=${state.msgPage}&per_page=${perPage}&order=${state.msgOrder}${ym}${tp}${favParam}`;
       }
       const data = await api(url, signal ? { signal } : undefined);
       if (ver !== state.msgReqVer) return;
@@ -1503,15 +1623,52 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           }
         }
         const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
+        const isFav = Boolean(m.is_favorite ?? m.favorited);
+        const customTags = parseCustomTags(m.custom_tags);
+        const uploadInfo = buildUploadTimeInfo(m.published_at || m.time || m.created_at || "", m.upload_at);
+        const hasCopy = Boolean(rawMsgText || zhText);
+        const canTag = Boolean(state.isAdmin);
+        const shortTimeText = timeText.length >= 16 ? timeText.slice(5) : timeText;
+        const authorDisplay = String(m.member_display || m.member || state.selectedMember).replace(/_/g, " ");
+        const tagsRowHtml = customTags.length
+          ? `<div class="msg-tags-row" data-msg-tags-row="${idx}">${customTags.map((t) => `<button type="button" class="msg-tag-pill"${canTag ? ` data-msg-tag="${idx}" title="点击编辑标签"` : ""}>#${esc(t)}</button>`).join("")}</div>`
+          : "";
         currentGroup.cards.push(`
-          <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-msgid="${esc(m.id || "")}">
+          <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-group="${esc(mGroup)}" data-msgid="${esc(m.id || "")}" data-msg-card="${idx}">
             <div class="msg-head">
-              <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
-              <span class="feed-time">${esc(timeText)}</span>
+              <span class="feed-author">${esc(authorDisplay)}</span>
+              <div class="msg-head-right">
+                <div class="msg-actions ${isFav ? "has-starred" : ""}">
+                  <button type="button" class="msg-act-btn msg-fav-btn ${isFav ? "is-starred" : ""}" data-msg-fav="${idx}" aria-label="${isFav ? "取消收藏" : "收藏消息"}" title="${isFav ? "取消收藏" : "收藏消息"}">${isFav ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}</button>
+                  ${canTag ? `<button type="button" class="msg-act-btn msg-tag-btn" data-msg-tag="${idx}" aria-label="编辑标签" title="编辑标签">${ICO_TAG}</button>` : ""}
+                  ${hasCopy ? `<button type="button" class="msg-act-btn msg-copy-btn" data-msg-copy="${idx}" aria-label="复制原文与译文" title="复制原文与译文">${ICO_COPY}</button>` : ""}
+                </div>
+                ${(canTag || hasCopy) ? `
+                  <div class="msg-more-wrap">
+                    <button type="button" class="msg-act-btn msg-more-btn" data-msg-more="${idx}" aria-label="更多操作" aria-expanded="false">${ICO_MORE_H}</button>
+                    <div class="msg-more-menu hidden" data-msg-menu="${idx}">
+                      ${canTag ? `<button type="button" class="msg-more-item" data-msg-tag="${idx}">${ICO_TAG}<span>编辑标签</span></button>` : ""}
+                      ${hasCopy ? `<button type="button" class="msg-more-item" data-msg-copy="${idx}">${ICO_COPY}<span>复制全文</span></button>` : ""}
+                    </div>
+                  </div>` : ""}
+                <span class="msg-time-wrap ${uploadInfo ? "has-diff" : ""}">
+                  ${uploadInfo
+                    ? `<button type="button" class="feed-time msg-time-btn has-diff" data-msg-time="${idx}" title="查看真实上传时间"><span class="msg-time-full">${esc(timeText)}</span><span class="msg-time-short">${esc(shortTimeText)}</span></button>
+                       <div class="msg-time-popover" role="tooltip">
+                         <div class="mtp-row"><span class="mtp-lbl">官方发布</span><span class="mtp-val">${esc(uploadInfo.pubText)}</span></div>
+                         <div class="mtp-row"><span class="mtp-lbl">真实上传</span><span class="mtp-val">${esc(uploadInfo.uploadText)}</span><span class="mtp-badge">${esc(uploadInfo.deltaLabel)}</span></div>
+                       </div>`
+                    : `<span class="feed-time"><span class="msg-time-full">${esc(timeText)}</span><span class="msg-time-short">${esc(shortTimeText)}</span></span>`
+                  }
+                </span>
+              </div>
             </div>
+            ${uploadInfo ? `<div class="msg-time-inline-strip hidden" data-msg-time-strip="${idx}"><span>真实上传 <strong>${esc(uploadInfo.uploadShort)}</strong></span><span class="mtp-inline-badge">${esc(uploadInfo.deltaLabel)}</span></div>` : ""}
             ${rawMsgText ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(rawMsgText, state.msgQuery)}</div>` : ""}
             ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
             ${mediaHtml}
+            ${tagsRowHtml}
+            <div class="msg-tag-editor-slot" data-msg-editor="${idx}"></div>
           </article>
         `);
       });
@@ -1521,7 +1678,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           ${g.cards.join("")}
         </section>
       `).join("");
-    })() : buildEmptyStateHtml("暂无匹配成员消息");
+    })() : buildEmptyStateHtml(state.msgFavOnly ? "当前条件下暂无已收藏消息" : "暂无匹配成员消息");
 
     const allRailMonths = (state.months || []).filter((mo) => Boolean(monthKey(mo)));
     const railYearGroups = [];
@@ -1588,6 +1745,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             </div>
           </div>
           <div class="filter-row filter-row-search-pair">
+            <button type="button" class="chip-btn filter-fav-btn ${state.msgFavOnly ? "active" : ""}" id="msgFavBtn" aria-pressed="${state.msgFavOnly ? "true" : "false"}" title="仅看收藏消息">${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span></button>
             <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
             <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="检索当前成员消息…" />
           </div>
@@ -1734,6 +1892,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.selectedDate = "";
       loadMessages(true);
     });
+    document.getElementById("msgFavBtn")?.addEventListener("click", () => {
+      state.msgFavOnly = !state.msgFavOnly;
+      state.selectedDate = "";
+      loadMessages(true);
+    });
     document.getElementById("msgOrderBtn")?.addEventListener("click", () => {
       state.msgOrder = state.msgOrder === "desc" ? "asc" : "desc";
       savePrefs();
@@ -1744,6 +1907,163 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         state.msgType = btn.getAttribute("data-mtype") || "";
         savePrefs();
         loadMessages(true);
+      });
+    });
+
+    const closeAllMsgMenus = () => {
+      main.querySelectorAll(".msg-more-menu:not(.hidden)").forEach((menu) => menu.classList.add("hidden"));
+      main.querySelectorAll(".msg-more-btn[aria-expanded='true']").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+    };
+
+    main.querySelectorAll("[data-msg-fav]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.getAttribute("data-msg-fav"));
+        const m = state.messages[idx];
+        if (!m) return;
+        const prev = Boolean(m.is_favorite ?? m.favorited);
+        const next = !prev;
+        m.is_favorite = next;
+        m.favorited = next;
+        btn.classList.toggle("is-starred", next);
+        btn.innerHTML = next ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
+        btn.setAttribute("aria-label", next ? "取消收藏" : "收藏消息");
+        btn.setAttribute("title", next ? "取消收藏" : "收藏消息");
+        btn.closest(".msg-actions")?.classList.toggle("has-starred", next);
+        try {
+          await api("/api/archive/message/interaction", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ member: state.selectedMember, message_id: m.id, action: "favorite", value: next }),
+          });
+          delete state.monthsCache[`${state.selectedMember}::fav`];
+          showToast(next ? "已收藏消息" : "已取消收藏");
+          if (state.msgFavOnly && !next) {
+            loadMessages(true);
+          }
+        } catch {
+          m.is_favorite = prev;
+          m.favorited = prev;
+          btn.classList.toggle("is-starred", prev);
+          btn.innerHTML = prev ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
+          btn.setAttribute("aria-label", prev ? "取消收藏" : "收藏消息");
+          btn.setAttribute("title", prev ? "取消收藏" : "收藏消息");
+          btn.closest(".msg-actions")?.classList.toggle("has-starred", prev);
+          showToast("收藏操作失败（需登录账号）", true);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-msg-copy]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeAllMsgMenus();
+        const m = state.messages[Number(btn.getAttribute("data-msg-copy"))];
+        if (m) void copyMessageContent(m);
+      });
+    });
+
+    main.querySelectorAll("[data-msg-more]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = btn.getAttribute("data-msg-more");
+        const menu = main.querySelector(`[data-msg-menu="${idx}"]`);
+        const willOpen = Boolean(menu && menu.classList.contains("hidden"));
+        closeAllMsgMenus();
+        if (menu && willOpen) {
+          menu.classList.remove("hidden");
+          btn.setAttribute("aria-expanded", "true");
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-msg-time]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = btn.getAttribute("data-msg-time");
+        if (window.innerWidth <= 640) {
+          const strip = main.querySelector(`[data-msg-time-strip="${idx}"]`);
+          if (strip) strip.classList.toggle("hidden");
+        } else {
+          const wrap = btn.closest(".msg-time-wrap");
+          const wasPinned = Boolean(wrap && wrap.classList.contains("is-time-pinned"));
+          main.querySelectorAll(".msg-time-wrap.is-time-pinned").forEach((el) => el.classList.remove("is-time-pinned"));
+          if (wrap && !wasPinned) wrap.classList.add("is-time-pinned");
+        }
+      });
+    });
+
+    const openMsgTagEditor = (idx) => {
+      const m = state.messages[idx];
+      const slot = main.querySelector(`[data-msg-editor="${idx}"]`);
+      const card = main.querySelector(`[data-msg-card="${idx}"]`);
+      if (!m || !slot || !card) return;
+      closeAllMsgMenus();
+      card.classList.add("is-editing-tags");
+      slot.innerHTML = `
+        <div class="msg-tag-editor">
+          <input type="text" class="msg-tag-input" placeholder="输入标签，逗号分隔…" value="${esc(m.custom_tags || "")}" maxlength="500" />
+          <button type="button" class="msg-tag-save">保存</button>
+          <button type="button" class="msg-tag-cancel">取消</button>
+        </div>
+      `;
+      const input = slot.querySelector(".msg-tag-input");
+      const closeEditor = () => {
+        slot.innerHTML = "";
+        card.classList.remove("is-editing-tags");
+      };
+      const submitTags = async () => {
+        const nextVal = String(input?.value || "").trim();
+        const { year, month } = extractMsgYearMonth(m);
+        const saveBtn = slot.querySelector(".msg-tag-save");
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          await api(`/api/archive/tags?member=${encodeURIComponent(state.selectedMember)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: m.id, custom_tags: nextVal, year, month }),
+          });
+          m.custom_tags = nextVal;
+          const tags = parseCustomTags(nextVal);
+          let rowEl = card.querySelector(`[data-msg-tags-row="${idx}"]`);
+          if (tags.length) {
+            if (!rowEl) {
+              rowEl = document.createElement("div");
+              rowEl.className = "msg-tags-row";
+              rowEl.setAttribute("data-msg-tags-row", String(idx));
+              slot.before(rowEl);
+            }
+            rowEl.innerHTML = tags.map((t) => `<button type="button" class="msg-tag-pill" data-msg-tag="${idx}" title="点击编辑标签">#${esc(t)}</button>`).join("");
+            rowEl.querySelectorAll("[data-msg-tag]").forEach((pbtn) => {
+              pbtn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                openMsgTagEditor(idx);
+              });
+            });
+          } else if (rowEl) {
+            rowEl.remove();
+          }
+          closeEditor();
+          showToast("标签已保存");
+        } catch (err) {
+          if (saveBtn) saveBtn.disabled = false;
+          showToast(`保存标签失败：${err && err.message ? err.message : "请重试"}`, true);
+        }
+      };
+      slot.querySelector(".msg-tag-save")?.addEventListener("click", (ev) => { ev.stopPropagation(); void submitTags(); });
+      slot.querySelector(".msg-tag-cancel")?.addEventListener("click", (ev) => { ev.stopPropagation(); closeEditor(); });
+      input?.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); void submitTags(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); closeEditor(); }
+      });
+      input?.focus();
+      try { input?.setSelectionRange(input.value.length, input.value.length); } catch {}
+    };
+
+    main.querySelectorAll("[data-msg-tag]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMsgTagEditor(Number(btn.getAttribute("data-msg-tag")));
       });
     });
     const msgSearchEl = document.getElementById("msgSearchInput");
@@ -1976,7 +2296,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             const imgCount = Number(b.image_count || (Array.isArray(b.images) ? b.images.length : 0) || 0);
             const gKey = normGroup(b.group || b.group_key);
             return `
-              <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
+              <article class="blog-row-card ${cover ? "has-cover" : ""}" data-group="${esc(gKey)}" data-open-blog="${esc(b.id)}">
                 <div class="blog-row-meta">
                   <span class="blog-meta-who">
                     <span class="gdot" style="background:${groupColor(gKey)}"></span>
@@ -3018,7 +3338,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--muted);font-size:12px;">加载月历中…</div>';
     let daysMap = {};
     if (state.calMode === "messages" && state.selectedMember) {
-      const res = await api(`/api/archive/calendar?member=${encodeURIComponent(state.selectedMember)}&year=${state.calYear}&month=${state.calMonth}`).catch(() => ({ days: {} }));
+      const favParam = state.msgFavOnly ? "&favorite=1" : "";
+      const res = await api(`/api/archive/calendar?member=${encodeURIComponent(state.selectedMember)}&year=${state.calYear}&month=${state.calMonth}${favParam}`).catch(() => ({ days: {} }));
       daysMap = res.days || {};
     } else if (state.calMode === "blogs") {
       const groups = state.blogGroup === "all" ? ["nogizaka", "sakurazaka", "hinatazaka"] : [state.blogGroup];
@@ -3459,11 +3780,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
   function applyLightboxZoom() {
     const imgEl = document.getElementById("lbImg");
-    const pctEl = document.getElementById("lbZoomReset");
-    const z = Math.max(0.5, Math.min(3, Number(state.lbZoom || 1)));
+    const z = Math.max(1, Math.min(3, Number(state.lbZoom || 1)));
     state.lbZoom = z;
-    if (imgEl) imgEl.style.transform = z === 1 ? "" : `scale(${z.toFixed(2)})`;
-    if (pctEl) pctEl.textContent = `${Math.round(z * 100)}%`;
+    if (imgEl) {
+      imgEl.style.transform = z === 1 ? "" : `scale(${z.toFixed(2)})`;
+      imgEl.classList.toggle("is-zoomed", z > 1.05);
+    }
   }
 
   function renderLightbox() {
@@ -3521,7 +3843,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       codeEl.classList.remove("hidden");
     }
 
-    const cap = [it.member || it.author || "", it.caption || it.title || ""]
+    const cap = [it.member || it.author || "", cleanArchiveText(String(it.caption || it.title || "")).trim()]
       .filter(Boolean).join(" · ");
     document.getElementById("lbCaption").textContent = cap;
 
@@ -3675,16 +3997,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         btn.disabled = false;
       }
     });
-    let toastTimer = null;
-    function showToast(text, isError = false) {
-      const el = document.getElementById("appToast");
-      if (!el) return;
-      el.textContent = String(text || "");
-      el.classList.toggle("err", Boolean(isError));
-      el.classList.remove("hidden");
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add("hidden"), isError ? 3600 : 2400);
-    }
     function triggerFileDownload(url, filename) {
       const a = document.createElement("a");
       a.href = url;
@@ -3999,9 +4311,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    document.getElementById("lbZoomIn")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = (state.lbZoom || 1) + 0.25; applyLightboxZoom(); });
-    document.getElementById("lbZoomOut")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = (state.lbZoom || 1) - 0.25; applyLightboxZoom(); });
-    document.getElementById("lbZoomReset")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = 1; applyLightboxZoom(); });
     document.getElementById("lbImg")?.addEventListener("dblclick", (e) => { e.stopPropagation(); state.lbZoom = state.lbZoom > 1.05 ? 1 : 1.75; applyLightboxZoom(); });
     document.getElementById("lbClose")?.addEventListener("click", () => { state.lbZoom = 1; applyLightboxZoom(); document.getElementById("lightbox").classList.add("hidden"); });
     document.getElementById("lbSourceBtn")?.addEventListener("click", () => { void goToLightboxSource(); });
@@ -4045,6 +4354,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.getElementById("adminBtn")?.classList.remove("hidden");
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
+        if (state.section === "messages") renderMessages();
       } else if (!u) {
         document.getElementById("loginBtn")?.classList.remove("hidden");
       }
@@ -4052,6 +4362,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       document.getElementById("adminBtn").classList.remove("hidden");
     });
 
+    trackDoc("click", (e) => {
+      if (!e.target?.closest?.(".msg-more-wrap")) {
+        document.querySelectorAll(".msg-more-menu:not(.hidden)").forEach((menu) => menu.classList.add("hidden"));
+        document.querySelectorAll(".msg-more-btn[aria-expanded='true']").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+      }
+      if (!e.target?.closest?.(".msg-time-wrap")) {
+        document.querySelectorAll(".msg-time-wrap.is-time-pinned").forEach((el) => el.classList.remove("is-time-pinned"));
+      }
+    });
     // Dim floating search FAB while actively scrolling + show Back-to-Top after 360px
     let fabTimer = null;
     const fabEl = document.getElementById("searchFab");
