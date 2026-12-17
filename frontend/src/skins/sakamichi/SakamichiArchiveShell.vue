@@ -53,7 +53,19 @@ import triSlashUrl from "./assets/tri-slash.svg";
               title="切换浅色 / 深色模式"
               aria-label="切换深浅色"
             >
-              ◐
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
             </button>
             <AuthUserMenu />
             <a id="adminBtn" class="btn-admin hidden" href="/v2/admin">管理后台</a>
@@ -132,15 +144,33 @@ import triSlashUrl from "./assets/tri-slash.svg";
           </div>
           <div class="modal-head-actions">
             <button id="bmFuriganaBtn" type="button" class="chip-btn bm-tool-btn">振假名</button>
-            <button id="bmTranslateBtn" type="button" class="chip-btn bm-tool-btn hidden">✨ 翻译</button>
-            <button id="bmDelTransBtn" type="button" class="chip-btn bm-tool-btn bm-tool-btn-danger hidden" title="删除译文">删译</button>
+            <div class="bm-font-ctrl" role="group" aria-label="正文字号">
+              <button id="bmFontDec" type="button" class="chip-btn bm-tool-btn bm-font-btn" title="减小字号" aria-label="减小字号">A-</button>
+              <button id="bmFontInc" type="button" class="chip-btn bm-tool-btn bm-font-btn" title="增大字号" aria-label="增大字号">A+</button>
+            </div>
+            <button id="bmTranslateBtn" type="button" class="chip-btn bm-tool-btn hidden">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" /></svg>
+              <span>翻译</span>
+            </button>
             <button id="bmCardBtn" type="button" class="chip-btn bm-tool-btn">长图</button>
             <div id="bmModeGroup" class="seg-group hidden">
               <button type="button" class="seg-btn active" data-mode="ja-zh">对照</button>
               <button type="button" class="seg-btn" data-mode="ja">原文</button>
               <button type="button" class="seg-btn" data-mode="zh">中文</button>
             </div>
-            <button id="bmClose" type="button" class="icon-btn bm-close-btn" aria-label="关闭">✕</button>
+            <div class="bm-more-wrap">
+              <button id="bmMoreBtn" type="button" class="icon-btn bm-tool-btn" title="更多阅读操作" aria-label="更多阅读操作" aria-expanded="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="1.1" /><circle cx="19" cy="12" r="1.1" /><circle cx="5" cy="12" r="1.1" /></svg>
+              </button>
+              <div id="bmMoreMenu" class="bm-more-menu hidden" role="menu">
+                <button id="bmImmersiveBtn" type="button" class="bm-more-item" role="menuitem">沉浸阅读</button>
+                <div id="bmMoreDangerSep" class="bm-more-sep hidden" />
+                <button id="bmDelTransBtn" type="button" class="bm-more-item bm-more-item-danger hidden" role="menuitem" title="删除译文">删除译文</button>
+              </div>
+            </div>
+            <button id="bmClose" type="button" class="icon-btn bm-close-btn" aria-label="关闭">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
           </div>
         </div>
         <div class="blog-body-shell">
@@ -154,13 +184,19 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <div id="calModal" class="modal-mask hidden" role="dialog" aria-modal="true">
       <div class="modal-card cal-modal-card">
         <div class="cal-head">
-          <button id="calPrev" type="button" class="icon-btn cal-nav-btn" aria-label="上个月">‹</button>
+          <button id="calPrev" type="button" class="icon-btn cal-nav-btn" aria-label="上个月">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          </button>
           <div class="cal-selects">
             <select id="calYearSelect" class="cal-select" aria-label="选择年份" />
             <select id="calMonthSelect" class="cal-select" aria-label="选择月份" />
           </div>
-          <button id="calNext" type="button" class="icon-btn cal-nav-btn" aria-label="下个月">›</button>
-          <button id="calClose" type="button" class="icon-btn cal-close-btn" aria-label="关闭">✕</button>
+          <button id="calNext" type="button" class="icon-btn cal-nav-btn" aria-label="下个月">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+          </button>
+          <button id="calClose" type="button" class="icon-btn cal-close-btn" aria-label="关闭">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
         <div class="cal-subbar">
           <span id="calTitle" class="cal-sub-hint">选择有记录的日期快速定位</span>
@@ -182,13 +218,15 @@ import triSlashUrl from "./assets/tri-slash.svg";
             type="search"
             class="ctrl-input"
             style="flex:1;height:40px;"
-            placeholder="输入关键词回车，跨成员消息与官方博客全文检索…"
+            placeholder="输入关键词实时检索消息与官方博客…（↑↓ 选择 · Enter 打开）"
           />
           <button id="globalSearchGo" type="button" class="btn-primary" style="height:40px;">搜索</button>
-          <button id="searchClose" type="button" class="icon-btn" aria-label="关闭">✕</button>
+          <button id="searchClose" type="button" class="icon-btn" aria-label="关闭">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
         <div id="globalSearchResults" class="modal-body">
-          <div class="loading-box" style="padding:32px 12px;">输入关键词后按回车开始检索（快捷键 Ctrl+K）</div>
+          <div class="loading-box" style="padding:32px 12px;">输入关键词即可实时检索全站归档（快捷键 Ctrl+K · ↑↓ 选择）</div>
         </div>
       </div>
     </div>
@@ -228,8 +266,12 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <!-- Photo Lightbox -->
     <div id="lightbox" class="lightbox-mask hidden" role="dialog" aria-modal="true">
       <div id="lbAmbientGlow" class="lb-ambient-glow" aria-hidden="true" />
-      <button id="lbClose" type="button" class="lb-close" aria-label="关闭">✕</button>
-      <button id="lbPrev" type="button" class="lb-nav lb-prev" aria-label="上一张">‹</button>
+      <button id="lbClose" type="button" class="lb-close" aria-label="关闭">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+      <button id="lbPrev" type="button" class="lb-nav lb-prev" aria-label="上一张">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+      </button>
       <div class="lb-stage">
         <div class="lb-img-wrap">
           <img id="lbImg" src="" alt="" />
@@ -237,12 +279,20 @@ import triSlashUrl from "./assets/tri-slash.svg";
         </div>
         <div class="lb-bar">
           <span id="lbCount" class="lb-count-pill hidden" />
+          <span id="lbArchiveId" class="lb-code-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
+          <div class="lb-zoom-group" role="group" aria-label="缩放控制">
+            <button id="lbZoomOut" type="button" class="lb-zoom-btn" title="缩小" aria-label="缩小">−</button>
+            <button id="lbZoomReset" type="button" class="lb-zoom-btn lb-zoom-pct" title="重置缩放">100%</button>
+            <button id="lbZoomIn" type="button" class="lb-zoom-btn" title="放大" aria-label="放大">+</button>
+          </div>
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>
         <div id="lbFilmstrip" class="lb-filmstrip hidden" />
       </div>
-      <button id="lbNext" type="button" class="lb-nav lb-next" aria-label="下一张">›</button>
+      <button id="lbNext" type="button" class="lb-nav lb-next" aria-label="下一张">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+      </button>
     </div>
   </div>
 </template>

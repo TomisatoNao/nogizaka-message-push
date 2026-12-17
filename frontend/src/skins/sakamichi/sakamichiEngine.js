@@ -79,8 +79,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     calDays: {},
     lbItems: [],
     lbIndex: 0,
+    lbZoom: 1,
     activeBlog: null,
     blogReadMode: "ja-zh",
+    blogFontSize: (typeof localStorage !== "undefined" && localStorage.getItem("st_blog_fs")) || "md",
+    blogImmersive: false,
     furiganaOn: false,
     furiganaHtml: "",
     furiganaTitleHtml: "",
@@ -188,6 +191,39 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function cleanArchiveText(str) {
+    return String(str == null ? "" : str).replace(/%%%/g, "");
+  }
+
+  function formatArchiveCode(groupKey, rawDate, rawId) {
+    const g = normGroup(groupKey);
+    const prefix = g === "nogizaka" ? "N46" : g === "sakurazaka" ? "S46" : g === "hinatazaka" ? "H46" : "SKM";
+    const ymMatch = String(rawDate || "").match(/(\d{4})/);
+    const year = ymMatch ? ymMatch[1] : "2026";
+    const numMatch = String(rawId || "").replace(/^(?:blog|msg)_/i, "").match(/(\d+)$/);
+    const seq = numMatch ? numMatch[1].slice(-4).padStart(4, "0") : "0001";
+    return `${prefix}-${year}-${seq}`;
+  }
+
+  const ICO_CAL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
+  const ICO_EXPAND = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+  const ICO_ARROW_UR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>';
+  const ICO_CLOSE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+  function buildEmptyStateHtml(title = "当前条件下暂无归档内容", sub = "NO ARCHIVED ENTRIES · 2017—2026") {
+    const triHtml = assets.triSlash
+      ? `<img src="${esc(assets.triSlash)}" alt="" />`
+      : '<svg viewBox="0 0 24 14" fill="none"><line x1="5.2" y1="1.5" x2="1.8" y2="12.5" stroke="#7c4da8" stroke-width="2.4" stroke-linecap="round"/><line x1="12.4" y1="1.5" x2="9" y2="12.5" stroke="#d96b98" stroke-width="2.4" stroke-linecap="round"/><line x1="19.6" y1="1.5" x2="16.2" y2="12.5" stroke="#3b99d4" stroke-width="2.4" stroke-linecap="round"/></svg>';
+    return `
+      <div class="empty-state-archival">
+        <div class="empty-archival-mark">${triHtml}</div>
+        <div class="empty-archival-rule" aria-hidden="true"></div>
+        <div class="empty-archival-title">${esc(title)}</div>
+        <div class="empty-archival-sub">${esc(sub)}</div>
+      </div>
+    `;
   }
 
   function setPageAura(aura) {
@@ -566,7 +602,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                   <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
                   <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
                   <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
-                  <span class="showcase-zoom" aria-hidden="true">⤢</span>
+                  <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
                 </div>
                 <div class="showcase-meta">
                   <div class="showcase-meta-top">
@@ -645,7 +681,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div class="stat-sub">消息媒体与官方博客高清写真</div>
           </div>
           <div class="stat-cell" data-jump="blogs">
-            <div class="stat-label"><span class="stat-dot" style="background:#eab308"></span><span>归档年谱</span></div>
+            <div class="stat-label"><span class="stat-dot" style="background:var(--muted)"></span><span>归档年谱</span></div>
             <div class="stat-val span-val">${esc(dateSpan)}</div>
             <div class="stat-sub">最近更新 ${esc(lastUpdated || "实时同步")}</div>
           </div>
@@ -695,7 +731,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         <div class="channel-grid">
           <article class="channel-card nogi" data-channel="nogizaka">
             <div class="channel-tategaki" aria-hidden="true">乃木坂四十六</div>
-            <span class="channel-arrow">↗</span>
+            <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">NOGIZAKA46</div>
               <div class="channel-name">乃木坂46</div>
@@ -704,7 +740,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </article>
           <article class="channel-card saku" data-channel="sakurazaka">
             <div class="channel-tategaki" aria-hidden="true">櫻坂四十六</div>
-            <span class="channel-arrow">↗</span>
+            <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">SAKURAZAKA46</div>
               <div class="channel-name">櫻坂46</div>
@@ -713,7 +749,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </article>
           <article class="channel-card hina" data-channel="hinatazaka">
             <div class="channel-tategaki" aria-hidden="true">日向坂四十六</div>
-            <span class="channel-arrow">↗</span>
+            <span class="channel-arrow" aria-hidden="true">${ICO_ARROW_UR}</span>
             <div>
               <div class="channel-en">HINATAZAKA46</div>
               <div class="channel-name">日向坂46</div>
@@ -733,7 +769,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             const mName = String(m.member_display || m.member || "").replace(/_/g, " ");
             const mGrp = m.group || memberGroupMap.get(m.member || "") || "";
             const mTime = fmtTime(m.published_at || m.time || m.date || "").slice(5, 16);
-            const mText = m.translation || m.translated_text || m.text || m.preview || "[媒体消息]";
+            const mText = cleanArchiveText(m.translation || m.translated_text || m.text || m.preview || "[媒体消息]");
             return `
             <div class="feed-row" data-home-midx="${idx}">
               <div class="feed-top">
@@ -1365,7 +1401,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.messages.forEach((m, idx) => {
         const mediaUrl = m.media_url || m.url || m.file_url || "";
         const mtype = String(m.type || "").toLowerCase();
-        const zhText = m.translated_text || m.translation || "";
+        const rawMsgText = cleanArchiveText(m.text || "");
+        const zhText = cleanArchiveText(m.translated_text || m.translation || "");
         const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
         const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
         const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
@@ -1416,7 +1453,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <span class="feed-author">${esc(String(m.member_display || m.member || state.selectedMember).replace(/_/g, " "))}</span>
               <span class="feed-time">${esc(timeText)}</span>
             </div>
-            ${m.text ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(m.text, state.msgQuery)}</div>` : ""}
+            ${rawMsgText ? `<div class="msg-text ${zhText ? "" : "solo"}">${escHighlight(rawMsgText, state.msgQuery)}</div>` : ""}
             ${zhText ? `<div class="msg-zh">${escHighlight(zhText, state.msgQuery)}</div>` : ""}
             ${mediaHtml}
           </article>
@@ -1428,7 +1465,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           ${g.cards.join("")}
         </section>
       `).join("");
-    })() : '<div class="loading-box">暂无匹配消息</div>';
+    })() : buildEmptyStateHtml("暂无匹配成员消息");
 
     const railMonths = (state.months || []).slice(0, 8);
     let lastRailYear = "";
@@ -1459,8 +1496,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <div id="msgMemberMount" class="gm-host gm-host-full"></div>
             <div class="filter-inline-pair">
               <select class="ctrl-select" id="msgMonthSel">${monthOpts}</select>
-              <button type="button" class="chip-btn filter-cal-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">📅 ${state.selectedDate || "月历定位"}</button>
-              ${state.selectedDate ? '<button type="button" class="chip-btn filter-clear-btn" id="msgCalClear" aria-label="清除日期">✕</button>' : ""}
+              <button type="button" class="chip-btn filter-cal-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">${ICO_CAL} <span>${esc(state.selectedDate || "月历定位")}</span></button>
+              ${state.selectedDate ? `<button type="button" class="chip-btn filter-clear-btn" id="msgCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
             </div>
             <div class="filter-chip-strip filter-chip-strip-5">
               ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
@@ -1819,8 +1856,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             </div>
             <div class="filter-inline-pair">
               <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
-              <button type="button" class="chip-btn filter-cal-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">📅 ${state.blogDate || "博客月历"}</button>
-              ${state.blogDate ? '<button type="button" class="chip-btn filter-clear-btn" id="blogCalClear" aria-label="清除日期">✕</button>' : ""}
+              <button type="button" class="chip-btn filter-cal-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">${ICO_CAL} <span>${esc(state.blogDate || "博客月历")}</span></button>
+              ${state.blogDate ? `<button type="button" class="chip-btn filter-clear-btn" id="blogCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
             </div>
           </div>
           <div class="filter-row">
@@ -1829,34 +1866,51 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         </div>
       </section>
       <div class="blog-list">
-        ${state.blogs.length ? state.blogs.map((b) => {
-          const cover = b.cover ? toThumbUrl(resolveBlogImg(b.cover)) : "";
-          const cleanExcerpt = String(b.excerpt || b.preview || "").replace(/【图片\d+】/g, "").trim();
-          const imgCount = Number(b.image_count || (Array.isArray(b.images) ? b.images.length : 0) || 0);
-          return `
-            <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
-              <div class="blog-row-meta">
-                <span class="blog-meta-who">
-                  <span class="gdot" style="background:${groupColor(b.group || b.group_key)}"></span>
-                  <span class="blog-meta-group">${esc(groupLabel(b.group || b.group_key))}</span>
-                  <span class="blog-meta-sep" aria-hidden="true">·</span>
-                  <strong class="blog-meta-author">${esc(b.author || "")}</strong>
-                </span>
-                <span class="blog-meta-sep blog-meta-sep-mid" aria-hidden="true">·</span>
-                <span class="blog-meta-tail">
-                  <span class="blog-meta-date">${esc(b.date || b.published_at || "")}</span>
-                  ${b.has_translation || b.translated ? '<span class="tag-trans">已翻译</span>' : ""}
-                </span>
-              </div>
-              <div class="blog-row-main">
-                ${b.title_zh && b.title_zh !== b.title ? `<div class="blog-row-title-jp">${escHighlight(b.title || "", state.blogQuery)}</div>` : ""}
-                <h3 class="blog-row-title">${escHighlight((b.title_zh && b.title_zh !== b.title) ? b.title_zh : (b.title || "无标题"), state.blogQuery)}</h3>
-                <div class="blog-row-excerpt">${escHighlight(cleanExcerpt, state.blogQuery)}</div>
-              </div>
-              ${cover ? `<div class="blog-cover-wrap"><img class="blog-row-cover" src="${esc(cover)}" alt="" loading="lazy" />${imgCount > 0 ? `<span class="blog-img-badge" aria-label="含 ${imgCount} 张图片"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.8" cy="6.5" r="1"/><path d="M2.5 11.5l3.2-3 2.5 2.2 2.2-1.8 3.1 2.6"/></svg>${imgCount}</span>` : ""}</div>` : ""}
-            </article>
-          `;
-        }).join("") : '<div class="loading-box">暂无匹配博客</div>'}
+        ${state.blogs.length ? (() => {
+          let lastSpineYm = "";
+          const monthCounts = {};
+          state.blogs.forEach((b) => {
+            const ym = String(b.date || b.published_at || "").slice(0, 7);
+            if (ym) monthCounts[ym] = (monthCounts[ym] || 0) + 1;
+          });
+          return state.blogs.map((b) => {
+            const cover = b.cover ? toThumbUrl(resolveBlogImg(b.cover)) : "";
+            const cleanExcerpt = cleanArchiveText(String(b.excerpt || b.preview || "").replace(/【图片\d+】/g, "")).trim();
+            const imgCount = Number(b.image_count || (Array.isArray(b.images) ? b.images.length : 0) || 0);
+            const gKey = normGroup(b.group || b.group_key);
+            const ym = String(b.date || b.published_at || "").slice(0, 7);
+            let spineHtml = "";
+            if (ym && ym !== lastSpineYm) {
+              lastSpineYm = ym;
+              const yr = ym.slice(0, 4);
+              const moNum = Number(ym.slice(5, 7)) || ym.slice(5, 7);
+              spineHtml = `<div class="spine-index-hd"><span class="spine-year">${esc(yr)}</span><span class="spine-sub">${esc(String(moNum))}月 · ${monthCounts[ym] || 1} 篇</span></div>`;
+            }
+            return `${spineHtml}
+              <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
+                <div class="blog-row-meta">
+                  <span class="blog-meta-who">
+                    <span class="gdot" style="background:${groupColor(gKey)}"></span>
+                    <span class="blog-meta-group">${esc(groupLabel(gKey))}</span>
+                    <span class="blog-meta-sep" aria-hidden="true">·</span>
+                    <strong class="blog-meta-author">${esc(b.author || "")}</strong>
+                  </span>
+                  <span class="blog-meta-sep blog-meta-sep-mid" aria-hidden="true">·</span>
+                  <span class="blog-meta-tail">
+                    <span class="blog-meta-date">${esc(b.date || b.published_at || "")}</span>
+                    ${b.has_translation || b.translated ? `<span class="tag-trans" data-group="${esc(gKey)}">訳 · 已翻译</span>` : ""}
+                  </span>
+                </div>
+                <div class="blog-row-main">
+                  ${b.title_zh && b.title_zh !== b.title ? `<div class="blog-row-title-jp">${escHighlight(b.title || "", state.blogQuery)}</div>` : ""}
+                  <h3 class="blog-row-title">${escHighlight((b.title_zh && b.title_zh !== b.title) ? b.title_zh : (b.title || "无标题"), state.blogQuery)}</h3>
+                  <div class="blog-row-excerpt">${escHighlight(cleanExcerpt, state.blogQuery)}</div>
+                </div>
+                ${cover ? `<div class="blog-cover-wrap"><img class="blog-row-cover" src="${esc(cover)}" alt="" loading="lazy" />${imgCount > 0 ? `<span class="blog-img-badge" aria-label="含 ${imgCount} 张图片"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.8" cy="6.5" r="1"/><path d="M2.5 11.5l3.2-3 2.5 2.2 2.2-1.8 3.1 2.6"/></svg>${imgCount}</span>` : ""}</div>` : ""}
+              </article>
+            `;
+          }).join("");
+        })() : buildEmptyStateHtml("暂无匹配官方博客")}
       </div>
       ${buildBlogPagerHtml()}
     `;
@@ -2068,18 +2122,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function renderBlogModal() {
     const b = state.activeBlog;
     if (!b) return;
+    const gKey = normGroup(b.group || b.group_key);
+    const catalogCode = formatArchiveCode(gKey, b.date || b.published_at || "", b.id);
     const progEl = document.getElementById("bmReadProgress");
-    if (progEl) progEl.setAttribute("data-group", normGroup(b.group || b.group_key));
+    if (progEl) progEl.setAttribute("data-group", gKey);
     const margEl = document.getElementById("bmLeftMarginalia");
     if (margEl) {
-      const gKey = normGroup(b.group || b.group_key);
       const gEn = gKey === "nogizaka" ? "NOGIZAKA46" : gKey === "sakurazaka" ? "SAKURAZAKA46" : gKey === "hinatazaka" ? "HINATAZAKA46" : "SAKAMICHI";
       const dtShort = fmtTime(b.date || b.published_at || "").slice(0, 10).replace(/-/g, ".");
-      margEl.textContent = [dtShort, b.author || "", gEn].filter(Boolean).join(" · ");
+      margEl.textContent = [catalogCode, dtShort, b.author || "", gEn].filter(Boolean).join(" · ");
     }
     const metaEl = document.getElementById("bmMeta");
     if (metaEl) {
-      metaEl.innerHTML = `${esc(groupLabel(b.group || b.group_key))} · <span class="bm-meta-author">${esc(b.author || "")}</span> · <span class="bm-meta-time">${esc(fmtTime(b.date || b.published_at || ""))}</span>`;
+      metaEl.innerHTML = `${esc(groupLabel(gKey))} · <span class="bm-meta-author">${esc(b.author || "")}</span> · <span class="bm-meta-time">${esc(fmtTime(b.date || b.published_at || ""))}</span> · <span class="bm-meta-code">${esc(catalogCode)}</span>`;
     }
     const rawT = String(b.title || "无标题").trim();
     const zhT = String(b.title_zh || "").trim();
@@ -2141,7 +2196,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     document.getElementById("bmModeGroup")?.classList.toggle("hidden", !hasTranslation);
     document.getElementById("bmTranslateBtn")?.classList.toggle("hidden", hasTranslation || !state.canTranslateBlog);
-    document.getElementById("bmDelTransBtn")?.classList.toggle("hidden", !hasTranslation || !state.isAdmin);
+    const showDel = Boolean(hasTranslation && state.isAdmin);
+    document.getElementById("bmDelTransBtn")?.classList.toggle("hidden", !showDel);
+    document.getElementById("bmMoreDangerSep")?.classList.toggle("hidden", !showDel);
+    document.getElementById("bmMoreMenu")?.classList.add("hidden");
+    document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
+    document.querySelector(".blog-modal-card")?.classList.toggle("is-immersive", Boolean(state.blogImmersive));
+    document.getElementById("bmImmersiveBtn")?.classList.toggle("active", Boolean(state.blogImmersive));
     document.querySelectorAll("#bmModeGroup .seg-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === state.blogReadMode);
     });
@@ -2159,15 +2220,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           if (src) parts.push(buildBlogImgTagHtml(src));
           continue;
         }
-        const jpRaw = String((blk && blk.jp) || "");
+        const jpRaw = cleanArchiveText((blk && blk.jp) || "");
         const jpSafe = state.furiganaOn
           ? jpRaw.replace(/<(?!\/?(?:br|p|em|strong|b|i|ruby|rt|rp)\b)[^>]*>/gi, "").replace(/\r?\n/g, "<br>")
           : esc(jpRaw).replace(/\r?\n/g, "<br>");
-        const zhSafe = esc(String((blk && blk.zh) || "").trim()).replace(/\r?\n/g, "<br>");
+        const zhSafe = esc(cleanArchiveText((blk && blk.zh) || "").trim()).replace(/\r?\n/g, "<br>");
         if (effectiveMode === "zh") {
-          parts.push(zhSafe ? `<div>${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
+          parts.push(zhSafe ? `<div class="bm-zh-block">${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
         } else {
-          parts.push(zhSafe ? `<em>${jpSafe}</em><div>${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
+          parts.push(zhSafe ? `<em>${jpSafe}</em><div class="bm-zh-block">${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
         }
       }
       for (const extra of imgMapper.getUnplacedImgs()) {
@@ -2209,6 +2270,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const body = document.getElementById("bmBody");
     body.setAttribute("data-read-mode", effectiveMode);
+    body.setAttribute("data-font-size", state.blogFontSize || "md");
     body.innerHTML = renderedHtml;
     body.querySelectorAll("img").forEach((imgEl) => {
       imgEl.addEventListener("error", () => {
@@ -2348,7 +2410,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       <article class="photo-card" data-gidx="${idx}">
         <div class="photo-thumb-wrap">
           <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
-          <span class="photo-zoom">⤢</span>
+          <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
         </div>
         <div class="photo-meta">
           <div class="photo-meta-top">
@@ -2463,7 +2525,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }).join("");
 
     const colCount = window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2;
-    let galleryBodyHtml = '<div class="loading-box">暂无匹配写真</div>';
+    let galleryBodyHtml = buildEmptyStateHtml("暂无匹配写真照片");
     if (state.galleryItems.length) {
       if (state.galleryLayout === "masonry") {
         const cols = Array.from({ length: colCount }, () => []);
@@ -2667,12 +2729,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ${state.letters.map((l, idx) => {
           const imgUrl = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
           const rawTime = fmtTime(l.created_at || l.published_at || l.updated_at || l.date || "");
-          const lTime = rawTime ? rawTime.replace(/-/g, "/") : "";
-          const bodyText = String(l.text || l.body || "").trim();
+          const lTime = rawTime ? rawTime.slice(0, 10) : "";
+          const lGrp = l.group || l.group_key || activeLetterGroup;
+          const bodyText = cleanArchiveText(String(l.text || l.body || "")).trim();
           const charCount = bodyText.replace(/\s+/g, "").length;
-          const idTag = l.id ? `#${l.id}` : "";
-          const statText = [idTag, charCount ? `${charCount}字` : ""].filter(Boolean).join(" · ");
+          const codeTag = formatArchiveCode(lGrp, rawTime, l.id);
+          const statText = [codeTag, charCount ? `${charCount}字` : ""].filter(Boolean).join(" · ");
           const fav = Boolean(l.is_favorite);
+          const needsExpand = bodyText.length > 130 || (bodyText.match(/\n/g) || []).length >= 4;
           return `
           <article class="letter-card">
             ${imgUrl ? `
@@ -2682,20 +2746,20 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               </div>
             ` : ""}
             <div class="letter-card-body">
-              ${buildLetterPostmarkSvg(l.group || l.group_key || activeLetterGroup, rawTime)}
+              ${buildLetterPostmarkSvg(lGrp, rawTime)}
               <div class="letter-meta">
-                <span class="letter-time">${lTime ? `📅 ${esc(lTime)}` : ""}</span>
+                <span class="letter-time">${lTime ? `${ICO_CAL} ${esc(lTime)}` : ""}</span>
                 <div class="letter-meta-right">
                   <button type="button" class="letter-fav-btn ${fav ? "active" : ""}" data-lfav="${idx}" title="${fav ? "取消收藏" : "收藏信件"}" aria-label="${fav ? "取消收藏" : "收藏信件"}">${fav ? "★" : "☆"}</button>
                   ${statText ? `<span class="letter-stat-pill">${esc(statText)}</span>` : ""}
                 </div>
               </div>
-              ${bodyText ? `<div class="letter-text-box">${esc(bodyText)}</div>` : ""}
+              ${bodyText ? `<div class="letter-text-box ${needsExpand ? "is-clamped" : ""}" data-ltxt="${idx}">${esc(bodyText)}</div>${needsExpand ? `<button type="button" class="letter-expand-btn" data-lexpand="${idx}">展开全文 ⌄</button>` : ""}` : ""}
             </div>
           </article>
         `;
         }).join("")}
-      </div>` : '<div class="loading-box">暂无归档信件</div>'}
+      </div>` : buildEmptyStateHtml("暂无归档信件")}
     `;
     mountGroupedSelect("letMemberMount", {
       options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.letters_total || 0 })),
@@ -2725,6 +2789,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         btn.disabled = false;
         btn.textContent = "同步信件";
       }
+    });
+    main.querySelectorAll("[data-lexpand]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = btn.getAttribute("data-lexpand");
+        const box = main.querySelector(`[data-ltxt="${idx}"]`);
+        if (!box) return;
+        const clamped = box.classList.toggle("is-clamped");
+        btn.textContent = clamped ? "展开全文 ⌄" : "收起 ⌃";
+      });
     });
     main.querySelectorAll("[data-limg]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -2903,7 +2976,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function extractMatchSnippet(text, query, radius = 68) {
-    const cleaned = String(text || "")
+    const cleaned = cleanArchiveText(text || "")
       .replace(/【图片\d+】/g, " ")
       .replace(/\s+/g, " ")
       .trim();
@@ -2942,6 +3015,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     loadingMoreBlogs: false,
     loadingMoreMsgs: false,
   };
+  let _gsTimer = null;
 
   function pickBestMsgSnippet(m, q) {
     const zh = String(m.translation || m.translated_text || "").trim();
@@ -2959,7 +3033,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const q = gsState.q;
     const totalAll = gsState.blogTotal + gsState.msgTotal;
     if (!gsState.blogs.length && !gsState.msgs.length) {
-      box.innerHTML = '<div class="loading-box" style="padding:28px;">未找到相关消息或博客</div>';
+      box.innerHTML = buildEmptyStateHtml("未找到匹配的消息或博客", "NO MATCHING ENTRIES");
       return;
     }
     const anyMoreBlogs = Object.values(gsState.blogHasMore).some(Boolean);
@@ -2981,7 +3055,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           const hasZh = Boolean(zhT && zhT !== rawT);
           const snippet = extractMatchSnippet(b.excerpt || "", q, 72);
           return `
-            <div class="feed-row" data-gs-blog="${esc(b.id)}">
+            <div class="feed-row gs-item" data-gs-blog="${esc(b.id)}">
               ${hasZh ? `<div class="blog-row-title-jp">${escHighlight(rawT, q)}</div>` : ""}
               <div class="feed-top">
                 <span class="feed-author">${escHighlight(hasZh ? zhT : rawT, q)}</span>
@@ -2999,7 +3073,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ${gsState.msgs.map((m, idx) => {
           const snippet = pickBestMsgSnippet(m, q);
           return `
-            <div class="feed-row" data-gs-midx="${idx}">
+            <div class="feed-row gs-item" data-gs-midx="${idx}">
               <div class="feed-top">
                 <span class="feed-author">${esc(cleanMemberLabel(m._memberDisplay || m.member_display || m.member || ""))} <span style="color:var(--muted);font-weight:400">${esc(groupLabel(m._group || m.group))}</span></span>
                 <span class="feed-time">${esc(fmtTime(m.published_at || m.time || "").slice(0, 16))}</span>
@@ -3011,6 +3085,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ${anyMoreMsgs ? `<div class="gs-more-wrap"><button type="button" class="gs-more-btn" id="gsMoreMsgs">${gsState.loadingMoreMsgs ? "加载中…" : `加载更多消息 (剩余 ${Math.max(0, gsState.msgTotal - gsState.msgs.length)} 条)`}</button></div>` : ""}
       ` : ""}
     `;
+    const firstItem = box.querySelector(".gs-item");
+    if (firstItem) firstItem.classList.add("active");
 
     box.querySelectorAll("[data-gs-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3273,9 +3349,20 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
   }
 
+  function applyLightboxZoom() {
+    const imgEl = document.getElementById("lbImg");
+    const pctEl = document.getElementById("lbZoomReset");
+    const z = Math.max(0.5, Math.min(3, Number(state.lbZoom || 1)));
+    state.lbZoom = z;
+    if (imgEl) imgEl.style.transform = z === 1 ? "" : `scale(${z.toFixed(2)})`;
+    if (pctEl) pctEl.textContent = `${Math.round(z * 100)}%`;
+  }
+
   function renderLightbox() {
     const it = state.lbItems[state.lbIndex];
     if (!it) return;
+    state.lbZoom = 1;
+    applyLightboxZoom();
     const myVer = ++lbLoadVer;
     const imgEl = document.getElementById("lbImg");
     const badgeEl = document.getElementById("lbHdBadge");
@@ -3317,6 +3404,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         countEl.textContent = "";
         countEl.classList.add("hidden");
       }
+    }
+
+    const codeEl = document.getElementById("lbArchiveId");
+    if (codeEl) {
+      const code = formatArchiveCode(it.group || it.group_key, it.published_at || it.caption || "", it.id || it.blog_id || (state.lbIndex + 1));
+      codeEl.textContent = code;
+      codeEl.classList.remove("hidden");
     }
 
     const cap = [it.member || it.author || "", it.caption || it.title || ""]
@@ -3520,7 +3614,42 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         showToast(`翻译失败：${err && err.message ? err.message : "请稍后重试"}`, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "✨ 翻译";
+        btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" /></svg><span>翻译</span>';
+      }
+    });
+    const bmFontLevels = ["sm", "md", "lg"];
+    const applyBlogFontSize = (next) => {
+      state.blogFontSize = next;
+      try { localStorage.setItem("st_blog_fs", next); } catch {}
+      document.getElementById("bmBody")?.setAttribute("data-font-size", next);
+    };
+    document.getElementById("bmFontDec")?.addEventListener("click", () => {
+      const i = bmFontLevels.indexOf(state.blogFontSize || "md");
+      applyBlogFontSize(bmFontLevels[Math.max(0, i - 1)]);
+    });
+    document.getElementById("bmFontInc")?.addEventListener("click", () => {
+      const i = bmFontLevels.indexOf(state.blogFontSize || "md");
+      applyBlogFontSize(bmFontLevels[Math.min(bmFontLevels.length - 1, (i < 0 ? 1 : i) + 1)]);
+    });
+    document.getElementById("bmMoreBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = document.getElementById("bmMoreMenu");
+      if (!menu) return;
+      const open = !menu.classList.toggle("hidden");
+      e.currentTarget.setAttribute("aria-expanded", String(open));
+    });
+    document.getElementById("bmImmersiveBtn")?.addEventListener("click", () => {
+      state.blogImmersive = !state.blogImmersive;
+      document.querySelector(".blog-modal-card")?.classList.toggle("is-immersive", state.blogImmersive);
+      document.getElementById("bmImmersiveBtn")?.classList.toggle("active", state.blogImmersive);
+      document.getElementById("bmMoreMenu")?.classList.add("hidden");
+      document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
+    });
+    trackDoc("click", (e) => {
+      const menu = document.getElementById("bmMoreMenu");
+      if (menu && !menu.classList.contains("hidden") && !e.target?.closest?.(".bm-more-wrap")) {
+        menu.classList.add("hidden");
+        document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
       }
     });
     let _confirmResolve = null;
@@ -3597,7 +3726,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         showToast(`删除失败：${err && err.message ? err.message : "请稍后重试"}`, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "删译";
+        btn.textContent = "删除译文";
       }
     });
     document.getElementById("bmCardBtn")?.addEventListener("click", async (e) => {
@@ -3693,9 +3822,61 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (e.target.id === "searchModal") document.getElementById("searchModal").classList.add("hidden");
     });
     document.getElementById("globalSearchGo")?.addEventListener("click", runGlobalSearch);
-    document.getElementById("globalSearchInput")?.addEventListener("keyup", (e) => {
-      if (e.key === "Enter") runGlobalSearch();
-    });
+    const gsInputEl = document.getElementById("globalSearchInput");
+    if (gsInputEl) {
+      let gsComposing = false;
+      gsInputEl.addEventListener("compositionstart", () => { gsComposing = true; });
+      gsInputEl.addEventListener("compositionend", () => {
+        gsComposing = false;
+        if (_gsTimer) clearTimeout(_gsTimer);
+        _gsTimer = setTimeout(() => { if ((gsInputEl.value || "").trim()) void runGlobalSearch(); }, 220);
+      });
+      gsInputEl.addEventListener("input", () => {
+        if (gsComposing) return;
+        if (_gsTimer) clearTimeout(_gsTimer);
+        const val = (gsInputEl.value || "").trim();
+        if (!val) {
+          const box = document.getElementById("globalSearchResults");
+          if (box) box.innerHTML = '<div class="loading-box" style="padding:32px 12px;">输入关键词即可实时检索全站归档（快捷键 Ctrl+K · ↑↓ 选择）</div>';
+          return;
+        }
+        _gsTimer = setTimeout(() => { void runGlobalSearch(); }, 300);
+      });
+      gsInputEl.addEventListener("keydown", (e) => {
+        const items = Array.from(document.querySelectorAll("#globalSearchResults .gs-item"));
+        if (e.key === "ArrowDown" && items.length) {
+          e.preventDefault();
+          const curIdx = items.findIndex((el) => el.classList.contains("active"));
+          items.forEach((el) => el.classList.remove("active"));
+          const next = items[(curIdx + 1) % items.length];
+          next.classList.add("active");
+          next.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "ArrowUp" && items.length) {
+          e.preventDefault();
+          const curIdx = items.findIndex((el) => el.classList.contains("active"));
+          items.forEach((el) => el.classList.remove("active"));
+          const prev = items[(curIdx <= 0 ? items.length - 1 : curIdx - 1)];
+          prev.classList.add("active");
+          prev.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "Enter") {
+          const act = document.querySelector("#globalSearchResults .gs-item.active");
+          if (act && gsState.q === (gsInputEl.value || "").trim()) {
+            e.preventDefault();
+            act.click();
+          } else {
+            if (_gsTimer) clearTimeout(_gsTimer);
+            void runGlobalSearch();
+          }
+        }
+        if (e.key === "Escape") {
+          document.getElementById("searchModal")?.classList.add("hidden");
+        }
+      });
+    }
     trackWin("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -3703,7 +3884,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    document.getElementById("lbClose")?.addEventListener("click", () => document.getElementById("lightbox").classList.add("hidden"));
+    document.getElementById("lbZoomIn")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = (state.lbZoom || 1) + 0.25; applyLightboxZoom(); });
+    document.getElementById("lbZoomOut")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = (state.lbZoom || 1) - 0.25; applyLightboxZoom(); });
+    document.getElementById("lbZoomReset")?.addEventListener("click", (e) => { e.stopPropagation(); state.lbZoom = 1; applyLightboxZoom(); });
+    document.getElementById("lbImg")?.addEventListener("dblclick", (e) => { e.stopPropagation(); state.lbZoom = state.lbZoom > 1.05 ? 1 : 1.75; applyLightboxZoom(); });
+    document.getElementById("lbClose")?.addEventListener("click", () => { state.lbZoom = 1; applyLightboxZoom(); document.getElementById("lightbox").classList.add("hidden"); });
     document.getElementById("lbSourceBtn")?.addEventListener("click", () => { void goToLightboxSource(); });
     document.getElementById("lightbox")?.addEventListener("click", (e) => {
       if (e.target.id === "lightbox") e.target.classList.add("hidden");
