@@ -289,11 +289,6 @@ import triSlashUrl from "./assets/tri-slash.svg";
           <span id="lbCount" class="lb-count-pill hidden" />
           <span id="lbArchiveId" class="lb-code-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
-          <div class="lb-zoom-group" role="group" aria-label="缩放控制">
-            <button id="lbZoomOut" type="button" class="lb-zoom-btn" title="缩小" aria-label="缩小">−</button>
-            <button id="lbZoomReset" type="button" class="lb-zoom-btn lb-zoom-pct" title="重置缩放">100%</button>
-            <button id="lbZoomIn" type="button" class="lb-zoom-btn" title="放大" aria-label="放大">+</button>
-          </div>
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>
         <div id="lbFilmstrip" class="lb-filmstrip hidden" />
