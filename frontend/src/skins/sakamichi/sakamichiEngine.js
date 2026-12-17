@@ -83,7 +83,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     activeBlog: null,
     blogReadMode: "ja-zh",
     blogFontSize: (typeof localStorage !== "undefined" && localStorage.getItem("st_blog_fs")) || "md",
-    blogImmersive: false,
     furiganaOn: false,
     furiganaHtml: "",
     furiganaTitleHtml: "",
@@ -561,9 +560,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const t = String((p && p.published_at) || "").slice(0, 7).replace(/-/g, ".");
       return t || "2026.12";
     };
+    const nearIssue = issueCovers.length >= 2 ? issueCovers[(state.heroIssueIdx + 1) % issueCovers.length] : null;
+    const farIssue = issueCovers.length >= 3 ? issueCovers[(state.heroIssueIdx + 2) % issueCovers.length] : null;
     const heroArtHtml = activeIssue
       ? `
         <div class="hero-art artbook-stage" id="heroArtbookStage">
+          ${farIssue ? `<button type="button" class="artbook-fan-card fan-far" id="heroFanCardFar" title="切换至 ${esc(cleanMemberLabel(farIssue.member || ""))} 精选"><img id="heroFanImgFar" src="${esc(farIssue.thumb || farIssue.url)}" alt="${esc(cleanMemberLabel(farIssue.member || ""))}" /></button>` : ""}
+          ${nearIssue ? `<button type="button" class="artbook-fan-card fan-near" id="heroFanCardNear" title="切换至 ${esc(cleanMemberLabel(nearIssue.member || ""))} 精选"><img id="heroFanImgNear" src="${esc(nearIssue.thumb || nearIssue.url)}" alt="${esc(cleanMemberLabel(nearIssue.member || ""))}" /></button>` : ""}
           <div class="artbook-edges" aria-hidden="true">
             <div class="artbook-edge e1"></div>
             <div class="artbook-edge e2"></div>
@@ -855,7 +858,25 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (issEl) issEl.textContent = `ISSUE ${formatIssueYm(cur)} · ${groupLabel(cur.group)}`;
         if (memEl) memEl.textContent = cleanMemberLabel(cur.member || "");
         if (pgEl) pgEl.textContent = `${String(state.heroIssueIdx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}`;
+        if (issueCovers.length >= 2) {
+          const near = issueCovers[(state.heroIssueIdx + 1) % issueCovers.length];
+          const nearImg = document.getElementById("heroFanImgNear");
+          if (nearImg && near) nearImg.src = near.thumb || near.url;
+        }
+        if (issueCovers.length >= 3) {
+          const far = issueCovers[(state.heroIssueIdx + 2) % issueCovers.length];
+          const farImg = document.getElementById("heroFanImgFar");
+          if (farImg && far) farImg.src = far.thumb || far.url;
+        }
       };
+      document.getElementById("heroFanCardNear")?.addEventListener("click", () => {
+        state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
+        updateHeroCoverUi();
+      });
+      document.getElementById("heroFanCardFar")?.addEventListener("click", () => {
+        state.heroIssueIdx = (state.heroIssueIdx + 2) % issueCovers.length;
+        updateHeroCoverUi();
+      });
       artbookCoverEl.addEventListener("click", () => openLightbox(issueCovers, state.heroIssueIdx));
       artbookCoverEl.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -1867,26 +1888,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       </section>
       <div class="blog-list">
         ${state.blogs.length ? (() => {
-          let lastSpineYm = "";
-          const monthCounts = {};
-          state.blogs.forEach((b) => {
-            const ym = String(b.date || b.published_at || "").slice(0, 7);
-            if (ym) monthCounts[ym] = (monthCounts[ym] || 0) + 1;
-          });
           return state.blogs.map((b) => {
             const cover = b.cover ? toThumbUrl(resolveBlogImg(b.cover)) : "";
             const cleanExcerpt = cleanArchiveText(String(b.excerpt || b.preview || "").replace(/【图片\d+】/g, "")).trim();
             const imgCount = Number(b.image_count || (Array.isArray(b.images) ? b.images.length : 0) || 0);
             const gKey = normGroup(b.group || b.group_key);
-            const ym = String(b.date || b.published_at || "").slice(0, 7);
-            let spineHtml = "";
-            if (ym && ym !== lastSpineYm) {
-              lastSpineYm = ym;
-              const yr = ym.slice(0, 4);
-              const moNum = Number(ym.slice(5, 7)) || ym.slice(5, 7);
-              spineHtml = `<div class="spine-index-hd"><span class="spine-year">${esc(yr)}</span><span class="spine-sub">${esc(String(moNum))}月 · ${monthCounts[ym] || 1} 篇</span></div>`;
-            }
-            return `${spineHtml}
+            return `
               <article class="blog-row-card ${cover ? "has-cover" : ""}" data-open-blog="${esc(b.id)}">
                 <div class="blog-row-meta">
                   <span class="blog-meta-who">
@@ -2027,6 +2034,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.furiganaTitleHtml = "";
       state.furiganaBlocks = [];
       document.getElementById("bmFuriganaBtn")?.classList.remove("active");
+      const _fgSpan = document.querySelector("#bmFuriganaBtn span");
+      if (_fgSpan) _fgSpan.textContent = "振假名";
       const data = await api(`/api/archive/blogs?id=${encodeURIComponent(id)}`);
       state.activeBlog = data.post || data.blog || data;
       renderBlogModal();
@@ -2201,8 +2210,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     document.getElementById("bmMoreDangerSep")?.classList.toggle("hidden", !showDel);
     document.getElementById("bmMoreMenu")?.classList.add("hidden");
     document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
-    document.querySelector(".blog-modal-card")?.classList.toggle("is-immersive", Boolean(state.blogImmersive));
-    document.getElementById("bmImmersiveBtn")?.classList.toggle("active", Boolean(state.blogImmersive));
     document.querySelectorAll("#bmModeGroup .seg-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-mode") === state.blogReadMode);
     });
@@ -2226,9 +2233,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           : esc(jpRaw).replace(/\r?\n/g, "<br>");
         const zhSafe = esc(cleanArchiveText((blk && blk.zh) || "").trim()).replace(/\r?\n/g, "<br>");
         if (effectiveMode === "zh") {
-          parts.push(zhSafe ? `<div class="bm-zh-block">${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
+          parts.push(zhSafe ? `<div>${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
         } else {
-          parts.push(zhSafe ? `<em>${jpSafe}</em><div class="bm-zh-block">${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
+          parts.push(zhSafe ? `<em>${jpSafe}</em><div>${zhSafe}</div>` : (jpSafe ? `<em>${jpSafe}</em>` : ""));
         }
       }
       for (const extra of imgMapper.getUnplacedImgs()) {
@@ -3526,16 +3533,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
     document.getElementById("bmFuriganaBtn")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
+      const lbl = btn.querySelector("span") || btn;
       const b = state.activeBlog;
       if (!b) return;
       if (state.furiganaOn) {
         state.furiganaOn = false;
         btn.classList.remove("active");
+        lbl.textContent = "振假名";
         renderBlogModal();
         return;
       }
       btn.disabled = true;
-      btn.textContent = "注音中…";
+      lbl.textContent = "注音中…";
       try {
         const res = await api("/api/archive/blogs/furigana", {
           method: "POST",
@@ -3554,11 +3563,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (state.furiganaHtml || state.furiganaBlocks.length) {
           state.furiganaOn = true;
           btn.classList.add("active");
+          lbl.textContent = "振假名 · 已开启";
           renderBlogModal();
+        } else {
+          lbl.textContent = "振假名";
         }
+      } catch {
+        lbl.textContent = state.furiganaOn ? "振假名 · 已开启" : "振假名";
       } finally {
         btn.disabled = false;
-        btn.textContent = "振假名";
       }
     });
     let toastTimer = null;
@@ -3601,6 +3614,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           state.furiganaOn = false;
           state.furiganaBlocks = [];
           document.getElementById("bmFuriganaBtn")?.classList.remove("active");
+      const _fgSpan = document.querySelector("#bmFuriganaBtn span");
+      if (_fgSpan) _fgSpan.textContent = "振假名";
           state.blogReadMode = "ja-zh";
           renderBlogModal();
           const listHit = (state.blogs || []).find((x) => String(x.id) === String(b.id));
@@ -3637,13 +3652,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (!menu) return;
       const open = !menu.classList.toggle("hidden");
       e.currentTarget.setAttribute("aria-expanded", String(open));
-    });
-    document.getElementById("bmImmersiveBtn")?.addEventListener("click", () => {
-      state.blogImmersive = !state.blogImmersive;
-      document.querySelector(".blog-modal-card")?.classList.toggle("is-immersive", state.blogImmersive);
-      document.getElementById("bmImmersiveBtn")?.classList.toggle("active", state.blogImmersive);
-      document.getElementById("bmMoreMenu")?.classList.add("hidden");
-      document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
     });
     trackDoc("click", (e) => {
       const menu = document.getElementById("bmMoreMenu");
@@ -3714,6 +3722,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           state.furiganaOn = false;
           state.furiganaBlocks = [];
           document.getElementById("bmFuriganaBtn")?.classList.remove("active");
+      const _fgSpan = document.querySelector("#bmFuriganaBtn span");
+      if (_fgSpan) _fgSpan.textContent = "振假名";
           renderBlogModal();
           const listHit = (state.blogs || []).find((x) => String(x.id) === String(b.id));
           if (listHit) {
@@ -3726,15 +3736,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         showToast(`删除失败：${err && err.message ? err.message : "请稍后重试"}`, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "删除译文";
+        const delLbl = btn.querySelector("span") || btn;
+        delLbl.textContent = "删除译文";
       }
     });
     document.getElementById("bmCardBtn")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
+      const lbl = btn.querySelector("span") || btn;
       const b = state.activeBlog;
       if (!b) return;
       btn.disabled = true;
-      btn.textContent = "生成中…";
+      lbl.textContent = "生成中…";
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
       const apiMode = state.blogReadMode === "ja" ? "ja-only" : (state.blogReadMode === "zh" ? "zh-only" : "ja-zh");
       try {
@@ -3767,7 +3779,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         showToast(`长图下载失败：${err && err.message ? err.message : "请稍后重试"}`, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "长图";
+        lbl.textContent = "下载长图";
+        document.getElementById("bmMoreMenu")?.classList.add("hidden");
+        document.getElementById("bmMoreBtn")?.setAttribute("aria-expanded", "false");
       }
     });
 

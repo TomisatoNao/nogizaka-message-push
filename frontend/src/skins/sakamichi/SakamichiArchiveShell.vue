@@ -143,7 +143,6 @@ import triSlashUrl from "./assets/tri-slash.svg";
             <h2 id="bmTitle" class="modal-title" />
           </div>
           <div class="modal-head-actions">
-            <button id="bmFuriganaBtn" type="button" class="chip-btn bm-tool-btn">振假名</button>
             <div class="bm-font-ctrl" role="group" aria-label="正文字号">
               <button id="bmFontDec" type="button" class="chip-btn bm-tool-btn bm-font-btn" title="减小字号" aria-label="减小字号">A-</button>
               <button id="bmFontInc" type="button" class="chip-btn bm-tool-btn bm-font-btn" title="增大字号" aria-label="增大字号">A+</button>
@@ -152,7 +151,6 @@ import triSlashUrl from "./assets/tri-slash.svg";
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" /></svg>
               <span>翻译</span>
             </button>
-            <button id="bmCardBtn" type="button" class="chip-btn bm-tool-btn">长图</button>
             <div id="bmModeGroup" class="seg-group hidden">
               <button type="button" class="seg-btn active" data-mode="ja-zh">对照</button>
               <button type="button" class="seg-btn" data-mode="ja">原文</button>
@@ -163,9 +161,19 @@ import triSlashUrl from "./assets/tri-slash.svg";
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="1.1" /><circle cx="19" cy="12" r="1.1" /><circle cx="5" cy="12" r="1.1" /></svg>
               </button>
               <div id="bmMoreMenu" class="bm-more-menu hidden" role="menu">
-                <button id="bmImmersiveBtn" type="button" class="bm-more-item" role="menuitem">沉浸阅读</button>
+                <button id="bmFuriganaBtn" type="button" class="bm-more-item" role="menuitem">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16" /></svg>
+                  <span>振假名</span>
+                </button>
+                <button id="bmCardBtn" type="button" class="bm-more-item" role="menuitem">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                  <span>下载长图</span>
+                </button>
                 <div id="bmMoreDangerSep" class="bm-more-sep hidden" />
-                <button id="bmDelTransBtn" type="button" class="bm-more-item bm-more-item-danger hidden" role="menuitem" title="删除译文">删除译文</button>
+                <button id="bmDelTransBtn" type="button" class="bm-more-item bm-more-item-danger hidden" role="menuitem" title="删除译文">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>
+                  <span>删除译文</span>
+                </button>
               </div>
             </div>
             <button id="bmClose" type="button" class="icon-btn bm-close-btn" aria-label="关闭">

@@ -204,10 +204,12 @@ html[data-skin="sakamichi"] .sk-ov-actions {
 html[data-skin="sakamichi"] .sk-ov-btn-primary,
 html[data-skin="sakamichi"] .sk-ov-btn-ghost {
   height: 36px;
-  padding: 0 16px;
+  padding: 0 15px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
