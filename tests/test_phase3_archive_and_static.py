@@ -70,10 +70,11 @@ def test_phase3_archive_and_static_routes_bypass_legacy_fallback_bridge(monkeypa
     assert not hasattr(asgi_app, "_dispatch_legacy_sync")
 
     # Static & SPA routes
-    assert client.get("/v2/login").status_code == 200
+    assert client.get("/login").status_code == 200
     assert client.get("/favicon.ico").status_code == 200
-    assert client.get("/static/theme.css").status_code == 200
-    assert client.head("/static/theme.css").status_code == 200
+    assert client.get("/static/archive_icon.svg").status_code == 200
+    assert client.head("/static/archive_icon.svg").status_code == 200
+    assert client.get("/v2/login").status_code == 404
 
     # Archive GET routes
     assert client.get("/api/archive/members").status_code == 200

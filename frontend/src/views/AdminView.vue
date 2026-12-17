@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
@@ -7,7 +7,6 @@ import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
 import {
   ADMIN_SUB_TABS,
-  ADMIN_TABS,
   buildAdminNavQuery,
   getDefaultSubTab,
   resolveAdminNav,
@@ -44,12 +43,10 @@ const route = useRoute();
 const router = useRouter();
 const adminStore = useAdminStore();
 const skinStore = useSkinStore();
-const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
 const resolvedInitial = resolveAdminNav(route.query.tab, route.query.sub);
 const activeTab = ref<AdminTabId>(resolvedInitial.tab);
 const activeSub = ref<string>(resolvedInitial.sub);
-const adminTabBarEl = ref<HTMLElement | null>(null);
 
 // Security panel has its own internal sub-tab switcher bar (so AdminView skips rendering a duplicate bar for security).
 const currentSubTabs = computed(() => {
@@ -57,20 +54,12 @@ const currentSubTabs = computed(() => {
   return ADMIN_SUB_TABS[activeTab.value];
 });
 
-function scrollActiveAdminTabIntoView() {
-  nextTick(() => {
-    const active = adminTabBarEl.value?.querySelector<HTMLElement>("[data-active='true']");
-    active?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-  });
-}
-
 watch(
   () => [route.query.tab, route.query.sub] as const,
   ([rawTab, rawSub]) => {
     const resolved = resolveAdminNav(rawTab, rawSub);
     activeTab.value = resolved.tab;
     activeSub.value = resolved.sub;
-    scrollActiveAdminTabIntoView();
   },
 );
 
@@ -79,7 +68,6 @@ function navigateTo(tab: AdminTabId, sub?: string, extra?: Record<string, string
   const resolvedSub = sub ?? getDefaultSubTab(tab);
   activeSub.value = resolvedSub;
   router.replace({ query: buildAdminNavQuery(tab, resolvedSub, extra) });
-  scrollActiveAdminTabIntoView();
 }
 
 function switchTab(tab: AdminTabId) {
@@ -98,9 +86,8 @@ function handleSecuritySubTabUpdate(next: SecuritySubTab) {
 }
 
 onMounted(async () => {
-  scrollActiveAdminTabIntoView();
   const urlSkin = new URLSearchParams(window.location.search).get("skin");
-  if (urlSkin === "sakamichi" || urlSkin === "editorial") {
+  if (urlSkin === "sakamichi") {
     await skinStore.applySkin(urlSkin);
   }
   await skinStore.setSurface("admin");
@@ -114,63 +101,15 @@ onMounted(async () => {
       class="w-full min-w-0 space-y-5"
       :class="(adminStore.isDirty || adminStore.saveFeedback) ? 'pb-20' : ''"
     >
-      <!-- Editorial Skin Primary 7-Module Tab Bar -->
-      <div v-if="!isSakamichiSkin" class="relative -mx-4 sm:-mx-8 md:mx-0 border-b border-[var(--skin-border)]">
-        <div
-          ref="adminTabBarEl"
-          class="flex flex-nowrap md:flex-wrap items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar px-3 sm:px-8 md:px-0 pb-2.5 text-xs"
-          style="-webkit-overflow-scrolling: touch;"
-        >
-          <button
-            v-for="t in ADMIN_TABS"
-            :key="t.id"
-            type="button"
-            :data-active="activeTab === t.id"
-            class="shrink-0 whitespace-nowrap min-h-[40px] md:min-h-0 px-2.5 sm:px-3.5 py-1.5 border transition"
-            style="border-radius: var(--skin-radius-sm);"
-            :class="activeTab === t.id ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium' : 'border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-            @click="switchTab(t.id)"
-          >
-            {{ t.label }}
-          </button>
-        </div>
-        <div
-          class="md:hidden pointer-events-none absolute left-0 top-0 bottom-0.5 w-4"
-          style="background: linear-gradient(to left, transparent, var(--skin-bg) 88%);"
-          aria-hidden="true"
-        />
-        <div
-          class="md:hidden pointer-events-none absolute right-0 top-0 bottom-0.5 w-10"
-          style="background: linear-gradient(to right, transparent, var(--skin-bg) 82%);"
-          aria-hidden="true"
-        />
-      </div>
-
       <!-- Unified Sub-Tab Bar (for modules with secondary views except security which owns its bar) -->
       <div v-if="currentSubTabs.length" class="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div v-if="isSakamichiSkin" class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar">
+        <div class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar">
           <button
             v-for="st in currentSubTabs"
             :key="st.id"
             type="button"
             class="sk-admin-subtab"
             :class="{ active: activeSub === st.id }"
-            @click="switchSubTab(st.id)"
-          >
-            {{ st.label }}
-          </button>
-        </div>
-        <div
-          v-else
-          class="inline-flex max-w-full overflow-x-auto no-scrollbar border border-[var(--skin-border)] text-xs"
-          style="border-radius: var(--skin-radius-sm);"
-        >
-          <button
-            v-for="st in currentSubTabs"
-            :key="st.id"
-            type="button"
-            class="shrink-0 whitespace-nowrap min-h-[38px] md:min-h-0 px-3.5 py-2 md:py-1.5 transition"
-            :class="activeSub === st.id ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             @click="switchSubTab(st.id)"
           >
             {{ st.label }}

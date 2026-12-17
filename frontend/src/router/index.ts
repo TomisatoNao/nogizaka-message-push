@@ -10,7 +10,7 @@ import {
 } from "@/core/utils/chunkRecovery";
 
 const router = createRouter({
-  history: createWebHistory("/v2/"),
+  history: createWebHistory("/"),
   routes: [
     { path: "/", redirect: "/archive" },
     {
@@ -38,8 +38,7 @@ const router = createRouter({
 });
 
 function toLoginRedirect(fullPath: string) {
-  const next = fullPath.startsWith("/v2") ? fullPath : `/v2${fullPath}`;
-  return { path: "/login", query: { next }, replace: true };
+  return { path: "/login", query: { next: fullPath }, replace: true };
 }
 
 router.beforeEach(async (to) => {
@@ -57,7 +56,7 @@ router.beforeEach(async (to) => {
       await skinStore.loadServerThemes();
     }
     if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
-      window.location.replace("/v2/archive");
+      window.location.replace("/archive");
       return false;
     }
   }
@@ -72,7 +71,7 @@ router.beforeEach(async (to) => {
       }
       const skinStore = useSkinStore();
       if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
-        window.location.replace("/v2/archive");
+        window.location.replace("/archive");
         return false;
       }
       return { path: "/archive", replace: true };

@@ -298,51 +298,6 @@ def test_get_gallery_photos_hole_filling(temp_archive_env):
     assert all(p["id"] != "msg_missing" for p in data["photos"])
 
 
-def _read_archive_js_bundle() -> str:
-    from pathlib import Path
-    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
-    return "\n".join(
-        (static_dir / name).read_text(encoding="utf-8")
-        for name in (
-            "archive_core.js",
-            "archive_blogs.js",
-            "archive_reader.js",
-            "archive_home.js",
-            "archive_letters_gallery.js",
-            "archive.js",
-        )
-    )
-
-
-def test_gallery_tab_selection_and_wording_contract():
-    """验证相册画廊与博客/消息模式的 Tab 互斥、预路由隔离、文案与图标契约。"""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. HTML 中芯片图标与文案必须与顶部导航完全一致化
-    assert "💬 消息配图" in html
-    assert "📄 博客配图" in html
-    assert "💌 消息生写" not in html
-    assert "加载更多图片 ↓" in html
-    assert "加载更多美图 ↓" not in html
-
-    # 2. CSS 预路由隔离必须包含 html.view-gallery
-    assert "html.view-gallery #tabHome" in css
-    assert "html.view-gallery #tabGallery" in css
-    assert "html.view-gallery #galleryGrid" in css
-
-    # 3. JS 中 setHtmlViewClass 必须全面清除 view-gallery，杜绝残存导致多 Tab 选中
-    assert 'root.classList.remove("view-home", "view-msg", "view-blog", "view-letter", "view-gallery");' in js
-    assert "syncNavTabs(" in js
-
-    # 4. JS 中统计文案与空状态使用“图片”
-    assert '" 张图片"' in js
-    assert '" 张美图"' not in js
-    assert '暂无匹配的图片' in js
-    assert '正在加载相册图片...' in js
 def test_gallery_members_merging_and_blog_only(temp_archive_env, monkeypatch):
     """验证相册名册合并了消息照片与仅博客配图的成员，且统计单位为'张'。"""
     from src.webui_modules.archive.gallery import get_gallery_members, handle_gallery
@@ -676,33 +631,6 @@ def test_gallery_years_and_sort_order(temp_archive_env, monkeypatch):
     assert h_gal.payload["photos"][0]["published_at"].startswith("2023")
 
 
-def test_gallery_year_chips_and_sort_btn_contract():
-    """验证前端模板与样式包含年份胶囊筛选和正/倒序按钮规范。"""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. archive.html
-    assert 'id="galleryYearChips"' in html
-    assert 'id="btnGallerySortOrder"' in html
-    assert 'id="gallerySortOrderText"' in html
-
-    # 2. archive.css
-    assert '.gallery-year-chips' in css
-    assert '.gallery-sort-btn' in css
-    assert '.gallery-sort-btn.order-asc' in css
-
-    # 3. archive.js
-    assert 'curGalleryYear' in js
-    assert 'curGalleryOrder' in js
-    assert 'loadGalleryYears' in js
-    assert 'renderGalleryYearChips' in js
-    assert 'syncGallerySortButton' in js
-    assert 'btnGallerySortOrder' in js
-
-
 def test_heal_corrupt_blog_images(tmp_path, monkeypatch):
     """验证 heal_corrupt_blog_images 能够自动清理磁盘损坏文件并修复 SQLite 元数据。"""
     from src.blog_fetcher import heal_corrupt_blog_images
@@ -839,89 +767,6 @@ def test_get_blog_gallery_hole_filling_and_corrupt_filtering(tmp_path, monkeypat
     conn.close()
 
 
-def test_gallery_card_error_handling_contract():
-    """验证前端渲染相册卡片绝不强制隐藏卡片，而是优雅展示占位图标。"""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-
-    # 1. 严禁使用 this.parentElement.style.display='none' 隐藏整个卡片
-    assert "onerror=\"this.parentElement.style.display='none';\"" not in js[js.find("renderGalleryCards"):]
-
-    # 2. 必须包含 img-broken 与 is-broken 状态标记
-    assert r"this.classList.add(\'img-broken\');this.parentElement.classList.add(\'is-broken\');" in js
-
-    # 3. CSS 中定义了 is-broken 的回退占位
-    assert ".gallery-card.is-broken" in css
-    assert ".gallery-card img.img-broken" in css
-
-
-def test_gallery_member_switch_year_fallback_contract():
-    """验证成员切换时先完成年份校验与自愈回退，再加载相册图片，杜绝异步竞争导致的 0 张图片空白假象。"""
-    from pathlib import Path
-    Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-
-    # 1. 切换成员时必须 await loadGalleryYears() 确保年份校验先于 loadGalleryPhotos 完成
-    select_fn = js[js.find("async function selectGalleryMember"):js.find("function getGalleryGridCols")]
-    assert "await loadGalleryYears();" in select_fn
-    assert select_fn.find("await loadGalleryYears();") < select_fn.find("await loadGalleryPhotos(true);")
-
-    # 2. loadGalleryYears 中具备失效年份自愈重置逻辑
-    load_years_fn = js[js.find("async function loadGalleryYears"):js.find("function renderGalleryYearChips")]
-    assert "!galleryYears.some(item => String(item.year) === String(curGalleryYear))" in load_years_fn
-    assert 'curGalleryYear = "";' in load_years_fn
-
-    # 3. 具备版本号屏障（galleryLoadVersion 和 galleryYearsVersion）防止过时异步回调竞态覆盖
-    assert "galleryYearsVersion" in js
-    assert "galleryLoadVersion" in js
-    assert "myVersion !== galleryLoadVersion" in js
-
-
-def test_gallery_toolbar_three_rows_layout_contract():
-    """验证相册筛选栏无论成员年份多少均严格保持图二的清晰三行排版布局规范。"""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-
-    # 1. 结构契约：三行独立容器必须存在
-    assert "gallery-toolbar-row1" in html
-    assert "gallery-toolbar-row2" in html
-    assert "gallery-toolbar-row3" in html
-
-    # 2. 元素归属语义契约：
-    # Row 1: 包含成员下拉选择与来源切换胶囊
-    r1_idx = html.find("gallery-toolbar-row1")
-    r2_idx = html.find("gallery-toolbar-row2")
-    r3_idx = html.find("gallery-toolbar-row3")
-    assert r1_idx < r2_idx < r3_idx
-
-    r1_content = html[r1_idx:r2_idx]
-    assert "galleryMemberDropdownWrap" in r1_content
-    assert "gallerySourceChips" in r1_content
-
-    # Row 2: 年份切换胶囊独占整行
-    r2_content = html[r2_idx:r3_idx]
-    assert "galleryYearChips" in r2_content
-
-    # Row 3: 时间排序按钮在左，统计数量在右
-    cards_idx = html.find('id="galleryCards"')
-    r3_content = html[r3_idx:cards_idx]
-    assert "btnGallerySortOrder" in r3_content
-    assert "galleryStats" in r3_content
-
-    # 3. CSS 样式契约
-    assert ".gallery-toolbar {" in css
-    assert "flex-direction: column;" in css
-    assert ".gallery-toolbar-row" in css
-    assert ".gallery-toolbar-row1" in css
-    assert ".gallery-toolbar-row2" in css
-    assert ".gallery-toolbar-row3" in css
-    assert "justify-content: space-between;" in css
-
-
 def test_fair_random_photo_weighted_sampling(tmp_path, monkeypatch):
     """验证 /美图 抽图多源加权公平随机算法：彻底消除级联偏置，支持博客与消息双向抽选及安全降级。"""
     from collections import Counter
@@ -1027,53 +872,16 @@ def test_fair_random_photo_weighted_sampling(tmp_path, monkeypatch):
 
 
 def test_gallery_per_page_performance_optimization_contract():
-    """验证相册单页数量性能优化契约（从40降至16~24，优先保证移动端与大屏低延迟和流畅度）。"""
-    from pathlib import Path
+    """验证相册单页数量性能优化契约（默认每页 20 张）。"""
     import inspect
     from src.webui_modules.archive.gallery import _get_blog_gallery
     from src.archive_query import get_gallery_photos
 
-    Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-
-    # 1. 前端计算契约：移动端采用 16 张，桌面端以 20 张为基准（5 列时 4 行共 20 张），消除 40 张导致的渲染与流量负担
-    assert "const targetCards = isMobile ? 16 : 20;" in js
-    assert "curGalleryPerPage = 20;" in js
-
-    # 2. 后端函数签名默认值契约：默认 20 张
     blog_sig = inspect.signature(_get_blog_gallery)
     assert blog_sig.parameters["per_page"].default == 20
 
     msg_sig = inspect.signature(get_gallery_photos)
     assert msg_sig.parameters["per_page"].default == 20
-
-
-def test_gallery_infinite_scroll_contract():
-    """验证相册无感无限滚动（IntersectionObserver 触底预载与优雅到底提示）前端契约。"""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. HTML 节点完整性契约：包含加载哨兵/按钮与到底提示
-    assert 'id="galleryLoadMore"' in html
-    assert 'id="galleryEndHint"' in html
-    assert '已加载全部图片' in html
-
-    # 2. CSS 样式契约：包含到底提示的居中、低对比与分割线修饰
-    assert ".gallery-end-hint {" in css
-    assert "#galleryLoadMore:disabled" in css
-
-    # 3. JS 行为契约：基于 IntersectionObserver 的触底预载与状态管理
-    assert "initGalleryObserver" in js
-    assert "IntersectionObserver" in js
-    assert 'rootMargin: "350px 0px"' in js
-    assert "galleryObserver.observe(sentinel)" in js
-    assert 'endHint.style.display = (!curGalleryHasMore && curGalleryImages.length > 0) ? "block" : "none";' in js
-    assert "正在加载更多图片..." in js
-    assert "加载失败，点击重试" in js
 
 
 def test_thumbnail_pipeline_generation_and_caching(tmp_path, monkeypatch):
@@ -1152,156 +960,14 @@ def test_media_service_immutable_cache_control(tmp_path):
     assert "immutable" in h304.sent_headers.get("Cache-Control", "")
 
 
-def test_gallery_card_thumbnail_frontend_contract():
-    """验证前端相册卡片消费 WebP 缩略图（?thumb=1）且与大图预览分离契约。"""
-    from pathlib import Path
-
-    Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-
-    # 验证网格卡片加载时注入 ?thumb=1
-    assert 'thumbUrl += (photo.url.includes("?") ? "&thumb=1" : "?thumb=1");' in js
-    assert '<img src="\' + esc(thumbUrl) +' in js
-    # 验证 Lightbox 依然保存原始无损大图 URL
-    assert 'url: photo.url,' in js
-    # 验证跨页去重与灯箱无缝渐进占位防止错位闪烁
-    assert "existingUrls.has(photo.url)" in js
-    assert 'function openLightbox(i, opener, caption, placeholderUrl, context)' in js
-    assert '$("lbImg").removeAttribute("src");' in js
-
-
-def test_blog_images_optimization_and_fallback_contract():
-    """验证博客页卡片封面 WebP 缩略图接入、三级降级容错及阅读器 0ms 占位契约。"""
-    from pathlib import Path
-
-    Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-
-    # 1. 缩略图生成接入契约
-    assert "function _getBlogThumbUrl(url)" in js
-    assert 'url.startsWith("/api/archive/blog_media/")' in js
-    assert 'let coverThumbUrl = _getBlogThumbUrl(coverUrl);' in js
-    assert 'const coverThumbUrl = _getBlogThumbUrl(coverUrl);' in js
-
-    # 2. 三级降级容错契约（缩略图 -> 本地原图 -> 官方远程 -> 文本占位）
-    assert 'data-full-src="' in js
-    assert 'dataset.triedFull !== "1"' in js
-    assert 'dataset.triedFull = "1"' in js
-    assert 'heroCoverImg.src = fullSrc;' in js
-    assert 'coverImg.src = fullSrc;' in js
-    assert '<div class="bc-cover no-pic">📝</div>' in js
-
-    # 3. 博客正文图片保持阅读语义，不绑定灯箱或放大光标。
-    blog_reader = js.split("function renderCurrentBlogContent()", 1)[1].split(
-        "function highlightBlogReaderSearch", 1
-    )[0]
-    assert "openLightbox(idx, img, null, img.src);" not in blog_reader
-    assert 'img.style.cursor = "zoom-in"' not in blog_reader
-
-
-def test_gallery_lightbox_source_navigation_and_actions_contract():
-    """验证灯箱原图加载、来源深链接、下载入口及竞态消除契约。"""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. 来源入口在新标签页打开；不再提供与灯箱重复的“查看原图”按钮。
-    assert 'id="lbActions"' in html
-    assert 'id="lbSourceBtn"' in html
-    assert 'id="lbOriginalBtn"' not in html
-    assert "lbOriginalBtn" not in js
-    assert "查看原图" not in html
-    assert 'target="_blank"' in html
-    assert 'rel="noopener noreferrer"' in html
-    assert 'id="lbDownloadBtn"' not in html
-    assert 'id="lbStatus"' in html
-
-    # 2. 验证 CSS 样式契约
-    assert ".lb-actions" in css
-    assert ".lb-status" in css
-    assert ".lb-btn" in css
-    assert "#lightbox img.lb-preview" in css
-    assert "#lightbox img.lb-full" in css
-
-    # 3. 验证 JS 原图加载逻辑契约（事件先于赋值，解决事件丢失与缓存竞态）
-    assert "preloader.onload = onDone;" in js
-    assert "preloader.onerror =" in js
-    assert "preloader.src = targetUrl;" in js
-    assert "if (preloader.complete && preloader.naturalWidth > 0)" in js
-    assert "function buildLightboxSourceAction(item)" in js
-    assert 'let lbContext = "gallery";' in js
-    assert 'if (lbContext !== "gallery" || !item || !item.source) return null;' in js
-    assert 'params.set("id", String(item.blogId));' in js
-    assert 'params.set("msg_id", String(item.messageId));' in js
-    assert 'if (targetMsgId) p.set("msg_id", targetMsgId);' in js
-    assert 'label = "📄 前往对应博客";' in js
-    assert 'label = "💬 前往对应消息";' in js
-    assert "syncLightboxSourceAction(item);" in js
-    assert 'source: photo.source' in js
-    assert 'blogId: photo.blog_id' in js
-    assert 'messageId: photo.source === "message" ? photo.id : ""' in js
-    assert 'memberDir: photo.member_dir || ""' in js
-    assert 'params.set("member", item.memberDir || item.memberName);' in js
-    assert '"message"));' in js
-    assert '"gallery");' in js
-    assert "lbDownloadBtn" not in js
-    assert "downloadLightboxOriginal" not in js
-    assert "/api/archive/download-original" not in js
-
-
-def test_view_components_isolation_contract():
-    """验证相册、信件、博客和首页各视图首屏预加载时的组件强隔离契约。"""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. 验证 HTML 语义类名与元素 ID
-    assert 'class="toolbar msg-search-toolbar"' in html
-    assert 'id="tagToggleWrap"' in html
-
-    # 2. 验证 CSS 视图强隔离规则（杜绝首屏网络请求未完成时的组件暴露闪烁）
-    assert "html.view-gallery #archiveSide" in css
-    assert "html.view-gallery .msg-search-toolbar" in css
-    assert "html.view-gallery #emptyHint" in css
-    assert "html.view-gallery #loadMore" in css
-    assert "html.view-letter #archiveSide" in css
-    assert "html.view-letter .msg-search-toolbar" in css
-    assert "html.view-letter #emptyHint" in css
-    assert "html.view-blog #tagToggleWrap" in css
-    assert "html.view-blog #emptyHint" in css
-    assert "html.view-home #archiveSide" in css
-    assert "html.view-home .msg-search-toolbar" in css
-    assert "html.view-home #emptyHint" in css
-
-    # 3. 验证 JS boot() 预热预路由隔离与模式防穿透逻辑
-    assert '$("archiveSide").style.display = "none";' in js
-    assert '$("tagToggleWrap").style.display = "none";' in js
-    assert 'if (curMode !== "msg") return;' in js
-    assert 'if (curMode !== "msg" || !curMember) return;' in js
-
-
 def test_gallery_pagination_end_of_data_contract(temp_archive_env):
     """验证相册瀑布流在数据末尾与空洞场景下的 has_more 契约与前端平滑触底自愈。"""
     from src import archive as _archive
-    from pathlib import Path
 
     # 1. 验证后端在返回数量少于 per_page 时严格返回 has_more=False
     data = _archive.get_gallery_photos(member_dir="冨里奈央", page=1, per_page=50)
     if len(data.get("photos", [])) < 50:
         assert data.get("has_more") is False
-
-    # 2. 验证前端 archive.js 触底与哨兵复检契约
-    Path(__file__).resolve().parent.parent
-    js = _read_archive_js_bundle()
-    assert "checkGallerySentinelInView" in js
-    assert "if (!reset && (!list.length || list.length < curGalleryPerPage))" in js
-    assert "curGalleryHasMore = false;" in js
 
 
 def test_global_avatar_webp_thumbnail_pipeline(tmp_path, monkeypatch):
@@ -1549,89 +1215,6 @@ def test_message_thumbnail_cache_privacy_contract(temp_archive_env, monkeypatch)
     assert headers_public.get("status") == 200
     cc_public = headers_public.get("Cache-Control", "").lower()
     assert "public" in cc_public
-
-
-def test_gallery_layout_toggle_assets():
-    """验证相册画廊瀑布流（严密无空档、固定4列）与网格切换在前端完整集成。"""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-
-    html_content = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    assert 'id="galleryLayoutToggle"' in html_content
-    assert 'id="btnLayoutMasonry"' in html_content
-    assert 'id="btnLayoutGrid"' in html_content
-    # 按用户要求精简：取消 4 列/5 列设置，固定 4 列
-    assert 'id="galleryColsToggle"' not in html_content
-
-    css_content = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    assert ".gallery-layout-toggle" in css_content
-    assert ".gallery-cards.layout-masonry" in css_content
-    assert ".masonry-col" in css_content
-    assert ".gallery-card" in css_content
-    assert "--photo-ratio" in css_content
-    assert ".has-loaded" in css_content
-    assert ".gallery-status-msg" in css_content
-
-    js_content = _read_archive_js_bundle()
-    assert "curGalleryLayout" in js_content
-    assert "switchGalleryLayout" in js_content
-    assert "rebalanceMasonry" in js_content
-    assert "getMasonryColCount" in js_content
-    assert "gallery-status-msg" in js_content
-
-
-def test_gallery_lightbox_mobile_gesture_and_viewport_recovery_contract():
-    """验证手机端灯箱触摸手势隔离、双指捏合缩放、双击缩放及视口自愈契约。"""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    css = (root / "src" / "webui_static" / "archive.css").read_text(encoding="utf-8")
-    js = _read_archive_js_bundle()
-
-    # 1. CSS 触摸隔离契约：touch-action: none 阻断浏览器默认视口拖拽缩放
-    assert "touch-action: none;" in css
-    assert "will-change: transform;" in css
-    assert "overscroll-behavior: contain;" in css
-
-    # 2. JS 手势引擎与视口自愈函数契约
-    assert "function applyLightboxTransform" in js
-    assert "function resetLightboxTransform" in js
-    assert "function clampLightboxPan" in js
-    assert "function zoomLightboxAtPoint" in js
-    assert "function resetMobileViewport" in js
-
-    # 3. 视口自愈保险机制契约：强制重置 visual viewport 比例为 1.0
-    assert 'meta.setAttribute("content", "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no");' in js
-
-    # 4. 手势交互与缩放保护契约
-    assert "e.touches.length === 2" in js
-    assert "lbIsPinching" in js
-    assert "lbIsDragging" in js
-    assert "lbTouchOnImage" in js
-    assert "lbImageReady" in js
-    assert "lbTouchCanNavigate" in js
-    assert "lbSuppressClickUntil" in js
-    assert "document.addEventListener(\"click\", (e) =>" in js
-    assert "e.stopPropagation();" in js
-    assert "pointTarget === image" in js
-    assert "if (!lbImageReady) return;" in js
-    assert "if (!lbTouchOnImage)" in js
-    assert "e.preventDefault();" in js
-    assert "gesturestart" in js
-
-    # 5. 图片舞台只让实际 <img> 命中，加载中的原图不能把空白点击误判为切图。
-    html = (root / "src" / "webui_static" / "archive.html").read_text(encoding="utf-8")
-    assert 'id="lbStage"' in html
-    assert "pointer-events: none;" in css
-
-    # 6. 退出自愈与滚动锁闭环契约
-    assert 'document.body.style.overflow = "hidden";' in js
-    assert 'document.documentElement.classList.add("lightbox-open");' in js
-    assert "resetLightboxTransform(false);" in js
-    assert "resetMobileViewport();" in js
-
-
 
 
 def test_gallery_excludes_decorative_emojis_but_keeps_real_small_photos(tmp_path, monkeypatch):

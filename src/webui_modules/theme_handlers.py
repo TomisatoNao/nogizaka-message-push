@@ -1,11 +1,11 @@
 """src/webui_modules/theme_handlers.py — Komari 风格后台主题管理与安全主题包上传。
 
 支持：
-- 内置唯一官方主题（editorial · 日系纸媒杂志），只读不可删除；
+- 内置唯一官方主题（sakamichi · 坂道时光归档），只读不可删除；
 - 管理员上传符合 ``sakamichi-theme.json`` 规范的 ``.zip`` 主题包（防 Zip Slip、防 Zip Bomb、白名单扩展名）；
-- 管理员切换全站生效主题（持久化至 ``data/themes/active.json``，历史失效主题自动静默回退至 ``editorial``）；
-- 删除自定义主题（若正处于启用态则自动回退至 ``editorial``）；
-- 托管自定义主题静态资产（``/v2/themes/<id>/*``）。
+- 管理员切换全站生效主题（持久化至 ``data/themes/active.json``，历史失效主题自动静默回退至 ``sakamichi``）；
+- 删除自定义主题（若正处于启用态则自动回退至 ``sakamichi``）；
+- 托管自定义主题静态资产（``/themes/<id>/*``）。
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
         "name": "坂道时光归档",
         "author": "Sakamichi Official",
         "version": "v2.0.0",
-        "description": "毛玻璃单行顶栏、柔和圆角卡片与 SPA 1:1 全站统一体验（归档/后台/登录/404）。",
+        "description": "单行玻璃顶栏、柔和圆角卡片与三坂归档统一体验（归档/后台/登录/404）。",
         "type": "builtin",
         "builtin": True,
         "preview_gradient": "linear-gradient(135deg, #f6f6fb 0%, #eb729f 50%, #5bb4e5 100%)",
@@ -72,52 +72,8 @@ BUILTIN_THEMES: list[dict[str, Any]] = [
                 "label": "主强调色",
                 "type": "color",
                 "css_var": "--accent",
-                "default": "#7c49a6",
-                "description": "全站主按钮、当前页签与强调色（如乃木紫 #7c49a6 / 樱粉 #eb729f / 日向蓝 #5bb4e5）",
-            },
-        ],
-    },
-    {
-        "id": "editorial",
-        "name": "日系纸媒杂志",
-        "author": "Sakamichi Official",
-        "version": "v2.0.0",
-        "description": "无圆角墨线、衬线刊头与大留白双栏阅读体验。",
-        "type": "builtin",
-        "builtin": True,
-        "preview_gradient": "linear-gradient(135deg, #f9f7f2 0%, #e7e2d8 55%, #6d4c7d 100%)",
-        "settings_schema": [
-            {
-                "key": "accent",
-                "label": "主强调色",
-                "type": "color",
-                "css_var": "--skin-accent",
-                "default": "#6d4c7d",
-                "description": "按钮高亮、当前页签与链接色（如乃木紫 #6d4c7d / 樱粉 #d4749c / 日向蓝 #3b9ed8）",
-            },
-            {
-                "key": "radius",
-                "label": "卡片圆角",
-                "type": "select",
-                "css_var": "--skin-radius",
-                "default": "0px",
-                "options": [
-                    {"label": "纸媒直角 (0px)", "value": "0px"},
-                    {"label": "微圆角 (6px)", "value": "6px"},
-                    {"label": "柔和卡片 (12px)", "value": "12px"},
-                ],
-            },
-            {
-                "key": "radius_sm",
-                "label": "按钮与输入圆角",
-                "type": "select",
-                "css_var": "--skin-radius-sm",
-                "default": "0px",
-                "options": [
-                    {"label": "纸媒直角 (0px)", "value": "0px"},
-                    {"label": "微圆角 (4px)", "value": "4px"},
-                    {"label": "胶囊圆角 (8px)", "value": "8px"},
-                ],
+                "default": "#63438f",
+                "description": "全站主按钮、当前页签与强调色（如乃木紫 #63438f / 樱粉 #d45b8e / 日向蓝 #2c8bc4）",
             },
         ],
     },
@@ -239,15 +195,6 @@ def get_active_theme_id() -> str:
     return "sakamichi"
 
 
-def get_default_frontend() -> str:
-    """返回全站默认前端版本（'v2' 或 'legacy'），优先读取后台持久化配置，未设置时默认启用 V2（可用 WEBUI_FRONTEND=legacy 回退）。"""
-    saved = str(_read_active_state().get("default_frontend") or "").strip().lower()
-    if saved in {"legacy", "v2"}:
-        return saved
-    env_val = os.environ.get("WEBUI_FRONTEND", "v2").strip().lower()
-    return "legacy" if env_val in {"legacy", "v1"} else "v2"
-
-
 def get_blog_card_style() -> str:
     """返回自动推送博客长图卡片风格（'editorial' / 'editorial-dark' / 'classic'），默认日系纸媒浅色 'editorial'。"""
     saved = str(_read_active_state().get("blog_card_style") or "").strip().lower()
@@ -269,10 +216,6 @@ def get_blog_card_footer() -> str:
 
 def _save_active_theme_id(theme_id: str) -> None:
     _write_active_state({"active_theme": theme_id})
-
-
-def _save_default_frontend(mode: str) -> None:
-    _write_active_state({"default_frontend": mode})
 
 
 def _save_blog_card_style(style: str) -> None:
@@ -306,8 +249,8 @@ def _load_custom_themes() -> list[dict[str, Any]]:
         if theme_type not in {"tokens", "spa"}:
             theme_type = "tokens"
         entry_rel = str(meta.get("entry") or "index.html").lstrip("/")
-        raw_base = str(meta.get("base_skin") or "editorial").strip()
-        base_skin = raw_base if raw_base in _BUILTIN_IDS else "editorial"
+        raw_base = str(meta.get("base_skin") or "sakamichi").strip()
+        base_skin = raw_base if raw_base in _BUILTIN_IDS else "sakamichi"
         has_entry = theme_type == "spa" and bool(entry_rel) and (entry / entry_rel).is_file()
         items.append({
             "id": tid,
@@ -318,10 +261,10 @@ def _load_custom_themes() -> list[dict[str, Any]]:
             "type": theme_type,
             "base_skin": base_skin,
             "builtin": False,
-            "preview_url": f"/v2/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
-            "tokens_url": f"/v2/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",
+            "preview_url": f"/themes/{tid}/{preview}" if preview and (entry / preview).is_file() else "",
+            "tokens_url": f"/themes/{tid}/{tokens_css}" if (entry / tokens_css).is_file() else "",
             "entry_file": entry_rel if has_entry else "",
-            "entry_url": f"/v2/themes/{tid}/{entry_rel}" if has_entry else "",
+            "entry_url": f"/themes/{tid}/{entry_rel}" if has_entry else "",
             "settings_schema": _sanitize_settings_schema(meta.get("settings")),
         })
     return items
@@ -346,7 +289,6 @@ def list_all_themes() -> dict[str, Any]:
     return {
         "ok": True,
         "active_theme": active_id,
-        "default_frontend": get_default_frontend(),
         "blog_card_style": get_blog_card_style(),
         "blog_card_footer": get_blog_card_footer(),
         "active": active_obj,
@@ -355,7 +297,7 @@ def list_all_themes() -> dict[str, Any]:
 
 
 def handle_themes_get(handler: Any) -> None:
-    """GET /api/themes — 返回全站当前主题、默认前端版本与所有已安装主题列表。"""
+    """GET /api/themes — 返回全站当前主题、博客卡片风格与所有已安装主题列表。"""
     handler._send_json(list_all_themes(), 200)
 
 
@@ -368,18 +310,6 @@ def handle_theme_activate(handler: Any, body: dict[str, Any]) -> None:
     _save_active_theme_id(theme_id)
     if hasattr(handler, "_audit"):
         handler._audit("themes.activate", target=theme_id, details={"theme_id": theme_id})
-    handler._send_json(list_all_themes(), 200)
-
-
-def handle_frontend_mode_set(handler: Any, body: dict[str, Any]) -> None:
-    """POST /api/themes/frontend — 管理员切换全站默认入口路由（legacy=V1 / v2=V2）。"""
-    mode = str(body.get("mode") or "").strip().lower()
-    if mode not in {"legacy", "v2"}:
-        handler._send_json({"ok": False, "errors": ["mode 必须为 'legacy' 或 'v2'"]}, 400)
-        return
-    _save_default_frontend(mode)
-    if hasattr(handler, "_audit"):
-        handler._audit("themes.frontend", target=mode, details={"default_frontend": mode})
     handler._send_json(list_all_themes(), 200)
 
 
@@ -477,9 +407,10 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
             raise ValueError(f"主题 id {theme_id!r} 与内置官方主题冲突，请更换名称")
         if not theme_name:
             raise ValueError("sakamichi-theme.json 缺少 name 字段")
-        base_skin = str(manifest.get("base_skin") or "editorial").strip()
-        if base_skin not in _BUILTIN_IDS:
+        raw_base = str(manifest.get("base_skin") or "sakamichi").strip()
+        if "base_skin" in manifest and raw_base and raw_base not in _BUILTIN_IDS and raw_base != "editorial":
             raise ValueError(f"base_skin 必须为 {sorted(_BUILTIN_IDS)} 之一")
+        base_skin = "sakamichi"
         theme_type = str(manifest.get("type") or "tokens").strip().lower()
         if theme_type not in {"tokens", "spa"}:
             raise ValueError("type 必须为 'tokens' 或 'spa'")
@@ -663,7 +594,7 @@ def build_starter_theme_zip() -> bytes:
         "version": "v1.0.0",
         "description": "官方主题二次开发起步模板：包含浅/深色 Token、语义类名覆写示例、矢量封面与可视化配置项。",
         "type": "tokens",
-        "base_skin": "editorial",
+        "base_skin": "sakamichi",
         "tokens_css": "tokens.css",
         "preview": "preview.svg",
         "settings": [
@@ -750,7 +681,7 @@ html[data-custom-theme="sakura-journal-starter"][data-theme="dark"] .sk-card {
 /* 4. 可选：引入主题包内自带字体或图片素材示例
 @font-face {
   font-family: "MyCustomSerif";
-  src: url("/v2/themes/sakura-journal-starter/fonts/custom.woff2") format("woff2");
+  src: url("/themes/sakura-journal-starter/fonts/custom.woff2") format("woff2");
   font-display: swap;
 }
 */
@@ -835,7 +766,7 @@ def handle_theme_spa_guide(handler: Any) -> None:
 
 
 def serve_custom_theme_asset(handler: Any, sub_path: str) -> None:
-    """托管 /v2/themes/<id>/<file> 自定义主题静态资源。"""
+    """托管 /themes/<id>/<file> 自定义主题静态资源。"""
     parts = [p for p in sub_path.lstrip("/").split("/") if p]
     if len(parts) < 2:
         handler._send_404()
@@ -920,13 +851,13 @@ def serve_spa_theme_index(
         "name": item.get("name", theme_id) if item else theme_id,
         "version": item.get("version", "v1.0.0") if item else "v1.0.0",
         "preview": bool(preview),
-        "baseUrl": f"/v2/themes/{theme_id}/",
+        "baseUrl": f"/themes/{theme_id}/",
         "settings": merged_settings,
     }
     safe_json = json.dumps(boot_payload, ensure_ascii=False).replace("</", "<\\/")
     inject_parts: list[str] = []
     if not re.search(r"<base\b", html_text, re.IGNORECASE):
-        inject_parts.append(f'<base href="/v2/themes/{theme_id}/">')
+        inject_parts.append(f'<base href="/themes/{theme_id}/">')
     inject_parts.append(f"<script>window.__SAKAMICHI_THEME__={safe_json};</script>")
     inject_block = "\n  ".join(inject_parts)
 

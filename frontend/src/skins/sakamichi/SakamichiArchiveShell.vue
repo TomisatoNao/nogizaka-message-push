@@ -68,8 +68,8 @@ import triSlashUrl from "./assets/tri-slash.svg";
               </svg>
             </button>
             <AuthUserMenu />
-            <a id="adminBtn" class="btn-admin hidden" href="/v2/admin">管理后台</a>
-            <a id="loginBtn" class="btn-admin hidden" href="/v2/login">登录</a>
+            <a id="adminBtn" class="btn-admin hidden" href="/admin">管理后台</a>
+            <a id="loginBtn" class="btn-admin hidden" href="/login">登录</a>
           </div>
         </div>
 

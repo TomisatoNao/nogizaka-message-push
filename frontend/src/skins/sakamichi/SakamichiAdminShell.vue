@@ -26,7 +26,7 @@ function goArchive() {
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row1">
-          <a class="brand" href="/v2/admin" @click.prevent="goTab('overview')">
+          <a class="brand" href="/admin" @click.prevent="goTab('overview')">
             <img :src="triSlashUrl" alt="" class="brand-logo" />
             <span class="brand-name">坂道后台</span>
           </a>

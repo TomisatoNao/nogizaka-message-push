@@ -271,23 +271,20 @@ def main() -> None:
             code, body, _ = _http("POST", base + "/api/archive/tags?member=missing",
                                   {"id": 1, "year": 2026, "month": 1, "custom_tags": "x"})
             assert code == 401, f"未登录不应写归档标签: {code}, {body}"
-            # 主题静态资源对未登录也开放（登录页要用），且限定白名单
-            code, body, h = _http("GET", base + "/static/theme.css")
-            assert code == 200 and b"--accent" in body, "主题 CSS 应可匿名获取"
-            assert "text/css" in h.get("Content-Type", "")
-            code, body, _ = _http("GET", base + "/static/theme.js")
-            assert code == 200 and b"data-theme" in body
+            # 静态图标对未登录也开放，且限定白名单（禁止目录穿越）
+            code, body, h = _http("GET", base + "/static/archive_icon.svg")
+            assert code == 200 and b"<svg" in body, "归档图标应可匿名获取"
+            assert "image/svg+xml" in h.get("Content-Type", "")
+            code, body, _ = _http("GET", base + "/static/admin_icon.svg")
+            assert code == 200 and b"<svg" in body
             code, body, _ = _http("GET", base + "/static/../webui.py")
             assert code in (404, 400), f"静态路由不应接受任意路径: {code}"
 
-            # 登录页与身份接口始终可访问（V2 默认 /login → 302 /v2/login；?v1=1 或无 dist 直接 200）
+            # 登录页与身份接口始终可访问；已移除的 /v2/login 返回 404
             code, body, h = _http("GET", base + "/login")
-            assert (code == 200 and b"login" in body.lower()) or (
-                code == 302 and "/v2/login" in h.get("Location", "")
-            ), f"登录页应可访问或跳转 V2 登录: {code}"
-            if code == 302:
-                v2_code, v2_body, _ = _http("GET", base + "/v2/login")
-                assert v2_code == 200 and b'id="app"' in v2_body
+            assert code == 200 and b'id="app"' in body, f"登录页应直接返回 Vue SPA (200): {code}"
+            v2_code, _, _ = _http("GET", base + "/v2/login")
+            assert v2_code == 404, f"已移除的 /v2/login 应返回 404: {v2_code}"
             code, body, _ = _http("GET", base + "/api/auth/me")
             assert code == 200 and body["auth_enabled"] and body["user"] is None
 
@@ -316,7 +313,9 @@ def main() -> None:
             code, body, _ = _http("GET", base + "/api/config", headers=ck)
             assert code == 200 and body["ok"], "admin 应可访问管理 API"
             code, _, h = _http("GET", base + "/", headers=ck)
-            assert code == 200 or (code == 302 and "/v2/admin" in h.get("Location", "")), "admin 应可访问管理页"
+            assert code == 302 and h.get("Location") == "/archive", f"根路径应统一 302 到 /archive: {code}, {h}"
+            code, _, h = _http("GET", base + "/admin", headers=ck)
+            assert code == 200, f"admin 应可访问管理页: {code}"
             code, body, _ = _http("GET", base + "/api/archive/members", headers=ck)
             assert code == 200, "admin 应可访问归档"
             code, body, _ = _http("GET", base + "/api/auth/me", headers=ck)
@@ -347,10 +346,10 @@ def main() -> None:
             code, body, _ = _http("GET", base + "/api/archive/members", headers=vck)
             assert code == 200, "viewer 应可访问归档 API"
             code, _, h = _http("GET", base + "/archive", headers=vck)
-            assert code == 200 or (code == 302 and "/v2/archive" in h.get("Location", "")), "viewer 应可访问归档页"
+            assert code == 200, f"viewer 应可访问归档页: {code}"
             code, body, _ = _http("GET", base + "/api/config", headers=vck)
             assert code == 403, f"viewer 不应访问管理 API: {code}"
-            code, _, _ = _http("GET", base + "/", headers=vck)
+            code, _, _ = _http("GET", base + "/admin", headers=vck)
             assert code == 403, "viewer 不应访问管理页"
             code, body, _ = _http("POST", base + "/api/restart", headers=vck)
             assert code == 403, "viewer 不应能重启"
@@ -467,13 +466,13 @@ def main() -> None:
             code, _, _ = _http("GET", base + "/api/archive/members", headers=ck)
             assert code == 401, "登出后归档 API 也应 401"
 
-            # archive_public：归档免登录，管理端仍受保护；未登录访客访问根路径直接跳转至 /v2/archive 或 /archive
+            # archive_public：归档免登录，管理端仍受保护；未登录访客访问根路径统一 302 跳转至 /archive
             cfg.AUTH_ARCHIVE_PUBLIC = True
             code, _, hdrs = _http("GET", base + "/archive")
-            assert code == 200 or (code == 302 and hdrs.get("Location") == "/v2/archive"), "公开模式下归档页应免登录"
+            assert code == 200, f"公开模式下归档页应免登录返回 200: {code}"
             code, _, hdrs = _http("GET", base + "/")
-            assert code == 302 and hdrs.get("Location") in ("/archive", "/v2/archive"), (
-                f"公开模式下访客访问首页应 302 至归档页: {code}, {hdrs}"
+            assert code == 302 and hdrs.get("Location") == "/archive", (
+                f"公开模式下访客访问首页应 302 至 /archive: {code}, {hdrs}"
             )
             code, _, _ = _http("GET", base + "/api/archive/members")
             assert code == 200, "公开模式下归档 API 应免登录"

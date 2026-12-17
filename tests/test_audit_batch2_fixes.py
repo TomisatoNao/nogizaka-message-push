@@ -76,30 +76,16 @@ def test_p1_s4_redact_and_restore_legacy_napcat_api_and_proxy_credentials():
 
 
 def test_p1_s1_and_p2_6_frontend_xss_and_open_redirect_guards():
-    root = Path(__file__).resolve().parent.parent / "src" / "webui_static"
-    archive_js = "\n".join(
-        (root / name).read_text(encoding="utf-8")
-        for name in (
-            "archive_core.js", "archive_blogs.js", "archive_reader.js",
-            "archive_home.js", "archive_letters_gallery.js", "archive.js",
-        )
-    )
-    admin_js = "\n".join(
-        (root / name).read_text(encoding="utf-8")
-        for name in ("admin_core.js", "admin_settings.js", "admin_accounts.js", "admin_channels.js", "admin_system.js")
-    )
-    login_html = (root / "login.html").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent / "frontend" / "src"
+    engine_js = (root / "skins" / "sakamichi" / "sakamichiEngine.js").read_text(encoding="utf-8")
+    login_vue = (root / "views" / "LoginView.vue").read_text(encoding="utf-8")
 
-    # esc() 必须同时转义双引号和单引号
-    assert '.replace(/"/g, "&quot;")' in archive_js
-    assert ".replace(/'/g, \"&#39;\")" in archive_js
-    assert '.replace(/"/g, "&quot;")' in admin_js
-    assert ".replace(/'/g, \"&#39;\")" in admin_js
-    # 振假名标题走 sanitizeHtml，社媒直链走 https? 校验 + esc()
-    assert "sanitizeHtml(currentBlogReaderPost._furigana_title)" in archive_js
-    assert "safeMediaUrl" in admin_js
-    # 登录页拦截 /\evil.com 开放重定向
-    assert '!p.startsWith("/\\\\")' in login_html
+    # esc() 必须转义 HTML 特殊字符与双引号，且登录页拦截 // 与 /\ 开放重定向
+    assert '.replace(/"/g, "&quot;")' in engine_js
+    assert '.replace(/</g, "&lt;")' in engine_js
+    # 登录页拦截 // 与 /\ 开放重定向
+    assert '!rawNext.startsWith("//")' in login_vue
+    assert '!rawNext.startsWith("/\\\\")' in login_vue
 
 
 def test_p1_c1_auth_user_mutation_lock_present():

@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 
-export type SkinId = "editorial" | "sakamichi";
+export type SkinId = "sakamichi";
 export type SurfaceKind = "archive" | "admin";
 export type SkinSlotName = "ArchiveShell" | "AdminShell" | "ArchiveBody" | "AdminBody";
 
@@ -18,21 +18,6 @@ export interface SkinPlugin {
 }
 
 const REGISTRY: Record<SkinId, SkinPlugin> = {
-  editorial: {
-    id: "editorial",
-    code: "A",
-    name: "日系纸媒杂志",
-    subtitle: "无圆角 · 衬线刊头 · 1px 墨线",
-    defaultColorScheme: "light",
-    supportsLightMode: true,
-    loadTokens: () => import("./editorial/tokens.css"),
-    slots: {
-      ArchiveShell: () => import("./editorial/EditorialShell.vue"),
-      AdminShell: () => import("./editorial/EditorialShell.vue"),
-      ArchiveBody: () => import("./editorial/EditorialArchiveView.vue"),
-      AdminBody: () => import("./editorial/EditorialAdminView.vue"),
-    },
-  },
   sakamichi: {
     id: "sakamichi",
     code: "B",
@@ -50,10 +35,9 @@ const REGISTRY: Record<SkinId, SkinPlugin> = {
   },
 };
 
-export const SKIN_LIST: SkinPlugin[] = [REGISTRY.sakamichi, REGISTRY.editorial];
+export const SKIN_LIST: SkinPlugin[] = [REGISTRY.sakamichi];
 
 export function getSkinPlugin(id?: string): SkinPlugin {
-  if (id === "editorial") return REGISTRY.editorial;
   if (id === "sakamichi") return REGISTRY.sakamichi;
   return REGISTRY.sakamichi;
 }

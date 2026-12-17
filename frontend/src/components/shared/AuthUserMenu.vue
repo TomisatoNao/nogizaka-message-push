@@ -83,8 +83,8 @@ async function doLogout() {
     // Ignore storage access errors in restricted browsers.
   }
   await authStore.logout();
-  if (window.location.pathname.startsWith("/v2/admin") || window.location.pathname.startsWith("/admin")) {
-    window.location.href = "/v2/login";
+  if (window.location.pathname.startsWith("/admin")) {
+    window.location.href = "/login";
   } else {
     window.location.reload();
   }

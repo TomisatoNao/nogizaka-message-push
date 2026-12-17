@@ -37,7 +37,7 @@ from src.security.collector import get_collector
 from src.security.ip_resolver import resolve_client_ip
 from src.security.limiter import get_enforcer, is_probe_path
 from src.webui_modules import auth_handlers
-from src.webui_modules.static_handler import NOT_FOUND_HTML_PATH
+from src.webui_modules.static_handler import DIST_DIR
 
 DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024
 THEME_UPLOAD_MAX_BODY_BYTES = 15 * 1024 * 1024
@@ -384,23 +384,13 @@ def _render_404_response(request: Request, message: str = "未知路径") -> Res
     if not path.startswith("/api/") and not is_probe_path(path) and (
         "text/html" in accept or "*/*" in accept or not accept
     ):
-        if request.method.upper() in ("GET", "HEAD") and webui._prefer_v2_frontend() and not path.startswith("/v2"):
-            request.scope.setdefault("state", {})["effective_status"] = 404
+        dist_index = DIST_DIR / "index.html"
+        if dist_index.is_file():
             return Response(
-                content=b"",
-                status_code=302,
-                headers={
-                    "Location": "/v2/404",
-                    "Cache-Control": "no-store",
-                    "Server": _SERVER_HEADER_VALUE,
-                },
-            )
-        if NOT_FOUND_HTML_PATH.is_file():
-            return Response(
-                content=NOT_FOUND_HTML_PATH.read_bytes(),
+                content=dist_index.read_bytes(),
                 status_code=404,
                 media_type="text/html; charset=utf-8",
-                headers={"Server": _SERVER_HEADER_VALUE},
+                headers={"Cache-Control": "no-store", "Server": _SERVER_HEADER_VALUE},
             )
     return JSONResponse(
         {"ok": False, "errors": [message]},

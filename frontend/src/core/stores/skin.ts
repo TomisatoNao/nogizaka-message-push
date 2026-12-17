@@ -47,7 +47,6 @@ export type BlogCardStyle = "editorial" | "editorial-dark" | "classic";
 interface ThemesApiResponse {
   ok: boolean;
   active_theme: string;
-  default_frontend?: "legacy" | "v2" | string;
   blog_card_style?: BlogCardStyle | string;
   blog_card_footer?: string;
   active?: ThemeItem;
@@ -177,7 +176,6 @@ export const useSkinStore = defineStore("skin", () => {
     return null;
   })();
   const urlSkinOverride = ref<SkinId | null>(initialUrlSkin);
-  const defaultFrontend = ref<"legacy" | "v2">("v2");
   const blogCardStyle = ref<BlogCardStyle>("editorial");
   const blogCardFooter = ref<string>("");
   const colorScheme = ref<"light" | "dark">(
@@ -243,9 +241,6 @@ export const useSkinStore = defineStore("skin", () => {
       if (data.active_theme) {
         activeThemeId.value = data.active_theme;
       }
-      if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
-        defaultFrontend.value = data.default_frontend;
-      }
       if (
         data.blog_card_style === "editorial" ||
         data.blog_card_style === "editorial-dark" ||
@@ -261,7 +256,7 @@ export const useSkinStore = defineStore("skin", () => {
         safeSessionSet(STORAGE_KEY_PREVIEW, null);
       }
     } catch {
-      // Fallback to builtin editorial theme if API is unreachable.
+      // Fallback to builtin sakamichi theme if API is unreachable.
     }
     await applyDomSkin();
   }
@@ -425,42 +420,6 @@ export const useSkinStore = defineStore("skin", () => {
     }
   }
 
-  async function setDefaultFrontend(mode: "legacy" | "v2"): Promise<boolean> {
-    busy.value = true;
-    message.value = null;
-    try {
-      const data = await apiRequest<ThemesApiResponse>("/api/themes/frontend", {
-        method: "POST",
-        body: { mode },
-      });
-      if (data.default_frontend === "v2" || data.default_frontend === "legacy") {
-        defaultFrontend.value = data.default_frontend;
-      }
-      if (
-        data.blog_card_style === "editorial" ||
-        data.blog_card_style === "editorial-dark" ||
-        data.blog_card_style === "classic"
-      ) {
-        blogCardStyle.value = data.blog_card_style;
-      }
-      if (typeof data.blog_card_footer === "string") {
-        blogCardFooter.value = data.blog_card_footer;
-      } else {
-        defaultFrontend.value = mode;
-      }
-      message.value = {
-        type: "ok",
-        text: `已将全站默认入口路由切换为 ${defaultFrontend.value === "v2" ? "V2 新版" : "V1 旧版"}，访问 / 与 /archive 即刻生效`,
-      };
-      return true;
-    } catch (err) {
-      message.value = { type: "err", text: err instanceof Error ? err.message : String(err) };
-      return false;
-    } finally {
-      busy.value = false;
-    }
-  }
-
   async function setBlogCardFooter(footer: string): Promise<boolean> {
     busy.value = true;
     message.value = null;
@@ -544,7 +503,6 @@ export const useSkinStore = defineStore("skin", () => {
     previewThemeId,
     effectiveThemeId,
     isPreviewing,
-    defaultFrontend,
     blogCardStyle,
     blogCardFooter,
     activeThemeItem,
@@ -561,7 +519,6 @@ export const useSkinStore = defineStore("skin", () => {
     startPreview,
     exitPreview,
     saveThemeSettings,
-    setDefaultFrontend,
     setBlogCardStyle,
     setBlogCardFooter,
     uploadThemeZip,

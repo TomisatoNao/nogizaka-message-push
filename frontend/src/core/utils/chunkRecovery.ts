@@ -63,12 +63,12 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 /**
- * Normalize an in-app target path into a same-origin `/v2/...` URL.
+ * Normalize an in-app target path into a same-origin root-relative URL.
  */
 export function resolveV2TargetUrl(
   targetPath: string | null | undefined,
   loc: ChunkRecoveryLocation,
-  basePath = "/v2",
+  basePath = "/",
 ): URL {
   const fallback = new URL(loc.href);
   const raw = typeof targetPath === "string" ? targetPath.trim() : "";
@@ -155,7 +155,7 @@ export function createChunkRecoveryController(options: ChunkRecoveryOptions = {}
     "storage" in options ? (options.storage ?? null) : getDefaultStorage();
 
   const now = options.now ?? (() => Date.now());
-  const basePath = options.basePath ?? "/v2";
+  const basePath = options.basePath ?? "/";
 
   function setPendingNavigationTarget(fullPath: string | null): void {
     pendingTargetPath = fullPath;
