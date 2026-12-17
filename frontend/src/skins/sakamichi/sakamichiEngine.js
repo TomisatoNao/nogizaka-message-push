@@ -1364,6 +1364,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return "MEMBER VOICE";
   }
 
+  function groupFilmBadge(group) {
+    const k = normGroup(group);
+    if (k === "nogizaka") return "NOGIZAKA46 FILM";
+    if (k === "sakurazaka") return "SAKURAZAKA46 FILM";
+    if (k === "hinatazaka") return "HINATAZAKA46 FILM";
+    return "MEMBER FILM";
+  }
+
   function buildVinylStageHtml(group, uid) {
     const k = normGroup(group) || "hinatazaka";
     const palettes = {
@@ -1458,9 +1466,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
             mediaHtml = `
               <div class="msg-media">
-                <div class="msg-video-card">
-                  <div class="msg-video-head"><span>● VIDEO · 成员影像</span><span>${esc(groupLabel(mGroup) || "ARCHIVE")}</span></div>
-                  <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
+                <div class="msg-video-card" data-group="${esc(mGroup)}">
+                  <div class="msg-video-head">
+                    <span class="video-eyebrow">
+                      <span class="video-live-dot"></span>
+                      <span class="video-state-text">FILM · 成员影像</span>
+                    </span>
+                    <span class="video-sprockets" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                    <span class="video-group-badge">${esc(groupFilmBadge(mGroup))}</span>
+                  </div>
+                  <div class="msg-video-screen">
+                    <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
+                  </div>
                 </div>
               </div>`;
           } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
@@ -1673,21 +1690,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
       observeMessageMedia(media);
       const isAudio = media.tagName === "AUDIO";
-      const card = isAudio ? media.closest(".msg-voice-card") : null;
-      const labelEl = card?.querySelector(".voice-state-text");
+      const card = isAudio ? media.closest(".msg-voice-card") : media.closest(".msg-video-card");
+      const labelEl = card?.querySelector(isAudio ? ".voice-state-text" : ".video-state-text");
+      const playingText = isAudio ? "ON AIR · 播放中" : "NOW PLAYING · 正在放映";
+      const idleText = isAudio ? "ON AIR · 成员语音" : "FILM · 成员影像";
       media.addEventListener("play", () => {
         pauseAllActiveMedia(media, { force: true });
         if (card) card.classList.add("is-playing");
-        if (labelEl) labelEl.textContent = "ON AIR · 播放中";
+        if (labelEl) labelEl.textContent = playingText;
       });
-      if (isAudio) {
-        const stop = () => {
-          card?.classList.remove("is-playing");
-          if (labelEl) labelEl.textContent = "ON AIR · 成员语音";
-        };
-        media.addEventListener("pause", stop);
-        media.addEventListener("ended", stop);
-      }
+      const stop = () => {
+        card?.classList.remove("is-playing");
+        if (labelEl) labelEl.textContent = idleText;
+      };
+      media.addEventListener("pause", stop);
+      media.addEventListener("ended", stop);
     });
     document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("messages");
@@ -2456,16 +2473,31 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return ratio + 0.22;
   }
 
+  function bindMasonryImgLoad(root) {
+    if (!root) return;
+    root.querySelectorAll(".masonry-card img.is-loading").forEach((img) => {
+      const done = () => img.classList.remove("is-loading");
+      if (img.complete) {
+        done();
+      } else {
+        img.addEventListener("load", done, { once: true });
+        img.addEventListener("error", done, { once: true });
+      }
+    });
+  }
+
   function buildGalleryCardHtml(p, idx, isMasonry) {
     const isBlog = p.source === "blog" || Boolean(p.blog_id);
     const srcTagHtml = `<span class="photo-src-tag ${isBlog ? "blog" : "msg"}">${isBlog ? "博客" : "Message"}</span>`;
     const loadAttr = idx < 8 ? 'loading="eager"' : 'loading="lazy"';
     const prioAttr = idx < 4 ? ' fetchpriority="high"' : "";
     if (isMasonry) {
-      const arStyle = (p.w && p.h) ? ` style="aspect-ratio:${p.w}/${p.h};"` : "";
+      const hasDim = Boolean(p.w && p.h);
+      const arStyle = hasDim ? ` style="aspect-ratio:${p.w}/${p.h};"` : "";
+      const clsAttr = hasDim ? "" : ' class="is-loading"';
       return `
         <article class="masonry-card" data-gidx="${idx}">
-          <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async"${arStyle} />
+          <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
           <div class="photo-meta">
             <div class="photo-meta-top">
               <span class="photo-author-wrap">
@@ -2560,6 +2592,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         tmp.innerHTML = buildGalleryCardHtml(p, idx, true).trim();
         const card = tmp.firstElementChild;
         if (card) {
+          bindMasonryImgLoad(card);
           card.addEventListener("click", () => openLightbox(state.galleryItems, idx));
           col.appendChild(card);
         }
@@ -2693,6 +2726,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         state.galleryPage += 1;
         loadGallery(false);
       });
+    }
+    if (state.galleryLayout === "masonry") {
+      bindMasonryImgLoad(document.getElementById("galGrid"));
     }
     main.querySelectorAll("[data-gidx]").forEach((c) => {
       c.addEventListener("click", () => openLightbox(state.galleryItems, Number(c.getAttribute("data-gidx") || 0)));
