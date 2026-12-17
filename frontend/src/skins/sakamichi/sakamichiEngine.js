@@ -1730,6 +1730,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return "MEMBER FILM";
   }
 
+  function groupPhotoBadge(group) {
+    const k = normGroup(group);
+    if (k === "nogizaka") return "PHOTO · 乃木坂46";
+    if (k === "sakurazaka") return "PHOTO · 櫻坂46";
+    if (k === "hinatazaka") return "PHOTO · 日向坂46";
+    return "PHOTO · 成员写真";
+  }
+
   function buildVinylStageHtml(group, uid) {
     const k = normGroup(group) || "hinatazaka";
     const palettes = {
@@ -1859,14 +1867,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           } else {
             mediaHtml = `
               <div class="msg-media">
-                <div class="msg-photo-stage" data-group="${esc(mGroup)}">
-                  <img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" />
-                  <div class="msg-photo-pill" aria-label="图片快捷操作">
-                    <button type="button" class="msg-photo-act" data-msg-zoom="${idx}" title="查看原图">${ICO_EXPAND}<span>原图</span></button>
-                    <span class="msg-photo-sep" aria-hidden="true"></span>
-                    <button type="button" class="msg-photo-act" data-msg-dl="${idx}" title="下载原图">${ICO_DOWNLOAD}<span>下载</span></button>
+                <figure class="msg-photo-frame" data-group="${esc(mGroup)}">
+                  <div class="msg-photo-stage">
+                    <img src="${esc(mediaUrl)}" alt="" loading="lazy" data-msg-img="${idx}" />
                   </div>
-                </div>
+                  <figcaption class="msg-photo-foot">
+                    <span class="msg-photo-label">
+                      <span class="msg-photo-dot" aria-hidden="true"></span>
+                      <span>${esc(groupPhotoBadge(mGroup))}</span>
+                    </span>
+                    <span class="msg-photo-actions">
+                      <button type="button" class="msg-photo-act" data-msg-zoom="${idx}" aria-label="查看原图" title="查看原图">${ICO_EXPAND}</button>
+                      <button type="button" class="msg-photo-act" data-msg-dl="${idx}" aria-label="下载原图" title="下载原图">${ICO_DOWNLOAD}</button>
+                    </span>
+                  </figcaption>
+                </figure>
               </div>`;
           }
         }
