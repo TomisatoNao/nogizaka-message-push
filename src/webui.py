@@ -54,18 +54,15 @@ from src.webui_modules.config_service import (
 from src.webui_modules.media_service import serve_file_range
 from src.webui_modules.social_media_service import serve_signed_social_media
 from src.webui_modules.static_handler import (
-    ARCHIVE_HTML_PATH,
-    INDEX_HTML_PATH,
-    LOGIN_HTML_PATH,
-    NOT_FOUND_HTML_PATH,  # noqa: F401
-    V2_DIST_DIR,
+    V2_DIST_DIR,  # noqa: F401
     compress_if_supported,
     send_404,
     send_html,
     send_html_text,
     send_json,
+    send_spa_asset,
+    send_spa_index,
     send_static,
-    send_v2_asset,
 )
 from src.webui_modules.auth_handlers import (
     LOOPBACK_HOSTS,
@@ -127,9 +124,7 @@ from src.webui_modules.health_handlers import handle_health_probe as _handle_hea
 from src.webui_modules.router import RouteTable
 from src.webui_modules.secrets_handlers import handle_secrets_write as _handle_secrets_write
 from src.webui_modules.theme_handlers import (
-    get_default_frontend as _get_default_frontend,
     handle_blog_card_style_set as _handle_blog_card_style_set,
-    handle_frontend_mode_set as _handle_frontend_mode_set,
     handle_theme_activate as _handle_theme_activate,
     handle_theme_delete as _handle_theme_delete,
     handle_theme_settings_set as _handle_theme_settings_set,
@@ -384,13 +379,6 @@ _DELETE_ROUTER.add_prefix("DELETE", "/api/themes/", _handle_theme_delete, need_a
 _DELETE_ROUTER.add("DELETE", ("/api/users", "/api/auth/users"), _route_delete_users, parse_json=True)
 
 
-def _prefer_v2_frontend() -> bool:
-    """检查是否启用 Vue 3 默认入口（优先读取后台路由切换，回退 WEBUI_FRONTEND 环境变量；产物缺失时安全回退旧版）。"""
-    if _get_default_frontend() != "v2":
-        return False
-    return (V2_DIST_DIR / "index.html").is_file()
-
-
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "SakamichiWebUI/1.0"
@@ -536,70 +524,52 @@ class _Handler(BaseHTTPRequestHandler):
         if _GET_ROUTER.dispatch("GET", path, self):
             return
 
-        # 1. 静态页面与资产
+        # 1. 静态页面与 Vue 3 SPA 根路由
         if path in ("", "/", "/index.html"):
-            from src.config.store import get_config
-            sec = get_config().security
-            user = self._current_user()
-            if user is None and sec.auth_enabled and sec.auth_archive_public:
-                self._redirect("/v2/archive" if _prefer_v2_frontend() else "/archive")
-                return
-            if not self._guard(need_admin=True, is_page=True):
-                return
-            if _prefer_v2_frontend():
-                self._redirect("/v2/admin")
-                return
-            self._send_html(INDEX_HTML_PATH)
-            return
-
-        if path in ("/archive", "/archive.html"):
             if not self._guard(need_admin=False, is_page=True):
                 return
-            if _prefer_v2_frontend():
-                self._redirect("/v2/archive")
+            self._redirect("/archive")
+            return
+
+        if path == "/archive" or path.startswith("/archive/"):
+            if not self._guard(need_admin=False, is_page=True):
                 return
-            self._send_html(ARCHIVE_HTML_PATH)
+            raw_qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            qs_map = parse_qs(raw_qs)
+            preview_tid = (qs_map.get("preview_theme") or [""])[0].strip() or None
+            from src.config.store import get_config
+            if preview_tid and get_config().security.auth_enabled:
+                cur_u = self._current_user()
+                if not cur_u or cur_u.get("role") != "admin":
+                    preview_tid = None
+            spa_match = _resolve_spa_theme_entry(preview_theme_id=preview_tid)
+            if spa_match is not None:
+                spa_tid, spa_entry = spa_match
+                _serve_spa_theme_index(self, spa_tid, spa_entry, preview=bool(preview_tid))
+                return
+            send_spa_index(self)
             return
 
-        if path.startswith("/v2/themes/"):
-            _serve_custom_theme_asset(self, path[len("/v2/themes/"):])
+        if path == "/admin" or path.startswith("/admin/"):
+            if not self._guard(need_admin=True, is_page=True):
+                return
+            send_spa_index(self)
             return
 
-        if path == "/v2" or path.startswith("/v2/"):
-            sub = path[len("/v2"):].lstrip("/")
-            if not sub.startswith("assets/") and sub not in ("login", "404"):
-                if not self._guard(need_admin=False, is_page=True):
-                    return
-            # 仅访客归档站路径（"", "archive", "archive/*"）允许由 type="spa" 自定义主题接管；
-            # /v2/admin*、/v2/login*、/v2/404、/v2/assets/* 永远走官方前端，防止第三方主题锁死管理后台。
-            is_archive_page = sub in ("", "archive") or sub.startswith("archive/")
-            if is_archive_page:
-                raw_qs = self.path.split("?", 1)[1] if "?" in self.path else ""
-                qs_map = parse_qs(raw_qs)
-                preview_tid = (qs_map.get("preview_theme") or [""])[0].strip() or None
-                from src.config.store import get_config
-                if preview_tid and get_config().security.auth_enabled:
-                    cur_u = self._current_user()
-                    if not cur_u or cur_u.get("role") != "admin":
-                        preview_tid = None
-                spa_match = _resolve_spa_theme_entry(preview_theme_id=preview_tid)
-                if spa_match is not None:
-                    spa_tid, spa_entry = spa_match
-                    _serve_spa_theme_index(self, spa_tid, spa_entry, preview=bool(preview_tid))
-                    return
-            send_v2_asset(self, sub)
+        if path in ("/login", "/404"):
+            send_spa_index(self)
+            return
+
+        if path.startswith("/assets/"):
+            send_spa_asset(self, path[1:])
+            return
+
+        if path.startswith("/themes/"):
+            _serve_custom_theme_asset(self, path[len("/themes/"):])
             return
 
         if path == "/favicon.ico":
-            self._send_static("admin_icon.svg")
-            return
-
-        if path in ("/login", "/login.html"):
-            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
-            if _prefer_v2_frontend() and "v1=1" not in qs:
-                self._redirect("/v2/login" + (f"?{qs}" if qs else ""))
-                return
-            self._send_html(LOGIN_HTML_PATH)
+            self._send_static("archive_icon.svg")
             return
 
         if path.startswith("/static/"):
@@ -770,14 +740,6 @@ class _Handler(BaseHTTPRequestHandler):
         if path.startswith("/blog_media/"):
             sub = "blog_media/" + path[len("/blog_media/"):]
             _mod_handle_archive(self, sub, self._guard, self._read_body_json)
-            return
-
-        if (
-            _prefer_v2_frontend()
-            and not path.startswith(("/api/", "/static/", "/media/", "/blog_media/", "/v2/"))
-            and "." not in path.rsplit("/", 1)[-1]
-        ):
-            self._redirect("/v2/404")
             return
 
         self._send_404()
@@ -1036,15 +998,6 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             _handle_theme_activate(self, body)
-            return
-
-        if path == "/api/themes/frontend":
-            if not self._guard(need_admin=True):
-                return
-            body = self._read_body_json()
-            if body is None:
-                return
-            _handle_frontend_mode_set(self, body)
             return
 
         if path == "/api/themes/upload":

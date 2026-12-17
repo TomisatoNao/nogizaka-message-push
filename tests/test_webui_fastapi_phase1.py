@@ -185,8 +185,6 @@ def test_fastapi_404_html_vs_json_and_405_allow_header(monkeypatch):
     monkeypatch.setattr(webui, "_enforce_host_check", True)
     monkeypatch.setattr(cfg, "AUTH_ENABLED", False)
     monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
-    monkeypatch.setattr(webui, "_prefer_v2_frontend", lambda: False)
-
     app = asgi_app.create_fastapi_app()
     client = TestClient(app, base_url="http://127.0.0.1:46046")
 
@@ -195,7 +193,7 @@ def test_fastapi_404_html_vs_json_and_405_allow_header(monkeypatch):
     assert api_404.status_code == 404
     assert api_404.json()["ok"] is False
 
-    # Browser page 404 returns HTML when V1 is active
+    # Browser page 404 returns HTML directly
     page_404 = client.get("/does-not-exist-page", headers={"Accept": "text/html"})
     assert page_404.status_code == 404
     assert "text/html" in page_404.headers.get("content-type", "")
@@ -206,11 +204,10 @@ def test_fastapi_404_html_vs_json_and_405_allow_header(monkeypatch):
     assert resp_405.headers.get("allow") == "GET"
     assert resp_405.json()["ok"] is False
 
-    # V2 active mode redirects unknown browser paths to /v2/404 just like legacy
-    monkeypatch.setattr(webui, "_prefer_v2_frontend", lambda: True)
-    v2_404 = client.get("/does-not-exist-page", headers={"Accept": "text/html"}, follow_redirects=False)
-    assert v2_404.status_code == 302
-    assert v2_404.headers.get("location") == "/v2/404"
+    # Removed /v2/* returns 404 directly (HTML renders NotFoundView, JSON returns ok:false)
+    v2_404 = client.get("/v2/archive", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert v2_404.status_code == 404
+    assert "text/html" in v2_404.headers.get("content-type", "")
 
 
 def test_fastapi_body_size_limits_and_json5_and_multi_set_cookie(tmp_path: Path, monkeypatch):
@@ -358,6 +355,7 @@ def test_fastapi_v2_assets_spa_fallback_and_gzip(tmp_path: Path, monkeypatch):
     js_text = "console.log('" + ("v2-asset-" * 200) + "');"
     (dist / "index.html").write_text(html_text, encoding="utf-8")
     (assets / "app-abc123.js").write_text(js_text, encoding="utf-8")
+    monkeypatch.setattr(static_handler, "DIST_DIR", dist)
     monkeypatch.setattr(static_handler, "V2_DIST_DIR", dist)
     monkeypatch.setattr(webui, "V2_DIST_DIR", dist)
 
@@ -367,7 +365,7 @@ def test_fastapi_v2_assets_spa_fallback_and_gzip(tmp_path: Path, monkeypatch):
     try:
         # 1. SPA fallback + gzip compression
         st, hdrs, body = _http_request(
-            port, "GET", "/v2/archive", headers={"Accept-Encoding": "gzip"},
+            port, "GET", "/archive", headers={"Accept-Encoding": "gzip"},
         )
         assert st == 200
         assert _header_values(hdrs, "content-encoding") == ["gzip"]
@@ -376,12 +374,12 @@ def test_fastapi_v2_assets_spa_fallback_and_gzip(tmp_path: Path, monkeypatch):
         assert "sakamichi-v2-ok" in gzip.decompress(body).decode("utf-8")
 
         # 2. Hashed asset immutable cache
-        st_js, hdrs_js, _ = _http_request(port, "GET", "/v2/assets/app-abc123.js")
+        st_js, hdrs_js, _ = _http_request(port, "GET", "/assets/app-abc123.js")
         assert st_js == 200
         assert "immutable" in _header_values(hdrs_js, "cache-control")[0]
 
         # 3. Path traversal blocked
-        st_bad, _, _ = _http_request(port, "GET", "/v2/../../config/config.json")
+        st_bad, _, _ = _http_request(port, "GET", "/assets/../../config/config.json")
         assert st_bad == 404
     finally:
         server.shutdown()

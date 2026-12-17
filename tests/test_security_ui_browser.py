@@ -1,4 +1,4 @@
-"""Browser E2E & responsive layout tests for Vue 3 AdminSecurityPanel (/v2/admin?tab=security)."""
+"""Browser E2E & responsive layout tests for Vue 3 AdminSecurityPanel (/admin?tab=security)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -215,7 +215,7 @@ def test_admin_security_panel_browser_flows_and_responsive_layout(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{security_v2_server}/v2/admin?tab=security", wait_until="domcontentloaded")
+        page.goto(f"{security_v2_server}/admin?tab=security", wait_until="domcontentloaded")
         page.locator("[data-testid='security-panel']").wait_for(state="visible")
         page.locator("[data-testid='security-trend-svg']").wait_for(state="visible")
 
@@ -314,12 +314,12 @@ def test_admin_security_panel_editorial_skin_and_interactions(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{security_v2_server}/v2/admin?tab=security&skin=editorial", wait_until="domcontentloaded")
+        page.goto(f"{security_v2_server}/admin?tab=security", wait_until="domcontentloaded")
         page.locator("[data-testid='security-panel']").wait_for(state="visible")
         page.locator("[data-testid='security-trend-svg']").wait_for(state="visible")
         assert page.evaluate(
             "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"
-        ), "Horizontal overflow on editorial mobile overview"
+        ), "Horizontal overflow on mobile overview"
 
         # Rules tab: add rule + release ban
         page.locator("button[data-subtab='rules']").click()

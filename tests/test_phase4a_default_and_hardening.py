@@ -136,8 +136,8 @@ def test_real_uvicorn_h11_gzip_static_v2_assets_no_conflicting_content_length(mo
         base = f"http://127.0.0.1:{port}"
         with httpx.Client(timeout=10.0, trust_env=False) as client:
             for path, expected_bytes in (
-                (f"/v2/assets/{js_file.name}", js_file.read_bytes()),
-                (f"/v2/assets/{css_file.name}", css_file.read_bytes()),
+                (f"/assets/{js_file.name}", js_file.read_bytes()),
+                (f"/assets/{css_file.name}", css_file.read_bytes()),
             ):
                 resp = client.get(base + path, headers={"Accept-Encoding": "gzip"})
                 assert resp.status_code == 200, f"failed on {path}: {resp.status_code}"
@@ -145,7 +145,7 @@ def test_real_uvicorn_h11_gzip_static_v2_assets_no_conflicting_content_length(mo
                 assert resp.content == expected_bytes
                 assert re.fullmatch(r"[0-9a-f]{12}", resp.headers.get("x-request-id", ""))
 
-            admin_resp = client.get(base + "/v2/admin", headers={"Accept-Encoding": "gzip"})
+            admin_resp = client.get(base + "/admin", headers={"Accept-Encoding": "gzip"})
             assert admin_resp.status_code == 200
             assert js_file.name in admin_resp.text
             assert css_file.name in admin_resp.text

@@ -1,10 +1,10 @@
 """
-src/webui_modules/static_handler.py — WebUI 静态资源与 HTML 模板服务
+src/webui_modules/static_handler.py — WebUI 静态资源与 Vue 3 前端资产服务
 
 提供：
-  1. 静态 CSS/JS/SVG 白名单文件服务（支持 ETag 条件缓存与 Gzip 压缩）
-  2. HTML 页面模板渲染（index.html, archive.html, login.html, 404.html）
-  3. 智能 404 错误派发（浏览器页面 vs JSON API 错误）
+  1. 静态图标白名单服务（admin_icon.svg, archive_icon.svg；支持 ETag 条件缓存与 Gzip 压缩）
+  2. Vue 3 单页应用构建产物（dist/index.html 与 dist/assets/*）托管与路径穿越防护
+  3. 智能 404 错误派发（浏览器 HTML 请求返回 HTTP 404 + dist/index.html，API 返回 JSON 404）
   4. Gzip 压缩检测与 JSON 响应封装
 """
 
@@ -19,13 +19,10 @@ from urllib.parse import parse_qs, urlsplit
 _BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STATIC_DIR = Path(__file__).resolve().parent.parent / "webui_static"
 
-INDEX_HTML_PATH = STATIC_DIR / "index.html"
-ARCHIVE_HTML_PATH = STATIC_DIR / "archive.html"
-LOGIN_HTML_PATH = STATIC_DIR / "login.html"
-NOT_FOUND_HTML_PATH = STATIC_DIR / "404.html"
-V2_DIST_DIR = STATIC_DIR / "dist"
+DIST_DIR = STATIC_DIR / "dist"
+V2_DIST_DIR = DIST_DIR
 
-_V2_EXT_MIME = {
+_DIST_EXT_MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -38,26 +35,6 @@ _V2_EXT_MIME = {
 }
 
 _STATIC_MIME = {
-    "theme.css": "text/css",
-    "theme.js": "application/javascript",
-    "archive.css": "text/css",
-    "archive_core.js": "application/javascript",
-    "archive_blogs.js": "application/javascript",
-    "archive_reader.js": "application/javascript",
-    "archive_home.js": "application/javascript",
-    "archive_letters_gallery.js": "application/javascript",
-    "archive.js": "application/javascript",
-    "admin_layout.css": "text/css",
-    "admin_core.js": "application/javascript",
-    "admin_settings.js": "application/javascript",
-    "admin_accounts.js": "application/javascript",
-    "admin_channels.js": "application/javascript",
-    "admin_system.js": "application/javascript",
-    "admin_tasks.js": "application/javascript",
-    "admin_member_recovery.js": "application/javascript",
-    "admin_member_recovery.css": "text/css",
-    "admin_route_diagnostics.js": "application/javascript",
-    "admin_route_diagnostics.css": "text/css",
     "admin_icon.svg": "image/svg+xml",
     "archive_icon.svg": "image/svg+xml",
 }
@@ -254,17 +231,30 @@ def send_html_text(handler, title: str, message: str, code: int = 200, redirect_
             handler.wfile.write(body)
 
 
-def send_v2_asset(handler, sub_path: str) -> None:
-    """托管 Vue 3 (/v2/*) 灰度构建产物（含路径穿越防护与 SPA 回退）。"""
-    dist_root = V2_DIST_DIR.resolve()
+def send_spa_index(handler, code: int = 200) -> None:
+    """发送 Vue 3 单页应用入口 HTML（dist/index.html）。"""
+    index_path = DIST_DIR.resolve() / "index.html"
+    if not index_path.is_file():
+        send_json(
+            handler,
+            {"ok": False, "errors": ["前端产物尚未构建（请先在 frontend/ 构建 dist）"]},
+            500 if int(code) < 400 else int(code),
+        )
+        return
+    send_html(handler, index_path, code=code)
+
+
+def send_spa_asset(handler, sub_path: str) -> None:
+    """托管 Vue 3 构建静态资产（dist/assets/* 与白名单静态文件，含路径穿越防护）。"""
+    dist_root = DIST_DIR.resolve()
     index_path = dist_root / "index.html"
     if not index_path.is_file():
-        send_404(handler, "Vue 3 前端产物尚未构建（请先在 frontend/ 运行 npm run build）")
+        send_404(handler, "前端产物尚未构建（请先在 frontend/ 构建 dist）")
         return
 
     clean = sub_path.lstrip("/")
-    if not clean or "/" not in clean and "." not in clean:
-        send_html(handler, index_path)
+    if not clean:
+        send_404(handler, "资源不存在")
         return
 
     try:
@@ -275,7 +265,7 @@ def send_v2_asset(handler, sub_path: str) -> None:
         return
 
     if candidate.is_file():
-        mime = _V2_EXT_MIME.get(candidate.suffix.lower())
+        mime = _DIST_EXT_MIME.get(candidate.suffix.lower())
         if not mime:
             send_404(handler, "不支持的静态资源类型")
             return
@@ -283,7 +273,7 @@ def send_v2_asset(handler, sub_path: str) -> None:
             send_html(handler, candidate)
             return
         body = candidate.read_bytes()
-        etag = f'"{hashlib.md5(body).hexdigest()}"'
+        etag = f'"{hashlib.md5(body, usedforsecurity=False).hexdigest()}"'
         if handler.headers.get("If-None-Match") == etag:
             handler.send_response(304)
             handler.send_header("ETag", etag)
@@ -304,18 +294,16 @@ def send_v2_asset(handler, sub_path: str) -> None:
             handler.wfile.write(body)
         return
 
-    # SPA 前端路由（如 /v2/archive, /v2/admin）回退至 dist/index.html
-    if "." not in Path(clean).name:
-        send_html(handler, index_path)
-        return
     send_404(handler, "资源不存在")
 
 
 def send_404(handler, message: str = "未知路径") -> None:
-    """根据客户端 Accept 头智能返回精美 404 HTML 页面或 JSON 错误。"""
+    """根据客户端 Accept 头智能返回 Vue 3 NotFound 页面（HTTP 404）或 JSON 错误。"""
     accept = handler.headers.get("Accept", "")
     path = handler.path.split("?", 1)[0]
+    index_path = DIST_DIR.resolve() / "index.html"
     if not path.startswith("/api/") and ("text/html" in accept or "*/*" in accept or not accept):
-        send_html(handler, NOT_FOUND_HTML_PATH, code=404)
-        return
+        if index_path.is_file():
+            send_html(handler, index_path, code=404)
+            return
     send_json(handler, {"ok": False, "errors": [message]}, 404)

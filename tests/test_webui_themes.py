@@ -39,18 +39,23 @@ def test_builtin_themes_list_and_legacy_fallback(tmp_path: Path, monkeypatch):
     status, data = h.responses[-1]
     assert status == 200
     assert data["active_theme"] == "sakamichi"
-    assert {t["id"] for t in data["themes"]} == {"editorial", "sakamichi"}
+    assert {t["id"] for t in data["themes"]} == {"sakamichi"}
+    assert "default_frontend" not in data
 
-    # Legacy active.json pointing to a removed builtin skin silently falls back to editorial
+    # Legacy active.json pointing to removed builtin skins silently falls back to sakamichi
     themes_dir.mkdir(parents=True, exist_ok=True)
-    (themes_dir / "active.json").write_text(json.dumps({"active_theme": "cinema"}), encoding="utf-8")
-    assert theme_handlers.get_active_theme_id() == "sakamichi"
+    for removed_id in ("cinema", "editorial"):
+        (themes_dir / "active.json").write_text(json.dumps({"active_theme": removed_id}), encoding="utf-8")
+        assert theme_handlers.get_active_theme_id() == "sakamichi"
 
-    # Activating editorial explicitly succeeds
+    # Activating removed editorial returns 404; activating sakamichi succeeds
     theme_handlers.handle_theme_activate(h, {"theme_id": "editorial"})
+    assert h.responses[-1][0] == 404
+
+    theme_handlers.handle_theme_activate(h, {"theme_id": "sakamichi"})
     status, data = h.responses[-1]
     assert status == 200
-    assert data["active_theme"] == "editorial"
+    assert data["active_theme"] == "sakamichi"
 
 
 def test_upload_activate_and_delete_custom_theme(tmp_path: Path, monkeypatch):
@@ -110,39 +115,15 @@ def test_upload_rejects_zip_slip_builtin_override_and_bad_extensions(tmp_path: P
 
     # 3. Builtin ID collision & delete protection
     bad_id = _make_zip_b64({
-        "sakamichi-theme.json": json.dumps({"id": "editorial", "name": "Override"}),
+        "sakamichi-theme.json": json.dumps({"id": "sakamichi", "name": "Override"}),
     })
     theme_handlers.handle_theme_upload(h, {"zip_base64": bad_id})
     assert h.responses[-1][0] == 400
     assert "冲突" in h.responses[-1][1]["errors"][0]
 
-    theme_handlers.handle_theme_delete(h, "editorial")
+    theme_handlers.handle_theme_delete(h, "sakamichi")
     assert h.responses[-1][0] == 400
     assert "不能删除内置" in h.responses[-1][1]["errors"][0]
-
-
-def test_default_frontend_mode_switch_and_persistence(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
-    monkeypatch.delenv("WEBUI_FRONTEND", raising=False)
-    h = _FakeHandler()
-
-    assert theme_handlers.get_default_frontend() == "v2"
-
-    # Switch to legacy
-    theme_handlers.handle_frontend_mode_set(h, {"mode": "legacy"})
-    status, data = h.responses[-1]
-    assert status == 200
-    assert data["default_frontend"] == "legacy"
-    assert theme_handlers.get_default_frontend() == "legacy"
-
-    # Reject invalid mode
-    theme_handlers.handle_frontend_mode_set(h, {"mode": "v3"})
-    assert h.responses[-1][0] == 400
-
-    # Switch back to v2
-    theme_handlers.handle_frontend_mode_set(h, {"mode": "v2"})
-    assert h.responses[-1][0] == 200
-    assert theme_handlers.get_default_frontend() == "v2"
 
 
 def test_starter_zip_download_and_upload_roundtrip(tmp_path: Path, monkeypatch):
@@ -167,39 +148,39 @@ def test_theme_settings_save_validate_and_reset(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(theme_handlers, "THEMES_DIR", tmp_path / "themes")
     h = _FakeHandler()
 
-    # Save valid settings for builtin editorial theme
+    # Save valid settings for builtin sakamichi theme
     theme_handlers.handle_theme_settings_set(
         h,
         {
-            "theme_id": "editorial",
-            "values": {"accent": "#d4749c", "radius": "6px"},
+            "theme_id": "sakamichi",
+            "values": {"accent": "#d4749c"},
         },
     )
     status, data = h.responses[-1]
     assert status == 200
-    ed = next(t for t in data["themes"] if t["id"] == "editorial")
-    assert ed["settings_values"] == {"accent": "#d4749c", "radius": "6px"}
+    sk = next(t for t in data["themes"] if t["id"] == "sakamichi")
+    assert sk["settings_values"] == {"accent": "#d4749c"}
 
     # Reject invalid color
     theme_handlers.handle_theme_settings_set(
         h,
-        {"theme_id": "editorial", "values": {"accent": "not-a-color"}},
+        {"theme_id": "sakamichi", "values": {"accent": "not-a-color"}},
     )
     assert h.responses[-1][0] == 400
 
     # Reject CSS injection attempt
     theme_handlers.handle_theme_settings_set(
         h,
-        {"theme_id": "editorial", "values": {"accent": "#fff; body { display: none }"}},
+        {"theme_id": "sakamichi", "values": {"accent": "#fff; body { display: none }"}},
     )
     assert h.responses[-1][0] == 400
 
     # Reset restores empty override
-    theme_handlers.handle_theme_settings_set(h, {"theme_id": "editorial", "reset": True})
+    theme_handlers.handle_theme_settings_set(h, {"theme_id": "sakamichi", "reset": True})
     status, data = h.responses[-1]
     assert status == 200
-    ed = next(t for t in data["themes"] if t["id"] == "editorial")
-    assert ed["settings_values"] == {}
+    sk = next(t for t in data["themes"] if t["id"] == "sakamichi")
+    assert sk["settings_values"] == {}
 
 
 def test_blog_card_style_default_switch_and_validation(tmp_path: Path, monkeypatch):
@@ -302,7 +283,7 @@ def test_spa_theme_upload_resolve_and_index_injection(tmp_path: Path, monkeypatc
     theme_handlers.serve_spa_theme_index(sh, tid, entry_path, preview=True)
     assert sh.status == 200
     html_out = sh.wfile.getvalue().decode("utf-8")
-    assert '<base href="/v2/themes/time-spa/">' in html_out
+    assert '<base href="/themes/time-spa/">' in html_out
     assert "window.__SAKAMICHI_THEME__=" in html_out
     assert '"accent": "#5f4389"' in html_out
 

@@ -137,7 +137,7 @@ def admin_v2_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             auth._auth_conn = None
 
 
-@pytest.mark.parametrize("skin", ["sakamichi", "editorial"])
+@pytest.mark.parametrize("skin", ["sakamichi"])
 @pytest.mark.parametrize("viewport_name", ["desktop", "mobile"])
 def test_admin_seven_two_char_modules_and_no_overflow(
     admin_v2_server: tuple[str, str],
@@ -174,22 +174,16 @@ def test_admin_seven_two_char_modules_and_no_overflow(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{base_url}/v2/admin?skin={skin}", wait_until="domcontentloaded")
+        page.goto(f"{base_url}/admin?skin={skin}", wait_until="domcontentloaded")
         page.wait_for_function("() => document.body.innerText.includes('总览') && document.body.innerText.includes('系统')")
 
-        if skin == "sakamichi":
-            nav_selector = (
-                "nav.topnav-desktop .nav-item" if viewport_name == "desktop" else "nav.topnav-mobile .nav-item"
-            )
-            labels = [
-                t.strip()
-                for t in page.locator(nav_selector).all_inner_texts()
-            ]
-        else:
-            labels = [
-                t.strip()
-                for t in page.locator("div.overflow-x-auto button").filter(has_text="总览").locator("..").locator("button").all_inner_texts()
-            ]
+        nav_selector = (
+            "nav.topnav-desktop .nav-item" if viewport_name == "desktop" else "nav.topnav-mobile .nav-item"
+        )
+        labels = [
+            t.strip()
+            for t in page.locator(nav_selector).all_inner_texts()
+        ]
         assert labels == EXPECTED_PRIMARY_TABS, f"Unexpected tabs for {skin}/{viewport_name}: {labels}"
 
         routes_to_check = [
@@ -213,7 +207,7 @@ def test_admin_seven_two_char_modules_and_no_overflow(
         ]
         for tab, sub, expected_text in routes_to_check:
             q = f"skin={skin}" if tab == "overview" else (f"tab={tab}&sub={sub}&skin={skin}" if sub else f"tab={tab}&skin={skin}")
-            page.goto(f"{base_url}/v2/admin?{q}", wait_until="domcontentloaded")
+            page.goto(f"{base_url}/admin?{q}", wait_until="domcontentloaded")
             page.get_by_text(expected_text).first.wait_for(state="visible")
             if tab == "monitor" and sub == "accounts":
                 page.get_by_text("监控成员列表（1）").wait_for(state="visible")
@@ -283,13 +277,13 @@ def test_admin_legacy_tab_redirects(admin_v2_server: tuple[str, str], chromium_b
             ("tab=tools", "服务控制与巡查"),
         ]
         for query, expected_text in legacy_cases:
-            page.goto(f"{base_url}/v2/admin?{query}", wait_until="domcontentloaded")
+            page.goto(f"{base_url}/admin?{query}", wait_until="domcontentloaded")
             page.get_by_text(expected_text).first.wait_for(state="visible")
     finally:
         context.close()
 
 
-@pytest.mark.parametrize("skin", ["sakamichi", "editorial"])
+@pytest.mark.parametrize("skin", ["sakamichi"])
 @pytest.mark.parametrize("viewport_name", ["desktop", "mobile"])
 def test_admin_revision_pill_is_static_and_zero_layout_shift(
     admin_v2_server: tuple[str, str],
@@ -327,7 +321,7 @@ def test_admin_revision_pill_is_static_and_zero_layout_shift(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{base_url}/v2/admin?skin={skin}", wait_until="domcontentloaded")
+        page.goto(f"{base_url}/admin?skin={skin}", wait_until="domcontentloaded")
         pill = page.locator('[data-testid="admin-rev-pill"]')
         pill.wait_for(state="visible")
 
@@ -409,7 +403,7 @@ def test_sakamichi_archive_hidden_modals_stay_hidden(
     try:
         page = context.new_page()
         page.set_default_timeout(8000)
-        page.goto(f"{base_url}/v2/archive?skin=sakamichi", wait_until="domcontentloaded")
+        page.goto(f"{base_url}/archive?skin=sakamichi", wait_until="domcontentloaded")
         page.locator(".sakamichi-skin-root").wait_for(state="visible")
         for selector in ("#blogModal", "#calModal", "#searchModal", "#lightbox", "#appToast"):
             assert page.locator(selector).is_visible() is False, f"{selector} should remain hidden"
@@ -422,7 +416,7 @@ def test_v2_login_has_no_editorial_boot_skeleton_flash(
     chromium_browser,
 ):
     base_url, _session_token = admin_v2_server
-    with urllib.request.urlopen(f"{base_url}/v2/login", timeout=5) as resp:
+    with urllib.request.urlopen(f"{base_url}/login", timeout=5) as resp:
         raw_html = resp.read().decode("utf-8")
 
     assert "SAKAMICHI ARCHIVE JOURNAL" not in raw_html
@@ -442,7 +436,7 @@ def test_v2_login_has_no_editorial_boot_skeleton_flash(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{base_url}/v2/login", wait_until="domcontentloaded")
+        page.goto(f"{base_url}/login", wait_until="domcontentloaded")
         page.locator("#loginUsername").wait_for(state="visible")
         page.locator("#loginPassword").wait_for(state="visible")
 
@@ -487,7 +481,7 @@ def test_admin_channel_sub_filter_picker_and_route_matrix(
             lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        page.goto(f"{base_url}/v2/admin?tab=channels&sub=routes&skin=sakamichi", wait_until="domcontentloaded")
+        page.goto(f"{base_url}/admin?tab=channels&sub=routes&skin=sakamichi", wait_until="domcontentloaded")
         matrix = page.locator('[data-testid="route-matrix-card"]')
         matrix.wait_for(state="visible")
         assert "OneBot · 测试群" in matrix.inner_text()

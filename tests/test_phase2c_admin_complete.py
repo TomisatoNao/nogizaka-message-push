@@ -51,7 +51,6 @@ def test_phase2c_all_non_archive_admin_routes_registered_without_duplicate_warni
         "/api/themes/starter.zip",
         "/api/themes/spa-guide.md",
         "/api/themes/activate",
-        "/api/themes/frontend",
         "/api/themes/upload",
         "/api/themes/settings",
         "/api/themes/card-style",

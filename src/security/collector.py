@@ -60,10 +60,8 @@ _MEDIA_PATH_PREFIXES = (
 )
 
 _ADMIN_EXACT_PATHS = frozenset({
-    "/v2/admin",
     "/admin",
     "/admin/",
-    "/admin.html",
     "/api/status",
     "/api/security",
     "/api/system",
@@ -83,7 +81,7 @@ _ADMIN_EXACT_PATHS = frozenset({
 })
 
 _ADMIN_PREFIXES = (
-    "/v2/admin/",
+    "/admin/",
     "/api/config",
     "/api/security/",
     "/api/themes",
@@ -115,11 +113,6 @@ _ADMIN_PREFIXES = (
 _HOME_EXACT_PATHS = frozenset({
     "/",
     "/index.html",
-    "/archive.html",
-    "/v2",
-    "/v2/",
-    "/v2/archive",
-    "/v2/archive/",
     "/archive",
     "/archive/",
     "/api/archive/home",
@@ -131,9 +124,6 @@ _AUTH_EXACT_PATHS = frozenset({
     "/api/auth",
     "/login",
     "/login/",
-    "/login.html",
-    "/v2/login",
-    "/v2/login/",
 })
 
 _ARCHIVE_MODULES = frozenset({
@@ -229,8 +219,6 @@ def _derive_path_group(clean_path: str) -> str:
         return f"/{parts[0]}/{parts[1]}/{parts[2]}"
     if parts[0] == "api" and len(parts) >= 2:
         return f"/{parts[0]}/{parts[1]}"
-    if parts[0] == "v2" and len(parts) >= 2:
-        return f"/{parts[0]}/{parts[1]}"
     return f"/{parts[0]}"
 
 
@@ -248,37 +236,37 @@ def classify_path(raw_path: str) -> tuple[str, str, str]:
         clean_path.startswith("/api/archive/messages")
         or clean_path.startswith("/api/archive/message/")
         or clean_path == "/api/archive/calendar"
-        or clean_path == "/v2/archive/messages"
-        or clean_path.startswith("/v2/archive/messages/")
+        or clean_path == "/archive/messages"
+        or clean_path.startswith("/archive/messages/")
     ):
         module = "messages"
     elif (
         clean_path.startswith("/api/archive/blogs")
         or clean_path.startswith("/api/archive/blog_")
-        or clean_path == "/v2/archive/blogs"
-        or clean_path.startswith("/v2/archive/blogs/")
+        or clean_path == "/archive/blogs"
+        or clean_path.startswith("/archive/blogs/")
     ):
         module = "blogs"
     elif (
         clean_path.startswith("/api/archive/gallery")
-        or clean_path == "/v2/archive/gallery"
-        or clean_path.startswith("/v2/archive/gallery/")
+        or clean_path == "/archive/gallery"
+        or clean_path.startswith("/archive/gallery/")
     ):
         module = "gallery"
     elif (
         clean_path.startswith("/api/archive/letters")
-        or clean_path == "/v2/archive/letters"
-        or clean_path.startswith("/v2/archive/letters/")
+        or clean_path == "/archive/letters"
+        or clean_path.startswith("/archive/letters/")
     ):
         module = "letters"
     elif (
         clean_path == "/api/archive/search"
         or clean_path.startswith("/api/archive/search/")
-        or clean_path == "/v2/archive/search"
-        or clean_path.startswith("/v2/archive/search/")
+        or clean_path == "/archive/search"
+        or clean_path.startswith("/archive/search/")
     ):
         module = "search"
-    elif clean_path.startswith("/v2/archive/"):
+    elif clean_path.startswith("/archive/"):
         module = "home"
     elif clean_path in _AUTH_EXACT_PATHS or clean_path.startswith("/api/auth/"):
         module = "auth"
@@ -332,8 +320,8 @@ def _is_ignored_path(clean_path: str) -> bool:
     if clean_path == "/api/logs/stream" or clean_path.startswith("/api/logs/stream/"):
         return True
     if (
-        clean_path.startswith("/v2/assets/")
-        or clean_path.startswith("/v2/themes/")
+        clean_path.startswith("/assets/")
+        or clean_path.startswith("/themes/")
         or clean_path.startswith("/static/")
     ):
         return True

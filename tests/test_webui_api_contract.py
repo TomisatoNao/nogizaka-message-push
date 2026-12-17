@@ -2,7 +2,7 @@
 tests/test_webui_api_contract.py — 前端与后端 API 契约闭环校验测试
 
 本测试套件旨在彻底根治“前端调用了接口，而后端路由在模块化或重构中被遗漏/删掉导致 404”的问题：
-1. 动态自动扫描 src/webui_static/ 下所有前端代码 (HTML/JS)，提取所有调用的 /api/... 端点与请求方法；
+1. 动态自动扫描 frontend/src/ 下所有前端代码 (Vue/TS/JS)，提取所有调用的 /api/... 端点与请求方法；
 2. 将每一个前端端点送入后端路由调度层进行可达性探测；
 3. 断言所有前端调用的 API 端点在后端必须存在有效处理器，绝不可回退到 404！
 """
@@ -16,23 +16,34 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 
 def _extract_frontend_api_calls() -> list[tuple[str, str, str, int]]:
-    """扫描前端代码，提取 (method, endpoint_prefix, filename, line_no)。"""
-    static_dir = _ROOT / "src" / "webui_static"
+    """扫描 Vue 3 前端源码，提取 (method, endpoint_prefix, filename, line_no)。"""
+    frontend_src = _ROOT / "frontend" / "src"
     endpoints: list[tuple[str, str, str, int]] = []
 
-    for filepath in static_dir.glob("**/*"):
-        if filepath.suffix not in (".html", ".js"):
+    for filepath in sorted(frontend_src.glob("**/*")):
+        if filepath.suffix not in (".vue", ".ts", ".js"):
+            continue
+        if "__tests__" in filepath.parts or ".spec." in filepath.name:
             continue
 
         text = filepath.read_text(encoding="utf-8")
         lines = text.splitlines()
 
         for line_no, line in enumerate(lines, 1):
-            # 匹配 fetch("/api/..." 或 api("/api/..." 或类似调用
-            for m in re.finditer(r'(?:fetch|api)\(\s*[`\'"](/api/[^`\'"\s]+)', line):
+            # 匹配 fetch("/api/..."、api("/api/..." 或 apiRequest<...>("/api/..." 调用
+            for m in re.finditer(
+                r'(?:fetch|apiRequest|api)\s*(?:<[^>()]*>)?\(\s*[`\'"](/api/[^`\'"\s]+)',
+                line,
+            ):
                 raw_path = m.group(1)
-                # 清洗模板占位符与查询参数 (如 /api/system/storage${forceRefresh ? ...} -> /api/system/storage)
-                clean_path = raw_path.split("${")[0].split("?")[0].split("#")[0].rstrip("/")
+                # 将模板变量占位符替换为安全样本片段后再剥离查询串
+                if raw_path.startswith("/api/qq_openid/"):
+                    raw_path = re.sub(r"\$\{[^}]+\}", "start", raw_path)
+                elif raw_path.startswith("/api/archive/tasks/"):
+                    raw_path = re.sub(r"\$\{[^}]+\}", "abcdef012345", raw_path)
+                else:
+                    raw_path = re.sub(r"\$\{[^}]+\}", "sample_1", raw_path)
+                clean_path = raw_path.split("?")[0].split("#")[0].rstrip("/")
                 if not clean_path.startswith("/api/"):
                     continue
 
@@ -40,9 +51,10 @@ def _extract_frontend_api_calls() -> list[tuple[str, str, str, int]]:
                 start_idx = max(0, line_no - 1)
                 end_idx = min(len(lines), line_no + 8)
                 snippet = "\n".join(lines[start_idx:end_idx])
-                # A complete one-line fetch must not inherit method: POST from
-                # the next, unrelated request in the surrounding function.
-                if re.search(r"fetch\(\s*['\"`](/api/[^'\"`]+)['\"`]\s*,\s*\{[^{}]*\}\s*\)", line):
+                if re.search(
+                    r"(?:fetch|apiRequest|api)\s*(?:<[^>()]*>)?\(\s*['\"`](/api/[^'\"`]+)['\"`]\s*,\s*\{[^{}]*\}\s*\)",
+                    line,
+                ) or (not re.search(r",\s*\{", line) and re.search(r"\)\s*;?\s*$", line)):
                     snippet = line
 
                 method = "GET"
@@ -85,7 +97,7 @@ def _is_route_handled(method: str, path: str, monkeypatch: pytest.MonkeyPatch | 
         monkeypatch.setattr(system_handlers, "fetch_members_payload_async", _fake_fetch_members)
         monkeypatch.setattr(system_handlers, "smart_parse_credentials_text", _fake_smart_parse)
 
-    # 1. Archive 模块子路由
+    # 1. Archive 模块子路由直走模块化 dispatch（杜绝被 FastAPI 宽泛子路径通配误判）
     if path.startswith("/api/archive/"):
         sub = path[len("/api/archive/"):]
         # 特殊处理媒体直链与头像等带通配参数的路径
@@ -115,9 +127,29 @@ def _is_route_handled(method: str, path: str, monkeypatch: pytest.MonkeyPatch | 
             return True
         if handle_gallery(mock_handler, sub_clean, guard_fn, read_body_fn):
             return True
+        if sub_clean in ("integrity", "integrity/check") or sub_clean == "tasks" or sub_clean.startswith("tasks/"):
+            from src.webui_modules.archive_handlers import _authorize_archive
+
+            return bool(_authorize_archive(mock_handler, sub_clean, guard_fn))
         return False
 
-    # 2. 系统主路由与管理路由
+    # 2. 系统主路由与管理路由（先检查 FastAPI 原生路由，再检查兜底 _Handler）
+    from starlette.routing import Match
+    from src.webui_modules import asgi_app
+
+    app = asgi_app.create_fastapi_app()
+    scope = {
+        "type": "http",
+        "method": method.upper(),
+        "path": path.split("?")[0],
+        "headers": [],
+        "query_string": b"",
+    }
+    for route in app.routes:
+        match, _ = route.matches(scope)
+        if match == Match.FULL:
+            return True
+
     handler = _Handler.__new__(_Handler)
     handler.path = path
     handler.command = method

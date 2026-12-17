@@ -188,25 +188,20 @@ def test_health_snapshot_exposes_startup_state():
 
 
 def test_status_page_exposes_startup_state():
-    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
-    html = (static_dir / "index.html").read_text(encoding="utf-8")
-    settings_js = (static_dir / "admin_settings.js").read_text(encoding="utf-8")
-    assert 'id="stStartup"' in html
-    assert 'startup.state' in settings_js
+    root = Path(__file__).resolve().parent.parent / "frontend" / "src"
+    openapi_ts = (root / "core" / "api" / "openapi.generated.ts").read_text(encoding="utf-8")
+    admin_view = (root / "skins" / "sakamichi" / "SakamichiAdminView.vue").read_text(encoding="utf-8")
+    assert "startup_state" in openapi_ts
+    assert "delivery_backlog" in admin_view
 
 
 def test_status_page_exposes_separate_napcat_readiness_states():
-    static_dir = Path(__file__).resolve().parent.parent / "src" / "webui_static"
-    html = (static_dir / "index.html").read_text(encoding="utf-8")
-    settings_js = (static_dir / "admin_settings.js").read_text(encoding="utf-8")
-    assert 'id="stNapcatHealth"' in html
-    assert "api_reachable" in settings_js
-    assert "napcat_send" in settings_js
-    assert 'id="napcatSendTimeout"' in html
-    assert 'id="stDeliveryBacklog"' in html
-    assert "delivery_backlog" in settings_js
-    assert 'id="btnCopyDeliveryDiag"' in html
-    assert "buildDeliveryDiagnosticSummary" in settings_js
+    root = Path(__file__).resolve().parent.parent / "frontend" / "src"
+    channels_mgr = (root / "components" / "shared" / "AdminChannelsManager.vue").read_text(encoding="utf-8")
+    diag_panel = (root / "components" / "shared" / "AdminDeliveryDiagnosticsPanel.vue").read_text(encoding="utf-8")
+    assert "napcat_send_timeout_seconds" in channels_mgr
+    assert "diagSummary" in (root / "skins" / "sakamichi" / "SakamichiAdminView.vue").read_text(encoding="utf-8")
+    assert "delivery" in diag_panel.lower()
 
 
 def test_initial_admin_banner_is_emitted_once():

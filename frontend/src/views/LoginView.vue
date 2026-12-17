@@ -40,18 +40,15 @@ async function handleLogin() {
     await authStore.fetchMe();
     const rawNext = typeof route.query.next === "string" ? route.query.next.trim() : "";
     let nextPath = "/archive";
-    if (rawNext.startsWith("/")) {
-      const stripped = rawNext.replace(/^\/v2(?=\/|$)/, "") || "/";
-      if (stripped === "/" || stripped === "/index.html") {
-        nextPath = authStore.isAdmin ? "/admin" : "/archive";
-      } else if (stripped === "/login" || stripped === "/login.html") {
+    if (rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")) {
+      if (rawNext === "/" || rawNext === "/index.html" || rawNext === "/login") {
         nextPath = "/archive";
       } else {
-        nextPath = stripped;
+        nextPath = rawNext;
       }
     }
     if (nextPath === "/archive" || nextPath.startsWith("/archive/") || nextPath.startsWith("/archive?")) {
-      window.location.replace(`/v2${nextPath}`);
+      window.location.replace(nextPath);
       return;
     }
     router.replace(nextPath);

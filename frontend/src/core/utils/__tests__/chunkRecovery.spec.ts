@@ -8,7 +8,7 @@ import {
   type ChunkRecoveryStorage,
 } from "@/core/utils/chunkRecovery";
 
-function createMockLocation(initialHref = "http://example.test/v2/admin"): ChunkRecoveryLocation & {
+function createMockLocation(initialHref = "http://example.test/admin"): ChunkRecoveryLocation & {
   assign: ReturnType<typeof vi.fn>;
   reload: ReturnType<typeof vi.fn>;
 } {
@@ -43,7 +43,7 @@ describe("chunkRecovery", () => {
       expect(
         isChunkLoadError(
           new TypeError(
-            "Failed to fetch dynamically imported module: http://example.test/v2/assets/ArchiveView-CAIFT7d5.js",
+            "Failed to fetch dynamically imported module: http://example.test/assets/ArchiveView-CAIFT7d5.js",
           ),
         ),
       ).toBe(true);
@@ -57,7 +57,7 @@ describe("chunkRecovery", () => {
         isChunkLoadError(new Error("Failed to load module script")),
       ).toBe(true);
       expect(
-        isChunkLoadError(new Error("Unable to preload CSS for /v2/assets/ArchiveView.css")),
+        isChunkLoadError(new Error("Unable to preload CSS for /assets/ArchiveView.css")),
       ).toBe(true);
       expect(
         isChunkLoadError(new Error("Loading CSS chunk 42 failed")),
@@ -77,8 +77,8 @@ describe("chunkRecovery", () => {
   });
 
   describe("recoverFromChunkError", () => {
-    it("navigates via location.assign to the intended /v2 route including query params", () => {
-      const location = createMockLocation("http://example.test/v2/admin");
+    it("navigates via location.assign to the intended root route including query params", () => {
+      const location = createMockLocation("http://example.test/admin");
       const storage = createMemoryStorage();
       const controller = createChunkRecoveryController({
         location,
@@ -88,21 +88,21 @@ describe("chunkRecovery", () => {
 
       expect(controller.recoverFromChunkError("/archive")).toBe(true);
       expect(location.assign).toHaveBeenCalledTimes(1);
-      expect(location.assign).toHaveBeenCalledWith("http://example.test/v2/archive");
+      expect(location.assign).toHaveBeenCalledWith("http://example.test/archive");
       expect(location.reload).not.toHaveBeenCalled();
 
-      const location2 = createMockLocation("http://example.test/v2/admin");
+      const location2 = createMockLocation("http://example.test/admin");
       const controller2 = createChunkRecoveryController({
         location: location2,
         storage: createMemoryStorage(),
         now: () => 1_000,
       });
       expect(controller2.recoverFromChunkError("/archive?tab=blogs")).toBe(true);
-      expect(location2.assign).toHaveBeenCalledWith("http://example.test/v2/archive?tab=blogs");
+      expect(location2.assign).toHaveBeenCalledWith("http://example.test/archive?tab=blogs");
     });
 
     it("calls location.reload when target matches current pathname and search even if hash differs", () => {
-      const location = createMockLocation("http://example.test/v2/admin?tab=security#top");
+      const location = createMockLocation("http://example.test/admin?tab=security#top");
       const storage = createMemoryStorage();
       const controller = createChunkRecoveryController({
         location,
@@ -120,7 +120,7 @@ describe("chunkRecovery", () => {
       let currentTime = 10_000;
 
       const controller1 = createChunkRecoveryController({
-        location: createMockLocation("http://example.test/v2/admin"),
+        location: createMockLocation("http://example.test/admin"),
         storage,
         now: () => currentTime,
       });
@@ -128,7 +128,7 @@ describe("chunkRecovery", () => {
 
       // Simulate freshly reloaded page hitting the same chunk error within cooldown
       currentTime += CHUNK_RECOVERY_COOLDOWN_MS - 1;
-      const loc2 = createMockLocation("http://example.test/v2/admin");
+      const loc2 = createMockLocation("http://example.test/admin");
       const controller2 = createChunkRecoveryController({
         location: loc2,
         storage,
@@ -139,18 +139,18 @@ describe("chunkRecovery", () => {
       expect(loc2.reload).not.toHaveBeenCalled();
 
       // Different target is allowed immediately
-      const loc3 = createMockLocation("http://example.test/v2/admin");
+      const loc3 = createMockLocation("http://example.test/admin");
       const controller3 = createChunkRecoveryController({
         location: loc3,
         storage,
         now: () => currentTime,
       });
       expect(controller3.recoverFromChunkError("/login")).toBe(true);
-      expect(loc3.assign).toHaveBeenCalledWith("http://example.test/v2/login");
+      expect(loc3.assign).toHaveBeenCalledWith("http://example.test/login");
 
       // After cooldown expires, original target is allowed again
       currentTime += 1;
-      const loc4 = createMockLocation("http://example.test/v2/admin");
+      const loc4 = createMockLocation("http://example.test/admin");
       const controller4 = createChunkRecoveryController({
         location: loc4,
         storage,
@@ -167,16 +167,16 @@ describe("chunkRecovery", () => {
       const nowMs = 50_000;
 
       const c1 = createChunkRecoveryController({
-        location: createMockLocation("http://example.test/v2/admin"),
+        location: createMockLocation("http://example.test/admin"),
         storage,
         now: () => nowMs,
       });
       expect(c1.recoverFromChunkError("/archive")).toBe(true);
       expect(storage.getItem(CHUNK_RECOVERY_STORAGE_KEY)).not.toBeNull();
 
-      // Unrelated route completion does not clear the /v2/archive guard
+      // Unrelated route completion does not clear the /archive guard
       const c2 = createChunkRecoveryController({
-        location: createMockLocation("http://example.test/v2/admin"),
+        location: createMockLocation("http://example.test/admin"),
         storage,
         now: () => nowMs + 1_000,
       });
@@ -191,7 +191,7 @@ describe("chunkRecovery", () => {
     });
 
     it("returns false safely when sessionStorage throws on getItem or setItem", () => {
-      const location1 = createMockLocation("http://example.test/v2/admin");
+      const location1 = createMockLocation("http://example.test/admin");
       const brokenGetStorage: ChunkRecoveryStorage = {
         getItem: () => {
           throw new Error("SecurityError");
@@ -208,7 +208,7 @@ describe("chunkRecovery", () => {
       expect(location1.assign).not.toHaveBeenCalled();
       expect(location1.reload).not.toHaveBeenCalled();
 
-      const location2 = createMockLocation("http://example.test/v2/admin");
+      const location2 = createMockLocation("http://example.test/admin");
       const brokenSetStorage: ChunkRecoveryStorage = {
         getItem: () => null,
         setItem: () => {
@@ -227,7 +227,7 @@ describe("chunkRecovery", () => {
     });
 
     it("falls back to current origin URL when given an external cross-origin URL", () => {
-      const location = createMockLocation("http://example.test/v2/admin");
+      const location = createMockLocation("http://example.test/admin");
       const storage = createMemoryStorage();
       const controller = createChunkRecoveryController({
         location,
@@ -243,7 +243,7 @@ describe("chunkRecovery", () => {
 
   describe("installVitePreloadErrorListener", () => {
     it("navigates to pendingNavigationTarget and calls preventDefault on vite:preloadError", () => {
-      const location = createMockLocation("http://example.test/v2/admin");
+      const location = createMockLocation("http://example.test/admin");
       const storage = createMemoryStorage();
       const target = new EventTarget();
       const controller = createChunkRecoveryController({
@@ -260,14 +260,14 @@ describe("chunkRecovery", () => {
 
       expect(event.defaultPrevented).toBe(true);
       expect(location.assign).toHaveBeenCalledTimes(1);
-      expect(location.assign).toHaveBeenCalledWith("http://example.test/v2/archive");
+      expect(location.assign).toHaveBeenCalledWith("http://example.test/archive");
       expect(location.reload).not.toHaveBeenCalled();
 
       dispose();
     });
 
     it("reloads current URL when pendingNavigationTarget is null (e.g. async component inside current view)", () => {
-      const location = createMockLocation("http://example.test/v2/admin?tab=security");
+      const location = createMockLocation("http://example.test/admin?tab=security");
       const storage = createMemoryStorage();
       const target = new EventTarget();
       const controller = createChunkRecoveryController({
@@ -292,7 +292,7 @@ describe("chunkRecovery", () => {
     it("does not preventDefault when blocked by the anti-loop guard", () => {
       const storage = createMemoryStorage();
       const target = new EventTarget();
-      const firstLoc = createMockLocation("http://example.test/v2/admin");
+      const firstLoc = createMockLocation("http://example.test/admin");
       const firstController = createChunkRecoveryController({
         location: firstLoc,
         storage,
@@ -300,7 +300,7 @@ describe("chunkRecovery", () => {
       });
       expect(firstController.recoverFromChunkError("/archive")).toBe(true);
 
-      const secondLoc = createMockLocation("http://example.test/v2/admin");
+      const secondLoc = createMockLocation("http://example.test/admin");
       const secondController = createChunkRecoveryController({
         location: secondLoc,
         storage,
@@ -320,7 +320,7 @@ describe("chunkRecovery", () => {
     });
 
     it("deduplicates chained vite:preloadError and router.onError calls in the same page session", () => {
-      const location = createMockLocation("http://example.test/v2/admin");
+      const location = createMockLocation("http://example.test/admin");
       const storage = createMemoryStorage();
       const target = new EventTarget();
       const controller = createChunkRecoveryController({

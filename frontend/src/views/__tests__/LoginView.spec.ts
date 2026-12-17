@@ -14,7 +14,7 @@ function mockAuthMe(payload: Record<string, unknown>) {
     }
     if (url.includes("/api/themes")) {
       return new Response(
-        JSON.stringify({ ok: true, active_theme: "editorial", themes: [] }),
+        JSON.stringify({ ok: true, active_theme: "sakamichi", themes: [] }),
         { status: 200 },
       );
     }
@@ -113,14 +113,14 @@ describe("router auth guard for /archive and /admin", () => {
     mockAuthMe({ auth_enabled: true, archive_public: false, user: null });
     await appRouter.push("/archive");
     expect(appRouter.currentRoute.value.path).toBe("/login");
-    expect(appRouter.currentRoute.value.query.next).toBe("/v2/archive");
+    expect(appRouter.currentRoute.value.query.next).toBe("/archive");
   });
 
   it("redirects anonymous user from /admin to /login when archive_public=false", async () => {
     mockAuthMe({ auth_enabled: true, archive_public: false, user: null });
     await appRouter.push("/admin");
     expect(appRouter.currentRoute.value.path).toBe("/login");
-    expect(appRouter.currentRoute.value.query.next).toBe("/v2/admin");
+    expect(appRouter.currentRoute.value.query.next).toBe("/admin");
   });
 
   it("allows anonymous user on /archive when archive_public=true", async () => {

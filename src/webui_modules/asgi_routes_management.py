@@ -33,7 +33,6 @@ from src.webui_modules.secrets_handlers import handle_secrets_write
 from src.webui_modules.social_media_service import serve_signed_social_media
 from src.webui_modules.theme_handlers import (
     handle_blog_card_style_set,
-    handle_frontend_mode_set,
     handle_theme_activate,
     handle_theme_delete,
     handle_theme_settings_set,
@@ -369,11 +368,6 @@ async def _serve_theme_post(request: Request, fn, *, max_bytes: int = 5 * 1024 *
 @router.post("/api/themes/activate", operation_id="post_themes_activate")
 async def route_themes_activate(request: Request) -> Response:
     return await _serve_theme_post(request, handle_theme_activate)
-
-
-@router.post("/api/themes/frontend", operation_id="post_themes_frontend")
-async def route_themes_frontend(request: Request) -> Response:
-    return await _serve_theme_post(request, handle_frontend_mode_set)
 
 
 @router.post("/api/themes/upload", operation_id="post_themes_upload")

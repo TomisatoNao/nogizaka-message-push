@@ -271,10 +271,10 @@ def _run_main() -> None:
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
     try:
-        # 首页（默认 V2 重定向至 /v2/admin，无 dist 时回退 V1 index.html）
+        # 首页（/ 统一 302 重定向至 /archive，渲染 Vue 3 SPA）
         with urllib.request.urlopen(base + "/", timeout=10) as resp:
             html = resp.read().decode("utf-8")
-            assert resp.status == 200 and ("配置管理" in html or 'id="app"' in html)
+            assert resp.status == 200 and 'id="app"' in html
 
         # GET /api/config
         code, data = _http("GET", base + "/api/config")
@@ -579,10 +579,10 @@ def _run_main() -> None:
         code, data = _http("GET", base + "/api/health")
         assert code == 200 and data.get("ok"), f"/api/health 探针应免鉴权返回 200，实际 {code}"
 
-        # 404 测试：网页访问返回 404 HTML（或默认 V2 下跟随跳转至 /v2/404 SPA 视图），API 访问返回 404 JSON
+        # 404 测试：网页访问直接返回 HTTP 404 HTML (dist/index.html)，API 访问返回 404 JSON
         code, data = _http("GET", base + "/non_existent_page", headers={"Accept": "text/html"})
-        assert (code == 404 and "404" in data) or (code == 200 and 'id="app"' in data), (
-            f"网页 404 应返回 HTML 404 页面或 V2 404 SPA，实际 {code}"
+        assert code == 404 and 'id="app"' in data, (
+            f"网页 404 应返回 HTTP 404 SPA HTML，实际 {code}"
         )
         code, data = _http("GET", base + "/api/unknown_endpoint")
         assert code == 404 and not data["ok"], f"API 404 应返回 JSON 错误，实际 {code}"

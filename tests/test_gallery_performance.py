@@ -1,14 +1,9 @@
 """Statistics equivalence and first-page scheduling regressions."""
 import concurrent.futures
 import json
-from pathlib import Path
-import shutil
 import sqlite3
-import subprocess
 import threading
 import time
-
-import pytest
 
 from src.webui_modules.archive import gallery as gm
 
@@ -117,45 +112,6 @@ def test_old_sqlite_fallback_still_checks_article_ownership(monkeypatch):
     monkeypatch.setattr(gm, '_gallery_total_cache', {})
     assert gm.get_gallery_years(source='blog')['years'] == [{'year': 2022, 'count': 1}]
     db.close()
-
-
-def test_gallery_selection_starts_unfiltered_photos_before_metadata():
-    node = shutil.which('node')
-    if not node:
-        pytest.skip('Node.js is required for JS scheduling regression')
-    js = (Path(__file__).parents[1] / 'src/webui_static/archive_letters_gallery.js').read_text(encoding='utf-8')
-    fn = js[js.index('async function selectGalleryMember'):js.index('function getGalleryGridCols')]
-    script = r'''
-const vm = require('node:vm');
-const assert = require('node:assert/strict');
-const fn = JSON.parse(process.argv[1]);
-async function scenario(year, stale = false) {
- const calls = [];
- let finishYears;
- const elem = () => ({style:{},classList:{remove(){}},closest(){return null}});
- const context = {
-  gallerySelectionVersion:0,curMode:'',curGalleryMember:'',curGalleryYear:year,
-  galleryMembers:[{}],localStorage:{setItem(){}},archiveStorageSet(){},$:elem,
-  document:{querySelector:elem},hideMessageMonthFooter(){},setHtmlViewClass(){},
-  updateGalleryMemberButtonDisplay(){},syncGallerySourceChips(){},syncGallerySortButton(){},
-  syncGalleryLayoutToggle(){},syncNavTabs(){},renderGalleryMemberPopover(){},
-  syncGalleryHash(){calls.push('hash')},
-  loadGalleryPhotos(){calls.push('photos'); return Promise.resolve()},
-  loadGalleryYears(){calls.push('years');return new Promise(r => {finishYears=r})},
- };
- vm.createContext(context); vm.runInContext(fn,context);
- const pending = context.selectGalleryMember('member');
- assert.deepEqual(calls, year ? ['years'] : ['photos','years']);
- if (stale) context.gallerySelectionVersion++;
- finishYears(); await pending;
- assert.deepEqual(calls, stale ? (year ? ['years'] : ['photos','years'])
-   : (year ? ['years','hash','photos'] : ['photos','years','hash']));
-}
-(async()=>{await scenario('');await scenario('2022');await scenario('2022',true);await scenario('',true)})()
- .catch(e=>{console.error(e);process.exitCode=1});
-'''
-    result = subprocess.run([node, '-e', script, json.dumps(fn)], capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
 
 
 def test_unified_blog_gallery_stats_index_persists_and_updates_incrementally(tmp_path, monkeypatch):

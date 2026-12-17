@@ -192,7 +192,8 @@ def test_allowlist_blocklist_cidrs_and_rate_limit_skip_paths(tmp_path: Path):
     for _ in range(300):
         assert enforcer.check_request("192.0.2.10", "/api/health/live", now=t0).allowed is True
         assert enforcer.check_request("192.0.2.10", "/api/logs/stream", now=t0).allowed is True
-        assert enforcer.check_request("192.0.2.10", "/v2/assets/index.js", now=t0).allowed is True
+        assert enforcer.check_request("192.0.2.10", "/assets/index.js", now=t0).allowed is True
+        assert enforcer.check_request("192.0.2.10", "/themes/custom/tokens.css", now=t0).allowed is True
         assert enforcer.check_request("192.0.2.10", "/static/app.js", now=t0).allowed is True
         assert enforcer.check_request("192.0.2.10", "/favicon.ico", now=t0).allowed is True
 

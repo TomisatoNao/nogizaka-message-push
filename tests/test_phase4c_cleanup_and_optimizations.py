@@ -43,9 +43,7 @@ def test_gemini_404_long_cooldown_and_status_snapshot():
 
 
 def test_legacy_fallback_bridge_removed_and_native_404_works(monkeypatch):
-    """确认 FastAPI 已彻底移除 _legacy_fallback_bridge/_dispatch_legacy_sync，未知路径直走原生 404/302。"""
-    from src import webui
-
+    """确认 FastAPI 已彻底移除 _legacy_fallback_bridge/_dispatch_legacy_sync，未知路径与 /v2/* 均直出 404。"""
     assert not hasattr(asgi_app, "_dispatch_legacy_sync")
     monkeypatch.setattr(auth_handlers, "guard", lambda *a, **kw: True)
     app = asgi_app.create_fastapi_app()
@@ -58,15 +56,13 @@ def test_legacy_fallback_bridge_removed_and_native_404_works(monkeypatch):
         assert r_api.status_code == 404
         assert r_api.json().get("ok") is False
 
-        monkeypatch.setattr(webui, "_prefer_v2_frontend", lambda: False)
         r_html = client.get("/definitely-unknown-page-4c", headers={"Accept": "text/html"})
         assert r_html.status_code == 404
         assert "text/html" in r_html.headers.get("content-type", "")
 
-        monkeypatch.setattr(webui, "_prefer_v2_frontend", lambda: True)
-        r_v2 = client.get("/definitely-unknown-page-4c", headers={"Accept": "text/html"}, follow_redirects=False)
-        assert r_v2.status_code == 302
-        assert r_v2.headers.get("location") == "/v2/404"
+        r_v2 = client.get("/v2/archive", headers={"Accept": "text/html"}, follow_redirects=False)
+        assert r_v2.status_code == 404
+        assert "text/html" in r_v2.headers.get("content-type", "")
 
 
 def test_fastapi_lifespan_caps_anyio_threadpool_tokens(monkeypatch):

@@ -72,7 +72,7 @@ function closeSettingsModal() {
 
 function openThemePreview(theme: ThemeItem) {
   if (theme.type === "spa") {
-    window.open(`/v2/archive?preview_theme=${encodeURIComponent(theme.id)}`, "_blank", "noopener");
+    window.open(`/archive?preview_theme=${encodeURIComponent(theme.id)}`, "_blank", "noopener");
     return;
   }
   if (skinStore.previewThemeId === theme.id) {
@@ -102,7 +102,7 @@ async function resetSettings() {
       <div>
         <h2 class="text-lg font-semibold">外观主题与站点展示</h2>
         <p class="text-xs text-[var(--skin-muted)] mt-0.5">
-          管理自定义主题包（.zip）、本地预览与微调参数，以及全站默认入口路由和博客推送卡片样式。
+          管理自定义主题包（.zip）、本地预览与微调参数，以及自动推送博客长图卡片样式。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -145,39 +145,6 @@ async function resetSettings() {
       :class="skinStore.message.type === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' : 'border-red-500/40 bg-red-500/10 text-red-500'"
     >
       {{ skinStore.message.text }}
-    </div>
-
-    <!-- Default System Route Switcher (V1 Legacy <-> V2 Vue 3) -->
-    <div
-      class="sk-card p-4 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex flex-wrap items-center justify-between gap-4 text-xs"
-      style="border-radius: var(--skin-radius);"
-    >
-      <div class="space-y-1">
-        <div class="text-sm font-semibold">全站默认入口路由（V1 旧版 / V2 新版）</div>
-        <p class="text-[11px] text-[var(--skin-muted)]">
-          控制访问根路径 <code>/</code> 与 <code>/archive</code> 时默认进入的前端版本，切换后即刻生效无需重启容器（另一版本仍可通过显式路径访问）。
-        </p>
-      </div>
-      <div class="inline-flex border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
-        <button
-          type="button"
-          class="px-3.5 py-1.5 transition disabled:opacity-60"
-          :class="skinStore.defaultFrontend === 'legacy' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          :disabled="skinStore.busy || skinStore.defaultFrontend === 'legacy'"
-          @click="skinStore.setDefaultFrontend('legacy')"
-        >
-          V1 旧版
-        </button>
-        <button
-          type="button"
-          class="px-3.5 py-1.5 transition disabled:opacity-60"
-          :class="skinStore.defaultFrontend === 'v2' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
-          :disabled="skinStore.busy || skinStore.defaultFrontend === 'v2'"
-          @click="skinStore.setDefaultFrontend('v2')"
-        >
-          V2 新版（默认）
-        </button>
-      </div>
     </div>
 
     <!-- Auto-Push Blog Card Style & Public URL Footer Switcher -->
@@ -515,7 +482,7 @@ async function resetSettings() {
           </div>
 
           <p class="text-[var(--skin-muted)] leading-relaxed">
-            支持两种模式打包为 <code>.zip</code>（≤ 10MB）热上传：<strong>CSS 换肤（<code>"type": "tokens"</code>）</strong> 零构建改配色/材质/字体；<strong>SPA 独立前端（<code>"type": "spa"</code>）</strong> 自带 <code>index.html</code> 完整接管访客归档站 <code>/v2/archive</code>（管理后台 <code>/v2/admin</code> 始终保留官方版防锁死），服务端自动注入 <code>&lt;base&gt;</code> 与 <code>window.__SAKAMICHI_THEME__</code>。
+            支持两种模式打包为 <code>.zip</code>（≤ 10MB）热上传：<strong>CSS 换肤（<code>"type": "tokens"</code>）</strong> 零构建改配色/材质/字体；<strong>SPA 独立前端（<code>"type": "spa"</code>）</strong> 自带 <code>index.html</code> 完整接管访客归档站 <code>/archive</code>（管理后台 <code>/admin</code> 始终保留官方版防锁死），服务端自动注入 <code>&lt;base&gt;</code> 与 <code>window.__SAKAMICHI_THEME__</code>。
           </p>
 
           <div class="space-y-1.5">
@@ -526,7 +493,7 @@ async function resetSettings() {
   "author": "YourName",
   "version": "v1.0.0",
   "description": "柔和晴空蓝色调主题",
-  "base_skin": "editorial",
+  "base_skin": "sakamichi",
   "preview": "preview.svg",
   "tokens_css": "tokens.css",
   "settings": [

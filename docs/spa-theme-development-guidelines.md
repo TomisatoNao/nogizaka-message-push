@@ -19,7 +19,7 @@
   "description": "一句话描述主题视觉气质与核心特性",
   "type": "spa",
   "entry": "index.html",
-  "base_skin": "editorial",
+  "base_skin": "sakamichi",
   "preview": "preview.svg",
   "settings": [
     {
@@ -40,10 +40,10 @@
 
 ### 1.2 运行时注入与路由边界
 
-- **服务端自动注入**：访问归档站（`/`、`/archive`、`/v2`、`/v2/archive`）时，服务端会自动向入口 `index.html` 的 `<head>` 注入：
-  - `<base href="/v2/themes/<id>/">`（因此主题包内直接写相对路径 `style.css`、`app.js`、`assets/hero.svg` 即可）；
+- **服务端自动注入**：访问归档站（`/` -> `302 /archive`、`/archive`）时，服务端会自动向入口 `index.html` 的 `<head>` 注入：
+  - `<base href="/themes/<id>/">`（因此主题包内直接写相对路径 `style.css`、`app.js`、`assets/hero.svg` 即可）；
   - `window.__SAKAMICHI_THEME__ = { id, name, version, preview, baseUrl, settings }`，主题应优先读取 `settings` 覆盖 CSS 变量，并在 `preview === true` 时展示顶部预览提示条。
-- **管理后台安全隔离**：`/v2/admin*`、`/v2/login*`、`/api/*` 永远由官方内置前端与后端提供服务，SPA 主题**不得**试图劫持管理后台，确保任何时候均可安全切回官方主题。
+- **管理后台安全隔离**：`/admin*`、`/login*`、`/api/*` 永远由官方内置前端与后端提供服务，SPA 主题**不得**试图劫持管理后台，确保任何时候均可安全切回官方主题。
 - **零外部 CDN 依赖（强约束）**：所有 JS、CSS、图标、SVG 插画均须打包在 `.zip` 内，确保内网 NAS / 离线环境秒开，无外链阻塞。
 
 ---

@@ -192,12 +192,11 @@ async def test_run_loop_continues_after_timed_out_cycle(monkeypatch):
 def test_login_page_has_request_timeout_and_visible_fallback():
     from pathlib import Path
 
-    html = (Path(__file__).resolve().parents[1] / "src" / "webui_static" / "login.html").read_text(
-        encoding="utf-8"
-    )
-    assert "AbortController" in html
-    assert "登录请求超时（30 秒）" in html
-    assert "正在验证账号" in html
+    root = Path(__file__).resolve().parents[1] / "frontend" / "src"
+    client_ts = (root / "core" / "api" / "client.ts").read_text(encoding="utf-8")
+    login_vue = (root / "views" / "LoginView.vue").read_text(encoding="utf-8")
+    assert "signal?: AbortSignal" in client_ts
+    assert "正在登录" in login_vue and "busy" in login_vue
 
 
 @pytest.mark.asyncio

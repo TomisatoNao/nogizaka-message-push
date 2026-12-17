@@ -15,8 +15,8 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     document.getElementById("sakamichi-custom-theme-css")?.remove();
   });
 
-  it("registers builtin sakamichi (default) and editorial skins and falls back safely", () => {
-    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["B:sakamichi", "A:editorial"]);
+  it("registers builtin sakamichi skin and falls back safely", () => {
+    expect(SKIN_LIST.map((s) => `${s.code}:${s.id}`)).toEqual(["B:sakamichi"]);
     for (const skin of SKIN_LIST) {
       expect(typeof skin.slots.ArchiveShell).toBe("function");
       expect(typeof skin.slots.AdminShell).toBe("function");
@@ -24,17 +24,18 @@ describe("SkinPlugin registry & server-managed theme store", () => {
       expect(typeof skin.slots.AdminBody).toBe("function");
       expect(getSkinPlugin(skin.id).id).toBe(skin.id);
     }
+    expect(getSkinPlugin("editorial").id).toBe("sakamichi");
     expect(getSkinPlugin("legacy-removed-skin").id).toBe("sakamichi");
   });
 
-  it("loads server active custom zip theme and mounts its tokens stylesheet on editorial", async () => {
+  it("loads server active custom zip theme and falls back removed editorial base_skin to sakamichi", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
           ok: true,
           active_theme: "hinata-sky",
           themes: [
-            { id: "editorial", name: "日系纸媒杂志", author: "Official", version: "v2", type: "builtin", builtin: true },
+            { id: "sakamichi", name: "坂道时光归档", author: "Official", version: "v2", type: "builtin", builtin: true },
             {
               id: "hinata-sky",
               name: "日向天蓝",
@@ -43,7 +44,7 @@ describe("SkinPlugin registry & server-managed theme store", () => {
               type: "tokens",
               base_skin: "editorial",
               builtin: false,
-              tokens_url: "/v2/themes/hinata-sky/tokens.css",
+              tokens_url: "/themes/hinata-sky/tokens.css",
             },
           ],
         }),
@@ -54,23 +55,22 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     const store = useSkinStore();
     await store.loadServerThemes();
     expect(store.activeThemeId).toBe("hinata-sky");
-    expect(store.activeSkinId).toBe("editorial");
-    expect(document.documentElement.getAttribute("data-skin")).toBe("editorial");
+    expect(store.activeSkinId).toBe("sakamichi");
+    expect(document.documentElement.getAttribute("data-skin")).toBe("sakamichi");
     expect(document.documentElement.getAttribute("data-custom-theme")).toBe("hinata-sky");
     const link = document.getElementById("sakamichi-custom-theme-css");
-    expect(link?.getAttribute("href")).toBe("/v2/themes/hinata-sky/tokens.css");
+    expect(link?.getAttribute("href")).toBe("/themes/hinata-sky/tokens.css");
   });
 
-  it("clears sticky urlSkinOverride when activating or previewing editorial theme", async () => {
+  it("clears sticky urlSkinOverride when activating sakamichi theme", async () => {
     window.sessionStorage.setItem("sakamichi_v2_skin_override", "sakamichi");
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
           ok: true,
-          active_theme: "editorial",
+          active_theme: "sakamichi",
           themes: [
             { id: "sakamichi", name: "坂道时光归档", author: "Official", version: "v2", type: "builtin", builtin: true },
-            { id: "editorial", name: "日系纸媒杂志", author: "Official", version: "v2", type: "builtin", builtin: true },
           ],
         }),
         { status: 200 },
@@ -80,11 +80,11 @@ describe("SkinPlugin registry & server-managed theme store", () => {
     const store = useSkinStore();
     expect(store.activeSkinId).toBe("sakamichi");
 
-    const ok = await store.activateTheme("editorial");
+    const ok = await store.activateTheme("sakamichi");
     expect(ok).toBe(true);
-    expect(store.activeThemeId).toBe("editorial");
-    expect(store.activeSkinId).toBe("editorial");
-    expect(document.documentElement.getAttribute("data-skin")).toBe("editorial");
+    expect(store.activeThemeId).toBe("sakamichi");
+    expect(store.activeSkinId).toBe("sakamichi");
+    expect(document.documentElement.getAttribute("data-skin")).toBe("sakamichi");
     expect(window.sessionStorage.getItem("sakamichi_v2_skin_override")).toBeNull();
   });
 });
