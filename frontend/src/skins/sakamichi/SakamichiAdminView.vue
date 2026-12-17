@@ -207,8 +207,9 @@ onMounted(() => {
         <button type="button" class="sk-ov-btn-primary" :disabled="refreshing" @click="handleRefresh">
           {{ refreshing ? "刷新中…" : "↻ 刷新状态" }}
         </button>
-        <button type="button" class="sk-ov-btn-ghost" :disabled="polling" @click="handleQuickPoll">
-          {{ polling ? "巡查中…" : "⚡ 立即巡查" }}
+        <button type="button" class="sk-ov-btn-ghost inline-flex items-center gap-1.5" :disabled="polling" @click="handleQuickPoll">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+          <span>{{ polling ? "巡查中…" : "立即巡查" }}</span>
         </button>
         <button type="button" class="sk-ov-btn-ghost" @click="openLogsTab(false)">
           查看日志 →
@@ -220,13 +221,13 @@ onMounted(() => {
     <section class="stats-card">
       <div class="stats-grid">
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels' } })">
-          <div class="stat-label"><span class="dot" style="background:#7c49a6;" />推送通道</div>
+          <div class="stat-label"><span class="dot" style="background:#7c4da8;" />推送通道</div>
           <div class="stat-val">{{ enabledChannelCount }}<span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
           <div class="stat-sub">QQ / NapCat / Telegram 推送路由</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'monitor' } })">
-          <div class="stat-label"><span class="dot" style="background:#eb729f;" />账号与监控</div>
+          <div class="stat-label"><span class="dot" style="background:#d96b98;" />账号与监控</div>
           <div class="stat-val">
             {{ tokenChecking ? "…" : healthyTokenCount }}<span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
           </div>
@@ -234,13 +235,13 @@ onMounted(() => {
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'archive', sub: 'storage' } })">
-          <div class="stat-label"><span class="dot" style="background:#5bb4e5;" />归档存储</div>
+          <div class="stat-label"><span class="dot" style="background:#3b99d4;" />归档存储</div>
           <div class="stat-val">{{ store.storageHuman || storageHuman }}</div>
           <div class="stat-sub">消息、博客数据库与高清媒体</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels', sub: 'diagnostics' } })">
-          <div class="stat-label"><span class="dot" style="background:#eab308;" />路由与积压</div>
+          <div class="stat-label"><span class="dot" :style="{ background: diagSummary && diagSummary.issues > 0 ? '#d97706' : 'var(--skin-muted)' }" />路由与积压</div>
           <div class="stat-val">
             <template v-if="!diagSummary">—</template>
             <template v-else-if="diagSummary.issues === 0">全部正常</template>
