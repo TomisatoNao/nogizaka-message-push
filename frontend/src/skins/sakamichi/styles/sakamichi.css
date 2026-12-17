@@ -1207,13 +1207,127 @@ html[data-skin="sakamichi"] .gm-opt-cnt { font-size: 11px; color: var(--muted); 
   html[data-skin="sakamichi"] .gm-pop { width: 100%; }
 }
 html[data-skin="sakamichi"] .msg-media { margin-top: 10px; }
-html[data-skin="sakamichi"] .msg-media img {
-  max-width: min(100%, 460px);
+html[data-skin="sakamichi"] .msg-media > img {
+  max-width: min(100%, 560px);
   max-height: 460px;
   border-radius: 12px;
   border: 1px solid var(--border);
   cursor: zoom-in;
   display: block;
+}
+html[data-skin="sakamichi"] .msg-photo-stage {
+  position: relative;
+  display: inline-block;
+  max-width: min(100%, 560px);
+  border-radius: 12px;
+  overflow: hidden;
+  line-height: 0;
+  background: var(--surface-alt, rgba(128, 128, 128, 0.06));
+  box-shadow: 0 12px 26px -14px rgba(24, 20, 34, 0.22);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+html[data-skin="sakamichi"] .msg-photo-stage[data-group="nogizaka"] { --photo-glow: rgba(124, 77, 168, 0.52); }
+html[data-skin="sakamichi"] .msg-photo-stage[data-group="sakurazaka"] { --photo-glow: rgba(217, 107, 152, 0.52); }
+html[data-skin="sakamichi"] .msg-photo-stage[data-group="hinatazaka"] { --photo-glow: rgba(59, 153, 212, 0.55); }
+html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage {
+  box-shadow: 0 14px 30px -16px rgba(0, 0, 0, 0.84);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage[data-group="nogizaka"] { --photo-glow: rgba(167, 123, 224, 0.62); }
+html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage[data-group="sakurazaka"] { --photo-glow: rgba(235, 134, 175, 0.62); }
+html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage[data-group="hinatazaka"] { --photo-glow: rgba(90, 180, 235, 0.64); }
+html[data-skin="sakamichi"] .msg-photo-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(24, 20, 34, 0.09);
+  transition: box-shadow 0.22s ease;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage::after {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+html[data-skin="sakamichi"] .msg-photo-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 460px;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  cursor: zoom-in;
+  opacity: 0;
+  transition: transform 0.28s cubic-bezier(.22, 1, .36, 1), opacity 0.22s ease;
+}
+html[data-skin="sakamichi"] .msg-photo-stage img.is-loaded {
+  opacity: 1;
+}
+html[data-skin="sakamichi"] .msg-photo-pill {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(16, 17, 24, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f4f8;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+html[data-skin="sakamichi"] .msg-photo-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+html[data-skin="sakamichi"] .msg-photo-act:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+html[data-skin="sakamichi"] .msg-photo-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.22);
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="sakamichi"] .msg-photo-stage:hover,
+  html[data-skin="sakamichi"] .msg-photo-stage:focus-within {
+    transform: translateY(-1px);
+    box-shadow: 0 16px 34px -14px rgba(24, 20, 34, 0.28);
+  }
+  html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage:hover,
+  html[data-skin="sakamichi"][data-theme="dark"] .msg-photo-stage:focus-within {
+    box-shadow: 0 18px 38px -14px rgba(0, 0, 0, 0.92);
+  }
+  html[data-skin="sakamichi"] .msg-photo-stage:hover::after,
+  html[data-skin="sakamichi"] .msg-photo-stage:focus-within::after {
+    box-shadow: inset 0 0 0 1.5px var(--photo-glow, rgba(124, 77, 168, 0.5));
+  }
+  html[data-skin="sakamichi"] .msg-photo-stage:hover img {
+    transform: scale(1.015);
+  }
+  html[data-skin="sakamichi"] .msg-photo-stage:hover .msg-photo-pill,
+  html[data-skin="sakamichi"] .msg-photo-stage:focus-within .msg-photo-pill {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
 }
 html[data-skin="sakamichi"] .msg-media video { max-width: min(100%, 520px); border-radius: 12px; }
 html[data-skin="sakamichi"] .msg-media audio { width: min(100%, 360px); }
@@ -1907,7 +2021,10 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
 
   /* Full-width letter & message images on mobile */
   html[data-skin="sakamichi"] .msg-card { padding: 14px 14px; }
-  html[data-skin="sakamichi"] .msg-media img { width: 100%; max-width: 100%; max-height: 76vh; object-fit: contain; }
+  html[data-skin="sakamichi"] .msg-media > img { width: auto; max-width: 100%; max-height: 76vh; height: auto; }
+  html[data-skin="sakamichi"] .msg-photo-stage { max-width: 100%; }
+  html[data-skin="sakamichi"] .msg-photo-stage img { width: auto; max-width: 100%; max-height: 76vh; height: auto; }
+  html[data-skin="sakamichi"] .msg-photo-pill { display: none; }
   html[data-skin="sakamichi"] .msg-media video, html[data-skin="sakamichi"] .msg-media audio { width: 100%; max-width: 100%; }
 
   /* Blog list compact mobile: full-width meta row (no dangling middots), aligned cover */
@@ -3228,6 +3345,26 @@ html[data-skin="sakamichi"] .tl-day.active::before {
   height: 7px;
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+html[data-skin="sakamichi"] .tl-day.is-loading {
+  color: var(--accent);
+  cursor: progress;
+}
+html[data-skin="sakamichi"] .tl-day.is-loading::before {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  animation: tlDayPulse 0.9s ease-in-out infinite;
+}
+@keyframes tlDayPulse {
+  0%, 100% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 1px var(--accent-soft);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
 }
 html[data-skin="sakamichi"] .msg-day-group {
   display: flex;

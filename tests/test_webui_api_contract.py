@@ -190,22 +190,34 @@ def _is_route_handled(method: str, path: str, monkeypatch: pytest.MonkeyPatch | 
     return not is_404
 
 
-def test_frontend_api_contract_coverage(monkeypatch):
+def test_frontend_api_contract_coverage(monkeypatch, tmp_path):
     """断言前端调用的所有 API 接口在后端均存在对应路由处理，杜绝 404 缺失漏洞。"""
+    import src.config.config as cfg
+    from src import archive, blog_fetcher
+
+    archive.close_db()
+    monkeypatch.setattr(cfg, "ARCHIVE_DIR", str(tmp_path / "archive"))
+    monkeypatch.setattr(blog_fetcher, "BLOG_DB_PATH", tmp_path / "blogs.db")
+    monkeypatch.setattr(blog_fetcher, "BLOG_IMAGE_DIR", tmp_path / "blog_images")
+    monkeypatch.setattr(blog_fetcher, "_blog_images_healed", False)
+
     endpoints = _extract_frontend_api_calls()
     assert len(endpoints) >= 40, f"提取到的前端 API 数量异常偏少 ({len(endpoints)})，请检查静态目录！"
 
     missing_routes = []
     seen = set()
 
-    for method, path, fname, line_no in endpoints:
-        key = (method, path)
-        if key in seen:
-            continue
-        seen.add(key)
+    try:
+        for method, path, fname, line_no in endpoints:
+            key = (method, path)
+            if key in seen:
+                continue
+            seen.add(key)
 
-        if not _is_route_handled(method, path, monkeypatch):
-            missing_routes.append(f"[{method}] {path}  (调用位置: {fname}:{line_no})")
+            if not _is_route_handled(method, path, monkeypatch):
+                missing_routes.append(f"[{method}] {path}  (调用位置: {fname}:{line_no})")
+    finally:
+        archive.close_db()
 
     assert not missing_routes, (
         "🚨 发现前端调用的 API 在后端路由中缺失（会引发 404 异常）！\n"
