@@ -1,9 +1,9 @@
 /* Sakamichi Admin Design Tokens & Unified Component Grammar (100% aligned with Archive) */
 
 html[data-skin="sakamichi"] {
-  --skin-bg: #f6f4ef;
-  --skin-surface: #fcfbf8;
-  --skin-surface-2: #efece4;
+  --skin-bg: #f6f6f8;
+  --skin-surface: #ffffff;
+  --skin-surface-2: #f2f2f6;
   --skin-border: rgba(36, 31, 46, 0.09);
   --skin-text: #1c1926;
   --skin-muted: #767085;
