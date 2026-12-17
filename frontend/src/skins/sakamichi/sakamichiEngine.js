@@ -38,6 +38,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     msgQuery: "",
     messages: [],
     msgPage: 1,
+    msgTotalPages: 1,
     msgHasMore: false,
     // Blogs
     blogGroup: "all",
@@ -62,8 +63,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     galleryReqVer: 0,
     blogReqVer: 0,
     msgReqVer: 0,
+    dayJumpVer: 0,
     loadingMore: false,
     monthsCache: {},
+    msgCalendarCache: {},
     blogAuthorsCache: {},
     // Letters
     letters: [],
@@ -228,6 +231,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   const ICO_TAG = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".75" fill="currentColor"/></svg>';
   const ICO_COPY = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
   const ICO_MORE_H = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg>';
+  const ICO_DOWNLOAD = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 19h16"/></svg>';
+
+  function triggerFileDownload(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    if (filename) a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1200);
+  }
 
   function buildEmptyStateHtml(title = "当前条件下暂无归档内容", sub = "NO ARCHIVED ENTRIES · 2017—2026") {
     const triHtml = assets.triSlash
@@ -1373,6 +1388,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   let msgTimelineScrollCleanup = null;
+  let timelinePinKey = "";
+  let timelinePinUntil = 0;
   function clearTimelineScrollSpy() {
     if (msgTimelineScrollCleanup) {
       msgTimelineScrollCleanup();
@@ -1389,11 +1406,230 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   trackWin("blur", () => pauseAllActiveMedia(null, { force: false }));
 
   // ---------------- MESSAGES ----------------
+  function getMsgCalendarCacheKey() {
+    return `${state.selectedMember}::${state.msgType || "all"}::${state.msgFavOnly ? "fav" : "all"}`;
+  }
+
+  function invalidateFavCalendarCache(member) {
+    const prefix = `${member}::`;
+    Object.keys(state.msgCalendarCache).forEach((k) => {
+      if (k.startsWith(prefix) && k.endsWith("::fav")) {
+        delete state.msgCalendarCache[k];
+      }
+    });
+  }
+
+  async function fetchMsgCalendarDays(signal) {
+    if (!state.selectedMember || state.msgQuery.trim()) return null;
+    const key = getMsgCalendarCacheKey();
+    if (state.msgCalendarCache[key]) return state.msgCalendarCache[key];
+    const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
+    const favParam = state.msgFavOnly ? "&favorite=1" : "";
+    const url = `/api/archive/calendar?member=${encodeURIComponent(state.selectedMember)}${tp}${favParam}`;
+    try {
+      const res = await api(url, signal ? { signal } : undefined);
+      const days = res && res.days && typeof res.days === "object" ? res.days : {};
+      state.msgCalendarCache[key] = days;
+      return days;
+    } catch {
+      return null;
+    }
+  }
+
+  function buildMessagesPageUrl(pageNum, perPage = 30) {
+    const parts = state.selectedMonth.split("-");
+    const ym = `&year=${Number(parts[0])}&month=${Number(parts[1])}`;
+    const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
+    const favParam = state.msgFavOnly ? "&favorite=1" : "";
+    return `/api/archive/messages?member=${encodeURIComponent(state.selectedMember)}&page=${pageNum}&per_page=${perPage}&order=${state.msgOrder}${ym}${tp}${favParam}`;
+  }
+
+  function buildMonthRailDays(loadedAnchors) {
+    if (state.msgQuery.trim() || state.selectedDate || !state.selectedMonth) return loadedAnchors;
+    const daysMap = state.msgCalendarCache[getMsgCalendarCacheKey()];
+    if (!daysMap) return loadedAnchors;
+    const merged = new Map();
+    const prefix = `${state.selectedMonth}-`;
+    Object.entries(daysMap).forEach(([isoKey, cnt]) => {
+      if (!isoKey.startsWith(prefix) || Number(cnt) <= 0) return;
+      const dotKey = isoKey.replace(/-/g, ".");
+      merged.set(dotKey, { key: dotKey, shortLabel: dotKey.slice(5) });
+    });
+    (loadedAnchors || []).forEach((d) => {
+      if (d && d.key && !merged.has(d.key)) merged.set(d.key, d);
+    });
+    const list = Array.from(merged.values());
+    if (!list.length) return loadedAnchors;
+    list.sort((a, b) => (state.msgOrder === "asc" ? a.key.localeCompare(b.key) : b.key.localeCompare(a.key)));
+    return list;
+  }
+
+  function setActiveTimelineDay(key) {
+    if (!key) return;
+    const rail = document.getElementById("msgTimelineRail");
+    if (!rail) return;
+    rail.querySelectorAll(".tl-day").forEach((el) => {
+      const isMatch = (el.getAttribute("data-tl-day") || "") === key;
+      el.classList.toggle("active", isMatch);
+      if (isMatch && rail.scrollHeight > rail.clientHeight) {
+        el.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
+  function findClosestDateAnchor(main, targetKey) {
+    const exact = main.querySelector(`.msg-day-group[data-msg-date-anchor="${targetKey}"]`)
+      || main.querySelector(`[data-msg-date-anchor="${targetKey}"]`);
+    if (exact) return exact;
+    const all = Array.from(main.querySelectorAll(".msg-day-group[data-msg-date-anchor]"));
+    if (!all.length) return null;
+    const isAsc = state.msgOrder === "asc";
+    for (const el of all) {
+      const k = el.getAttribute("data-msg-date-anchor") || "";
+      if (isAsc ? k >= targetKey : k <= targetKey) return el;
+    }
+    return all[all.length - 1];
+  }
+
+  async function jumpToTimelineDay(targetKey, btnEl) {
+    if (!targetKey) return;
+    const main = document.getElementById("appMain");
+    if (!main) return;
+    const exact = main.querySelector(`.msg-day-group[data-msg-date-anchor="${targetKey}"]`)
+      || main.querySelector(`[data-msg-date-anchor="${targetKey}"]`);
+    if (exact) {
+      timelinePinKey = targetKey;
+      timelinePinUntil = Date.now() + 2000;
+      exact.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveTimelineDay(targetKey);
+      return;
+    }
+    if (!state.msgHasMore || state.msgQuery.trim() || state.selectedDate) {
+      const closest = findClosestDateAnchor(main, targetKey);
+      const resolvedKey = closest?.getAttribute("data-msg-date-anchor") || targetKey;
+      timelinePinKey = resolvedKey;
+      timelinePinUntil = Date.now() + 2000;
+      closest?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveTimelineDay(resolvedKey);
+      return;
+    }
+
+    const jumpVer = ++state.dayJumpVer;
+    const reqVer = state.msgReqVer;
+    document.querySelectorAll("#msgTimelineRail .tl-day.is-loading").forEach((el) => {
+      el.classList.remove("is-loading");
+      el.removeAttribute("aria-busy");
+    });
+    if (btnEl) {
+      btnEl.classList.add("is-loading");
+      btnEl.setAttribute("aria-busy", "true");
+    }
+    state.loadingMore = true;
+
+    try {
+      const daysMap = state.msgCalendarCache[getMsgCalendarCacheKey()];
+      let estPage = state.msgPage + 1;
+      if (daysMap && state.selectedMonth) {
+        const prefix = `${state.selectedMonth}-`;
+        const targetIso = targetKey.replace(/\./g, "-");
+        const sortedDays = Object.entries(daysMap)
+          .filter(([k, cnt]) => k.startsWith(prefix) && Number(cnt) > 0)
+          .sort(([a], [b]) => (state.msgOrder === "asc" ? a.localeCompare(b) : b.localeCompare(a)));
+        let cumCount = 0;
+        for (const [k, cnt] of sortedDays) {
+          cumCount += Number(cnt) || 0;
+          if (k === targetIso || (state.msgOrder === "asc" ? k > targetIso : k < targetIso)) {
+            break;
+          }
+        }
+        if (cumCount > 0) {
+          estPage = Math.max(state.msgPage + 1, Math.min(state.msgTotalPages, Math.ceil(cumCount / 30)));
+        }
+      }
+
+      const loadedHasTargetOrPassed = () => {
+        if (!state.messages.length) return false;
+        let lastKey = "";
+        for (const m of state.messages) {
+          const dk = formatMsgDateDivider(m.published_at || m.time || m.created_at || "").key;
+          if (dk === targetKey) return true;
+          if (dk) lastKey = dk;
+        }
+        if (!lastKey) return false;
+        return state.msgOrder === "asc" ? lastKey > targetKey : lastKey < targetKey;
+      };
+
+      const fetchPagesBatch = async (startPage, endPage, chunkSize) => {
+        for (let p = startPage; p <= endPage; p += chunkSize) {
+          if (!state.msgHasMore) break;
+          const pages = [];
+          for (let pg = p; pg <= Math.min(endPage, p + chunkSize - 1); pg += 1) {
+            pages.push(pg);
+          }
+          const results = await Promise.all(pages.map((pg) => api(buildMessagesPageUrl(pg, 30))));
+          if (jumpVer !== state.dayJumpVer || reqVer !== state.msgReqVer) return false;
+          for (let i = 0; i < results.length; i += 1) {
+            const res = results[i] || {};
+            const rows = res.messages || res.items || res.results || [];
+            state.messages = state.messages.concat(rows);
+            state.msgPage = pages[i];
+            if (res.total_pages) {
+              state.msgTotalPages = Math.max(state.msgTotalPages, Number(res.total_pages) || 1);
+            }
+            state.msgHasMore = Boolean((res.total_pages && res.total_pages > state.msgPage) || res.has_more);
+            if (!state.msgHasMore) break;
+          }
+        }
+        return true;
+      };
+
+      const okInitial = await fetchPagesBatch(state.msgPage + 1, estPage, 4);
+      if (!okInitial) return;
+
+      while (state.msgHasMore && !loadedHasTargetOrPassed() && state.msgPage < state.msgTotalPages) {
+        const okExtra = await fetchPagesBatch(state.msgPage + 1, Math.min(state.msgTotalPages, state.msgPage + 2), 2);
+        if (!okExtra) return;
+      }
+
+      if (jumpVer !== state.dayJumpVer || reqVer !== state.msgReqVer) return;
+      const prevY = window.scrollY;
+      renderMessages();
+      window.scrollTo({ top: prevY, behavior: "instant" });
+
+      const nextMain = document.getElementById("appMain");
+      const targetEl = nextMain ? findClosestDateAnchor(nextMain, targetKey) : null;
+      const resolvedKey = targetEl?.getAttribute("data-msg-date-anchor") || targetKey;
+      timelinePinKey = resolvedKey;
+      timelinePinUntil = Date.now() + 2000;
+      targetEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveTimelineDay(resolvedKey);
+    } catch {
+      if (jumpVer === state.dayJumpVer && reqVer === state.msgReqVer) {
+        showToast("加载目标日期消息失败，请重试", true);
+      }
+    } finally {
+      if (jumpVer === state.dayJumpVer) {
+        state.loadingMore = false;
+      }
+      if (btnEl) {
+        btnEl.classList.remove("is-loading");
+        btnEl.removeAttribute("aria-busy");
+      }
+      document.querySelectorAll("#msgTimelineRail .tl-day.is-loading").forEach((el) => {
+        el.classList.remove("is-loading");
+        el.removeAttribute("aria-busy");
+      });
+    }
+  }
+
   async function loadMessages(reset = true) {
     setActiveNav("messages");
     const ver = ++state.msgReqVer;
     const main = document.getElementById("appMain");
     if (reset) {
+      state.dayJumpVer += 1;
+      state.msgTotalPages = 1;
+      timelinePinUntil = 0;
       if (!state.messages.length) renderSkeleton("messages");
     } else {
       state.loadingMore = true;
@@ -1439,19 +1675,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
         url = `/api/archive/search?member=${encodeURIComponent(state.selectedMember)}&q=${encodeURIComponent(state.msgQuery.trim())}&page=${state.msgPage}&order=${state.msgOrder}${tp}${favParam}`;
       } else {
-        const parts = state.selectedMonth.split("-");
-        const ym = `&year=${Number(parts[0])}&month=${Number(parts[1])}`;
-        const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
-        const perPage = state.selectedDate ? 120 : 30;
-        url = `/api/archive/messages?member=${encodeURIComponent(state.selectedMember)}&page=${state.msgPage}&per_page=${perPage}&order=${state.msgOrder}${ym}${tp}${favParam}`;
+        url = buildMessagesPageUrl(state.msgPage, state.selectedDate ? 120 : 30);
       }
-      const data = await api(url, signal ? { signal } : undefined);
+      let data;
+      if (reset && !state.msgQuery.trim() && !state.selectedDate) {
+        [data] = await Promise.all([api(url, signal ? { signal } : undefined), fetchMsgCalendarDays(signal)]);
+      } else {
+        data = await api(url, signal ? { signal } : undefined);
+      }
       if (ver !== state.msgReqVer) return;
       let rows = data.messages || data.items || data.results || [];
       if (state.selectedDate) {
         rows = rows.filter((m) => String(m.published_at || m.time || m.created_at || "").startsWith(state.selectedDate));
       }
       state.messages = reset ? rows : state.messages.concat(rows);
+      state.msgTotalPages = Math.max(1, Number(data.total_pages) || state.msgTotalPages || 1);
       state.msgHasMore = !state.selectedDate && Boolean((data.total_pages && data.total_pages > state.msgPage) || data.has_more);
       if (reset && !state._restoreFocusId && !state.jumpMsgId) {
         window.scrollTo({ top: 0, behavior: "instant" });
@@ -1619,7 +1857,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                 </div>
               </div>`;
           } else {
-            mediaHtml = `<div class="msg-media"><img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" /></div>`;
+            mediaHtml = `
+              <div class="msg-media">
+                <div class="msg-photo-stage" data-group="${esc(mGroup)}">
+                  <img src="${esc(toThumbUrl(mediaUrl))}" alt="" loading="lazy" data-msg-img="${idx}" />
+                  <div class="msg-photo-pill" aria-label="图片快捷操作">
+                    <button type="button" class="msg-photo-act" data-msg-zoom="${idx}" title="查看原图">${ICO_EXPAND}<span>原图</span></button>
+                    <span class="msg-photo-sep" aria-hidden="true"></span>
+                    <button type="button" class="msg-photo-act" data-msg-dl="${idx}" title="下载原图">${ICO_DOWNLOAD}<span>下载</span></button>
+                  </div>
+                </div>
+              </div>`;
           }
         }
         const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
@@ -1698,6 +1946,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (activeRailYear) {
       state.railOpenYears[`${memberKeyPrefix}::${activeRailYear}`] = true;
     }
+    const railDays = buildMonthRailDays(msgDateAnchors);
     const railItemsHtml = railYearGroups.map((grp) => {
       const yr = grp.year;
       const yKey = `${memberKeyPrefix}::${yr}`;
@@ -1707,8 +1956,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         const monLabel = `${Number(val.slice(5, 7)) || val.slice(5, 7)}月`;
         const cnt = typeof mo === "object" && mo && mo.count != null ? mo.count : "";
         const isAct = val === state.selectedMonth;
-        const daysHtml = isAct && msgDateAnchors.length
-          ? `<div class="tl-days">${msgDateAnchors.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
+        const daysHtml = isAct && railDays.length
+          ? `<div class="tl-days">${railDays.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
           : "";
         return `<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
       }).join("");
@@ -1791,25 +2040,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (activeRailMonthEl && railContainerEl && railContainerEl.scrollHeight > railContainerEl.clientHeight) {
       activeRailMonthEl.scrollIntoView({ block: "nearest" });
     }
-    const setActiveTimelineDay = (key) => {
-      if (!key) return;
-      const rail = document.getElementById("msgTimelineRail");
-      main.querySelectorAll("#msgTimelineRail .tl-day").forEach((el) => {
-        const isMatch = (el.getAttribute("data-tl-day") || "") === key;
-        el.classList.toggle("active", isMatch);
-        if (isMatch && rail && rail.scrollHeight > rail.clientHeight) {
-          el.scrollIntoView({ block: "nearest" });
-        }
-      });
-    };
-
     main.querySelectorAll("#msgTimelineRail [data-tl-day]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-tl-day") || "";
-        const target = main.querySelector(`.msg-day-group[data-msg-date-anchor="${key}"]`)
-          || main.querySelector(`[data-msg-date-anchor="${key}"]`);
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-        setActiveTimelineDay(key);
+        void jumpToTimelineDay(key, btn);
       });
     });
 
@@ -1818,13 +2052,22 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       let scrollRaf = 0;
       const syncActiveTimelineDay = () => {
         scrollRaf = 0;
-        let activeKey = daySections[0].getAttribute("data-msg-date-anchor") || "";
-        for (const sec of daySections) {
-          const rect = sec.getBoundingClientRect();
-          if (rect.top <= 136) {
-            activeKey = sec.getAttribute("data-msg-date-anchor") || activeKey;
-          } else {
-            break;
+        if (timelinePinKey && Date.now() < timelinePinUntil) {
+          setActiveTimelineDay(timelinePinKey);
+          return;
+        }
+        const atBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 4);
+        let activeKey = atBottom
+          ? (daySections[daySections.length - 1].getAttribute("data-msg-date-anchor") || "")
+          : (daySections[0].getAttribute("data-msg-date-anchor") || "");
+        if (!atBottom) {
+          for (const sec of daySections) {
+            const rect = sec.getBoundingClientRect();
+            if (rect.top <= 136) {
+              activeKey = sec.getAttribute("data-msg-date-anchor") || activeKey;
+            } else {
+              break;
+            }
           }
         }
         setActiveTimelineDay(activeKey);
@@ -1834,9 +2077,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           scrollRaf = window.requestAnimationFrame(syncActiveTimelineDay);
         }
       };
+      const clearPin = () => {
+        timelinePinUntil = 0;
+        timelinePinKey = "";
+      };
       window.addEventListener("scroll", onTimelineScroll, { passive: true });
+      window.addEventListener("wheel", clearPin, { passive: true });
+      window.addEventListener("touchstart", clearPin, { passive: true });
       msgTimelineScrollCleanup = () => {
         window.removeEventListener("scroll", onTimelineScroll);
+        window.removeEventListener("wheel", clearPin);
+        window.removeEventListener("touchstart", clearPin);
         if (scrollRaf) {
           window.cancelAnimationFrame(scrollRaf);
           scrollRaf = 0;
@@ -1937,6 +2188,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             body: JSON.stringify({ member: state.selectedMember, message_id: m.id, action: "favorite", value: next }),
           });
           delete state.monthsCache[`${state.selectedMember}::fav`];
+          invalidateFavCalendarCache(state.selectedMember);
           showToast(next ? "已收藏消息" : "已取消收藏");
           if (state.msgFavOnly && !next) {
             loadMessages(true);
@@ -2111,10 +2363,36 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         loadMessages(false);
       });
     }
+    const openMsgLightboxAt = (idx) => {
+      const m = state.messages[Number(idx)];
+      if (m) openLightbox([{ url: m.media_url || m.url || m.file_url, member: m.member, caption: m.text, _allowSource: false }], 0);
+    };
     main.querySelectorAll("[data-msg-img]").forEach((img) => {
-      img.addEventListener("click", () => {
-        const m = state.messages[Number(img.getAttribute("data-msg-img"))];
-        if (m) openLightbox([{ url: m.media_url || m.url || m.file_url, member: m.member, caption: m.text, _allowSource: false }], 0);
+      const markLoaded = () => img.classList.add("is-loaded");
+      if (img.complete && img.naturalWidth > 0) {
+        markLoaded();
+      } else {
+        img.addEventListener("load", markLoaded, { once: true });
+        img.addEventListener("error", markLoaded, { once: true });
+      }
+      img.addEventListener("click", () => openMsgLightboxAt(img.getAttribute("data-msg-img")));
+    });
+    main.querySelectorAll("[data-msg-zoom]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMsgLightboxAt(btn.getAttribute("data-msg-zoom"));
+      });
+    });
+    main.querySelectorAll("[data-msg-dl]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const m = state.messages[Number(btn.getAttribute("data-msg-dl"))];
+        const rawUrl = m ? (m.media_url || m.url || m.file_url || "") : "";
+        if (!rawUrl) return;
+        const cleanPath = rawUrl.split("?")[0];
+        const baseName = decodeURIComponent(cleanPath.slice(cleanPath.lastIndexOf("/") + 1) || "");
+        const fallbackName = `${(m.member || state.selectedMember || "photo").replace(/\s+/g, "_")}-${m.id || "image"}.jpg`;
+        triggerFileDownload(rawUrl, baseName || fallbackName);
       });
     });
 
@@ -3997,16 +4275,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         btn.disabled = false;
       }
     });
-    function triggerFileDownload(url, filename) {
-      const a = document.createElement("a");
-      a.href = url;
-      if (filename) a.download = filename;
-      a.rel = "noopener";
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => a.remove(), 1200);
-    }
     document.getElementById("bmTranslateBtn")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
       const b = state.activeBlog;
