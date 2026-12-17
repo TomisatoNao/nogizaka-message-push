@@ -29,6 +29,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     selectedMember: "",
     months: [],
     selectedMonth: "",
+    railOpenYears: {},
     selectedDate: "",
     jumpMsgId: "",
     msgType: "",
@@ -550,9 +551,25 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const fallbackHeroPool = allPhotos.length > 12
       ? allPhotos.slice(12)
       : (allPhotos.length > 4 ? allPhotos.slice(4) : allPhotos);
-    const issueCovers = rawHeroPics.length
-      ? rawHeroPics.map((p) => normPic(p, memberGroupMap)).slice(0, 4)
-      : fallbackHeroPool.slice(0, 4);
+    const heroCandidates = rawHeroPics.length
+      ? rawHeroPics.map((p) => normPic(p, memberGroupMap))
+      : fallbackHeroPool;
+    const issueCovers = [];
+    const pickedHeroUrls = new Set();
+    for (const gk of ["nogizaka", "sakurazaka", "hinatazaka"]) {
+      const hit = heroCandidates.find((p) => p && p.url && !pickedHeroUrls.has(p.url) && normGroup(p.group) === gk);
+      if (hit) {
+        issueCovers.push(hit);
+        pickedHeroUrls.add(hit.url);
+      }
+    }
+    for (const cand of heroCandidates) {
+      if (issueCovers.length >= 3) break;
+      if (cand && cand.url && !pickedHeroUrls.has(cand.url)) {
+        issueCovers.push(cand);
+        pickedHeroUrls.add(cand.url);
+      }
+    }
     const heroUrlSet = new Set(issueCovers.map((p) => p.url).filter(Boolean));
     state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
     const activeIssue = issueCovers[state.heroIssueIdx] || null;
@@ -560,31 +577,32 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const t = String((p && p.published_at) || "").slice(0, 7).replace(/-/g, ".");
       return t || "2026.12";
     };
-    const nearIssue = issueCovers.length >= 2 ? issueCovers[(state.heroIssueIdx + 1) % issueCovers.length] : null;
-    const farIssue = issueCovers.length >= 3 ? issueCovers[(state.heroIssueIdx + 2) % issueCovers.length] : null;
+    const rightIssue = issueCovers.length >= 2 ? issueCovers[(state.heroIssueIdx + 1) % issueCovers.length] : null;
+    const leftIssue = issueCovers.length >= 3 ? issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length] : null;
     const heroArtHtml = activeIssue
       ? `
         <div class="hero-art artbook-stage" id="heroArtbookStage">
-          ${farIssue ? `<button type="button" class="artbook-fan-card fan-far" id="heroFanCardFar" title="切换至 ${esc(cleanMemberLabel(farIssue.member || ""))} 精选"><img id="heroFanImgFar" src="${esc(farIssue.thumb || farIssue.url)}" alt="${esc(cleanMemberLabel(farIssue.member || ""))}" /></button>` : ""}
-          ${nearIssue ? `<button type="button" class="artbook-fan-card fan-near" id="heroFanCardNear" title="切换至 ${esc(cleanMemberLabel(nearIssue.member || ""))} 精选"><img id="heroFanImgNear" src="${esc(nearIssue.thumb || nearIssue.url)}" alt="${esc(cleanMemberLabel(nearIssue.member || ""))}" /></button>` : ""}
-          <div class="artbook-edges" aria-hidden="true">
-            <div class="artbook-edge e1"></div>
-            <div class="artbook-edge e2"></div>
-            <div class="artbook-edge e3"></div>
-          </div>
-          <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
-            <div class="artbook-cover-inner">
-              <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
-              <span class="artbook-top-tag">SELECTED · MONOGRAPH</span>
-              <div class="artbook-foot">
-                <div class="artbook-foot-meta">
-                  <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
-                  <div class="artbook-member" id="heroCoverMember">${esc(cleanMemberLabel(activeIssue.member || ""))}</div>
+          ${leftIssue ? `<button type="button" class="artbook-fan-card fan-left" id="heroFanCardLeft" title="切换至 ${esc(groupLabel(leftIssue.group))} · ${esc(cleanMemberLabel(leftIssue.member || ""))}"><img id="heroFanImgLeft" src="${esc(leftIssue.thumb || leftIssue.url)}" alt="${esc(cleanMemberLabel(leftIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotLeft" style="background:${groupColor(normGroup(leftIssue.group))}"></span><span id="heroFanLblLeft">${esc(cleanMemberLabel(leftIssue.member || ""))}</span></span></button>` : ""}
+          <div class="artbook-center-wrap">
+            <div class="artbook-edges" aria-hidden="true">
+              <div class="artbook-edge e1"></div>
+              <div class="artbook-edge e2"></div>
+              <div class="artbook-edge e3"></div>
+            </div>
+            <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
+              <div class="artbook-cover-inner">
+                <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
+                <span class="artbook-top-tag">SELECTED · MONOGRAPH</span>
+                <div class="artbook-foot">
+                  <div class="artbook-foot-meta">
+                    <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
+                    <div class="artbook-member" id="heroCoverMember">${esc(cleanMemberLabel(activeIssue.member || ""))}</div>
+                  </div>
                 </div>
-                <span class="artbook-page-num" id="heroCoverPage">${String(state.heroIssueIdx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}</span>
               </div>
             </div>
           </div>
+          ${rightIssue ? `<button type="button" class="artbook-fan-card fan-right" id="heroFanCardRight" title="切换至 ${esc(groupLabel(rightIssue.group))} · ${esc(cleanMemberLabel(rightIssue.member || ""))}"><img id="heroFanImgRight" src="${esc(rightIssue.thumb || rightIssue.url)}" alt="${esc(cleanMemberLabel(rightIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotRight" style="background:${groupColor(normGroup(rightIssue.group))}"></span><span id="heroFanLblRight">${esc(cleanMemberLabel(rightIssue.member || ""))}</span></span></button>` : ""}
         </div>
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
@@ -843,7 +861,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    // Hero Tri-Edge Artbook Cover interactive showcase
+    // Hero Tri-Group Monograph interactive showcase (static 3-group trio, click side card to focus)
     stopHeroIssueTimer();
     const artbookCoverEl = document.getElementById("heroArtbookCover");
     if (artbookCoverEl && issueCovers.length) {
@@ -853,28 +871,38 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         const imgEl = document.getElementById("heroCoverImg");
         const issEl = document.getElementById("heroCoverIssue");
         const memEl = document.getElementById("heroCoverMember");
-        const pgEl = document.getElementById("heroCoverPage");
         if (imgEl) imgEl.src = cur.thumb || cur.url;
         if (issEl) issEl.textContent = `ISSUE ${formatIssueYm(cur)} · ${groupLabel(cur.group)}`;
         if (memEl) memEl.textContent = cleanMemberLabel(cur.member || "");
-        if (pgEl) pgEl.textContent = `${String(state.heroIssueIdx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}`;
         if (issueCovers.length >= 2) {
-          const near = issueCovers[(state.heroIssueIdx + 1) % issueCovers.length];
-          const nearImg = document.getElementById("heroFanImgNear");
-          if (nearImg && near) nearImg.src = near.thumb || near.url;
+          const right = issueCovers[(state.heroIssueIdx + 1) % issueCovers.length];
+          const rImg = document.getElementById("heroFanImgRight");
+          const rDot = document.getElementById("heroFanDotRight");
+          const rLbl = document.getElementById("heroFanLblRight");
+          const rBtn = document.getElementById("heroFanCardRight");
+          if (rImg && right) rImg.src = right.thumb || right.url;
+          if (rDot && right) rDot.style.background = groupColor(normGroup(right.group));
+          if (rLbl && right) rLbl.textContent = cleanMemberLabel(right.member || "");
+          if (rBtn && right) rBtn.title = `切换至 ${groupLabel(right.group)} · ${cleanMemberLabel(right.member || "")}`;
         }
         if (issueCovers.length >= 3) {
-          const far = issueCovers[(state.heroIssueIdx + 2) % issueCovers.length];
-          const farImg = document.getElementById("heroFanImgFar");
-          if (farImg && far) farImg.src = far.thumb || far.url;
+          const left = issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length];
+          const lImg = document.getElementById("heroFanImgLeft");
+          const lDot = document.getElementById("heroFanDotLeft");
+          const lLbl = document.getElementById("heroFanLblLeft");
+          const lBtn = document.getElementById("heroFanCardLeft");
+          if (lImg && left) lImg.src = left.thumb || left.url;
+          if (lDot && left) lDot.style.background = groupColor(normGroup(left.group));
+          if (lLbl && left) lLbl.textContent = cleanMemberLabel(left.member || "");
+          if (lBtn && left) lBtn.title = `切换至 ${groupLabel(left.group)} · ${cleanMemberLabel(left.member || "")}`;
         }
       };
-      document.getElementById("heroFanCardNear")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
+      document.getElementById("heroFanCardLeft")?.addEventListener("click", () => {
+        state.heroIssueIdx = (state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length;
         updateHeroCoverUi();
       });
-      document.getElementById("heroFanCardFar")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + 2) % issueCovers.length;
+      document.getElementById("heroFanCardRight")?.addEventListener("click", () => {
+        state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
         updateHeroCoverUi();
       });
       artbookCoverEl.addEventListener("click", () => openLightbox(issueCovers, state.heroIssueIdx));
@@ -884,9 +912,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           openLightbox(issueCovers, state.heroIssueIdx);
         }
       });
-      artbookCoverEl.addEventListener("mouseenter", () => { state.heroIssuePaused = true; });
       artbookCoverEl.addEventListener("mouseleave", () => {
-        state.heroIssuePaused = false;
         artbookCoverEl.style.removeProperty("--tilt-x");
         artbookCoverEl.style.removeProperty("--tilt-y");
       });
@@ -899,14 +925,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         artbookCoverEl.style.setProperty("--tilt-x", `${rx.toFixed(2)}deg`);
         artbookCoverEl.style.setProperty("--tilt-y", `${ry.toFixed(2)}deg`);
       });
-      if (issueCovers.length > 1) {
-        state.heroIssueTimer = setInterval(() => {
-          if (state.section !== "home" || state.heroIssuePaused || document.hidden) return;
-          if (!document.getElementById("lightbox").classList.contains("hidden")) return;
-          state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
-          updateHeroCoverUi();
-        }, 6000);
-      }
     }
 
     // Equal-height variable-width moving carousel wiring
@@ -1488,21 +1506,47 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       `).join("");
     })() : buildEmptyStateHtml("暂无匹配成员消息");
 
-    const railMonths = (state.months || []).slice(0, 8);
-    let lastRailYear = "";
-    const railItemsHtml = railMonths.map((mo) => {
+    const allRailMonths = (state.months || []).filter((mo) => Boolean(monthKey(mo)));
+    const railYearGroups = [];
+    const railYearMap = new Map();
+    allRailMonths.forEach((mo) => {
       const val = monthKey(mo);
-      if (!val) return "";
-      const yr = val.slice(0, 4);
-      const monLabel = `${Number(val.slice(5, 7)) || val.slice(5, 7)}月`;
-      const cnt = typeof mo === "object" && mo && mo.count != null ? mo.count : "";
-      const isAct = val === state.selectedMonth;
-      const yearHtml = yr && yr !== lastRailYear ? `<div class="tl-year">${esc(yr)}</div>` : "";
-      lastRailYear = yr || lastRailYear;
-      const daysHtml = isAct && msgDateAnchors.length
-        ? `<div class="tl-days">${msgDateAnchors.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
-        : "";
-      return `${yearHtml}<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
+      const yr = val.slice(0, 4) || "其他";
+      if (!railYearMap.has(yr)) {
+        const grp = { year: yr, items: [] };
+        railYearMap.set(yr, grp);
+        railYearGroups.push(grp);
+      }
+      railYearMap.get(yr).items.push(mo);
+    });
+    const activeRailYear = (state.selectedMonth || "").slice(0, 4) || (railYearGroups[0] && railYearGroups[0].year) || "";
+    const memberKeyPrefix = state.selectedMember || "__all__";
+    if (activeRailYear) {
+      state.railOpenYears[`${memberKeyPrefix}::${activeRailYear}`] = true;
+    }
+    const railItemsHtml = railYearGroups.map((grp) => {
+      const yr = grp.year;
+      const yKey = `${memberKeyPrefix}::${yr}`;
+      const isOpen = allRailMonths.length <= 14 || yr === activeRailYear || Boolean(state.railOpenYears[yKey]);
+      const monthsHtml = grp.items.map((mo) => {
+        const val = monthKey(mo);
+        const monLabel = `${Number(val.slice(5, 7)) || val.slice(5, 7)}月`;
+        const cnt = typeof mo === "object" && mo && mo.count != null ? mo.count : "";
+        const isAct = val === state.selectedMonth;
+        const daysHtml = isAct && msgDateAnchors.length
+          ? `<div class="tl-days">${msgDateAnchors.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
+          : "";
+        return `<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
+      }).join("");
+      return `
+        <div class="tl-year-group ${isOpen ? "" : "is-collapsed"}" data-tl-year-group="${esc(yr)}">
+          <button type="button" class="tl-year-btn" data-tl-year="${esc(yr)}" aria-expanded="${isOpen ? "true" : "false"}">
+            <span class="tl-year-lbl">${esc(yr)}</span>
+            <span class="tl-year-meta">${grp.items.length}月 <span class="tl-year-caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span></span>
+          </button>
+          <div class="tl-year-months">${monthsHtml}</div>
+        </div>
+      `;
     }).filter(Boolean).join("");
     const hasRail = Boolean(railItemsHtml);
 
@@ -1541,16 +1585,37 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       </div>
     `;
 
+    main.querySelectorAll("#msgTimelineRail [data-tl-year]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const yr = btn.getAttribute("data-tl-year") || "";
+        if (!yr) return;
+        const yKey = `${state.selectedMember || "__all__"}::${yr}`;
+        const grpEl = main.querySelector(`#msgTimelineRail [data-tl-year-group="${yr}"]`);
+        const nextOpen = grpEl ? grpEl.classList.contains("is-collapsed") : !state.railOpenYears[yKey];
+        state.railOpenYears[yKey] = nextOpen;
+        if (grpEl) grpEl.classList.toggle("is-collapsed", !nextOpen);
+        btn.setAttribute("aria-expanded", String(nextOpen));
+        const caret = btn.querySelector(".tl-year-caret");
+        if (caret) caret.textContent = nextOpen ? "▾" : "▸";
+      });
+    });
     main.querySelectorAll("#msgTimelineRail [data-tl-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const ym = btn.getAttribute("data-tl-month") || "";
         if (!ym) return;
+        const yr = ym.slice(0, 4);
+        if (yr) state.railOpenYears[`${state.selectedMember || "__all__"}::${yr}`] = true;
         state.selectedMonth = ym;
         state.selectedDate = "";
         window.scrollTo({ top: 0, behavior: "instant" });
         loadMessages(true);
       });
     });
+    const activeRailMonthEl = document.querySelector("#msgTimelineRail .tl-month.active");
+    const railContainerEl = document.getElementById("msgTimelineRail");
+    if (activeRailMonthEl && railContainerEl && railContainerEl.scrollHeight > railContainerEl.clientHeight) {
+      activeRailMonthEl.scrollIntoView({ block: "nearest" });
+    }
     const setActiveTimelineDay = (key) => {
       if (!key) return;
       const rail = document.getElementById("msgTimelineRail");

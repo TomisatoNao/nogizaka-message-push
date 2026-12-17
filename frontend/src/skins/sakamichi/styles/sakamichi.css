@@ -2413,6 +2413,8 @@ html[data-skin="sakamichi"] .stat-val,
 html[data-skin="sakamichi"] .channel-stats,
 html[data-skin="sakamichi"] .msg-date-pill,
 html[data-skin="sakamichi"] .tl-year,
+html[data-skin="sakamichi"] .tl-year-btn,
+html[data-skin="sakamichi"] .tl-month,
 html[data-skin="sakamichi"] .tl-day,
 html[data-skin="sakamichi"] .feed-time,
 html[data-skin="sakamichi"] .gm-opt-cnt,
@@ -3089,7 +3091,7 @@ html[data-skin="sakamichi"] .blog-modal-card .modal-body img:not(.blog-inline-em
 /* 7. Messages: Two-Column Timeline Scrubber + Sticky Date Pill (Zero Horizontal Lines) + De-Boxed ZH + Video/Vinyl */
 html[data-skin="sakamichi"] .msg-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 124px;
+  grid-template-columns: minmax(0, 1fr) 136px;
   gap: 22px;
   align-items: start;
 }
@@ -3104,8 +3106,8 @@ html[data-skin="sakamichi"] .timeline-rail {
   top: 76px;
   max-height: calc(100vh - 96px);
   overflow-y: auto;
-  scrollbar-width: none;
-  padding: 14px 12px;
+  scrollbar-width: thin;
+  padding: 12px 10px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(14px);
@@ -3117,17 +3119,47 @@ html[data-skin="sakamichi"] .timeline-rail {
   gap: 6px;
 }
 html[data-skin="sakamichi"] .timeline-rail::-webkit-scrollbar {
-  display: none;
+  width: 4px;
 }
-html[data-skin="sakamichi"] .tl-year {
-  font-size: 10.5px;
+html[data-skin="sakamichi"] .tl-year-group + .tl-year-group {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+html[data-skin="sakamichi"] .tl-year-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+html[data-skin="sakamichi"] .tl-year-btn:hover {
+  background: var(--surface-2);
+}
+html[data-skin="sakamichi"] .tl-year-lbl {
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-  padding: 4px 4px 0;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
 }
-html[data-skin="sakamichi"] .tl-year:first-child {
-  padding-top: 0;
+html[data-skin="sakamichi"] .tl-year-meta {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .tl-year-months {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 3px;
+}
+html[data-skin="sakamichi"] .tl-year-group.is-collapsed .tl-year-months {
+  display: none;
 }
 html[data-skin="sakamichi"] .tl-month {
   border: 0;
@@ -3721,19 +3753,24 @@ html[data-skin="sakamichi"] .hero-art.artbook-stage {
   position: relative;
   width: auto;
   max-width: none;
-  padding-right: 18px;
+  padding: 6px 14px 4px 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+}
+html[data-skin="sakamichi"] .artbook-center-wrap {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 auto;
 }
 html[data-skin="sakamichi"] .artbook-fan-card {
   position: relative;
   flex: 0 0 auto;
-  border-radius: 10px;
+  border-radius: 11px;
   padding: 5px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  box-shadow: -6px 14px 28px -14px rgba(10, 8, 22, 0.34);
+  box-shadow: 0 14px 28px -14px rgba(10, 8, 22, 0.36);
   cursor: pointer;
   overflow: hidden;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, box-shadow 0.24s ease;
@@ -3743,39 +3780,78 @@ html[data-skin="sakamichi"] .artbook-fan-card img {
   height: 100%;
   object-fit: cover;
   object-position: 50% 22%;
-  border-radius: 6px;
+  border-radius: 7px;
   display: block;
 }
-html[data-skin="sakamichi"] .artbook-fan-card.fan-far {
-  width: 158px;
-  height: 206px;
-  margin-right: -30px;
-  transform: rotate(-5.5deg) translateY(10px);
-  opacity: 0.85;
-  z-index: 1;
+html[data-skin="sakamichi"] .artbook-fan-card::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, transparent 48%, rgba(12, 11, 20, 0.78) 100%);
+  pointer-events: none;
 }
-html[data-skin="sakamichi"] .artbook-fan-card.fan-near {
-  width: 184px;
-  height: 238px;
-  margin-right: -24px;
-  transform: rotate(-2.8deg) translateY(4px);
-  opacity: 0.94;
+html[data-skin="sakamichi"] .artbook-fan-cap {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(255, 255, 255, 0.94);
+  font-family: var(--font-serif-zh);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+html[data-skin="sakamichi"] .artbook-fan-cap .gdot {
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .artbook-fan-card.fan-left {
+  width: 170px;
+  height: 222px;
+  margin-right: -30px;
+  transform: rotate(-6deg) translateY(12px);
+  opacity: 0.9;
   z-index: 2;
 }
-html[data-skin="sakamichi"] .artbook-fan-card.fan-far:hover {
-  transform: rotate(-4deg) translateY(-2px) scale(1.02);
-  opacity: 1;
+html[data-skin="sakamichi"] .artbook-fan-card.fan-right {
+  width: 170px;
+  height: 222px;
+  margin-left: -24px;
+  transform: rotate(6deg) translateY(12px);
+  opacity: 0.9;
+  z-index: 2;
 }
-html[data-skin="sakamichi"] .artbook-fan-card.fan-near:hover {
-  transform: rotate(-1.5deg) translateY(-3px) scale(1.02);
+html[data-skin="sakamichi"] .artbook-fan-card.fan-right .artbook-fan-cap {
+  left: auto;
+  right: 11px;
+  flex-direction: row-reverse;
+  text-align: right;
+  max-width: calc(100% - 28px);
+}
+html[data-skin="sakamichi"] .artbook-fan-card.fan-left:hover {
+  transform: rotate(-4.5deg) translateY(4px) scale(1.02);
   opacity: 1;
+  z-index: 3;
+}
+html[data-skin="sakamichi"] .artbook-fan-card.fan-right:hover {
+  transform: rotate(4.5deg) translateY(4px) scale(1.02);
+  opacity: 1;
+  z-index: 3;
 }
 html[data-skin="sakamichi"] .artbook-edges {
   position: absolute;
   top: 12px;
   bottom: 12px;
-  right: 4px;
-  width: 18px;
+  right: -10px;
+  width: 16px;
   pointer-events: none;
 }
 html[data-skin="sakamichi"] .artbook-edge {
@@ -3812,15 +3888,15 @@ html[data-skin="sakamichi"] .artbook-stage:hover .artbook-edge.e3 {
 html[data-skin="sakamichi"] .artbook-cover {
   position: relative;
   z-index: 4;
-  width: 228px;
-  height: 282px;
+  width: 224px;
+  height: 278px;
   border-radius: 6px 13px 13px 6px;
   padding: 7px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  box-shadow: -8px 18px 34px -14px rgba(10, 8, 22, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 36px -14px rgba(10, 8, 22, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
-  transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) rotate(-1.2deg);
+  transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
   outline: none;
 }
@@ -4181,8 +4257,16 @@ html[data-skin="sakamichi"] .lb-strip-btn img {
 
 /* Monograph Mobile & Tablet Adjustments */
 @media (max-width: 1120px) {
-  html[data-skin="sakamichi"] .artbook-fan-card.fan-far {
-    display: none;
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-left,
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-right {
+    width: 144px;
+    height: 190px;
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-left { margin-right: -30px; }
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-right { margin-left: -30px; }
+  html[data-skin="sakamichi"] .artbook-cover {
+    width: 202px;
+    height: 252px;
   }
 }
 @media (max-width: 980px) {
@@ -4194,28 +4278,79 @@ html[data-skin="sakamichi"] .lb-strip-btn img {
   }
 }
 @media (max-width: 768px) {
-  html[data-skin="sakamichi"] .artbook-fan-card {
-    display: none;
-  }
   html[data-skin="sakamichi"] .hero-vault .hero-card {
-    padding: 18px 16px 16px;
-    gap: 14px;
+    padding: 18px 14px 16px;
+    gap: 12px;
   }
   html[data-skin="sakamichi"] .hero-art.artbook-stage {
-    padding-right: 14px;
+    width: 100%;
+    max-width: 100%;
+    padding: 6px 10px 4px 0;
     justify-content: center;
   }
+  html[data-skin="sakamichi"] .artbook-fan-card {
+    padding: 4px;
+    border-radius: 9px;
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card::after {
+    inset: 4px;
+    border-radius: 5px;
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card img {
+    border-radius: 5px;
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-left {
+    width: 106px;
+    height: 144px;
+    margin-right: -20px;
+    transform: rotate(-7deg) translateY(10px);
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-right {
+    width: 106px;
+    height: 144px;
+    margin-left: -9px;
+    transform: rotate(7deg) translateY(10px);
+  }
+  html[data-skin="sakamichi"] .artbook-fan-cap {
+    left: 7px;
+    right: 7px;
+    bottom: 6px;
+    font-size: 9.5px;
+    gap: 4px;
+  }
+  html[data-skin="sakamichi"] .artbook-fan-card.fan-right .artbook-fan-cap {
+    left: auto;
+    right: 7px;
+    max-width: calc(100% - 18px);
+  }
   html[data-skin="sakamichi"] .artbook-cover {
-    width: 204px;
-    height: 252px;
+    width: 158px;
+    height: 202px;
+    padding: 5px;
+  }
+  html[data-skin="sakamichi"] .artbook-edges {
+    top: 10px;
+    bottom: 10px;
+    right: -8px;
+    width: 13px;
+  }
+  html[data-skin="sakamichi"] .artbook-top-tag {
+    top: 7px;
+    left: 10px;
+    font-size: 7.5px;
+    padding: 2px 7px;
   }
   html[data-skin="sakamichi"] .artbook-foot {
-    left: 12px;
+    left: 10px;
     right: 10px;
-    gap: 6px;
+    bottom: 8px;
+    gap: 4px;
   }
   html[data-skin="sakamichi"] .artbook-issue {
-    font-size: 8.5px;
+    font-size: 8px;
+  }
+  html[data-skin="sakamichi"] .artbook-member {
+    font-size: 13.5px;
   }
   html[data-skin="sakamichi"] .blog-left-marginalia {
     display: none;
