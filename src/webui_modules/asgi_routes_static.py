@@ -72,6 +72,31 @@ def route_archive_subpath(request: Request, sub: str) -> Response:
     return _serve_archive_entry(request)
 
 
+@router.get("/recap", include_in_schema=False)
+@router.head("/recap", include_in_schema=False)
+@router.get("/recap/{sub:path}", include_in_schema=False)
+@router.head("/recap/{sub:path}", include_in_schema=False)
+def route_recap_page(request: Request, sub: str = "") -> Response:
+    adapter = make_request_adapter(request)
+    if not adapter._guard(need_admin=False, is_page=True):
+        return adapter.to_starlette_response()
+    send_spa_index(adapter)
+    return adapter.to_starlette_response()
+
+
+@router.get("/report", include_in_schema=False)
+@router.head("/report", include_in_schema=False)
+@router.get("/report/{sub:path}", include_in_schema=False)
+@router.head("/report/{sub:path}", include_in_schema=False)
+def route_report_redirect(request: Request, sub: str = "") -> Response:
+    adapter = make_request_adapter(request)
+    if not adapter._guard(need_admin=False, is_page=True):
+        return adapter.to_starlette_response()
+    raw_qs = adapter.path.split("?", 1)[1] if "?" in adapter.path else ""
+    adapter._redirect(f"/recap?{raw_qs}" if raw_qs else "/recap")
+    return adapter.to_starlette_response()
+
+
 @router.get("/admin", include_in_schema=False)
 @router.head("/admin", include_in_schema=False)
 @router.get("/admin/{sub:path}", include_in_schema=False)

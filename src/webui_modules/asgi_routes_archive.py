@@ -53,6 +53,8 @@ _ARCHIVE_GET_READ_SUBS: tuple[tuple[str, str], ...] = (
     ("gallery", "get_archive_gallery"),
     ("gallery_members", "get_archive_gallery_members"),
     ("gallery_years", "get_archive_gallery_years"),
+    ("recap", "get_archive_recap"),
+    ("report", "get_archive_report"),
     ("integrity", "get_archive_integrity"),
     ("blogs/local_images_summary", "get_archive_blogs_local_images_summary"),
     ("letters", "get_archive_letters"),
