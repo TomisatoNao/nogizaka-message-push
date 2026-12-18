@@ -190,4 +190,13 @@ describe("blogMedia utilities", () => {
     expect(sanitized).toBe("<p>纯文本博客</p>");
     expect(mapper.getUnplacedImgs()).toEqual(resolved);
   });
+
+  it("adds break-all to sanitized external links to prevent mobile horizontal overflow", () => {
+    const mapper = buildBlogImgMapper({}, [], 0);
+    const url = "https://www.hinatazaka46.com/s/official/page/5th_omotenashi?utm_source=very_long_param";
+    const sanitized = sanitizeOriginalBlogHtml(`<p><a href="${url}">${url}</a></p>`, mapper);
+    expect(sanitized).toContain('class="underline text-[var(--skin-accent)] break-all"');
+    const rewritten = rewriteTranslatedHtmlImages(`<div><a href="${url}">${url}</a></div>`, mapper);
+    expect(rewritten).toContain('class="underline text-[var(--skin-accent)] break-all"');
+  });
 });

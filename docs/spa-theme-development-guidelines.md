@@ -128,6 +128,7 @@
 1. **零横向溢出（防 iOS 整页缩放）**：
    - `html, body { max-width: 100%; overflow-x: clip; }`；
    - 所有 CSS Grid / Flex 卡片容器（尤其是消息动态与博客列表）**必须**设置 `min-width: 0; max-width: 100%; overflow: hidden;`，防止单条长 URL 撑爆列宽导致 iOS Safari 整页缩小。
+   - 博客阅读器正文容器（及其内部 `em, div, p, span, a, pre, code` 等元素）**必须**设置 `overflow-x: hidden; overflow-wrap: anywhere; word-break: break-word;`（且 `pre` 使用 `white-space: pre-wrap;`、`table` 使用水平滚动容器），因为 `content_json` 双语对照会将正文中的 URL 以纯文本渲染在 `<em>`/`<div>` 内而非仅 `<a>` 标签，只给 `a` 加换行仍会导致移动端横向滑动。
 2. **导航互斥与触控热区**：
    - 若桌面端与移动端使用两套导航结构，必须通过严格互斥的媒体查询控制显隐（避免同权重 CSS 覆盖导致出现双导航）；
    - 移动端交互按钮与输入框触控高度 `>= 40px`，表单控件强制 `font-size: 16px !important` 防止 iOS 聚焦自动放大。

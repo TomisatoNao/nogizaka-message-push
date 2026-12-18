@@ -413,7 +413,7 @@ export function sanitizeOriginalBlogHtml(rawHtml: string, mapper: BlogImgMapper)
       if (hasImgChild && !visibleText) return inner;
       const href = String(el.getAttribute("href") || "").trim();
       if (!/^https?:\/\//i.test(href)) return inner;
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)]">${inner}</a>`;
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)] break-all">${inner}</a>`;
     }
     if (tag === "FONT") {
       const c = String(el.getAttribute("color") || "").trim();
@@ -534,7 +534,7 @@ export function rewriteTranslatedHtmlImages(rawHtml: string, mapper: BlogImgMapp
       if (hasImgChild && !visibleText) return inner;
       const href = String(el.getAttribute("href") || "").trim();
       if (!/^https?:\/\//i.test(href)) return inner;
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)]">${inner}</a>`;
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="underline text-[var(--skin-accent)] break-all">${inner}</a>`;
     }
     return `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>`;
   };
