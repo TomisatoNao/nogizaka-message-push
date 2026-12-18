@@ -48,6 +48,8 @@ def test_phase3_all_archive_routes_registered_in_openapi_without_duplicate_warni
         "/api/archive/gallery",
         "/api/archive/gallery_members",
         "/api/archive/gallery_years",
+        "/api/archive/recap",
+        "/api/archive/report",
         "/api/archive/letters",
         "/api/archive/letters_sync",
         "/api/archive/letters/favorite",
@@ -71,6 +73,11 @@ def test_phase3_archive_and_static_routes_bypass_legacy_fallback_bridge(monkeypa
 
     # Static & SPA routes
     assert client.get("/login").status_code == 200
+    assert client.get("/recap").status_code == 200
+    assert client.head("/recap").status_code == 200
+    r_redirect = client.get("/report?period=week", follow_redirects=False)
+    assert r_redirect.status_code == 302
+    assert r_redirect.headers.get("location") == "/recap?period=week"
     assert client.get("/favicon.ico").status_code == 200
     assert client.get("/static/archive_icon.svg").status_code == 200
     assert client.head("/static/archive_icon.svg").status_code == 200
@@ -80,12 +87,18 @@ def test_phase3_archive_and_static_routes_bypass_legacy_fallback_bridge(monkeypa
     assert client.get("/api/archive/members").status_code == 200
     assert client.get("/api/archive/blog_groups").status_code == 200
     assert client.get("/api/archive/gallery_years").status_code == 200
+    assert client.get("/api/archive/recap").status_code == 200
+    assert client.get("/api/archive/report").status_code == 200
     assert client.get("/api/archive/tasks").status_code == 200
 
     # Archive 405 & 404 exact contracts
     r_405_get = client.post("/api/archive/home")
     assert r_405_get.status_code == 405
     assert r_405_get.headers.get("allow") == "GET"
+
+    r_405_recap = client.post("/api/archive/recap")
+    assert r_405_recap.status_code == 405
+    assert r_405_recap.headers.get("allow") == "GET"
 
     r_405_post = client.get("/api/archive/letters_sync")
     assert r_405_post.status_code == 405
