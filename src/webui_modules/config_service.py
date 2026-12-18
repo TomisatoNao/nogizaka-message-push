@@ -310,6 +310,13 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
             errors.append(f"第 {index + 1} 个指令授权 OpenID 无法唯一还原，请重新填写完整 OpenID")
 
     accounts = raw.get("accounts", {})
+    if isinstance(accounts, dict):
+        for acc_id, acc_cfg in accounts.items():
+            if not isinstance(acc_cfg, dict) or "name" not in acc_cfg or acc_cfg["name"] is None:
+                continue
+            acc_name = acc_cfg["name"]
+            if not isinstance(acc_name, str) or "\r" in acc_name or "\n" in acc_name or len(acc_name.strip()) > 64:
+                errors.append(f"账号 {acc_id} 的显示名称不能包含换行且最多 64 个字符")
     seen: set[tuple[str, str]] = set()
     social_patterns = {
         "x": re.compile(r"^[A-Za-z0-9_]{1,15}$"),

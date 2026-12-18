@@ -4,6 +4,13 @@ import { KeyRound, Sparkles, ShieldCheck, Plus, Trash2, CheckCircle2, Users, Pen
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { buildMonitorMemberEntry, isMonitorMemberPresent } from "@/core/utils/monitorMembers";
+import {
+  ACCOUNT_GROUP_PREFIX,
+  generateUniqueAccountId,
+  isValidAccountId,
+  resolveAccountDisplayName,
+  validateAccountDisplayName,
+} from "@/core/utils/accounts";
 
 const store = useAdminStore();
 
@@ -25,7 +32,9 @@ function formatTokenRemaining(sec?: number | null): string {
 }
 
 interface AccountEntry {
-  name: string;
+  id: string;
+  displayName: string;
+  hasCustomName: boolean;
   group: string;
   auth: "web" | "mobile";
   isDraft: boolean;
@@ -58,22 +67,26 @@ function validateAccountId(rawId: string, opts?: { ignoreName?: string }): strin
 const accountEntries = computed<AccountEntry[]>(() => {
   const raw = store.config?.accounts;
   if (!raw || typeof raw !== "object") return [];
-  return Object.entries(raw as Record<string, Record<string, unknown>>).map(([name, info]) => {
-    const tokenHealth = store.statusSnapshot?.tokens?.[name];
-    const credInfo = store.credStatus?.[name] as Record<string, unknown> | undefined;
+  const accountsObj = raw as Record<string, Record<string, unknown>>;
+  return Object.entries(accountsObj).map(([id, info]) => {
+    const tokenHealth = store.statusSnapshot?.tokens?.[id];
+    const credInfo = store.credStatus?.[id] as Record<string, unknown> | undefined;
     const statusRaw = tokenHealth?.status || (credInfo?.ok ? "configured" : "unknown");
     const badge = formatHealthLabel(statusRaw);
     const auth: "web" | "mobile" = String(info?.auth || "web") === "mobile" ? "mobile" : "web";
     const expected = Array.isArray(credInfo?.expected) ? (credInfo?.expected as string[]) : [];
-    const upper = name.toUpperCase();
+    const upper = id.toUpperCase();
     const tokenEnv = String(info?.token_env || (auth === "web" ? expected[0] : "") || `${upper}_TOKEN`);
     const cookieEnv = String(info?.cookie_env || (auth === "web" ? expected[1] : "") || `${upper}_COOKIE`);
     const refreshTokenEnv = String(info?.refresh_token_env || (auth === "mobile" ? expected[0] : "") || `${upper}_REFRESH_TOKEN`);
+    const displayName = resolveAccountDisplayName(accountsObj, id);
     return {
-      name,
+      id,
+      displayName,
+      hasCustomName: displayName !== id,
       group: String(info?.group || info?.type || "nogizaka46"),
       auth,
-      isDraft: !store.isAccountSaved(name),
+      isDraft: !store.isAccountSaved(id),
       tokenEnv,
       cookieEnv,
       refreshTokenEnv,
@@ -86,7 +99,9 @@ const accountEntries = computed<AccountEntry[]>(() => {
 
 // Unified Create Account + Credential Modal (Option A)
 const createModalOpen = ref(false);
+const createAccName = ref("");
 const createAccId = ref("");
+const createAccAdvancedOpen = ref(false);
 const createAccGroup = ref<"nogizaka46" | "sakurazaka46" | "hinatazaka46" | "yodel">("nogizaka46");
 const createAccAuth = ref<"web" | "mobile">("web");
 const createSmartOpen = ref(true);
@@ -102,14 +117,23 @@ const createShowRefresh = ref(false);
 const createSaveMsg = ref("");
 const createSaveBusy = ref(false);
 
+const createNameValidationError = computed(() => {
+  if (!createAccName.value.trim()) return "";
+  return validateAccountDisplayName(createAccName.value) ?? "";
+});
+
 const createIdValidationError = computed(() => {
   const trimmed = createAccId.value.trim();
   if (!trimmed) return "";
+  if (!isValidAccountId(trimmed)) {
+    return "账号 ID 仅支持小写字母开头，由小写字母、数字和下划线组成（最多 32 位）";
+  }
   return validateAccountId(trimmed) ?? "";
 });
 
 const createEnvPreview = computed(() => {
-  const upper = (createAccId.value.trim() || "nogi_main").toUpperCase();
+  const prefixId = `${ACCOUNT_GROUP_PREFIX[createAccGroup.value] || "acc"}_xxxxxx`;
+  const upper = (createAccId.value.trim() || prefixId).toUpperCase();
   return {
     tokenEnv: `${upper}_TOKEN`,
     cookieEnv: `${upper}_COOKIE`,
@@ -128,7 +152,9 @@ const createHasCredentials = computed(() => {
 
 function openCreateAccountModal() {
   createModalOpen.value = true;
+  createAccName.value = "";
   createAccId.value = "";
+  createAccAdvancedOpen.value = false;
   createAccGroup.value = "nogizaka46";
   createAccAuth.value = "web";
   createSmartOpen.value = true;
@@ -311,12 +337,28 @@ async function runCreateSmartParse() {
 }
 
 async function submitCreateAccount(autoVerify = true) {
-  const idErr = validateAccountId(createAccId.value);
-  if (idErr) {
-    createSaveMsg.value = idErr;
+  const nameErr = validateAccountDisplayName(createAccName.value);
+  if (nameErr) {
+    createSaveMsg.value = nameErr;
     return;
   }
-  const id = createAccId.value.trim();
+  const displayName = createAccName.value.trim();
+  const existingAccounts =
+    store.config?.accounts && typeof store.config.accounts === "object"
+      ? (store.config.accounts as Record<string, unknown>)
+      : {};
+  const customId = createAccId.value.trim();
+  let id: string;
+  if (customId) {
+    const idErr = validateAccountId(customId);
+    if (idErr) {
+      createSaveMsg.value = idErr;
+      return;
+    }
+    id = customId;
+  } else {
+    id = generateUniqueAccountId(createAccGroup.value, Object.keys(existingAccounts));
+  }
   const upper = id.toUpperCase();
   const values: Record<string, string> = {};
   if (createAccAuth.value === "mobile") {
@@ -336,7 +378,7 @@ async function submitCreateAccount(autoVerify = true) {
   try {
     const res = await store.commitAccountWithSecrets(
       id,
-      { group: createAccGroup.value, auth: createAccAuth.value },
+      { name: displayName, group: createAccGroup.value, auth: createAccAuth.value },
       values,
     );
     if (!res.ok) {
@@ -350,8 +392,8 @@ async function submitCreateAccount(autoVerify = true) {
     const updatedCount = res.updated?.length ?? Object.keys(values).length;
     store.showToast(
       updatedCount > 0
-        ? `已创建账号 ${id} 并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`
-        : `已创建账号 ${id}`,
+        ? `已创建账号「${displayName}」（ID: ${id}）并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`
+        : `已创建账号「${displayName}」（ID: ${id}）`,
     );
     if (autoVerify && Object.keys(values).length > 0) {
       createSaveMsg.value = "账号与凭证已保存，正在自动握手验证...";
@@ -376,7 +418,7 @@ async function runModalSmartParse() {
   credSmartBusy.value = true;
   credSmartMsg.value = "正在深度解析凭证与会话...";
   const parsed = await parseCredentialSnippet(raw, {
-    account: acc.name,
+    account: acc.id,
     group: acc.group,
     auth: acc.auth,
   });
@@ -419,16 +461,17 @@ async function submitCredModal(autoVerify = true) {
   try {
     if (acc.isDraft) {
       const rawAccCfg =
-        ((store.config?.accounts as Record<string, Record<string, unknown>> | undefined)?.[acc.name]) ?? {
+        ((store.config?.accounts as Record<string, Record<string, unknown>> | undefined)?.[acc.id]) ?? {
+          name: acc.displayName,
           group: acc.group,
           auth: acc.auth,
         };
-      const res = await store.commitAccountWithSecrets(acc.name, rawAccCfg, values);
+      const res = await store.commitAccountWithSecrets(acc.id, rawAccCfg, values);
       if (!res.ok) {
         credSaveMsg.value = res.error || "写入账号与凭证失败";
         return;
       }
-      store.showToast(`已保存账号 ${acc.name} 并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
+      store.showToast(`已保存账号「${acc.displayName}」并写入凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
     } else {
       const res = await apiRequest<{
         ok: boolean;
@@ -440,14 +483,14 @@ async function submitCredModal(autoVerify = true) {
         method: "POST",
         body: {
           values,
-          account: acc.name,
+          account: acc.id,
           expected_revision: store.revision || undefined,
         },
       });
       if (res.revision) store.revision = res.revision;
       if (res.cred_status) store.credStatus = res.cred_status;
       if (res.env_status) store.envStatus = res.env_status;
-      store.showToast(`已写入 ${acc.name} 凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
+      store.showToast(`已写入「${acc.displayName}」凭证（${(res.updated ?? Object.keys(values)).join(", ")}）`);
     }
 
     credTokenVal.value = "";
@@ -455,7 +498,7 @@ async function submitCredModal(autoVerify = true) {
     credRefreshVal.value = "";
     if (autoVerify) {
       credSaveMsg.value = "凭证已写入，正在自动握手验证...";
-      await verifyAccount(acc.name);
+      await verifyAccount(acc.id);
     }
     await store.refreshRuntimeStatus();
     credModalAcc.value = null;
@@ -466,64 +509,35 @@ async function submitCredModal(autoVerify = true) {
   }
 }
 
-// Styled Rename Account Modal
-const renameOldId = ref<string | null>(null);
-const renameNewId = ref("");
-const renameBusy = ref(false);
+// Styled Rename Account Modal (updates mutable display name only; immutable ID stays intact)
+const renameTargetId = ref<string | null>(null);
+const renameNewName = ref("");
 const renameErr = ref("");
 
-function openRenameModal(oldId: string) {
-  renameOldId.value = oldId;
-  renameNewId.value = oldId;
+function openRenameModal(acc: AccountEntry) {
+  renameTargetId.value = acc.id;
+  renameNewName.value = acc.displayName;
   renameErr.value = "";
 }
 
-async function confirmRenameAccount() {
-  const oldId = renameOldId.value;
-  const newId = renameNewId.value.trim();
-  if (!oldId || !newId || newId === oldId) {
-    renameOldId.value = null;
+function confirmRenameAccount() {
+  const id = renameTargetId.value;
+  if (!id) return;
+  const err = validateAccountDisplayName(renameNewName.value);
+  if (err) {
+    renameErr.value = err;
     return;
   }
-  const idErr = validateAccountId(newId, { ignoreName: oldId });
-  if (idErr) {
-    renameErr.value = idErr;
-    return;
-  }
-  if (!store.isAccountSaved(oldId)) {
-    if (store.config?.accounts && typeof store.config.accounts === "object") {
-      const accs = store.config.accounts as Record<string, unknown>;
-      if (accs[oldId]) {
-        accs[newId] = accs[oldId];
-        delete accs[oldId];
-      }
+  const trimmedName = renameNewName.value.trim();
+  if (store.config?.accounts && typeof store.config.accounts === "object") {
+    const accs = store.config.accounts as Record<string, unknown>;
+    const existing = accs[id];
+    if (existing && typeof existing === "object") {
+      (existing as Record<string, unknown>).name = trimmedName;
     }
-    store.showToast(`账号草稿已重命名：${oldId} → ${newId}`);
-    renameOldId.value = null;
-    return;
   }
-  renameBusy.value = true;
-  renameErr.value = "";
-  try {
-    await apiRequest("/api/accounts/rename", {
-      method: "POST",
-      body: { old_id: oldId, new_id: newId },
-    });
-    if (store.config?.accounts && typeof store.config.accounts === "object") {
-      const accs = store.config.accounts as Record<string, unknown>;
-      if (accs[oldId]) {
-        accs[newId] = accs[oldId];
-        delete accs[oldId];
-      }
-    }
-    await store.refreshRuntimeStatus();
-    store.showToast(`账号已重命名：${oldId} → ${newId}`);
-    renameOldId.value = null;
-  } catch (err) {
-    renameErr.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    renameBusy.value = false;
-  }
+  store.showToast(`账号名称已更新为「${trimmedName}」（点击底部保存生效）`);
+  renameTargetId.value = null;
 }
 
 // Styled Confirm Modal (for Delete Account / Clear IG Cookie)
@@ -535,17 +549,22 @@ const confirmDialog = ref<{
   onConfirm: () => void | Promise<void>;
 } | null>(null);
 
-function requestDeleteAccount(name: string) {
+function requestDeleteAccount(acc: AccountEntry) {
   if (!store.config?.accounts || typeof store.config.accounts !== "object") return;
+  const usedCount = monitorList.value.filter(
+    (m) => typeof m === "object" && m !== null && String(m.account || m.account_id || "").trim() === acc.id,
+  ).length;
+  const boundHint =
+    usedCount > 0 ? ` 当前有 ${usedCount} 个监控成员绑定了此账号，删除后需同步移除或改绑这些成员。` : "";
   confirmDialog.value = {
     title: "确认删除账号",
-    message: `确认从配置草稿中移除账号「${name}」吗？移除后需点击底部「保存并热重载」才会生效。`,
+    message: `确认从配置草稿中移除账号「${acc.displayName}」（ID: ${acc.id}）吗？${boundHint}移除后需点击底部「保存并重载」才会生效。`,
     confirmLabel: "确认移除",
     danger: true,
     onConfirm: () => {
       if (store.config?.accounts && typeof store.config.accounts === "object") {
-        delete (store.config.accounts as Record<string, unknown>)[name];
-        store.showToast(`已移除账号 ${name}（点击底部保存生效）`);
+        delete (store.config.accounts as Record<string, unknown>)[acc.id];
+        store.showToast(`已移除账号「${acc.displayName}」（ID: ${acc.id}）（点击底部保存生效）`);
       }
       confirmDialog.value = null;
     },
@@ -560,21 +579,21 @@ const monitorList = computed(() =>
   Array.isArray(store.config?.monitor) ? (store.config.monitor as Array<Record<string, unknown> | string>) : [],
 );
 
-async function verifyAccount(name: string) {
-  if (!store.isAccountSaved(name)) {
-    verifyMsg.value[name] = "账号尚未保存，请先点击「凭证 / 续期」写入";
+async function verifyAccount(accountId: string) {
+  if (!store.isAccountSaved(accountId)) {
+    verifyMsg.value[accountId] = "账号尚未保存，请先点击「凭证 / 续期」写入";
     return;
   }
-  verifyingAcc.value = name;
-  verifyMsg.value[name] = "验证中...";
+  verifyingAcc.value = accountId;
+  verifyMsg.value[accountId] = "验证中...";
   try {
     const res = await apiRequest<{ ok: boolean; msg?: string }>("/api/accounts/verify", {
       method: "POST",
-      body: { account: name },
+      body: { account: accountId },
     });
-    verifyMsg.value[name] = res.msg || (res.ok ? "凭证有效" : "验证失败");
+    verifyMsg.value[accountId] = res.msg || (res.ok ? "凭证有效" : "验证失败");
   } catch (err) {
-    verifyMsg.value[name] = err instanceof Error ? err.message : String(err);
+    verifyMsg.value[accountId] = err instanceof Error ? err.message : String(err);
   } finally {
     verifyingAcc.value = null;
   }
@@ -618,7 +637,7 @@ async function fetchAccountMembers(account: string) {
     }>(`/api/members?account=${encodeURIComponent(account)}`);
     if (seq !== pickerFetchSeq) return;
     const raw = Array.isArray(res.members) ? res.members : [];
-    const accGroup = accountEntries.value.find((a) => a.name === account)?.group || "";
+    const accGroup = accountEntries.value.find((a) => a.id === account)?.group || "";
     pickerMembers.value = raw.map((m) => {
       const subObj = m.subscription as Record<string, unknown> | undefined;
       const subState = String(m.sub_state || subObj?.state || "").toLowerCase();
@@ -654,7 +673,7 @@ function openMemberPicker() {
   memberPickerOpen.value = true;
   pickerSearch.value = "";
   pickerFilter.value = "all";
-  const defaultAcc = pickerAccount.value || accountEntries.value[0]?.name || "";
+  const defaultAcc = pickerAccount.value || accountEntries.value[0]?.id || "";
   if (defaultAcc) {
     void fetchAccountMembers(defaultAcc);
   }
@@ -680,6 +699,12 @@ function isMemberMonitored(name: string, id?: number | string, account?: string)
 
 function memberEntryAccount(item: Record<string, unknown> | string): string {
   return typeof item === "string" ? "默认" : String(item.account || item.account_id || "默认");
+}
+
+function memberEntryAccountLabel(item: Record<string, unknown> | string): string {
+  const accId = typeof item === "string" ? "" : String(item.account || item.account_id || "").trim();
+  if (!accId) return "默认";
+  return resolveAccountDisplayName(store.config?.accounts, accId);
 }
 
 function memberSocialSummary(item: Record<string, unknown> | string): string {
@@ -763,7 +788,7 @@ function addMonitorMember(m: { id?: number | string; name: string; group: string
   if (!store.config) return;
   if (!Array.isArray(store.config.monitor)) store.config.monitor = [];
   const list = store.config.monitor as Array<Record<string, unknown> | string>;
-  const resolvedAccount = String(m.account || selectedMonitorAccount.value || accountEntries.value[0]?.name || "").trim();
+  const resolvedAccount = String(m.account || selectedMonitorAccount.value || accountEntries.value[0]?.id || "").trim();
   if (isMonitorMemberPresent(list, { id: m.id, name: m.name, account: resolvedAccount })) {
     store.showToast(`${m.name} 已在该账号监控列表中`);
     return;
@@ -906,15 +931,18 @@ onMounted(() => {
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div
           v-for="acc in accountEntries"
-          :key="acc.name"
+          :key="acc.id"
           class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2"
           style="border-radius: var(--skin-radius-sm);"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <div class="font-semibold truncate">{{ acc.name }}</div>
+              <div class="font-semibold truncate">{{ acc.displayName }}</div>
               <div class="font-mono text-[10px] text-[var(--skin-muted)] truncate">
                 {{ acc.group }} · {{ acc.auth === "mobile" ? "mobile (Refresh Token)" : "web (JWT + Cookie)" }}
+              </div>
+              <div class="font-mono text-[10px] text-[var(--skin-muted)]/80 truncate">
+                ID: {{ acc.id }}
               </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
@@ -929,17 +957,17 @@ onMounted(() => {
               </span>
             </div>
           </div>
-          <div v-if="verifyMsg[acc.name]" class="text-[11px] font-mono text-[var(--skin-accent)]">
-            {{ verifyMsg[acc.name] }}
+          <div v-if="verifyMsg[acc.id]" class="text-[11px] font-mono text-[var(--skin-accent)]">
+            {{ verifyMsg[acc.id] }}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
             <button
               type="button"
               class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] disabled:opacity-50"
               style="border-radius: var(--skin-radius-sm);"
-              :disabled="verifyingAcc === acc.name || acc.isDraft"
+              :disabled="verifyingAcc === acc.id || acc.isDraft"
               :title="acc.isDraft ? '账号尚未保存，请先点击「凭证 / 续期」写入或保存草稿' : undefined"
-              @click="verifyAccount(acc.name)"
+              @click="verifyAccount(acc.id)"
             >
               <CheckCircle2 class="w-3 h-3" />
               <span>验证</span>
@@ -957,7 +985,7 @@ onMounted(() => {
               type="button"
               class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)]"
               style="border-radius: var(--skin-radius-sm);"
-              @click="openRenameModal(acc.name)"
+              @click="openRenameModal(acc)"
             >
               <Pencil class="w-3 h-3" />
               <span>改名</span>
@@ -966,7 +994,7 @@ onMounted(() => {
               type="button"
               class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)] hover:bg-rose-500/10"
               style="border-radius: var(--skin-radius-sm);"
-              @click="requestDeleteAccount(acc.name)"
+              @click="requestDeleteAccount(acc)"
             >
               <Trash2 class="w-3 h-3" />
               <span>删除</span>
@@ -1023,7 +1051,7 @@ onMounted(() => {
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-semibold text-[13px] truncate">{{ memberEntryName(m) }}</div>
-                <div class="font-mono text-[11px] text-[var(--skin-muted)] truncate">{{ memberEntryAccount(m) }}</div>
+                <div class="text-[11px] text-[var(--skin-muted)] truncate" :title="memberEntryAccount(m)">{{ memberEntryAccountLabel(m) }}</div>
               </div>
               <span class="text-[11px] shrink-0" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</span>
             </div>
@@ -1067,7 +1095,7 @@ onMounted(() => {
             <tbody class="divide-y divide-[var(--skin-border)]">
               <tr v-for="(m, idx) in monitorList" :key="idx" class="hover:bg-[var(--skin-surface-2)]/60">
                 <td class="py-2 pr-3 font-medium whitespace-nowrap">{{ memberEntryName(m) }}</td>
-                <td class="py-2 pr-3 font-mono text-[11px] text-[var(--skin-muted)] whitespace-nowrap">{{ memberEntryAccount(m) }}</td>
+                <td class="py-2 pr-3 text-[11px] text-[var(--skin-muted)] whitespace-nowrap" :title="memberEntryAccount(m)">{{ memberEntryAccountLabel(m) }}</td>
                 <td class="py-2 pr-3 text-[11px] whitespace-nowrap" :class="memberSubBadge(m).cls">{{ memberSubBadge(m).text }}</td>
                 <td class="py-2 pr-3 text-[11px] text-[var(--skin-muted)] max-w-[260px] truncate">{{ memberSocialSummary(m) }}</td>
                 <td class="py-2 text-right whitespace-nowrap space-x-2">
@@ -1162,13 +1190,13 @@ onMounted(() => {
             <!-- Account Basic Info -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div class="space-y-1.5">
-                <label class="font-medium block">账号 ID <span class="text-rose-500">*</span></label>
+                <label class="font-medium block">账号名称 <span class="text-rose-500">*</span></label>
                 <input
-                  v-model="createAccId"
+                  v-model="createAccName"
                   type="text"
                   autocomplete="off"
-                  placeholder="如 nogi_main"
-                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                  placeholder="如：乃木坂主号 / 小川彩专用号"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
                   style="border-radius: var(--skin-radius-sm);"
                 />
               </div>
@@ -1196,6 +1224,35 @@ onMounted(() => {
                   <option value="mobile">mobile (Refresh Token)</option>
                 </select>
               </div>
+            </div>
+            <div class="text-[11px] text-[var(--skin-muted)]">
+              账号名称支持中文与任意字符，可随时修改；系统默认自动分配不可变唯一 ID 供成员绑定与 .env 凭证使用。
+            </div>
+            <div class="border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);">
+              <button
+                type="button"
+                class="w-full px-3.5 py-2 flex items-center justify-between text-left text-[11px] text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+                @click="createAccAdvancedOpen = !createAccAdvancedOpen"
+              >
+                <span>高级选项：自定义唯一 ID（可选）</span>
+                <span>{{ createAccAdvancedOpen ? "收起 ▲" : "展开 ▼" }}</span>
+              </button>
+              <div v-if="createAccAdvancedOpen" class="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--skin-border)] space-y-1.5">
+                <input
+                  v-model="createAccId"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="留空自动生成，仅限小写字母、数字、下划线"
+                  class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                  style="border-radius: var(--skin-radius-sm);"
+                />
+                <div class="text-[10px] text-[var(--skin-muted)]">
+                  唯一 ID 创建后不可修改，决定 .env 凭证变量名前缀。
+                </div>
+              </div>
+            </div>
+            <div v-if="createNameValidationError" class="text-[11px] font-mono text-rose-500">
+              {{ createNameValidationError }}
             </div>
             <div v-if="createIdValidationError" class="text-[11px] font-mono text-rose-500">
               {{ createIdValidationError }}
@@ -1396,10 +1453,10 @@ onMounted(() => {
             <div class="min-w-0">
               <div class="text-sm font-semibold flex items-center gap-1.5">
                 <KeyRound class="w-4 h-4 text-[var(--skin-accent)]" />
-                <span>更新账号凭证 · {{ credModalAcc.name }}</span>
+                <span>更新账号凭证 · {{ credModalAcc.displayName }}</span>
               </div>
               <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 font-mono">
-                {{ credModalAcc.group }} · {{ credModalAcc.auth === "mobile" ? "mobile (Refresh Token)" : "web (JWT Token + Cookie)" }}
+                ID: {{ credModalAcc.id }} · {{ credModalAcc.group }} · {{ credModalAcc.auth === "mobile" ? "mobile (Refresh Token)" : "web (JWT Token + Cookie)" }}
               </div>
             </div>
             <button
@@ -1581,29 +1638,32 @@ onMounted(() => {
       </div>
     </Teleport>
 
-    <!-- Styled Rename Account Modal -->
+    <!-- Styled Rename Account Modal (Display Name only) -->
     <Teleport to="body">
       <div
-        v-if="renameOldId"
+        v-if="renameTargetId"
         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-        @click.self="!renameBusy && (renameOldId = null)"
+        @click.self="renameTargetId = null"
       >
         <div
           class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
-            <span class="text-sm font-semibold">重命名账号 · {{ renameOldId }}</span>
-            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" :disabled="renameBusy" @click="renameOldId = null">
+            <span class="text-sm font-semibold">修改账号名称</span>
+            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="renameTargetId = null">
               <X class="w-4 h-4" />
             </button>
           </div>
           <div class="p-5 space-y-3">
-            <label class="block text-[var(--skin-muted)]">新账号 ID（仅限小写字母、数字、下划线）：</label>
+            <div class="px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono text-[11px] text-[var(--skin-muted)]" style="border-radius: var(--skin-radius-sm);">
+              唯一 ID：{{ renameTargetId }}（永久不变，不影响已绑定成员与 .env 凭证）
+            </div>
+            <label class="block text-[var(--skin-muted)]">账号名称（支持中文与任意字符，最多 64 字）：</label>
             <input
-              v-model="renameNewId"
+              v-model="renameNewName"
               type="text"
-              class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+              class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
               style="border-radius: var(--skin-radius-sm);"
               @keyup.enter="confirmRenameAccount"
             />
@@ -1614,19 +1674,17 @@ onMounted(() => {
               type="button"
               class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
-              :disabled="renameBusy"
-              @click="renameOldId = null"
+              @click="renameTargetId = null"
             >
               取消
             </button>
             <button
               type="button"
-              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
+              class="px-4 py-1.5 text-white font-medium"
               style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-              :disabled="renameBusy"
               @click="confirmRenameAccount"
             >
-              {{ renameBusy ? "重命名中..." : "确认重命名" }}
+              确认修改
             </button>
           </div>
         </div>
@@ -1662,8 +1720,8 @@ onMounted(() => {
                 style="border-radius: var(--skin-radius-sm);"
                 @change="fetchAccountMembers(($event.target as HTMLSelectElement).value)"
               >
-                <option v-for="acc in accountEntries" :key="acc.name" :value="acc.name">
-                  {{ acc.name }} ({{ acc.group }})
+                <option v-for="acc in accountEntries" :key="acc.id" :value="acc.id">
+                  {{ acc.hasCustomName ? `${acc.displayName} (${acc.id} · ${acc.group})` : `${acc.displayName} (${acc.group})` }}
                 </option>
               </select>
               <input

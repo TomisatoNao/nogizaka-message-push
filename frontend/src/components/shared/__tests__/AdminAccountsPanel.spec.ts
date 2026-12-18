@@ -197,7 +197,13 @@ describe("AdminAccountsPanel cross-group member picker", () => {
     await openCreateBtn!.trigger("click");
     await flushPromises();
 
-    const idInput = wrapper.find("input[placeholder='如 nogi_main']");
+    const nameInput = wrapper.find("input[placeholder*='乃木坂主号']");
+    await nameInput.setValue("樱坂新号");
+    const advancedBtn = wrapper.findAll("button").find((b) => b.text().includes("自定义唯一 ID"));
+    expect(advancedBtn).toBeTruthy();
+    await advancedBtn!.trigger("click");
+
+    const idInput = wrapper.find("input[placeholder*='留空自动生成']");
     await idInput.setValue("123-bad");
     await flushPromises();
     expect(wrapper.text()).toContain("仅支持小写字母开头");
@@ -228,7 +234,7 @@ describe("AdminAccountsPanel cross-group member picker", () => {
       SAKU_NEW_COOKIE: "session=sess_parsed_456",
     });
     const committedCfg = commitReq!.body?.config as { accounts: Record<string, unknown>; monitor: unknown[] };
-    expect(committedCfg.accounts.saku_new).toEqual({ group: "sakurazaka46", auth: "web" });
+    expect(committedCfg.accounts.saku_new).toEqual({ name: "樱坂新号", group: "sakurazaka46", auth: "web" });
     // Unsaved monitor draft is NOT accidentally committed by account creation
     expect(committedCfg.monitor).toEqual([{ id: "1", name: "成员甲", account: "nogi_main" }]);
     // And local unsaved monitor draft stays intact afterwards
@@ -336,5 +342,148 @@ describe("AdminAccountsPanel cross-group member picker", () => {
     });
     expect(store.config!.monitor).toHaveLength(2);
     expect(store.revision).toBe("rev-12");
+  });
+
+  it("adds an account with Chinese display name and auto-generated immutable ID, plus optional custom ID", async () => {
+    const store = useAdminStore();
+    store.config = {
+      accounts: {
+        nogi_acc: { group: "nogizaka46", auth: "web" },
+      },
+      monitor: [],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/subscriptions")) {
+          return new Response(JSON.stringify({ ok: true, subscriptions: {} }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    const wrapper = mount(AdminAccountsPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    // 1. Add via auto-generated ID
+    const addAccBtn = wrapper.findAll("button").find((b) => b.text().includes("新增账号"));
+    expect(addAccBtn).toBeTruthy();
+    await addAccBtn!.trigger("click");
+
+    const nameInput = wrapper.find("input[placeholder*='乃木坂主号']");
+    await nameInput.setValue("乃木坂主号 · 五期生");
+    const confirmAddBtn = wrapper.findAll("button").find((b) => b.text().includes("创建账号（稍后填凭证）"));
+    expect(confirmAddBtn).toBeTruthy();
+    await confirmAddBtn!.trigger("click");
+    await flushPromises();
+
+    const accounts = store.config.accounts as Record<string, Record<string, unknown>>;
+    const generatedIds = Object.keys(accounts).filter((k) => k !== "nogi_acc");
+    expect(generatedIds).toHaveLength(1);
+    const genId = generatedIds[0];
+    expect(genId).toMatch(/^nogi_[a-z0-9]{6}$/);
+    expect(accounts[genId]).toEqual({
+      name: "乃木坂主号 · 五期生",
+      group: "nogizaka46",
+      auth: "web",
+    });
+    expect(wrapper.text()).toContain("乃木坂主号 · 五期生");
+    expect(wrapper.text()).toContain(`ID: ${genId}`);
+
+    // 2. Add via custom ID in advanced options
+    await addAccBtn!.trigger("click");
+    await wrapper.find("input[placeholder*='乃木坂主号']").setValue("樱坂备用号");
+    const advBtn = wrapper.findAll("button").find((b) => b.text().includes("自定义唯一 ID"));
+    await advBtn!.trigger("click");
+    await wrapper.find("input[placeholder*='留空自动生成']").setValue("sakura_custom_1");
+    await wrapper.findAll("button").find((b) => b.text().includes("创建账号（稍后填凭证）"))!.trigger("click");
+    await flushPromises();
+
+    expect(accounts.sakura_custom_1).toEqual({
+      name: "樱坂备用号",
+      group: "nogizaka46",
+      auth: "web",
+    });
+  });
+
+  it("renames an account display name in place without breaking bound monitor members or calling /api/accounts/rename", async () => {
+    const store = useAdminStore();
+    store.config = {
+      accounts: {
+        nogi_k8x2m9: { name: "旧显示名称", group: "nogizaka46", auth: "web" },
+      },
+      monitor: [{ id: "42", name: "冨里 奈央", account: "nogi_k8x2m9" }],
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/subscriptions")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            subscriptions: {
+              "nogi_k8x2m9:42": {
+                account_id: "nogi_k8x2m9",
+                member_id: "42",
+                member_name: "冨里 奈央",
+                state: "active",
+                is_active: true,
+              },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = mount(AdminAccountsPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("旧显示名称");
+    expect(wrapper.text()).toContain("✓ 已订阅");
+
+    const renameBtn = wrapper.findAll("button").find((b) => b.text().trim() === "改名");
+    expect(renameBtn).toBeTruthy();
+    await renameBtn!.trigger("click");
+
+    expect(wrapper.text()).toContain("唯一 ID：nogi_k8x2m9");
+    const renameInput = wrapper.findAll("input").find((i) => (i.element as HTMLInputElement).value === "旧显示名称");
+    expect(renameInput).toBeTruthy();
+    await renameInput!.setValue("新中文名称 · 主号");
+
+    const confirmRenameBtn = wrapper.findAll("button").find((b) => b.text().trim() === "确认修改");
+    await confirmRenameBtn!.trigger("click");
+    await flushPromises();
+
+    // Must not call legacy /api/accounts/rename
+    const calledUrls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(calledUrls.some((u) => u.includes("/api/accounts/rename"))).toBe(false);
+
+    // Immutable key and monitor[].account remain intact
+    const accounts = store.config.accounts as Record<string, Record<string, unknown>>;
+    expect(Object.keys(accounts)).toEqual(["nogi_k8x2m9"]);
+    expect(accounts.nogi_k8x2m9.name).toBe("新中文名称 · 主号");
+    expect(store.config.monitor).toEqual([{ id: "42", name: "冨里 奈央", account: "nogi_k8x2m9" }]);
+
+    // New display name renders in both card and monitor table, subscription remains active
+    expect(wrapper.text()).toContain("新中文名称 · 主号");
+    expect(wrapper.text()).toContain("✓ 已订阅");
   });
 });
