@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { apiRequest } from "@/core/api/client";
+import { archiveMonthsUrl } from "@/core/api/archiveMonths";
 
 export type ArchiveSection = "home" | "messages" | "blogs" | "gallery" | "letters";
 export type SakaGroupFilter = "all" | "nogizaka" | "sakurazaka" | "hinatazaka";
@@ -555,6 +556,7 @@ export const useArchiveStore = defineStore("archive", () => {
   }
 
   async function loadMemberMonthsAndCalendar(): Promise<void> {
+    const ver = reqVersion;
     if (!selectedMember.value) {
       months.value = [];
       calendarDays.value = {};
@@ -562,8 +564,9 @@ export const useArchiveStore = defineStore("archive", () => {
     }
     try {
       const mRes = await apiRequest<{ ok: boolean; months?: ArchiveMonthItem[] }>(
-        `/api/archive/months?member=${encodeURIComponent(selectedMember.value)}`,
+        archiveMonthsUrl(selectedMember.value, messageType.value),
       );
+      if (ver !== reqVersion) return;
       months.value = Array.isArray(mRes.months) ? mRes.months : [];
       const activeYm = selectedMonth.value || (months.value[0] ? `${months.value[0].year}-${String(months.value[0].month).padStart(2, "0")}` : "");
       if (activeYm) {
@@ -572,9 +575,11 @@ export const useArchiveStore = defineStore("archive", () => {
         const cRes = await apiRequest<{ ok: boolean; days?: Record<string, number> }>(
           `/api/archive/calendar?member=${encodeURIComponent(selectedMember.value)}&year=${y}&month=${Number(mo)}`,
         ).catch(() => ({ ok: true, days: {} }));
+        if (ver !== reqVersion) return;
         calendarDays.value = cRes.days ?? {};
       }
     } catch {
+      if (ver !== reqVersion) return;
       months.value = [];
       calendarDays.value = {};
     }
@@ -583,7 +588,6 @@ export const useArchiveStore = defineStore("archive", () => {
   async function selectMonth(ym: string): Promise<void> {
     selectedMonth.value = ym;
     selectedDate.value = "";
-    await loadMemberMonthsAndCalendar();
     await loadSection("messages");
   }
 
@@ -990,6 +994,8 @@ export const useArchiveStore = defineStore("archive", () => {
         await loadHome();
       } else if (target === "messages") {
         if (starredOnly.value) {
+          await loadMemberMonthsAndCalendar();
+          if (ver !== reqVersion) return;
           const sRes = await apiRequest<{ ok: boolean; messages?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
             `/api/archive/messages/starred${selectedMember.value ? `?member=${encodeURIComponent(selectedMember.value)}` : ""}`,
           );

@@ -137,6 +137,9 @@ html[data-skin="sakamichi"] .topnav {
 html[data-skin="sakamichi"] .topnav::-webkit-scrollbar { display: none; }
 html[data-skin="sakamichi"] .nav-item {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 100%;
   padding: 0 14px;
   border: 0;
@@ -144,6 +147,7 @@ html[data-skin="sakamichi"] .nav-item {
   color: var(--muted);
   font-size: 14px;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s;

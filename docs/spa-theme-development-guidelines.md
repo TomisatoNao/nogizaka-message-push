@@ -56,7 +56,7 @@
 | --- | --- |
 | `GET /api/auth/me` | 返回 `{ user: { username, role }, auth_enabled }`。**严禁**在首屏启动时串行 `await` 它阻塞首页渲染，必须与首页请求并行。 |
 | `GET /api/archive/home` | 统计字段位于 `summary.total_messages`、`total_blogs`、`total_media`、`member_count`、`today_stats.{messages,blogs}`、`first_date`、`last_date`、`last_updated`；成员消息总数位于 `member.stats.total`（或 `/api/archive/members` 的 `total`）；最新写真位于 `recent_pics`（带 `w`、`h`、`thumb_url`）；精选画册封面候选位于 `hero_pics`（最多 4 张，当归档写真超过 12 张时与 `recent_pics[:12]` 互斥）；最新动态位于 `recent_feed`（按 `type === "msg" \| "blog"` 区分）与 `recent_blogs`。 |
-| `GET /api/archive/months?member=<name>` | 获取某成员有消息的月份列表，字段兼容 `mo.ym` / `mo.year + mo.month` / `string`。 |
+| `GET /api/archive/months?member=<name>` | 获取某成员有消息的月份列表，字段兼容 `mo.ym` / `mo.year + mo.month` / `string`。按类型筛选时与消息列表同步传 `&type=text`、`picture`、`voice` 或 `video`，收藏筛选时传 `&favorite=1`。按成员、类型和收藏状态分别缓存，保留并显示 `count: 0` 的月份。已有主题可在补丁版本中适配。 |
 | `GET /api/archive/messages` | **必须传入整数 `year` 和 `month` 参数**（缺省会返回 HTTP 400）；应显式传 `order=desc` 以最新优先展示。若成员无任何月份，直接展示空态，不发非法请求。 |
 | `GET /api/archive/calendar` | `?member=<name>&year=<Y>&month=<M>`，返回 `{ days: { "YYYY-MM-DD": count } }`。 |
 | `GET /api/archive/blogs` | **不支持 `group=all`**；查全部团体时须并发请求 `nogizaka`、`sakurazaka`、`hinatazaka` 后按时间倒序合并。列表数组字段为 `posts`；单篇详情 `?id=<id>` 返回 `post`（正文 `body_text`、译文 `translation`、配图 `resolved_images`）。 |
@@ -64,7 +64,15 @@
 | `GET /api/archive/search` | `?member=<name>&q=<kw>&page=1`，**返回的消息对象不含 `member` 字段**，前端发起并发检索时必须手动把所属成员名绑定到每条命中项；点击跳转时必须切到该成员与所在月份、清空干扰筛选并滚动高亮目标消息 `id`。 |
 | `GET /api/archive/gallery` | `?source=all\|message\|blog&page=1&per_page=18&order=desc[&member=...][&year=...]`，返回 `{ photos, has_more }`，每项自带轻量 WebP `thumb_url` 与无损原图 `url`。 |
 | `GET /api/archive/letters` | `?member=<name>`，信件图片字段为 `media_url \|\| file_url \|\| url \|\| thumbnail_url`。同步接口为 `POST /api/archive/letters_sync?member=<name>`。 |
+| `GET /api/archive/recap` | 周期回顾（只读，权限同归档阅读；兼容别名 `/api/archive/report`）。`?period=year\|month\|week&anchor=YYYY-MM-DD[&group=<g>][&member=<归一化姓名>][&q=<人名关键词>][&words=40][&word_source=msg\|blog\|all]`；窗口按 JST 自然日（周一为周首）。返回 `range.{start,end,label,prev_anchor,next_anchor}`、`summary.{total,messages,text,picture,video,voice,blogs,blog_images,active_members,member_count}`、`timeline[]`（年→12 个月、月/周→每日）、`groups[]`、`members[]`（按 `total` 倒序，`q` 仅过滤此列表）、`top_words[{word,count}]`、`available_groups[]`。`member` 指定后汇总/趋势/高频词切换为个人。内置 Vue 页面位于 `/recap`（`/report` 自动重定向至此）；现有 SPA 主题无需升级，如需在主题内展示回顾可直接调用此接口（可选 minor 版本）。 |
+| 高频词出处 | 点击词后按需请求 `GET /api/archive/recap`，沿用当前 `period/anchor/group/member/word_source`，追加 `word=<top_words 中的原词>&page=1`。返回 `{word,total,occurrences,page,has_more,items}`，每页 10 条，按 JST 时间倒序。total 是内容条数，occurrences 是出现次数。每项含 `id,type,member,display,date,title,count,parts`。type 为 blog 或消息类型。parts 是原文片段数组（博客为标题、换行和正文），奇数下标是命中词，按纯文本渲染，禁止作为 HTML 插入。关闭时取消请求，不持久化正文。沿用归档阅读权限，现有主题可选 minor 升级。 |
 | 博客高阶交互 | 振假名：`POST /api/archive/blogs/furigana`；长图导出：`POST /api/archive/blogs/card` + 轮询 `GET /api/archive/blogs/card_status?job_id=...` + 下载 `/api/archive/blogs/card_file?job_id=...`。 |
+
+### 回顾分类明细
+
+点击汇总卡片时请求 `GET /api/archive/recap?category=voice&page=1`（兼容 `/api/archive/report`），同步传入回顾的 `period`、`anchor`、`group`、`member`。分类支持 `total`、`messages`、`text`、`picture`、`video`、`voice`、`blogs`，与 `word` 互斥。成员卡片直接使用回顾的 `member` 或 `members` 中本期有发布的成员。
+
+沿用归档阅读权限，返回 `{ok,category,total,page,total_pages,items}`，每页 10 条，按 JST 时间倒序。每项包含 `id,type,member,display,date,title,text,media_url`。博客类型为 `blog`。正文按纯文本渲染，媒体缺失时保留记录。图片使用 `?thumb=1`，音视频使用 `preload="none"`，关闭时停止播放并中止请求。现有 SPA 主题无需升级，可在 minor 版本中接入。
 
 ### 成员名匹配规范
 不同接口的成员名可能混用空格、全角空格与下划线（如 `小坂 菜緒` 与 `小坂_菜緒`）。前端匹配成员时，必须统一做 `str.replace(/[\s　_]+/g, "").toLowerCase()` 归一化后再比对。

@@ -27,11 +27,14 @@ if sys.platform == "win32":
         pass
 
 from src.app import main
+from src.app_modules.process_lock import InstanceAlreadyRunning
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+    except InstanceAlreadyRunning as exc:
+        sys.exit(str(exc))
     except (KeyboardInterrupt, SystemExit):
         pass
     except RuntimeError as e:

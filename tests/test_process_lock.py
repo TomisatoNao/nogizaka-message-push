@@ -14,7 +14,10 @@ import sys
 from pathlib import Path
 from src.app_modules import process_lock as lock
 lock.PID_FILE = Path(sys.argv[1])
-lock._acquire_instance_lock()
+try:
+    lock._acquire_instance_lock()
+except lock.InstanceAlreadyRunning:
+    sys.exit("instance busy")
 print('locked', flush=True)
 if len(sys.argv) > 2:
     sys.stdin.readline()
@@ -37,6 +40,8 @@ def test_instance_lock_excludes_competitor_and_recovers(tmp_path, crash):
         assert owner.stdout.readline().strip() == "locked"
         result = run_worker(path)
         assert result.returncode != 0
+        assert result.stderr.strip().endswith("instance busy")
+        assert path.read_text(encoding="utf-8") == str(owner.pid)
         assert "locked" not in result.stdout
         assert owner.poll() is None
         if crash:
@@ -58,7 +63,7 @@ def test_live_legacy_pid_is_not_killed(tmp_path):
     path.write_text(str(os.getpid()), encoding="utf-8")
     result = run_worker(path)
     assert result.returncode != 0
-    assert "still running" in result.stderr
+    assert result.stderr.strip().endswith("instance busy")
     assert path.read_text(encoding="utf-8") == str(os.getpid())
 
 

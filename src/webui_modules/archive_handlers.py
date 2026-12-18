@@ -64,7 +64,7 @@ _READ_ROUTES = frozenset({
     "home", "members", "months", "messages", "calendar", "search",
     "messages/interactions", "messages/starred", "blog_groups", "blog_calendar",
     "blog_authors", "blogs", "blogs/card_status", "blogs/card_file",
-    "gallery", "gallery_members", "gallery_years",
+    "gallery", "gallery_members", "gallery_years", "recap", "report",
 })
 _ADMIN_GET_ROUTES = frozenset({"integrity", "blogs/local_images_summary"})
 _ADMIN_POST_ROUTES = frozenset({
@@ -236,7 +236,14 @@ def _handle_archive_impl(handler, sub: str, guard_fn, read_body_json_fn) -> None
     if handle_gallery(handler, sub, guard_fn, read_body_json_fn):
         return
 
-    # 5. 首页聚合
+    # 5. 周期回顾（含 /report 兼容别名）
+    if sub in ("recap", "report"):
+        from src.webui_modules.archive.report import handle_report
+
+        handle_report(handler, sub, guard_fn, read_body_json_fn)
+        return
+
+    # 6. 首页聚合
     if sub == "home":
         handle_home(handler, sub, guard_fn, read_body_json_fn)
         return
