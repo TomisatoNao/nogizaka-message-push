@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping as _Mapping
 import sys as _sys
 import types as _types
 from typing import Any as _Any
@@ -200,6 +201,18 @@ def reload() -> bool:
 def get(key: str) -> _Any:
     """按 JSON key 读取当前配置值。"""
     return getattr(_sys.modules[__name__], _KEY_TO_VAR.get(key, key), None)
+
+
+def get_account_display_name(account_id: str, accounts: _Mapping[str, _Any] | None = None) -> str:
+    """获取账号的用户可见显示名；未设置时回退到不可变 account_id。"""
+    acc_map = globals().get("ACCOUNTS") if accounts is None else accounts
+    if isinstance(acc_map, _Mapping):
+        acc = acc_map.get(account_id)
+        if isinstance(acc, _Mapping):
+            name = str(acc.get("name") or "").strip()
+            if name:
+                return name
+    return account_id
 
 
 # 注册至 sys.modules 内存单例，无缝支持旧式 import config.config as cfg
