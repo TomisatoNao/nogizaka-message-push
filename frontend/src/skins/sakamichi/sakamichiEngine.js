@@ -1,6 +1,8 @@
 /* eslint-disable */
 // 1:1 Vue 3 Skin Engine ported verbatim from sakamichi-time-spa v1.7.12
 import { buildBlogImgMapper } from "../../core/utils/blogMedia";
+import { archiveMonthsUrl } from "@/core/api/archiveMonths";
+import { archiveSection } from "@/core/utils/archiveNavigation";
 
 export function mountSakamichiEngine(assets = {}, options = {}) {
   const lifecycleAC = new AbortController();
@@ -1647,16 +1649,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (reset) {
         state.msgPage = 1;
         state.messages = [];
-        const monthsCacheKey = `${state.selectedMember}::${state.msgFavOnly ? "fav" : "all"}`;
-        const cachedMonths = state.monthsCache[monthsCacheKey];
+        const monthsUrl = archiveMonthsUrl(state.selectedMember, state.msgType, state.msgFavOnly);
+        const cachedMonths = state.monthsCache[monthsUrl];
         if (cachedMonths) {
           state.months = cachedMonths;
         } else {
-          const favParam = state.msgFavOnly ? "&favorite=1" : "";
-          const mo = await api(`/api/archive/months?member=${encodeURIComponent(state.selectedMember)}${favParam}`).catch(() => ({ months: [] }));
+          const mo = await api(monthsUrl, signal ? { signal } : undefined).catch((err) => {
+            if (err && err.name === "AbortError") throw err;
+            return { months: [] };
+          });
           if (ver !== state.msgReqVer) return;
           state.months = mo.months || [];
-          state.monthsCache[monthsCacheKey] = state.months;
+          state.monthsCache[monthsUrl] = state.months;
         }
         const availableKeys = state.months.map(monthKey).filter(Boolean);
         if (!state.selectedMonth || !availableKeys.includes(state.selectedMonth)) {
@@ -1793,7 +1797,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const monthOpts = (state.months || []).length
       ? (state.months || []).map((mo) => {
           const val = monthKey(mo);
-          const cnt = typeof mo === "object" && mo && mo.count ? ` (${mo.count})` : "";
+          const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
           if (!val) return "";
           return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
         }).filter(Boolean).join("")
@@ -4620,11 +4624,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    // Start loading home immediately (hydrates from localStorage in 0ms, never blocked by /api/auth/me!)
-    const homeJob = loadHome();
+    const initial = archiveSection(new URLSearchParams(window.location.search).get("section"));
+    const initialJob = initial === "letters" ? null : initial === "home" ? loadHome() : navigate(initial);
 
     // Load auth user in parallel without blocking first paint
-    api("/api/auth/me").then((me) => {
+    const authJob = api("/api/auth/me").then((me) => {
       const u = me.user || null;
       state.user = u;
       state.isAdmin = Boolean(u && u.role === "admin") || me.auth_enabled === false;
@@ -4701,7 +4705,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     }, { passive: true });
 
-    await homeJob;
+    if (initial === "letters") {
+      await authJob;
+      if (!lifecycleAC.signal.aborted && state.section === "home") {
+        await navigate(state.isAdmin ? "letters" : "home");
+      }
+    } else {
+      await initialJob;
+    }
   }
 
 

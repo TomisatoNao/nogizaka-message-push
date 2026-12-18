@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { RouterLink } from "vue-router";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
+import { archiveTabs } from "@/core/utils/archiveNavigation";
 import triSlashUrl from "./assets/tri-slash.svg";
 </script>
 
@@ -16,11 +18,18 @@ import triSlashUrl from "./assets/tri-slash.svg";
           </a>
 
           <nav id="topNavDesktop" class="topnav topnav-desktop">
-            <button type="button" class="nav-item active" data-nav="home">首页</button>
-            <button type="button" class="nav-item" data-nav="messages">消息</button>
-            <button type="button" class="nav-item" data-nav="blogs">博客</button>
-            <button type="button" class="nav-item" data-nav="gallery">相册</button>
-            <button id="navLettersDesktop" type="button" class="nav-item hidden" data-nav="letters">信件</button>
+            <button
+              v-for="tab in archiveTabs"
+              :key="tab.id"
+              type="button"
+              class="nav-item"
+              :id="tab.id === 'letters' ? 'navLettersDesktop' : undefined"
+              :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+              :data-nav="tab.id"
+            >
+              {{ tab.label }}
+            </button>
+            <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
           </nav>
 
           <div class="topbar-right">
@@ -74,11 +83,18 @@ import triSlashUrl from "./assets/tri-slash.svg";
         </div>
 
         <nav id="topNavMobile" class="topnav topnav-mobile">
-          <button type="button" class="nav-item active" data-nav="home">首页</button>
-          <button type="button" class="nav-item" data-nav="messages">消息</button>
-          <button type="button" class="nav-item" data-nav="blogs">博客</button>
-          <button type="button" class="nav-item" data-nav="gallery">相册</button>
-          <button id="navLettersMobile" type="button" class="nav-item hidden" data-nav="letters">信件</button>
+          <button
+            v-for="tab in archiveTabs"
+            :key="tab.id"
+            type="button"
+            class="nav-item"
+            :id="tab.id === 'letters' ? 'navLettersMobile' : undefined"
+            :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+            :data-nav="tab.id"
+          >
+            {{ tab.label }}
+          </button>
+          <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
         </nav>
       </div>
     </header>

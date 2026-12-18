@@ -19,6 +19,15 @@ const router = createRouter({
       component: () => import("@/views/ArchiveView.vue"),
     },
     {
+      path: "/recap",
+      name: "recap",
+      component: () => import("@/views/RecapView.vue"),
+    },
+    {
+      path: "/report",
+      redirect: (to) => ({ path: "/recap", query: to.query }),
+    },
+    {
       path: "/admin",
       name: "admin",
       meta: { requiresAdmin: true },
@@ -43,7 +52,7 @@ function toLoginRedirect(fullPath: string) {
 
 router.beforeEach(async (to) => {
   setPendingNavigationTarget(null);
-  if (to.name === "archive") {
+  if (to.name === "archive" || to.name === "recap") {
     const authStore = useAuthStore();
     if (!authStore.loaded) {
       await authStore.fetchMe();
@@ -51,13 +60,15 @@ router.beforeEach(async (to) => {
     if (!authStore.canAccessArchive) {
       return toLoginRedirect(to.fullPath);
     }
-    const skinStore = useSkinStore();
-    if (!skinStore.themes.length) {
-      await skinStore.loadServerThemes();
-    }
-    if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
-      window.location.replace("/archive");
-      return false;
+    if (to.name === "archive") {
+      const skinStore = useSkinStore();
+      if (!skinStore.themes.length) {
+        await skinStore.loadServerThemes();
+      }
+      if (skinStore.activeThemeItem?.type === "spa" && !skinStore.previewThemeId) {
+        window.location.replace("/archive");
+        return false;
+      }
     }
   }
   if (to.meta?.requiresAdmin) {

@@ -50,6 +50,7 @@ from src.app_modules.message_worker import (
 )
 from src.app_modules.blog_worker import run_blog_loop
 from src.app_modules.process_lock import (
+    InstanceAlreadyRunning,
     PID_FILE,
     STOP_FILE,
     _acquire_instance_lock,
@@ -1047,10 +1048,11 @@ async def main() -> None:
     auth_rebind_callback = None
     restart_requested = False
 
+    # Only the lock owner may initialize or tear down shared resources.
+    _acquire_instance_lock()
     try:
         # 1. 基础设施
         init_loggers()
-        _acquire_instance_lock()
         log_all("🌸 坂道联合监控系统已启动")
         from datetime import datetime
         from src.runtime_info import runtime_metadata
@@ -1510,5 +1512,7 @@ __all__ = [
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+    except InstanceAlreadyRunning as exc:
+        sys.exit(str(exc))
     except KeyboardInterrupt:
         pass
