@@ -249,3 +249,140 @@ def test_live_recorder_ffmpeg_passes_proxy_and_platform_referer(monkeypatch, tmp
     tt_hdr_idx = tt_cmd.index("-headers")
     assert "https://www.tiktok.com/" in tt_cmd[tt_hdr_idx + 1]
     assert tt_env is None
+
+
+def test_live_recording_defaults_under_data_and_cleanup_protects_it(monkeypatch, tmp_path: Path):
+    import os
+    import time
+    from unittest.mock import MagicMock
+
+    from src.social.live_recorder import LiveRecorder
+    from src.social.media_cleanup import cleanup_unarchived_social_media
+    from src.social.settings import platform_settings
+
+    assert platform_settings({}, "showroom")["output_dir"] == "data/recordings/showroom"
+    assert platform_settings({}, "tiktok_live")["output_dir"] == "data/recordings/tiktok_live"
+
+    monkeypatch.chdir(tmp_path)
+    rec = LiveRecorder(
+        platform="showroom",
+        account="JOY_JURII_AIDA",
+        display_name="逢田 珠里依",
+        room_id="387113",
+        live_url="https://www.showroom-live.com/r/JOY_JURII_AIDA",
+        title="live",
+        config={},
+        platform_cfg={},
+        downloader=MagicMock(),
+        store=MagicMock(),
+        session_key="sr_persist_1",
+        session={"started_at": 1797427644},
+    )
+    assert Path(rec.session_dir).parts[:3] == ("data", "recordings", "showroom")
+
+    # Even if a platform's download_dir points inside data/recordings/, cleanup must skip it.
+    rec_file = tmp_path / "data" / "recordings" / "showroom" / "part_000.mp4"
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"video")
+    old_ts = time.time() - 30 * 86400
+    os.utime(rec_file, (old_ts, old_ts))
+
+    res = cleanup_unarchived_social_media(
+        {
+            "social": {"media_cleanup_enabled": True, "media_retention_days": 1},
+            "platforms": {"x": {"download_dir": "data/recordings/showroom"}},
+        },
+        base_dir=tmp_path,
+        archive_db_path=tmp_path / "data" / "archive.db",
+    )
+    assert rec_file.exists()
+    assert res["deleted_files"] == 0
+
+
+def test_docker_pid1_stale_session_recovery_and_resume(monkeypatch, tmp_path: Path):
+    import os
+
+    store = SocialStore(str(tmp_path / "social.db"))
+    started_recorders: list[object] = []
+
+    class _FakeRecorder:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self._alive = True
+
+        def start(self):
+            started_recorders.append(self)
+
+        def is_alive(self):
+            return self._alive
+
+        def stop(self, reason=""):
+            self._alive = False
+
+    monkeypatch.setattr("src.social.fetchers.showroom_fetcher.LiveRecorder", _FakeRecorder)
+
+    session_key = "showroom_JOY_JURII_AIDA_23817101"
+    store.begin_live_session(
+        session_key,
+        platform="showroom",
+        account="JOY_JURII_AIDA",
+        room_id="387113",
+        title="逢田 珠里依（≒JOY）",
+        output_dir=str(tmp_path / "rec_dir"),
+        started_at=1797427644.0,
+    )
+    store.update_live_session(session_key, status="recording", pid=os.getpid(), notified_start=1)
+
+    try:
+        # Active in-process recorder must NOT be reported stale
+        assert store.stale_recording_sessions("showroom", active_session_keys={session_key}) == []
+        assert store.is_recording(session_key, active_session_keys={session_key}) is True
+
+        # After container restart (same PID=1, no active thread in _recorders), must detect stale
+        stale = store.stale_recording_sessions("showroom", active_session_keys=set())
+        assert [s["session_key"] for s in stale] == [session_key]
+
+        assert store.is_recording(session_key, active_session_keys=set()) is False
+        after_check = store.get_live_session(session_key)
+        assert after_check is not None
+        assert after_check["status"] == "crashed"
+        assert int(after_check["pid"] or 0) == 0
+
+        # Reset back to PID=os.getpid() recording to test full ShowroomFetcher.fetch() recovery & resume
+        store.update_live_session(session_key, status="recording", pid=os.getpid(), notified_start=1)
+        fetcher = ShowroomFetcher(
+            {
+                "platforms": {
+                    "showroom": {
+                        "enabled": True,
+                        "accounts": ["JOY_JURII_AIDA"],
+                        "record_enabled": True,
+                    }
+                }
+            },
+            store=store,
+        )
+        monkeypatch.setattr(
+            fetcher._api,
+            "probe_live",
+            lambda slug: {
+                "is_live": True,
+                "room_slug": slug,
+                "room_id": "387113",
+                "room_name": "逢田 珠里依（≒JOY）",
+                "live_id": "23817101",
+                "started_at": 1797427644.0,
+                "image_url": "",
+                "live_url": f"https://www.showroom-live.com/r/{slug}",
+            },
+        )
+        monkeypatch.setattr(fetcher._api, "fetch_stream_url", lambda _rid: "https://hls.test/resume.m3u8")
+
+        posts = fetcher.fetch()
+        # Resumed recording WITHOUT re-sending duplicate live_start alert (notified_start was already 1)
+        assert posts == []
+        assert len(started_recorders) == 1
+        assert started_recorders[0].kwargs["session_key"] == session_key
+        assert started_recorders[0].kwargs["initial_stream_url"] == "https://hls.test/resume.m3u8"
+    finally:
+        store.close()

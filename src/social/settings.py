@@ -121,7 +121,7 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "display_names": {},
         "cookies_file": "",
         "cookies_from_browser": "",
-        "output_dir": "recordings/tiktok_live",   # 录像保存目录
+        "output_dir": "data/recordings/tiktok_live",   # 录像保存目录
         # 录制期间一律写 MPEG-TS（流式容器，进程被强杀也不会损坏）；
         # format=mp4 时结束后无损 remux 成标准 MP4，remux_to_mp4=false 则保留 TS。
         "format": "mp4",                  # 首选容器；失败自动回退 flv → ts
@@ -148,7 +148,7 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "record_enabled": True,
         "push_stream_url": True,
         "download_url_base": "",
-        "output_dir": "recordings/showroom",
+        "output_dir": "data/recordings/showroom",
         "format": "mp4",
         "remux_to_mp4": True,
         "quality": "best",
