@@ -1058,23 +1058,25 @@ onMounted(() => {
             <div class="text-[11px] text-[var(--skin-muted)] break-words">
               社媒：{{ memberSocialSummary(m) }}
             </div>
-            <div class="flex items-center gap-2 pt-1">
+            <div class="flex items-center justify-between gap-2 pt-0.5">
               <button
                 v-if="typeof m === 'object'"
                 type="button"
-                class="flex-1 min-h-[38px] px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] text-[var(--skin-accent)] font-medium"
+                class="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] text-[var(--skin-accent)] font-medium hover:border-[var(--skin-accent)]"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="openMemberSocial(idx)"
               >
-                社媒绑定
+                <Pencil class="w-3 h-3 shrink-0" />
+                <span>社媒绑定</span>
               </button>
               <button
                 type="button"
-                class="min-h-[38px] px-3 py-1.5 border border-rose-500/30 bg-[var(--skin-surface)] text-[11px] text-rose-500"
+                class="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1.5 border border-rose-500/30 bg-[var(--skin-surface)] text-[11px] text-rose-500 hover:bg-rose-500/10"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="removeMonitorMember(idx)"
               >
-                删除
+                <Trash2 class="w-3 h-3 shrink-0" />
+                <span>删除</span>
               </button>
             </div>
           </div>
@@ -1117,23 +1119,6 @@ onMounted(() => {
         </div>
       </template>
       <div v-else class="text-[var(--skin-muted)] py-3">暂无监控成员</div>
-
-      <!-- Inline Member Social Binding Editor -->
-      <div v-if="editingSocialIdx !== null" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2" style="border-radius: var(--skin-radius-sm);">
-        <div class="flex items-center justify-between font-medium">
-          <span>编辑成员社媒账号绑定（{{ memberEntryName(monitorList[editingSocialIdx]) }}）</span>
-          <button type="button" class="text-[var(--skin-muted)]" @click="editingSocialIdx = null">关闭</button>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          <input v-model="socialDraft.x" type="text" placeholder="X / Twitter 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.instagram" type="text" placeholder="Instagram 用户名" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.tiktok" type="text" placeholder="TikTok 用户名（短视频与 Live 共用）" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-          <input v-model="socialDraft.showroom" type="text" placeholder="SHOWROOM 房间名或链接" class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono" />
-        </div>
-        <button type="button" class="px-3 py-1 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" @click="saveMemberSocial">
-          应用社媒绑定到草稿
-        </button>
-      </div>
 
       <div v-if="filteredCatalog.length" class="pt-2 border-t border-[var(--skin-border)] space-y-1.5">
         <div class="text-[11px] text-[var(--skin-muted)]">点击快速加入监控草稿：</div>
@@ -1792,6 +1777,113 @@ onMounted(() => {
               @click="memberPickerOpen = false"
             >
               完成
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Member Social Binding Modal -->
+    <Teleport to="body">
+      <div
+        v-if="editingSocialIdx !== null && monitorList[editingSocialIdx]"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`社媒绑定 · ${memberEntryName(monitorList[editingSocialIdx])}`"
+        @click.self="editingSocialIdx = null"
+      >
+        <div
+          class="w-full max-w-md max-h-[85dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="shrink-0 px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2">
+            <div class="text-sm font-semibold truncate">
+              社媒绑定 · {{ memberEntryName(monitorList[editingSocialIdx]) }}
+            </div>
+            <button
+              type="button"
+              class="p-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)] shrink-0"
+              aria-label="关闭"
+              @click="editingSocialIdx = null"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+          <div class="p-5 space-y-3 overflow-y-auto">
+            <div class="space-y-1">
+              <label class="block text-[11px] text-[var(--skin-muted)]">X / Twitter 用户名</label>
+              <input
+                v-model="socialDraft.x"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="例如：nogizaka46（不含 @）"
+                class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @keyup.enter="saveMemberSocial"
+              />
+            </div>
+            <div class="space-y-1">
+              <label class="block text-[11px] text-[var(--skin-muted)]">Instagram 用户名</label>
+              <input
+                v-model="socialDraft.instagram"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="例如：nao.tomisato_official（不含 @）"
+                class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @keyup.enter="saveMemberSocial"
+              />
+            </div>
+            <div class="space-y-1">
+              <label class="block text-[11px] text-[var(--skin-muted)]">TikTok 用户名（短视频与 Live 共用）</label>
+              <input
+                v-model="socialDraft.tiktok"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="TikTok 用户名（不含 @）"
+                class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @keyup.enter="saveMemberSocial"
+              />
+            </div>
+            <div class="space-y-1">
+              <label class="block text-[11px] text-[var(--skin-muted)]">SHOWROOM 直播房间</label>
+              <input
+                v-model="socialDraft.showroom"
+                type="text"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="SHOWROOM 房间名或链接"
+                class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
+                style="border-radius: var(--skin-radius-sm);"
+                @keyup.enter="saveMemberSocial"
+              />
+            </div>
+          </div>
+          <div class="shrink-0 px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
+            <button
+              type="button"
+              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
+              style="border-radius: var(--skin-radius-sm);"
+              @click="editingSocialIdx = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="px-4 py-1.5 text-white font-medium"
+              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              @click="saveMemberSocial"
+            >
+              应用社媒绑定到草稿
             </button>
           </div>
         </div>

@@ -563,33 +563,33 @@ async function manualPushSocial() {
           <h3 class="text-sm font-semibold">推送通道与路由列表（{{ store.channels.length }}）</h3>
           <div class="text-[11px] text-[var(--skin-muted)]">支持新增、编辑、删除及各通道独立的订阅过滤规则</div>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="grid grid-cols-3 gap-1.5 w-full sm:w-auto sm:flex sm:items-center">
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
+            class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2.5 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('qq_official_bots')"
           >
-            <Plus class="w-3.5 h-3.5" />
-            <span>QQ 官方 Bot</span>
+            <Plus class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span class="truncate">QQ 官方 Bot</span>
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
+            class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2.5 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('napcat_routes')"
           >
-            <Plus class="w-3.5 h-3.5" />
-            <span>OneBot 路由</span>
+            <Plus class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span class="truncate">OneBot 路由</span>
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
+            class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-2.5 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-medium hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] transition"
             style="border-radius: var(--skin-radius-sm);"
             @click="store.openCreateChannel('tg_bots')"
           >
-            <Plus class="w-3.5 h-3.5" />
-            <span>Telegram Bot</span>
+            <Plus class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span class="truncate">Telegram Bot</span>
           </button>
         </div>
       </div>

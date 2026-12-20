@@ -307,36 +307,36 @@ onMounted(() => {
         <span class="font-semibold">服务控制与巡查</span>
         <span v-if="sysMsg" class="font-mono text-[11px] text-[var(--skin-accent)] truncate">· {{ sysMsg }}</span>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid grid-cols-3 gap-1.5 w-full sm:w-auto sm:flex sm:items-center sm:gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1 px-3 py-1.5 text-white font-medium disabled:opacity-50"
+          class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden text-white font-medium disabled:opacity-50"
           style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
           :disabled="sysBusy"
           @click="triggerPoll"
         >
-          <RefreshCw class="w-3.5 h-3.5" />
-          <span>立即触发巡查</span>
+          <RefreshCw class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+          <span class="truncate">立即触发巡查</span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
+          class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden border border-[var(--skin-border)] bg-[var(--skin-surface-2)] disabled:opacity-50"
           style="border-radius: var(--skin-radius-sm);"
           :disabled="sysBusy"
           @click="hotReload"
         >
-          <RefreshCw class="w-3.5 h-3.5" />
-          <span>热重载配置</span>
+          <RefreshCw class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+          <span class="truncate">热重载配置</span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1 px-3 py-1.5 border border-rose-500/40 text-rose-500 bg-rose-500/10 disabled:opacity-50"
+          class="min-w-0 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-3 py-1.5 text-[11px] sm:text-xs whitespace-nowrap overflow-hidden border border-rose-500/40 text-rose-500 bg-rose-500/10 disabled:opacity-50"
           style="border-radius: var(--skin-radius-sm);"
           :disabled="sysBusy"
           @click="restartConfirmOpen = true"
         >
-          <Power class="w-3.5 h-3.5" />
-          <span>优雅重启服务</span>
+          <Power class="hidden min-[360px]:inline w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+          <span class="truncate">优雅重启服务</span>
         </button>
       </div>
     </section>

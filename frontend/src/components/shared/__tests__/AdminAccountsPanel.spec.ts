@@ -486,4 +486,60 @@ describe("AdminAccountsPanel cross-group member picker", () => {
     expect(wrapper.text()).toContain("新中文名称 · 主号");
     expect(wrapper.text()).toContain("✓ 已订阅");
   });
+
+  it("opens member social binding modal, strips leading @, and saves showroom key cleanly", async () => {
+    const store = useAdminStore();
+    store.config = {
+      accounts: {
+        nogi_k8x2m9: { name: "乃木坂主号", group: "nogizaka46", auth: "web" },
+      },
+      monitor: [{ id: "42", name: "冨里 奈央", account: "nogi_k8x2m9", social: { live: "legacy_room" } }],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ ok: true, subscriptions: {} }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+
+    const wrapper = mount(AdminAccountsPanel, {
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    const socialBtn = wrapper.findAll("button").find((b) => b.text().trim() === "社媒绑定");
+    expect(socialBtn).toBeTruthy();
+    await socialBtn!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("社媒绑定 · 冨里 奈央");
+    const xInput = wrapper.find("input[placeholder*='nogizaka46']");
+    const igInput = wrapper.find("input[placeholder*='nao.tomisato_official']");
+    const ttInput = wrapper.find("input[placeholder*='TikTok']");
+    const srInput = wrapper.find("input[placeholder*='SHOWROOM']");
+    expect((srInput.element as HTMLInputElement).value).toBe("legacy_room");
+
+    await xInput.setValue("@nao_x");
+    await igInput.setValue("@nao.ig");
+    await ttInput.setValue("@nao.tt");
+    await srInput.setValue("nao_showroom");
+
+    const applyBtn = wrapper.findAll("button").find((b) => b.text().trim() === "应用社媒绑定到草稿");
+    expect(applyBtn).toBeTruthy();
+    await applyBtn!.trigger("click");
+    await flushPromises();
+
+    const monitorItem = (store.config.monitor as Array<Record<string, unknown>>)[0];
+    expect(monitorItem.social).toEqual({
+      x: "nao_x",
+      instagram: "nao.ig",
+      tiktok: "nao.tt",
+      showroom: "nao_showroom",
+    });
+    expect(wrapper.text()).not.toContain("应用社媒绑定到草稿");
+  });
 });
