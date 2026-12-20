@@ -851,7 +851,7 @@ def _replace_or_inplace_write(
                     from src.logger import log_all
                     log_all(
                         f"⚠️ 原子替换受限 (errno={exc.errno})，降级为原地安全覆盖写入: {target_path}",
-                        is_warning=True,
+                        is_debug=True,
                     )
                 except Exception:
                     pass

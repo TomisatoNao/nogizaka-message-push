@@ -39,9 +39,7 @@ _PLATFORM_DEFAULTS: dict[str, dict] = {
         "backends": ["syndication", "nitter", "apiv2"],
         "nitter_instances": [
             "https://nitter.perennialte.ch",
-            "https://nitter.net",
             "https://nitter.tiekoetter.com",
-            "https://xcancel.com",
         ],
         "bearer_token": "",               # nosec B105 -- 可选：官方 API v2 Bearer Token
         "fetch_alt_text": True,           # 抓取图片 alt 描述并一并翻译

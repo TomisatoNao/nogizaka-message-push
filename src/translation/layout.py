@@ -336,3 +336,61 @@ class BlogTranslationLayout:
                 chunk = translated[span.start : span.start + span.count]
                 restored[span.key] = span.layout._assemble(chunk)
         return restored
+
+    def restore_partial_items(self, raw_output: str) -> dict[str, str]:
+        """Recover completely closed indexed blog items from truncated JSON output."""
+        if not self.segments or not isinstance(raw_output, str):
+            return {}
+        cleaned = _strip_code_fence(raw_output)
+        if not cleaned:
+            return {}
+        decoder = json.JSONDecoder()
+        by_index: dict[int, str] = {}
+        pos = 0
+        total = len(self.segments)
+        while pos < len(cleaned):
+            brace = cleaned.find("{", pos)
+            if brace == -1:
+                break
+            try:
+                obj, end = decoder.raw_decode(cleaned, brace)
+            except json.JSONDecodeError:
+                pos = brace + 1
+                continue
+            if isinstance(obj, dict) and "index" in obj and "text" in obj:
+                idx = obj["index"]
+                text = obj["text"]
+                if (
+                    not isinstance(idx, bool)
+                    and isinstance(idx, int)
+                    and 0 <= idx < total
+                    and idx not in by_index
+                    and isinstance(text, str)
+                ):
+                    try:
+                        _validate_no_newlines(text, idx)
+                        by_index[idx] = text
+                    except TranslationValidationError:
+                        pass
+                pos = end
+            else:
+                pos = brace + 1
+
+        if not by_index:
+            return {}
+
+        restored: dict[str, str] = {}
+        recovered_non_empty = 0
+        for span in self._spans:
+            if span.count == 0:
+                continue
+            indices = range(span.start, span.start + span.count)
+            if all(i in by_index for i in indices):
+                chunk = [by_index[i] for i in indices]
+                restored[span.key] = span.layout._assemble(chunk)
+                recovered_non_empty += 1
+        if recovered_non_empty:
+            for span in self._spans:
+                if span.count == 0:
+                    restored[span.key] = span.layout.source
+        return restored
