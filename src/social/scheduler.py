@@ -28,6 +28,11 @@ from src.social.settings import social_settings
 log = logging.getLogger("social")
 
 
+def _should_warn_failure(count: int) -> bool:
+    """连续失败告警阶梯节流：第 1、3、6 次及之后每 12 次输出 WARN。"""
+    return count in (1, 3, 6) or (count > 6 and count % 12 == 0)
+
+
 class SocialScheduler:
     """社交平台线程池调度器（每平台一线程）。"""
 
@@ -194,8 +199,11 @@ class SocialScheduler:
             except Exception as e:
                 n = self._failures.get(pname, 0) + 1
                 self._failures[pname] = n
-                log.warning("[%s] 异常（连续失败 %s 次）: %s", pname, n,
-                            str(e).replace("\n", " ")[:200])
+                err_summary = str(e).replace("\n", " ")[:200]
+                if _should_warn_failure(n):
+                    log.warning("[%s] 异常（连续失败 %s 次）: %s", pname, n, err_summary)
+                else:
+                    log.debug("[%s] 异常（连续失败 %s 次）: %s", pname, n, err_summary)
                 if self._alert:
                     try:
                         self._alert(pname, n)

@@ -53,6 +53,10 @@ TWEET_RESULT_URL = "https://cdn.syndication.twimg.com/tweet-result"
 APIV2_USER = "https://api.twitter.com/2/users/by/username/{screen_name}"
 APIV2_TWEETS = "https://api.twitter.com/2/users/{uid}/tweets"
 TWEET_URL = "https://x.com/{screen_name}/status/{tweet_id}"
+_DEFAULT_NITTER_INSTANCES = (
+    "https://nitter.perennialte.ch",
+    "https://nitter.tiekoetter.com",
+)
 
 _NEXT_DATA_RE = re.compile(
     r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
@@ -648,12 +652,7 @@ class XFetcher(SocialFetcher):
 
     # 后端 2：Nitter RSS（免 token）
     def _backend_nitter(self, account: str) -> list[_RawTweet]:
-        instances = self.cfg.get("nitter_instances") or [
-            "https://nitter.perennialte.ch",
-            "https://nitter.net",
-            "https://nitter.tiekoetter.com",
-            "https://xcancel.com",
-        ]
+        instances = self.cfg.get("nitter_instances") or list(_DEFAULT_NITTER_INSTANCES)
         errors: list[str] = []
         valid_empty = False
         for inst in instances:
