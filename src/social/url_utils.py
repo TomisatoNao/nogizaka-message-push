@@ -15,6 +15,7 @@ SOCIAL_HOSTS = frozenset({
     "instagram.com", "www.instagram.com",
     "x.com", "www.x.com", "twitter.com", "www.twitter.com",
     "vxtwitter.com", "www.vxtwitter.com", "fixupx.com", "www.fixupx.com",
+    "fxtwitter.com", "www.fxtwitter.com",
     "tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
 })
 
