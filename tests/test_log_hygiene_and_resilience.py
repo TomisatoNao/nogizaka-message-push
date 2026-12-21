@@ -553,6 +553,8 @@ async def test_fetcher_retries_transient_connect_errors_and_refreshes_401_once(
 
 
 def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pytest.MonkeyPatch):
+    from src.social import ig_safety
+
     cfg = {
         "platforms": {
             "instagram": {
@@ -560,9 +562,11 @@ def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pyt
                 "include_feed": True,
                 "include_stories": False,
                 "accounts": ["demo_user"],
+                "safety": {"enabled": False},
             }
         }
     }
+    monkeypatch.setattr(ig_safety, "get_guard", lambda: ig_safety.IgSafety())
     fetcher = InstagramFetcher(cfg)
     calls = 0
 
