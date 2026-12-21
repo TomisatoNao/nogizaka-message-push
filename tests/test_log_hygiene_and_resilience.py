@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import errno
 import logging
 from pathlib import Path
@@ -244,8 +245,30 @@ def test_x_nitter_detects_html_challenge_without_xml_error(monkeypatch: pytest.M
         fetcher._backend_nitter("demo")
 
 
+@contextmanager
+def _capture_social_logs(level: int = logging.WARNING):
+    """Capture records emitted to the ``social`` logger exactly once regardless of xdist bridge state."""
+    records: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    lg = logging.getLogger("social")
+    old_level = lg.level
+    handler = _ListHandler(level=level)
+    lg.addHandler(handler)
+    if old_level == logging.NOTSET or old_level > level:
+        lg.setLevel(level)
+    try:
+        yield records
+    finally:
+        lg.removeHandler(handler)
+        lg.setLevel(old_level)
+
+
 def test_x_fetcher_aggregates_warnings_and_suppresses_flapping_same_reason(
-    monkeypatch: pytest.MonkeyPatch, caplog
+    monkeypatch: pytest.MonkeyPatch,
 ):
     cfg = {
         "platforms": {
@@ -270,19 +293,19 @@ def test_x_fetcher_aggregates_warnings_and_suppresses_flapping_same_reason(
 
     monkeypatch.setattr(fetcher, "_backend_syndication", fake_syndication)
 
-    with caplog.at_level(logging.WARNING, logger="social"):
+    with _capture_social_logs(logging.WARNING) as records:
         # Round 1: all 3 accounts fail with the same reason -> 1 aggregated WARN
         with pytest.raises(x_fetcher.TimelineUnavailable) as exc_info:
             fetcher.fetch()
         assert exc_info.value.attempted is True
         assert exc_info.value.retry_after is not None and exc_info.value.retry_after >= 5.0
-        warns = [r for r in caplog.records if r.name == "social" and r.levelno == logging.WARNING]
+        warns = [r for r in records if r.levelno == logging.WARNING]
         assert len(warns) == 1
-        assert "3 个账号" in warns[0].message
-        assert "@acc_a" in warns[0].message and "@acc_b" in warns[0].message and "@acc_c" in warns[0].message
+        assert "3 个账号" in warns[0].getMessage()
+        assert "@acc_a" in warns[0].getMessage() and "@acc_b" in warns[0].getMessage() and "@acc_c" in warns[0].getMessage()
 
         # Round 2: brief recovery clears health state, should NOT clear cooldown timestamp
-        caplog.clear()
+        records.clear()
         mode[0] = "ok"
         now[0] += 120.0
         assert fetcher.fetch() == []
@@ -292,7 +315,7 @@ def test_x_fetcher_aggregates_warnings_and_suppresses_flapping_same_reason(
         now[0] += 60.0
         with pytest.raises(x_fetcher.TimelineUnavailable):
             fetcher.fetch()
-        warns = [r for r in caplog.records if r.name == "social" and r.levelno == logging.WARNING]
+        warns = [r for r in records if r.levelno == logging.WARNING]
         assert len(warns) == 0
 
         # Round 4: different error reason -> warns immediately
@@ -300,13 +323,13 @@ def test_x_fetcher_aggregates_warnings_and_suppresses_flapping_same_reason(
         mode[0] = "fail_451"
         with pytest.raises(x_fetcher.TimelineUnavailable):
             fetcher.fetch()
-        warns = [r for r in caplog.records if r.name == "social" and r.levelno == logging.WARNING]
+        warns = [r for r in records if r.levelno == logging.WARNING]
         assert len(warns) == 1
-        assert "HTTP 451" in warns[0].message
+        assert "HTTP 451" in warns[0].getMessage()
 
 
 def test_x_fetcher_and_scheduler_skip_backoff_idle_failure_counting(
-    monkeypatch: pytest.MonkeyPatch, caplog
+    monkeypatch: pytest.MonkeyPatch,
 ):
     import threading
     from src.social.scheduler import SocialScheduler
@@ -374,18 +397,17 @@ def test_x_fetcher_and_scheduler_skip_backoff_idle_failure_counting(
 
     monkeypatch.setattr(sched, "_wait_between_polls", fake_wait)
 
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="social"):
+    with _capture_social_logs(logging.WARNING) as records:
         sched._worker(stub)  # type: ignore[arg-type]
 
     assert sched._failures["x"] == 1
     assert alerts == [("x", 1)]
     assert waits == [1200, 600]
-    warns = [r for r in caplog.records if r.name == "social" and r.levelno == logging.WARNING]
+    warns = [r for r in records if r.levelno == logging.WARNING]
     assert len(warns) == 1
 
 
-def test_single_fetcher_x_fxtwitter_fallback_log_levels(monkeypatch: pytest.MonkeyPatch, caplog):
+def test_single_fetcher_x_fxtwitter_fallback_log_levels(monkeypatch: pytest.MonkeyPatch):
     from unittest.mock import MagicMock
     from src.social.models import Post
     from src.social.single_fetcher import SocialUrlParser
@@ -409,24 +431,23 @@ def test_single_fetcher_x_fxtwitter_fallback_log_levels(monkeypatch: pytest.Monk
         lambda url, **_kw: (ytdlp_called.append(url) or Post(platform="x", post_id="123456", author="Yt", text="")),
     )
 
-    with caplog.at_level(logging.DEBUG, logger="social"):
+    with _capture_social_logs(logging.DEBUG) as records:
         post = parser._parse_x("https://x.com/demo/status/123456")
     assert post.text == "via fxtwitter"
     assert not ytdlp_called
-    assert not [r for r in caplog.records if r.name == "social" and r.levelno == logging.WARNING]
+    assert not [r for r in records if r.levelno == logging.WARNING]
     assert any(
-        r.name == "social" and r.levelno == logging.INFO and "FxTwitter 成功解析" in r.message
-        for r in caplog.records
+        r.levelno == logging.INFO and "FxTwitter 成功解析" in r.getMessage()
+        for r in records
     )
 
-    caplog.clear()
     fx_result[0] = None
-    with caplog.at_level(logging.WARNING, logger="social"):
+    with _capture_social_logs(logging.WARNING) as records:
         parser._parse_x("https://x.com/demo/status/123456")
     assert ytdlp_called == ["https://x.com/demo/status/123456"]
     assert any(
-        r.name == "social" and r.levelno == logging.WARNING and "FxTwitter 均失败" in r.message
-        for r in caplog.records
+        r.levelno == logging.WARNING and "FxTwitter 均失败" in r.getMessage()
+        for r in records
     )
 
 
@@ -531,7 +552,7 @@ async def test_fetcher_retries_transient_connect_errors_and_refreshes_401_once(
     assert get_401_calls == 2
 
 
-def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pytest.MonkeyPatch, caplog):
+def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pytest.MonkeyPatch):
     cfg = {
         "platforms": {
             "instagram": {
@@ -554,15 +575,15 @@ def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pyt
 
     monkeypatch.setattr(fetcher, "_fetch_feed", fake_fetch_feed)
 
-    with caplog.at_level(logging.WARNING, logger="social"):
+    with _capture_social_logs(logging.WARNING) as records:
         fetcher._fetch_account("demo_user")  # 1st fail -> WARN
         fetcher._fetch_account("demo_user")  # repeat same reason -> DEBUG only
         fetcher._fetch_account("demo_user")  # success -> resets state
         fetcher._fetch_account("demo_user")  # fail after recovery -> WARN again
 
     warn_hits = [
-        r for r in caplog.records
-        if r.name == "social" and r.levelno == logging.WARNING and "Feed 未检查" in r.message
+        r for r in records
+        if r.levelno == logging.WARNING and "Feed 未检查" in r.getMessage()
     ]
     assert len(warn_hits) == 2
 
