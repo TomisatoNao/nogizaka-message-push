@@ -4,6 +4,7 @@ import { Activity, ShieldAlert, Copy, CheckCircle2, AlertTriangle, X } from "luc
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { resolveMonitorMemberLabel } from "@/core/utils/monitorMembers";
+import { resolveAccountDisplayName } from "@/core/utils/accounts";
 
 const store = useAdminStore();
 
@@ -53,6 +54,13 @@ function diagMemberName(row: Record<string, unknown>): string {
 function diagAccountId(row: Record<string, unknown>): string {
   const fa = row.fetch_account as Record<string, unknown> | undefined;
   return String(fa?.account_id || row.account || "未配置");
+}
+
+function diagAccountLabel(row: Record<string, unknown>): string {
+  const fa = row.fetch_account as Record<string, unknown> | undefined;
+  const rawId = String(fa?.account_id || row.account || "").trim();
+  if (!rawId) return "未配置";
+  return resolveAccountDisplayName(store.config?.accounts, rawId);
 }
 
 function diagApplicableRoutes(row: Record<string, unknown>): Array<Record<string, unknown>> {
@@ -114,7 +122,7 @@ const filteredDiagnostics = computed(() => {
   return routeDiagnostics.value.filter((row) => {
     if (diagOnlyIssues.value && !diagHasIssue(row)) return false;
     if (q) {
-      const hay = `${diagMemberName(row)} ${diagAccountId(row)} ${diagIssueReasons(row).join(" ")}`.toLowerCase();
+      const hay = `${diagMemberName(row)} ${diagAccountLabel(row)} ${diagAccountId(row)} ${diagIssueReasons(row).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -297,8 +305,8 @@ onMounted(() => {
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
-                <div class="text-[11px] text-[var(--skin-muted)] truncate">
-                  账号：{{ diagAccountId(row) }} · 命中路由：{{ diagApplicableCount(row) }} 条 · {{ diagSubLabel(row) }}
+                <div class="text-[11px] text-[var(--skin-muted)] truncate" :title="diagAccountId(row)">
+                  账号：{{ diagAccountLabel(row) }} · 命中路由：{{ diagApplicableCount(row) }} 条 · {{ diagSubLabel(row) }}
                   <span v-if="diagIssueReasons(row).length" class="text-amber-500"> · {{ diagIssueReasons(row).join("、") }}</span>
                 </div>
               </div>

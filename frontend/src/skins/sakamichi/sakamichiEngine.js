@@ -2,6 +2,8 @@
 // 1:1 Vue 3 Skin Engine ported verbatim from sakamichi-time-spa v1.7.12
 import { buildBlogImgMapper } from "../../core/utils/blogMedia";
 import { isMemberBirthdayToday } from "./sakamichiBirthdays.js";
+import { archiveMonthsUrl } from "@/core/api/archiveMonths";
+import { archiveSection } from "@/core/utils/archiveNavigation";
 
 export function mountSakamichiEngine(assets = {}, options = {}) {
   const lifecycleAC = new AbortController();
@@ -2078,16 +2080,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (reset) {
         state.msgPage = 1;
         state.messages = [];
-        const monthsCacheKey = `${state.selectedMember}::${state.msgFavOnly ? "fav" : "all"}`;
-        const cachedMonths = state.monthsCache[monthsCacheKey];
+        const monthsUrl = archiveMonthsUrl(state.selectedMember, state.msgType, state.msgFavOnly);
+        const cachedMonths = state.monthsCache[monthsUrl];
         if (cachedMonths) {
           state.months = cachedMonths;
         } else {
-          const favParam = state.msgFavOnly ? "&favorite=1" : "";
-          const mo = await api(`/api/archive/months?member=${encodeURIComponent(state.selectedMember)}${favParam}`).catch(() => ({ months: [] }));
+          const mo = await api(monthsUrl, signal ? { signal } : undefined).catch((err) => {
+            if (err && err.name === "AbortError") throw err;
+            return { months: [] };
+          });
           if (ver !== state.msgReqVer) return;
           state.months = mo.months || [];
-          state.monthsCache[monthsCacheKey] = state.months;
+          state.monthsCache[monthsUrl] = state.months;
         }
         const availableKeys = state.months.map(monthKey).filter(Boolean);
         if (!state.selectedMonth || !availableKeys.includes(state.selectedMonth)) {
@@ -2230,7 +2234,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const monthOpts = (state.months || []).length
       ? (state.months || []).map((mo) => {
           const val = monthKey(mo);
-          const cnt = typeof mo === "object" && mo && mo.count ? ` (${mo.count})` : "";
+          const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
           if (!val) return "";
           return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
         }).filter(Boolean).join("")
@@ -3219,6 +3223,41 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     fillEl.style.width = `${pct.toFixed(1)}%`;
   }
 
+  const MODAL_LOCK_IDS = ["blogModal", "calModal", "searchModal", "confirmModal", "lightbox"];
+  let modalLockObserver = null;
+
+  function syncModalScrollLock() {
+    const hasOpenModal = MODAL_LOCK_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains("hidden"));
+    });
+    const root = document.documentElement;
+    const isLocked = root.classList.contains("sakamichi-modal-open");
+    if (hasOpenModal && !isLocked) {
+      const sbWidth = Math.max(0, window.innerWidth - root.clientWidth);
+      root.style.setProperty("--sakamichi-scrollbar-comp", `${sbWidth}px`);
+      root.classList.add("sakamichi-modal-open");
+    } else if (!hasOpenModal && isLocked) {
+      root.classList.remove("sakamichi-modal-open");
+      root.style.removeProperty("--sakamichi-scrollbar-comp");
+    }
+  }
+
+  function setupModalScrollLock() {
+    if (typeof MutationObserver === "undefined") return;
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+    }
+    modalLockObserver = new MutationObserver(() => syncModalScrollLock());
+    for (const id of MODAL_LOCK_IDS) {
+      const el = document.getElementById(id);
+      if (el) {
+        modalLockObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+      }
+    }
+    syncModalScrollLock();
+  }
+
   async function openBlogById(id) {
     if (!id) return;
     pauseAllActiveMedia(null, { force: true });
@@ -3230,6 +3269,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (fillEl) fillEl.style.width = "0%";
     body.scrollTop = 0;
     modal.classList.remove("hidden");
+    syncModalScrollLock();
     body.innerHTML = '<div class="loading-box">正在加载博客正文…</div>';
     try {
       state.furiganaOn = false;
@@ -4817,11 +4857,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     // User account dropdown & change-password modal are managed by the shared Vue <AuthUserMenu /> component.
 
     // Wire modals
+    setupModalScrollLock();
     document.getElementById("bmClose")?.addEventListener("click", () => {
       document.getElementById("blogModal").classList.add("hidden");
+      syncModalScrollLock();
     });
     document.getElementById("blogModal")?.addEventListener("click", (e) => {
-      if (e.target.id === "blogModal") e.target.classList.add("hidden");
+      if (e.target.id === "blogModal") {
+        e.target.classList.add("hidden");
+        syncModalScrollLock();
+      }
     });
     document.querySelectorAll("#bmModeGroup .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -5297,14 +5342,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (e.key.toLowerCase() === "i" && !e.ctrlKey && !e.metaKey) setLightboxFlipped(!state.lbFlipped);
       } else if (!bm.classList.contains("hidden") && e.key === "Escape") {
         bm.classList.add("hidden");
+        syncModalScrollLock();
       }
     });
 
-    // Start loading home immediately (hydrates from localStorage in 0ms, never blocked by /api/auth/me!)
-    const homeJob = loadHome();
+    const initial = archiveSection(new URLSearchParams(window.location.search).get("section"));
+    const initialJob = initial === "letters" ? null : initial === "home" ? loadHome() : navigate(initial);
 
     // Load auth user in parallel without blocking first paint
-    api("/api/auth/me").then((me) => {
+    const authJob = api("/api/auth/me").then((me) => {
       const u = me.user || null;
       state.user = u;
       state.isAdmin = Boolean(u && u.role === "admin") || me.auth_enabled === false;
@@ -5392,7 +5438,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     }, { passive: true });
 
-    await homeJob;
+    if (initial === "letters") {
+      await authJob;
+      if (!lifecycleAC.signal.aborted && state.section === "home") {
+        await navigate(state.isAdmin ? "letters" : "home");
+      }
+    } else {
+      await initialJob;
+    }
   }
 
 
@@ -5416,6 +5469,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       try { scrollObserver.disconnect(); } catch (_) {}
       scrollObserver = null;
     }
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+      modalLockObserver = null;
+    }
+    document.documentElement.classList.remove("sakamichi-modal-open");
+    document.documentElement.style.removeProperty("--sakamichi-scrollbar-comp");
     lifecycleAC.abort();
     try { resetAbortSignal(); } catch (_) {}
     _trackedListeners.forEach(([target, type, fn, opts]) => {

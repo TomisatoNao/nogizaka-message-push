@@ -4,6 +4,7 @@ src/app_modules/process_lock.py — 进程单实例锁与生命周期信号控�
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 import sys
@@ -90,6 +91,10 @@ _instance_lock_handle = None
 _instance_lock_owner: int | None = None
 
 
+class InstanceAlreadyRunning(RuntimeError):
+    """Another instance owns the lock or a live legacy PID."""
+
+
 def _lock_handle(handle) -> None:
     if sys.platform == "win32":
         import msvcrt
@@ -128,7 +133,15 @@ def _acquire_instance_lock() -> None:
         if handle.tell() == 0:
             handle.write(b"0")
             handle.flush()
-        _lock_handle(handle)
+        try:
+            _lock_handle(handle)
+        except OSError as exc:
+            # Windows LK_NBLCK reports contention as EACCES.
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            raise InstanceAlreadyRunning(
+                f"启动锁已被占用，请检查现有实例（{pid_path}）。如需重启，请先停止原实例。"
+            ) from exc
         locked = True
         # A previous release may only have the legacy PID file. Refuse takeover
         # while it is alive; termination is an explicit operator action.
@@ -138,7 +151,9 @@ def _acquire_instance_lock() -> None:
             except ValueError:
                 old_pid = 0
             if old_pid != os.getpid() and _is_pid_running(old_pid) and _is_python_process(old_pid):
-                raise RuntimeError("Another application instance is still running")
+                raise InstanceAlreadyRunning(
+                    f"已有实例正在运行（PID {old_pid}），如需重启，请先停止原实例。"
+                )
         pid_path.write_text(str(os.getpid()), encoding="utf-8")
     except BaseException:
         if locked:
@@ -183,6 +198,7 @@ def _stop_requested() -> bool:
 
 
 __all__ = [
+    "InstanceAlreadyRunning",
     "PID_FILE",
     "STOP_FILE",
     "_is_pid_running",

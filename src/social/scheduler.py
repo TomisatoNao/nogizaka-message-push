@@ -28,6 +28,11 @@ from src.social.settings import social_settings
 log = logging.getLogger("social")
 
 
+def _should_warn_failure(count: int) -> bool:
+    """连续失败告警阶梯节流：第 1、3、6 次及之后每 12 次输出 WARN。"""
+    return count in (1, 3, 6) or (count > 6 and count % 12 == 0)
+
+
 class SocialScheduler:
     """社交平台线程池调度器（每平台一线程）。"""
 
@@ -192,19 +197,33 @@ class SocialScheduler:
                 self._failures[pname] = 0
                 sleep_for = fetcher.get_interval()
             except Exception as e:
-                n = self._failures.get(pname, 0) + 1
-                self._failures[pname] = n
-                log.warning("[%s] 异常（连续失败 %s 次）: %s", pname, n,
-                            str(e).replace("\n", " ")[:200])
-                if self._alert:
-                    try:
-                        self._alert(pname, n)
-                    except Exception:  # nosec B110
-                        pass
+                attempted = bool(getattr(e, "attempted", True))
+                retry_after = getattr(e, "retry_after", None)
                 base = int(cfg.get("error_backoff_seconds", 60))
                 cap = int(cfg.get("error_backoff_max", 900))
-                sleep_for = min(cap, base * (2 ** min(n - 1, 5)))
-                log.info("[%s] ⏳ 异常恢复：%ss 后重试", pname, sleep_for)
+                max_sleep = max(cap, 1800)
+                err_summary = str(e).replace("\n", " ")[:200]
+                if not attempted:
+                    sleep_for = min(max_sleep, max(5, int(retry_after or base)))
+                    log.debug("[%s] 账号仍在退避期内，跳过空转计数（%ss 后重试）: %s", pname, sleep_for, err_summary)
+                else:
+                    n = self._failures.get(pname, 0) + 1
+                    self._failures[pname] = n
+                    if _should_warn_failure(n):
+                        log.warning("[%s] 异常（连续失败 %s 次）: %s", pname, n, err_summary)
+                    else:
+                        log.debug("[%s] 异常（连续失败 %s 次）: %s", pname, n, err_summary)
+                    if self._alert:
+                        try:
+                            self._alert(pname, n)
+                        except Exception:  # nosec B110
+                            pass
+                    backoff_sleep = min(cap, base * (2 ** min(n - 1, 5)))
+                    if isinstance(retry_after, (int, float)) and retry_after > 0:
+                        sleep_for = max(backoff_sleep, min(max_sleep, int(retry_after)))
+                    else:
+                        sleep_for = backoff_sleep
+                    log.info("[%s] ⏳ 异常恢复：%ss 后重试", pname, sleep_for)
 
             if self._wait_between_polls(fetcher, max(5, int(sleep_for)), idle=False):
                 return

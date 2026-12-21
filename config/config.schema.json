@@ -746,6 +746,11 @@
           "group"
         ],
         "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "账号显示名称（可随时修改，支持中文，不影响底层唯一 ID、.env 凭证键与成员绑定）"
+          },
           "group": {
             "type": "string",
             "enum": [

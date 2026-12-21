@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
+import { resolveAccountDisplayName } from "@/core/utils/accounts";
 import AdminRevisionPill from "@/components/shared/AdminRevisionPill.vue";
 import triSlashUrl from "./assets/tri-slash.svg";
 
@@ -64,8 +65,11 @@ const tokenRows = computed(() => {
   return ids.map((id) => {
     const t = tokens[id];
     const st = resolveTokenRowState(t?.status ?? undefined, t?.remaining);
+    const displayName = resolveAccountDisplayName(accounts, id);
     return {
       id,
+      displayName,
+      hasCustomName: displayName !== id,
       group: String(accounts[id]?.group || accounts[id]?.type || "—"),
       remaining: st.remainingText,
       statusText: st.text,
@@ -312,7 +316,10 @@ onMounted(() => {
         <div v-else>
           <div v-for="row in tokenRows" :key="row.id" class="sk-ov-row">
             <div class="min-w-0">
-              <div class="font-semibold truncate">{{ row.id }}</div>
+              <div class="font-semibold truncate" :title="row.id">
+                {{ row.displayName }}
+                <span v-if="row.hasCustomName" class="ml-1 font-mono text-[10px] font-normal text-[var(--skin-muted)]">({{ row.id }})</span>
+              </div>
               <div class="text-[11.5px] text-[var(--skin-muted)]">
                 {{ row.group }} · 剩余 {{ row.remaining }}
               </div>

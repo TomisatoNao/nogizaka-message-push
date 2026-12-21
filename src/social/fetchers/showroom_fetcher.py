@@ -196,7 +196,10 @@ class ShowroomFetcher(SocialFetcher):
                 )
             return None
 
-        if record_enabled and self._store.is_recording(session_key):
+        if record_enabled and self._store.is_recording(
+            session_key,
+            active_session_keys=self._active_recorder_keys(),
+        ):
             self._record_room_status(
                 slug,
                 "recording",
@@ -381,10 +384,16 @@ class ShowroomFetcher(SocialFetcher):
         # only return None if room confirmed offline so grace period works cleanly).
         return None
 
+    def _active_recorder_keys(self) -> set[str]:
+        return {k for k, rec in self._recorders.items() if rec.is_alive()}
+
     def _recover_stale_sessions(self) -> None:
-        stale = self._store.stale_recording_sessions(self.platform_name)
+        stale = self._store.stale_recording_sessions(
+            self.platform_name,
+            active_session_keys=self._active_recorder_keys(),
+        )
         for sess in stale:
-            self._store.update_live_session(sess["session_key"], status="crashed")
+            self._store.update_live_session(sess["session_key"], status="crashed", pid=0)
             log.info(
                 "[showroom] 🔧 恢复：会话 %s 上次异常中断，若主播仍在播将自动续录",
                 sess["session_key"],

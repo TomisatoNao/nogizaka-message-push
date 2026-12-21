@@ -58,6 +58,8 @@ _SLOW_REQUEST_SKIP_PREFIXES = (
     "/api/archive/backfill",
     "/api/archive/letters_sync",
     "/api/archive/blogs/sync",
+    "/api/archive/blogs/translate",
+    "/api/accounts/verify",
     "/api/credentials/smart_parse",
     "/api/accounts/smart_parse",
     "/api/proxy/test",

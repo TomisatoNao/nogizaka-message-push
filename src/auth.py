@@ -357,6 +357,10 @@ def rename_account_credential(old_account_id: str, new_account_id: str) -> bool:
                     "UPDATE env_fingerprints SET account_id = ? WHERE account_id = ?",
                     (new_account_id, old_account_id)
                 )
+                conn.execute(
+                    "UPDATE member_subscriptions SET account_id = ? WHERE account_id = ?",
+                    (new_account_id, old_account_id)
+                )
             return True
         except Exception as e:
             log_all(f"⚠️ 重命名账号凭证失败 ({old_account_id} -> {new_account_id}): {e}", is_error=True)

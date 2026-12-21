@@ -137,6 +137,9 @@ html[data-skin="sakamichi"] .topnav {
 html[data-skin="sakamichi"] .topnav::-webkit-scrollbar { display: none; }
 html[data-skin="sakamichi"] .nav-item {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 100%;
   padding: 0 14px;
   border: 0;
@@ -144,6 +147,7 @@ html[data-skin="sakamichi"] .nav-item {
   color: var(--muted);
   font-size: 14px;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s;
@@ -1690,6 +1694,15 @@ html[data-skin="sakamichi"] .modal-mask, html[data-skin="sakamichi"] .lightbox-m
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overscroll-behavior: contain;
+}
+html[data-skin="sakamichi"].sakamichi-modal-open,
+html[data-skin="sakamichi"].sakamichi-modal-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html[data-skin="sakamichi"].sakamichi-modal-open body {
+  padding-right: var(--sakamichi-scrollbar-comp, 0px);
 }
 html[data-skin="sakamichi"] .modal-card {
   width: 100%;
@@ -1711,9 +1724,10 @@ html[data-skin="sakamichi"] .modal-head {
   justify-content: space-between;
   gap: 14px;
 }
-html[data-skin="sakamichi"] .modal-kicker { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-html[data-skin="sakamichi"] .modal-title-jp { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 2px; }
-html[data-skin="sakamichi"] .modal-title { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.35; }
+html[data-skin="sakamichi"] .modal-head-meta { min-width: 0; flex: 1; }
+html[data-skin="sakamichi"] .modal-kicker { font-size: 12px; color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; word-break: break-word; }
+html[data-skin="sakamichi"] .modal-title-jp { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 2px; overflow-wrap: anywhere; word-break: break-word; }
+html[data-skin="sakamichi"] .modal-title { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word; }
 html[data-skin="sakamichi"] .blog-row-title-jp { font-size: 12px; color: var(--muted); line-height: 1.4; margin-bottom: 2px; }
 html[data-skin="sakamichi"] .modal-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 html[data-skin="sakamichi"] .bm-tool-btn { height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
@@ -1739,8 +1753,31 @@ html[data-skin="sakamichi"] .seg-btn.active { background: var(--accent); color: 
 html[data-skin="sakamichi"] .modal-body {
   padding: 22px 24px 28px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-size: 14.5px;
   line-height: 1.85;
+}
+html[data-skin="sakamichi"] .modal-body :is(div, p, span, em, strong, a, li, blockquote, pre, code, center) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+html[data-skin="sakamichi"] .modal-body a {
+  word-break: break-all;
+}
+html[data-skin="sakamichi"] .modal-body pre {
+  white-space: pre-wrap;
+}
+html[data-skin="sakamichi"] .modal-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 html[data-skin="sakamichi"] .modal-body img {
   display: block;
@@ -2132,8 +2169,8 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   /* Blog Reader Modal: Fullscreen + 2-tier sticky toolbar (wrapping safely, close pinned right) */
   html[data-skin="sakamichi"] #blogModal.modal-mask { padding: 0; }
   html[data-skin="sakamichi"] .blog-modal-card {
-    max-width: 100vw;
-    width: 100vw;
+    max-width: 100%;
+    width: 100%;
     max-height: 100dvh;
     height: 100dvh;
     border-radius: 0;
@@ -2168,6 +2205,8 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   html[data-skin="sakamichi"] .blog-modal-card .modal-body {
     padding: 16px 16px calc(28px + env(safe-area-inset-bottom, 0px));
     font-size: 15px;
+    overflow-x: hidden;
+    max-width: 100%;
   }
 
   /* Calendar & Search Modals: Centered within viewport without overflow */
@@ -4362,6 +4401,7 @@ html[data-skin="sakamichi"] .blog-modal-card .blog-body-shell .modal-body {
   flex: 1 1 auto;
   min-width: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Letters Original Circular Postmark Ink Stamp */

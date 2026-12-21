@@ -13,7 +13,7 @@ from src.webui_modules.archive import messages
 READ_ROUTES = (
     "members", "months", "messages", "calendar", "search", "blog_groups",
     "blog_calendar", "blog_authors", "blogs", "gallery", "gallery_members",
-    "gallery_years", "media/member/2026/01/images/a.jpg", "blog_media/a.jpg",
+    "gallery_years", "recap", "report", "media/member/2026/01/images/a.jpg", "blog_media/a.jpg",
 )
 ADMIN_ROUTES = (
     ("letters", "GET"), ("letters_sync", "POST"),

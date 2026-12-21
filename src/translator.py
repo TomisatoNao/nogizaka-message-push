@@ -281,6 +281,15 @@ def _parse_blog_translation_output(
         try:
             parsed = json.loads(cleaned)
         except json.JSONDecodeError:
+            if len(items) >= 2:
+                partial = layout.restore_partial_items(raw_output)
+                min_recovered = 1 if len(items) < 4 else max(2, len(items) // 4)
+                if len(partial) >= min_recovered:
+                    log_all(
+                        f"🧩 博客翻译 JSON 截断，已安全恢复 {len(partial)}/{len(items)} 段，"
+                        "剩余段落交由补翻",
+                    )
+                    return partial
             raise strict_err from None
 
         if isinstance(parsed, dict) and "segments" not in parsed:
@@ -419,6 +428,8 @@ async def _do_translate_gemini_json(
 
                 async def _call_blog(level: str) -> str:
                     call_timeout = base_timeout
+                    if has_next_model:
+                        call_timeout = min(call_timeout, 60.0)
                     if deadline is not None:
                         rem = deadline - time.monotonic()
                         if rem <= 0:
@@ -998,14 +1009,14 @@ async def translate_blog_with_title(
         )
         return [], "", ""  # 无需翻译
 
-    # 3. 动态自适应大批次（支持全篇单次吞吐，最大 5000 字符 / 60 段，兼顾全篇全局文脉与大模型高吞吐量）
+    # 3. 动态自适应大批次（支持全篇单次吞吐，最大 5000 字符 / 75 段，覆盖 83%+ 全库与 85%+ 2026 年博客单批译完）
     batches = []
     curr_batch = []
     curr_len = 0
     all_keys = list(items_to_translate.keys())
     for k in all_keys:
         t_len = len(items_to_translate[k])
-        if curr_batch and (curr_len + t_len > 5000 or len(curr_batch) >= 60):
+        if curr_batch and (curr_len + t_len > 5000 or len(curr_batch) >= 75):
             batches.append(curr_batch)
             curr_batch = [k]
             curr_len = t_len
