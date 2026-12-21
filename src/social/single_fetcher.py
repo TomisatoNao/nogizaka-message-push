@@ -252,6 +252,7 @@ class SocialUrlParser:
         screen_name_hint = m_user.group(1) if m_user else ""
 
         # 1. 尝试通过免登录 syndication tweet-result 获取
+        syndication_err = ""
         try:
             token = _syndication_token(tweet_id)
             resp = self.session.get(
@@ -302,20 +303,36 @@ class SocialUrlParser:
                         "avatar_url": user.get("profile_image_url_https", ""),
                     },
                 )
-            log.warning(
-                "[single_fetcher] X syndication 返回 HTTP %s (%s)，尝试 FxTwitter 回退",
-                resp.status_code,
+            syndication_err = f"HTTP {resp.status_code}"
+            log.debug(
+                "[single_fetcher] X syndication 返回 %s (%s)，尝试 FxTwitter 回退",
+                syndication_err,
                 tweet_id,
             )
         except Exception as ex:
-            log.warning("[single_fetcher] X syndication 解析失败 %s: %s", tweet_id, redact_sensitive(str(ex)))
+            syndication_err = redact_sensitive(str(ex))
+            log.debug(
+                "[single_fetcher] X syndication 返回 %s (%s)，尝试 FxTwitter 回退",
+                syndication_err,
+                tweet_id,
+            )
 
         # 2. 回退 FxTwitter API（支持纯文字、纯图、多图、GIF 与视频）
         fx_post = self._parse_x_fxtwitter(tweet_id, screen_name_hint=screen_name_hint)
         if fx_post is not None:
+            log.info(
+                "[single_fetcher] X syndication 未命中 (%s)，已通过 FxTwitter 成功解析 %s",
+                syndication_err or "empty",
+                tweet_id,
+            )
             return fx_post
 
         # 3. 最终兜底 yt-dlp 抓取单推
+        log.warning(
+            "[single_fetcher] X syndication (%s) 与 FxTwitter 均失败 (%s)，回退 yt-dlp",
+            syndication_err or "empty",
+            tweet_id,
+        )
         return self._extract_with_ytdlp(url, platform="x", post_id=tweet_id)
 
     def _parse_instagram(self, url: str) -> Post:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import errno
 import logging
 from pathlib import Path
@@ -216,10 +217,344 @@ def test_scheduler_warn_throttling_and_nitter_defaults():
 
     assert "https://nitter.net" not in x_fetcher._DEFAULT_NITTER_INSTANCES
     assert "https://xcancel.com" not in x_fetcher._DEFAULT_NITTER_INSTANCES
+    assert "https://nitter.tiekoetter.com" not in x_fetcher._DEFAULT_NITTER_INSTANCES
     assert len(x_fetcher._DEFAULT_NITTER_INSTANCES) >= 1
 
 
-def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pytest.MonkeyPatch, caplog):
+def test_x_nitter_detects_html_challenge_without_xml_error(monkeypatch: pytest.MonkeyPatch):
+    fetcher = x_fetcher.XFetcher(
+        {
+            "platforms": {
+                "x": {
+                    "enabled": True,
+                    "accounts": ["demo"],
+                    "backends": ["nitter"],
+                    "nitter_instances": ["https://nitter.example"],
+                }
+            }
+        }
+    )
+
+    class _HtmlResp:
+        status_code = 200
+        headers = {"content-type": "text/html; charset=utf-8"}
+        text = "<!DOCTYPE html><html><head><title>Just a moment...</title></head></html>"
+
+    monkeypatch.setattr(fetcher._session, "get", lambda *_a, **_kw: _HtmlResp())
+    with pytest.raises(RuntimeError, match="返回 HTML/验证页（非 RSS）"):
+        fetcher._backend_nitter("demo")
+
+
+@contextmanager
+def _capture_social_logs(level: int = logging.WARNING):
+    """Capture records emitted to the ``social`` logger exactly once regardless of xdist bridge state."""
+    records: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    lg = logging.getLogger("social")
+    old_level = lg.level
+    handler = _ListHandler(level=level)
+    lg.addHandler(handler)
+    if old_level == logging.NOTSET or old_level > level:
+        lg.setLevel(level)
+    try:
+        yield records
+    finally:
+        lg.removeHandler(handler)
+        lg.setLevel(old_level)
+
+
+def test_x_fetcher_aggregates_warnings_and_suppresses_flapping_same_reason(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    cfg = {
+        "platforms": {
+            "x": {
+                "enabled": True,
+                "accounts": ["acc_a", "acc_b", "acc_c"],
+                "backends": ["syndication"],
+            }
+        }
+    }
+    fetcher = x_fetcher.XFetcher(cfg)
+    now = [1000.0]
+    mode = ["fail_tls"]
+    monkeypatch.setattr(x_fetcher.time, "time", lambda: now[0])
+
+    def fake_syndication(_account: str):
+        if mode[0] == "fail_tls":
+            raise RuntimeError("curl: (35) TLS connect error")
+        if mode[0] == "fail_451":
+            raise RuntimeError("HTTP 451")
+        return []
+
+    monkeypatch.setattr(fetcher, "_backend_syndication", fake_syndication)
+
+    with _capture_social_logs(logging.WARNING) as records:
+        # Round 1: all 3 accounts fail with the same reason -> 1 aggregated WARN
+        with pytest.raises(x_fetcher.TimelineUnavailable) as exc_info:
+            fetcher.fetch()
+        assert exc_info.value.attempted is True
+        assert exc_info.value.retry_after is not None and exc_info.value.retry_after >= 5.0
+        warns = [r for r in records if r.levelno == logging.WARNING]
+        assert len(warns) == 1
+        assert "3 个账号" in warns[0].getMessage()
+        assert "@acc_a" in warns[0].getMessage() and "@acc_b" in warns[0].getMessage() and "@acc_c" in warns[0].getMessage()
+
+        # Round 2: brief recovery clears health state, should NOT clear cooldown timestamp
+        records.clear()
+        mode[0] = "ok"
+        now[0] += 120.0
+        assert fetcher.fetch() == []
+
+        # Round 3: quick re-failure with SAME reason inside 2h -> suppressed
+        mode[0] = "fail_tls"
+        now[0] += 60.0
+        with pytest.raises(x_fetcher.TimelineUnavailable):
+            fetcher.fetch()
+        warns = [r for r in records if r.levelno == logging.WARNING]
+        assert len(warns) == 0
+
+        # Round 4: different error reason -> warns immediately
+        now[0] += 120.0
+        mode[0] = "fail_451"
+        with pytest.raises(x_fetcher.TimelineUnavailable):
+            fetcher.fetch()
+        warns = [r for r in records if r.levelno == logging.WARNING]
+        assert len(warns) == 1
+        assert "HTTP 451" in warns[0].getMessage()
+
+
+def test_x_fetcher_and_scheduler_skip_backoff_idle_failure_counting(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import threading
+    from src.social.scheduler import SocialScheduler
+
+    fetcher = x_fetcher.XFetcher(
+        {"platforms": {"x": {"enabled": True, "accounts": ["demo"], "backends": ["syndication"]}}}
+    )
+    now = [2000.0]
+    monkeypatch.setattr(x_fetcher.time, "time", lambda: now[0])
+    monkeypatch.setattr(
+        fetcher,
+        "_backend_syndication",
+        lambda _acc: (_ for _ in ()).throw(RuntimeError("HTTP 503")),
+    )
+
+    with pytest.raises(x_fetcher.TimelineUnavailable) as first_exc:
+        fetcher.fetch()
+    assert first_exc.value.attempted is True
+
+    # Next call before next_retry_at -> due is empty -> attempted=False
+    now[0] += 10.0
+    with pytest.raises(x_fetcher.TimelineUnavailable) as idle_exc:
+        fetcher.fetch()
+    assert idle_exc.value.attempted is False
+    assert idle_exc.value.retry_after is not None and idle_exc.value.retry_after >= 40.0
+
+    # Verify SocialScheduler skips incrementing _failures / alerting / warning on attempted=False
+    stop_evt = threading.Event()
+    calls = 0
+    alerts: list[tuple[str, int]] = []
+    waits: list[int] = []
+
+    class _StubFetcher:
+        platform_name = "x"
+        is_enabled = True
+
+        def fetch(self):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise x_fetcher.TimelineUnavailable("all down", retry_after=1200.0, attempted=True)
+            raise x_fetcher.TimelineUnavailable("cooling down", retry_after=600.0, attempted=False)
+
+        def get_interval(self) -> int:
+            return 60
+
+    stub = _StubFetcher()
+    sched = SocialScheduler(
+        {"social": {"error_backoff_seconds": 60, "error_backoff_max": 900}},
+        [stub],  # type: ignore[list-item]
+        forward_cb=lambda _p, _posts: [],
+        forward_lock=threading.Lock(),
+        alert_cb=lambda pname, n: alerts.append((pname, n)),
+    )
+    sched._stop_evt = stop_evt
+    monkeypatch.setattr(sched, "_is_content_sleeping", lambda: False)
+    monkeypatch.setattr(stop_evt, "wait", lambda _timeout=None: False)
+
+    def fake_wait(_fetcher, seconds: int, *, idle: bool = False) -> bool:
+        waits.append(seconds)
+        if len(waits) >= 2:
+            stop_evt.set()
+            return True
+        return False
+
+    monkeypatch.setattr(sched, "_wait_between_polls", fake_wait)
+
+    with _capture_social_logs(logging.WARNING) as records:
+        sched._worker(stub)  # type: ignore[arg-type]
+
+    assert sched._failures["x"] == 1
+    assert alerts == [("x", 1)]
+    assert waits == [1200, 600]
+    warns = [r for r in records if r.levelno == logging.WARNING]
+    assert len(warns) == 1
+
+
+def test_single_fetcher_x_fxtwitter_fallback_log_levels(monkeypatch: pytest.MonkeyPatch):
+    from unittest.mock import MagicMock
+    from src.social.models import Post
+    from src.social.single_fetcher import SocialUrlParser
+
+    parser = SocialUrlParser()
+    fx_result: list[Post | None] = [
+        Post(platform="x", post_id="123456", author="Ok", text="via fxtwitter")
+    ]
+    ytdlp_called: list[str] = []
+
+    def mock_get(self, url, *args, **kwargs):
+        resp = MagicMock()
+        resp.status_code = 403
+        return resp
+
+    monkeypatch.setattr(httpx.Client, "get", mock_get)
+    monkeypatch.setattr(parser, "_parse_x_fxtwitter", lambda *_a, **_kw: fx_result[0])
+    monkeypatch.setattr(
+        parser,
+        "_extract_with_ytdlp",
+        lambda url, **_kw: (ytdlp_called.append(url) or Post(platform="x", post_id="123456", author="Yt", text="")),
+    )
+
+    with _capture_social_logs(logging.DEBUG) as records:
+        post = parser._parse_x("https://x.com/demo/status/123456")
+    assert post.text == "via fxtwitter"
+    assert not ytdlp_called
+    assert not [r for r in records if r.levelno == logging.WARNING]
+    assert any(
+        r.levelno == logging.INFO and "FxTwitter 成功解析" in r.getMessage()
+        for r in records
+    )
+
+    fx_result[0] = None
+    with _capture_social_logs(logging.WARNING) as records:
+        parser._parse_x("https://x.com/demo/status/123456")
+    assert ytdlp_called == ["https://x.com/demo/status/123456"]
+    assert any(
+        r.levelno == logging.WARNING and "FxTwitter 均失败" in r.getMessage()
+        for r in records
+    )
+
+
+@pytest.mark.asyncio
+async def test_fetcher_retries_transient_connect_errors_and_refreshes_401_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src import fetcher
+
+    assert fetcher.MAX_FETCH_ATTEMPTS == 3
+    recorded_logs: list[tuple[str, bool, bool, bool]] = []
+    sleeps: list[float] = []
+
+    def capture_log(
+        msg: str,
+        *,
+        is_error: bool = False,
+        is_warning: bool = False,
+        is_debug: bool = False,
+        **_kwargs,
+    ):
+        recorded_logs.append((msg, is_error, is_warning, is_debug))
+
+    async def no_sleep(delay: float):
+        sleeps.append(delay)
+
+    fake_cfg = SimpleNamespace(
+        archive=SimpleNamespace(time_record_dir=str(tmp_path)),
+        monitor=SimpleNamespace(
+            accounts={"acc1": {"auth_method": "web"}},
+            backtrack_hours=24,
+            skip_publish_types=(),
+        ),
+    )
+
+    monkeypatch.setattr(fetcher, "log_all", capture_log)
+    monkeypatch.setattr(fetcher, "log_response", lambda _t: None)
+    monkeypatch.setattr(fetcher.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(fetcher, "get_config", lambda: fake_cfg)
+    monkeypatch.setattr(fetcher, "ACCOUNT_CREDS", {"acc1": {"token": "tok", "cookies": {}}})
+    monkeypatch.setattr(fetcher, "is_account_fetch_available", lambda _aid: (True, ""))
+    monkeypatch.setattr(fetcher.archive, "get_timeline_watermark", lambda *_a: "2026-12-20T00:00:00Z")
+    monkeypatch.setattr(fetcher.archive, "set_timeline_watermark", lambda *_a: None)
+    monkeypatch.setattr(fetcher, "matching_member_route_ids", lambda _m: [])
+    monkeypatch.setattr(fetcher, "reconcile_pending_routes", lambda *_a: None)
+    monkeypatch.setattr(fetcher, "pending_routes_for_member", lambda *_a: [])
+    monkeypatch.setattr(fetcher, "load_sent_ids", lambda *_a: ([], set()))
+    monkeypatch.setattr("src.member_directory.is_member_active_subscription", lambda *_a: True)
+
+    class _Resp:
+        def __init__(self, status_code: int, body: dict | None = None, text: str = ""):
+            self.status_code = status_code
+            self._body = body or {"messages": []}
+            self.text = text
+
+        def json(self):
+            return self._body
+
+    calls = 0
+
+    async def fake_fetch_get_connect(*_a, **_kw):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise httpx.ConnectError("All connection attempts failed")
+        return _Resp(200, {"messages": []})
+
+    monkeypatch.setattr(fetcher, "_fetch_get", fake_fetch_get_connect)
+    member = {"account_id": "acc1", "group_type": "hinatazaka46", "m_id": "36", "m_name": "小坂 菜緒"}
+    res = await fetcher.fetch_member_messages(member)
+    assert res is not None
+    assert calls == 3
+    assert len(sleeps) == 2
+    assert not any(entry[1] for entry in recorded_logs)  # zero ERROR logs on recovery
+
+    # Attempt 1 is DEBUG, attempt 2 is WARNING
+    net_logs = [entry for entry in recorded_logs if "网络错误" in entry[0]]
+    assert len(net_logs) == 2
+    assert net_logs[0][3] is True and net_logs[0][2] is False  # attempt 1 -> DEBUG
+    assert net_logs[1][2] is True and net_logs[1][1] is False  # attempt 2 -> WARNING
+
+    # Repeated HTTP 401 should still refresh token at most ONCE
+    refresh_calls = 0
+    get_401_calls = 0
+
+    async def fake_fetch_get_401(*_a, **_kw):
+        nonlocal get_401_calls
+        get_401_calls += 1
+        return _Resp(401, text='{"code":"unauthorized"}')
+
+    async def fake_refresh(*_a, **_kw):
+        nonlocal refresh_calls
+        refresh_calls += 1
+        return True
+
+    recorded_logs.clear()
+    monkeypatch.setattr(fetcher, "_fetch_get", fake_fetch_get_401)
+    monkeypatch.setattr(fetcher, "refresh_token", fake_refresh)
+    res_401 = await fetcher.fetch_member_messages(member)
+    assert res_401 is None
+    assert refresh_calls == 1
+    assert get_401_calls == 2
+
+
+def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pytest.MonkeyPatch):
+    from src.social import ig_safety
+
     cfg = {
         "platforms": {
             "instagram": {
@@ -227,9 +562,11 @@ def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pyt
                 "include_feed": True,
                 "include_stories": False,
                 "accounts": ["demo_user"],
+                "safety": {"enabled": False},
             }
         }
     }
+    monkeypatch.setattr(ig_safety, "get_guard", lambda: ig_safety.IgSafety())
     fetcher = InstagramFetcher(cfg)
     calls = 0
 
@@ -242,15 +579,15 @@ def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pyt
 
     monkeypatch.setattr(fetcher, "_fetch_feed", fake_fetch_feed)
 
-    with caplog.at_level(logging.WARNING, logger="social"):
+    with _capture_social_logs(logging.WARNING) as records:
         fetcher._fetch_account("demo_user")  # 1st fail -> WARN
         fetcher._fetch_account("demo_user")  # repeat same reason -> DEBUG only
         fetcher._fetch_account("demo_user")  # success -> resets state
         fetcher._fetch_account("demo_user")  # fail after recovery -> WARN again
 
     warn_hits = [
-        r for r in caplog.records
-        if r.name == "social" and r.levelno == logging.WARNING and "Feed 未检查" in r.message
+        r for r in records
+        if r.levelno == logging.WARNING and "Feed 未检查" in r.getMessage()
     ]
     assert len(warn_hits) == 2
 
