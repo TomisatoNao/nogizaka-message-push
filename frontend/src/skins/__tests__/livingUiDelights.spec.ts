@@ -106,5 +106,12 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(engineSource).toContain("tl-tier-high");
     expect(engineSource).toContain("msgBdayBtn");
     expect(engineSource).toContain("setLightboxFlipped");
+    expect(engineSource).toContain("onThisDayExpanded: false");
+    expect(engineSource).toContain("syncLightboxCardSize");
+    expect(engineSource).toContain("resolveItemGroupKey");
+    expect(engineSource).toContain("hero-stack-fan");
+    expect(archiveCssSource).toContain("border-radius: 16px;");
+    expect(archiveCssSource).toContain(".filter-chip-strip-5 .spring-pill-bg");
+    expect(archiveCssSource).toContain(".hero-stack-card.hs-c1");
   });
 });
