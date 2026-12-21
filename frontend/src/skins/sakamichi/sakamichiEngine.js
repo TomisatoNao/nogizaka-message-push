@@ -29,7 +29,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     members: [],
     homeGalleryGroup: "all",
     onThisDay: null,
-    onThisDayExpanded: true,
+    onThisDayExpanded: false,
     onThisDayLoaded: false,
     lbFlipped: false,
     // Messages
@@ -1100,37 +1100,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const heroUrlSet = new Set(issueCovers.map((p) => p.url).filter(Boolean));
     state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
-    const activeIssue = issueCovers[state.heroIssueIdx] || null;
-    const formatIssueYm = (p) => {
-      const t = String((p && p.published_at) || "").slice(0, 7).replace(/-/g, ".");
-      return t || "2026.12";
-    };
-    const rightIssue = issueCovers.length >= 2 ? issueCovers[(state.heroIssueIdx + 1) % issueCovers.length] : null;
-    const leftIssue = issueCovers.length >= 3 ? issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length] : null;
-    const heroArtHtml = activeIssue
+    const heroArtHtml = issueCovers.length
       ? `
-        <div class="hero-art artbook-stage" id="heroArtbookStage">
-          ${leftIssue ? `<button type="button" class="artbook-fan-card fan-left" id="heroFanCardLeft" title="切换至 ${esc(groupLabel(leftIssue.group))} · ${esc(cleanMemberLabel(leftIssue.member || ""))}"><img id="heroFanImgLeft" src="${esc(leftIssue.thumb || leftIssue.url)}" alt="${esc(cleanMemberLabel(leftIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotLeft" style="background:${groupColor(normGroup(leftIssue.group))}"></span><span id="heroFanLblLeft">${esc(cleanMemberLabel(leftIssue.member || ""))}</span></span></button>` : ""}
-          <div class="artbook-center-wrap">
-            <div class="artbook-edges" aria-hidden="true">
-              <div class="artbook-edge e1"></div>
-              <div class="artbook-edge e2"></div>
-              <div class="artbook-edge e3"></div>
-            </div>
-            <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
-              <div class="artbook-cover-inner">
-                <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
-                <span class="artbook-top-tag">SELECTED · MONOGRAPH</span>
-                <div class="artbook-foot">
-                  <div class="artbook-foot-meta">
-                    <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
-                    <div class="artbook-member" id="heroCoverMember">${esc(cleanMemberLabel(activeIssue.member || ""))}</div>
-                  </div>
-                </div>
+        <div class="hero-art hero-stack-fan" id="heroArtbookStage">
+          ${issueCovers.map((cov, idx) => `
+            <button type="button" class="hero-stack-card hs-c${idx + 1}" data-hero-idx="${idx}" data-group="${esc(normGroup(cov.group))}" title="查看高清大图 · ${esc(groupLabel(cov.group))} ${esc(cleanMemberLabel(cov.member || ""))}">
+              <div class="hero-stack-media">
+                <img src="${esc(cov.thumb || cov.url)}" alt="${esc(cleanMemberLabel(cov.member || ""))}" />
+                <div class="hero-stack-sheen" aria-hidden="true"></div>
               </div>
-            </div>
-          </div>
-          ${rightIssue ? `<button type="button" class="artbook-fan-card fan-right" id="heroFanCardRight" title="切换至 ${esc(groupLabel(rightIssue.group))} · ${esc(cleanMemberLabel(rightIssue.member || ""))}"><img id="heroFanImgRight" src="${esc(rightIssue.thumb || rightIssue.url)}" alt="${esc(cleanMemberLabel(rightIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotRight" style="background:${groupColor(normGroup(rightIssue.group))}"></span><span id="heroFanLblRight">${esc(cleanMemberLabel(rightIssue.member || ""))}</span></span></button>` : ""}
+              <div class="hero-stack-foot">
+                <span class="gdot" style="background:${groupColor(normGroup(cov.group))}"></span>
+                <span class="hero-stack-name">${esc(cleanMemberLabel(cov.member || ""))}</span>
+              </div>
+            </button>
+          `).join("")}
         </div>
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
@@ -1426,71 +1410,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    // Hero Tri-Group Monograph interactive showcase (static 3-group trio, click side card to focus)
+    // Hero Option 2: equal-size 3-group stacked fan (35% overlap, hover lifts card, click opens lightbox)
     stopHeroIssueTimer();
-    const artbookCoverEl = document.getElementById("heroArtbookCover");
-    if (artbookCoverEl && issueCovers.length) {
-      const updateHeroCoverUi = () => {
-        const cur = issueCovers[state.heroIssueIdx];
-        if (!cur) return;
-        const imgEl = document.getElementById("heroCoverImg");
-        const issEl = document.getElementById("heroCoverIssue");
-        const memEl = document.getElementById("heroCoverMember");
-        if (imgEl) imgEl.src = cur.thumb || cur.url;
-        if (issEl) issEl.textContent = `ISSUE ${formatIssueYm(cur)} · ${groupLabel(cur.group)}`;
-        if (memEl) memEl.textContent = cleanMemberLabel(cur.member || "");
-        if (issueCovers.length >= 2) {
-          const right = issueCovers[(state.heroIssueIdx + 1) % issueCovers.length];
-          const rImg = document.getElementById("heroFanImgRight");
-          const rDot = document.getElementById("heroFanDotRight");
-          const rLbl = document.getElementById("heroFanLblRight");
-          const rBtn = document.getElementById("heroFanCardRight");
-          if (rImg && right) rImg.src = right.thumb || right.url;
-          if (rDot && right) rDot.style.background = groupColor(normGroup(right.group));
-          if (rLbl && right) rLbl.textContent = cleanMemberLabel(right.member || "");
-          if (rBtn && right) rBtn.title = `切换至 ${groupLabel(right.group)} · ${cleanMemberLabel(right.member || "")}`;
-        }
-        if (issueCovers.length >= 3) {
-          const left = issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length];
-          const lImg = document.getElementById("heroFanImgLeft");
-          const lDot = document.getElementById("heroFanDotLeft");
-          const lLbl = document.getElementById("heroFanLblLeft");
-          const lBtn = document.getElementById("heroFanCardLeft");
-          if (lImg && left) lImg.src = left.thumb || left.url;
-          if (lDot && left) lDot.style.background = groupColor(normGroup(left.group));
-          if (lLbl && left) lLbl.textContent = cleanMemberLabel(left.member || "");
-          if (lBtn && left) lBtn.title = `切换至 ${groupLabel(left.group)} · ${cleanMemberLabel(left.member || "")}`;
-        }
-      };
-      document.getElementById("heroFanCardLeft")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length;
-        updateHeroCoverUi();
+    main.querySelectorAll("#heroArtbookStage .hero-stack-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const idx = Number(card.getAttribute("data-hero-idx") || 0);
+        openLightbox(issueCovers, idx, card.querySelector("img") || card);
       });
-      document.getElementById("heroFanCardRight")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
-        updateHeroCoverUi();
-      });
-      artbookCoverEl.addEventListener("click", () => openLightbox(issueCovers, state.heroIssueIdx, document.getElementById("heroCoverImg") || artbookCoverEl));
-      artbookCoverEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openLightbox(issueCovers, state.heroIssueIdx);
-        }
-      });
-      artbookCoverEl.addEventListener("mouseleave", () => {
-        artbookCoverEl.style.removeProperty("--tilt-x");
-        artbookCoverEl.style.removeProperty("--tilt-y");
-      });
-      artbookCoverEl.addEventListener("pointermove", (e) => {
-        if (e.pointerType && e.pointerType !== "mouse") return;
-        const r = artbookCoverEl.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        const rx = ((e.clientX - r.left) / r.width - 0.5) * 6;
-        const ry = -((e.clientY - r.top) / r.height - 0.5) * 6;
-        artbookCoverEl.style.setProperty("--tilt-x", `${rx.toFixed(2)}deg`);
-        artbookCoverEl.style.setProperty("--tilt-y", `${ry.toFixed(2)}deg`);
-      });
-    }
+    });
 
     // Equal-height variable-width moving carousel wiring
     stopCarouselTimer();
@@ -2638,9 +2565,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     document.getElementById("msgBdayBtn")?.addEventListener("click", () => {
       launchBirthdayPetals(curMemObj?.group || "");
     });
-    requestAnimationFrame(() => {
-      syncSpringCapsule(main.querySelector(".filter-chip-strip-5"), true);
-    });
+    if (window.innerWidth > 768) {
+      requestAnimationFrame(() => {
+        syncSpringCapsule(main.querySelector(".filter-chip-strip-5"), true);
+      });
+    }
     main.querySelectorAll("[data-voice-pin]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2667,7 +2596,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
     main.querySelectorAll("[data-mtype]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.msgType = btn.getAttribute("data-mtype") || "";
+        const nextType = btn.getAttribute("data-mtype") || "";
+        const strip = btn.closest(".filter-chip-strip-5");
+        if (strip) {
+          strip.querySelectorAll("[data-mtype]").forEach((el) => el.classList.toggle("active", el === btn));
+          if (window.innerWidth > 768) syncSpringCapsule(strip, false);
+        }
+        state.msgType = nextType;
         savePrefs();
         loadMessages(true);
       });
@@ -4532,11 +4467,69 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     return "";
   }
+  let lbFlipCleanupTimer = null;
+
+  function resolveItemGroupKey(it) {
+    if (!it) return "";
+    const direct = normGroup(it.group || it.group_key || "");
+    if (direct === "nogizaka" || direct === "sakurazaka" || direct === "hinatazaka") return direct;
+    const rawMem = String(it.member_dir || it.member || it.author || "").replace(/[\s　_]+/g, "").toLowerCase();
+    if (rawMem && Array.isArray(state.members)) {
+      const hit = state.members.find((m) => {
+        const mn = String(m.name || "").replace(/[\s　_]+/g, "").toLowerCase();
+        const md = String(m.display || "").replace(/[\s　_]+/g, "").toLowerCase();
+        return (mn && mn === rawMem) || (md && md === rawMem);
+      });
+      if (hit) {
+        const g = normGroup(hit.group);
+        if (g === "nogizaka" || g === "sakurazaka" || g === "hinatazaka") return g;
+      }
+    }
+    return "";
+  }
+
+  function syncLightboxCardSize(itemHint = null) {
+    const inner = document.getElementById("lbFlipInner");
+    const imgEl = document.getElementById("lbImg");
+    if (!inner || !imgEl) return;
+    const it = itemHint || state.lbItems[state.lbIndex] || null;
+    const natW = Number(imgEl.naturalWidth || (it && it.w) || 0);
+    const natH = Number(imgEl.naturalHeight || (it && it.h) || 0);
+    if (natW <= 0 || natH <= 0) return;
+    const maxW = Math.min(window.innerWidth * 0.9, 980);
+    const maxH = Math.max(220, window.innerHeight * 0.86 - 140);
+    const ratio = natW / natH;
+    let h = Math.min(maxH, natH);
+    let w = h * ratio;
+    if (w > maxW) {
+      w = maxW;
+      h = w / ratio;
+    }
+    if (w < 220) {
+      w = Math.min(maxW, 220);
+      h = Math.min(maxH, Math.round(w / ratio));
+    }
+    inner.style.setProperty("--lb-w", `${Math.round(w)}px`);
+    inner.style.setProperty("--lb-h", `${Math.round(h)}px`);
+  }
+
   function setLightboxFlipped(next) {
-    state.lbFlipped = Boolean(next);
+    const shouldFlip = Boolean(next);
+    if (shouldFlip) {
+      syncLightboxCardSize();
+    }
+    state.lbFlipped = shouldFlip;
     const scene = document.getElementById("lbFlipScene");
+    const inner = document.getElementById("lbFlipInner");
     const btn = document.getElementById("lbFlipBtn");
-    if (scene) scene.classList.toggle("is-flipped", state.lbFlipped);
+    if (scene) {
+      scene.style.transform = "";
+      scene.style.transition = "";
+      scene.style.opacity = "";
+      scene.style.transformOrigin = "";
+      if (inner) void inner.offsetWidth;
+      scene.classList.toggle("is-flipped", state.lbFlipped);
+    }
     if (btn) btn.textContent = state.lbFlipped ? "↺ 正面" : "↻ 背面";
   }
 
@@ -4545,6 +4538,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     pauseAllActiveMedia(null, { force: true });
     state.lbItems = items;
     state.lbIndex = Math.max(0, Math.min(idx, items.length - 1));
+    if (lbFlipCleanupTimer) {
+      clearTimeout(lbFlipCleanupTimer);
+      lbFlipCleanupTimer = null;
+    }
     setLightboxFlipped(false);
     renderLightbox();
     const lb = document.getElementById("lightbox");
@@ -4568,6 +4565,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           scene.style.transition = "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease";
           scene.style.transform = "";
           scene.style.opacity = "";
+          lbFlipCleanupTimer = setTimeout(() => {
+            scene.style.transition = "";
+            scene.style.transform = "";
+            scene.style.opacity = "";
+            scene.style.transformOrigin = "";
+            lbFlipCleanupTimer = null;
+          }, 380);
         });
       }
     }
@@ -4669,6 +4673,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const myVer = ++lbLoadVer;
     const imgEl = document.getElementById("lbImg");
     const badgeEl = document.getElementById("lbHdBadge");
+    const innerEl = document.getElementById("lbFlipInner");
+    if (innerEl) {
+      if (it.w && it.h) {
+        syncLightboxCardSize(it);
+      } else {
+        innerEl.style.removeProperty("--lb-w");
+        innerEl.style.removeProperty("--lb-h");
+      }
+    }
     const fullUrl = it.url || it.thumb || "";
     const thumbUrl = it.thumb || "";
 
@@ -4684,6 +4697,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         imgEl.src = fullUrl;
         badgeEl?.classList.add("hidden");
         updateLightboxAmbientGlow(imgEl, it.group);
+        requestAnimationFrame(syncLightboxCardSize);
       };
       loader.onerror = () => {
         if (myVer !== lbLoadVer) return;
@@ -4695,7 +4709,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       imgEl.src = fullUrl;
       badgeEl?.classList.add("hidden");
     }
-    updateLightboxAmbientGlow(imgEl, it.group);
+    if (imgEl.complete && imgEl.naturalWidth > 0) requestAnimationFrame(syncLightboxCardSize);
+    else imgEl.addEventListener("load", () => { if (myVer === lbLoadVer) requestAnimationFrame(syncLightboxCardSize); }, { once: true });
+    updateLightboxAmbientGlow(imgEl, resolveItemGroupKey(it) || it.group);
     renderLightboxFilmstrip();
 
     const countEl = document.getElementById("lbCount");
@@ -4715,9 +4731,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       codeEl.textContent = code;
       codeEl.classList.remove("hidden");
     }
-    const bGrpKey = normGroup(it.group || it.group_key);
-    const bGrpName = groupLabel(bGrpKey) || "SAKAMICHI ARCHIVE";
-    const bStampColor = groupColor(bGrpKey) || "#63438f";
+    const bGrpKey = resolveItemGroupKey(it);
+    const bGrpName = bGrpKey ? groupLabel(bGrpKey) : "SAKAMICHI ARCHIVE";
+    const bStampColor = bGrpKey ? groupColor(bGrpKey) : "#63438f";
     const bDateStr = fmtTime(it.published_at || "");
     const bYr = bDateStr.length >= 4 ? bDateStr.slice(0, 4) : "ARCHIVE";
     const bMd = bDateStr.length >= 10 ? bDateStr.slice(5, 10).replace("-", ".") : "—";
