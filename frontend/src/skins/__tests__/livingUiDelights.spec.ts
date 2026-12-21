@@ -10,6 +10,7 @@ import { getJstMmdd, isMemberBirthdayToday, normalizeBirthdayKey } from "../saka
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shellSource: string = readFileSync(resolve(here, "../sakamichi/SakamichiArchiveShell.vue"), "utf-8");
+const adminShellSource: string = readFileSync(resolve(here, "../sakamichi/SakamichiAdminShell.vue"), "utf-8");
 const engineSource: string = readFileSync(resolve(here, "../sakamichi/sakamichiEngine.js"), "utf-8");
 const archiveCssSource: string = readFileSync(resolve(here, "../sakamichi/styles/sakamichi.css"), "utf-8").replace(/\r\n/g, "\n");
 const adminCssSource: string = readFileSync(resolve(here, "../sakamichi/styles/sakamichi-admin.css"), "utf-8");
@@ -113,5 +114,17 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(archiveCssSource).toContain("border-radius: 16px;");
     expect(archiveCssSource).toContain(".filter-chip-strip-5 .spring-pill-bg");
     expect(archiveCssSource).toContain(".hero-stack-card.hs-c1");
+  });
+
+  it("keeps topbar active tab indicator consistent across archive, admin, and recap shells", () => {
+    expect(archiveCssSource).not.toContain(
+      'html[data-skin="sakamichi"] .nav-item.active::after {\n  display: none !important;\n}',
+    );
+    expect(archiveCssSource).toContain(
+      'html[data-skin="sakamichi"] .topnav.has-spring-line .nav-item.active::after {\n  display: none;\n}',
+    );
+    expect(adminShellSource).toContain("nav-spring-line");
+    expect(adminShellSource).toContain("has-spring-line");
+    expect(engineSource).toContain('nav.classList.add("has-spring-line")');
   });
 });
