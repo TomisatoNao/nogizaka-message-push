@@ -45,7 +45,7 @@ from src.platforms.napcat import build_message_chain
 _http_client: httpx.AsyncClient  = None   # type: ignore
 _semaphore:   asyncio.Semaphore  = None   # type: ignore
 
-MAX_FETCH_ATTEMPTS = 2
+MAX_FETCH_ATTEMPTS = 3
 RETRY_BASE_DELAY = 2.0   # 基础退避秒数，实际延迟 = base * 2^(attempt-1) + jitter
 
 
@@ -582,6 +582,7 @@ async def _fetch_member_messages(
     id_list, id_set = load_sent_ids(group_type, m_id)
     l_time_ref = [l_time]
 
+    auth_refreshed = False
     for attempt in range(1, MAX_FETCH_ATTEMPTS + 1):
         try:
             acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id, {})
@@ -705,9 +706,9 @@ async def _fetch_member_messages(
             elif resp.status_code == 401:
                 log_response(resp.text)
                 body_snippet = resp.text[:300] if resp.text else "(空响应)"
-                if attempt >= MAX_FETCH_ATTEMPTS:
+                if auth_refreshed or attempt >= MAX_FETCH_ATTEMPTS:
                     log_all(f"🔥 [成员ID: {m_id} | 名字: {m_name}] HTTP 401 达到最大尝试次数，放弃轮询 | {body_snippet}", is_error=True)
-                    _health_tracker().record_member_fetch(m_name, False, ErrorTier.PERSISTENT, f"401 认证失败 (已重试{MAX_FETCH_ATTEMPTS}次)")
+                    _health_tracker().record_member_fetch(m_name, False, ErrorTier.PERSISTENT, f"401 认证失败 (已重试{attempt}次)")
                     return None
                 log_all(
                     f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 触发 HTTP 401，尝试刷新账号 {account_id} token "
@@ -732,6 +733,7 @@ async def _fetch_member_messages(
                         tier = ErrorTier.PERSISTENT if state.get("kind") == "credential_invalid" else ErrorTier.TRANSIENT
                         _health_tracker().record_member_fetch(m_name, False, tier, "Web Token 刷新失败")
                         return None
+                auth_refreshed = True
                 continue
 
             else:
@@ -744,7 +746,8 @@ async def _fetch_member_messages(
         except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as e:
             log_all(
                 f"🔥 {m_name} 网络错误 (尝试 {attempt}/{MAX_FETCH_ATTEMPTS}): {format_httpx_error(e)}",
-                is_warning=attempt < MAX_FETCH_ATTEMPTS,
+                is_debug=attempt == 1,
+                is_warning=1 < attempt < MAX_FETCH_ATTEMPTS,
                 is_error=attempt >= MAX_FETCH_ATTEMPTS,
             )
             if attempt < MAX_FETCH_ATTEMPTS:
