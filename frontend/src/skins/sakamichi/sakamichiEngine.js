@@ -344,6 +344,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       line.style.width = `${Math.round(btnRect.width)}px`;
       line.style.transform = `translateX(${Math.round(left)}px)`;
       line.classList.add("is-ready");
+      nav.classList.add("has-spring-line");
       if (immediate) {
         void line.offsetWidth;
         line.style.transition = "";

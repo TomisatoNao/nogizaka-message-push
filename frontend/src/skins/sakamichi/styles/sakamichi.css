@@ -2617,14 +2617,16 @@ html[data-skin="sakamichi"] .nav-item.active {
   font-weight: 600;
 }
 html[data-skin="sakamichi"] .nav-item.active::after {
-  left: 50%;
-  right: auto;
-  bottom: 10px;
-  width: 20px;
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
   height: 2.5px;
   border-radius: 999px;
   background: var(--accent);
-  transform: translateX(-50%) rotate(-4deg);
+  transform: none;
 }
 
 /* 3. Closed Floating Command Dock (.filter-bar) — Strict Single-Row Desktop */
@@ -3869,10 +3871,6 @@ html[data-skin="sakamichi"] .letter-text-box {
   }
 }
 @media (max-width: 768px) {
-  html[data-skin="sakamichi"] .nav-item.active::after {
-    bottom: 2px;
-    width: 18px;
-  }
   html[data-skin="sakamichi"] .hero-vault {
     border-radius: 18px;
     margin-bottom: 24px;
@@ -5162,7 +5160,7 @@ html[data-skin="sakamichi"] .nav-spring-line {
   position: absolute;
   bottom: 0;
   left: 0;
-  height: 2px;
+  height: 2.5px;
   width: 0;
   border-radius: 999px;
   background: var(--accent);
@@ -5173,8 +5171,8 @@ html[data-skin="sakamichi"] .nav-spring-line {
 html[data-skin="sakamichi"] .nav-spring-line.is-ready {
   opacity: 1;
 }
-html[data-skin="sakamichi"] .nav-item.active::after {
-  display: none !important;
+html[data-skin="sakamichi"] .topnav.has-spring-line .nav-item.active::after {
+  display: none;
 }
 
 /* 3. Spring sliding capsule behind active filter pills */
