@@ -119,6 +119,10 @@ def _is_route_handled(method: str, path: str, monkeypatch: pytest.MonkeyPatch | 
 
         if sub_clean == "home":
             return True
+        if sub_clean in ("on_this_day", "random"):
+            from src.webui_modules.archive.home import handle_home_extras
+
+            return bool(handle_home_extras(mock_handler, sub_clean))
         if handle_messages(mock_handler, sub_clean, guard_fn, read_body_fn):
             return True
         if handle_letters(mock_handler, sub_clean, guard_fn, read_body_fn):

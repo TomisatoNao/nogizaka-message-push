@@ -47,6 +47,7 @@ from src.webui_modules.archive.home import (
     _message_media_totals,
     _release_home_cache,
     handle_home,
+    handle_home_extras,
 )
 from src.webui_modules.archive.gallery import handle_gallery
 from src.webui_modules.archive.letters import handle_letters
@@ -61,7 +62,7 @@ def get_blog_db() -> sqlite3.Connection:
 # All HTTP methods share this allowlist. Subhandlers retain their resource and
 # account-specific checks; a new route must declare its contract here first.
 _READ_ROUTES = frozenset({
-    "home", "members", "months", "messages", "calendar", "search",
+    "home", "on_this_day", "random", "members", "months", "messages", "calendar", "search",
     "messages/interactions", "messages/starred", "blog_groups", "blog_calendar",
     "blog_authors", "blogs", "blogs/card_status", "blogs/card_file",
     "gallery", "gallery_members", "gallery_years", "recap", "report",
@@ -243,9 +244,11 @@ def _handle_archive_impl(handler, sub: str, guard_fn, read_body_json_fn) -> None
         handle_report(handler, sub, guard_fn, read_body_json_fn)
         return
 
-    # 6. 首页聚合
+    # 6. 首页聚合与增强接口
     if sub == "home":
         handle_home(handler, sub, guard_fn, read_body_json_fn)
+        return
+    if handle_home_extras(handler, sub):
         return
 
     send_json(handler, {"ok": False, "errors": ["未知路径"]}, 404)

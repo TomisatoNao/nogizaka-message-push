@@ -1,0 +1,110 @@
+// @ts-expect-error -- Node builtin available in Vitest runtime without @types/node
+import { readFileSync } from "node:fs";
+// @ts-expect-error -- Node builtin available in Vitest runtime without @types/node
+import { dirname, resolve } from "node:path";
+// @ts-expect-error -- Node builtin available in Vitest runtime without @types/node
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+// @ts-expect-error -- Plain ESM JS module without bundled .d.ts
+import { getJstMmdd, isMemberBirthdayToday, normalizeBirthdayKey } from "../sakamichi/sakamichiBirthdays.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const shellSource: string = readFileSync(resolve(here, "../sakamichi/SakamichiArchiveShell.vue"), "utf-8");
+const engineSource: string = readFileSync(resolve(here, "../sakamichi/sakamichiEngine.js"), "utf-8");
+const archiveCssSource: string = readFileSync(resolve(here, "../sakamichi/styles/sakamichi.css"), "utf-8").replace(/\r\n/g, "\n");
+const adminCssSource: string = readFileSync(resolve(here, "../sakamichi/styles/sakamichi-admin.css"), "utf-8");
+const loginVueSource: string = readFileSync(resolve(here, "../../views/LoginView.vue"), "utf-8");
+
+describe("sakamichiBirthdays", () => {
+  afterEach(() => {
+    delete (globalThis as { window?: { __SAKAMICHI_TEST_MMDD__?: string } }).window?.__SAKAMICHI_TEST_MMDD__;
+  });
+
+  it("normalizes member names across spaces, full-width spaces, and underscores", () => {
+    expect(normalizeBirthdayKey("冨里_奈央")).toBe("冨里奈央");
+    expect(normalizeBirthdayKey("小坂　菜緒")).toBe("小坂菜緒");
+    expect(normalizeBirthdayKey("賀喜 遥香")).toBe("賀喜遥香");
+  });
+
+  it("matches JST MM-DD and honors __SAKAMICHI_TEST_MMDD__ override", () => {
+    const g = globalThis as { window?: { __SAKAMICHI_TEST_MMDD__?: string } };
+    if (g.window) {
+      g.window.__SAKAMICHI_TEST_MMDD__ = "09-18";
+      expect(getJstMmdd()).toBe("09-18");
+      expect(isMemberBirthdayToday("冨里_奈央")).toBe(true);
+      expect(isMemberBirthdayToday("小坂_菜緒")).toBe(false);
+    } else {
+      // UTC 2026-09-17 16:00 = JST 2026-09-18 01:00
+      const dt = new Date("2026-09-17T16:00:00Z");
+      expect(getJstMmdd(dt)).toBe("09-18");
+      expect(isMemberBirthdayToday("冨里_奈央", dt)).toBe(true);
+      expect(isMemberBirthdayToday("小坂_菜緒", dt)).toBe(false);
+    }
+  });
+});
+
+describe("Selective De-AI visual polish with preserved group colors", () => {
+  it("removes decorative orbs, rainbow bar, and frosted blur from LoginView", () => {
+    expect(loginVueSource).not.toContain("sk-auth-accent-bar");
+    expect(loginVueSource).not.toContain("radial-gradient(");
+    expect(loginVueSource).not.toContain("backdrop-filter: blur(");
+    expect(loginVueSource).not.toContain("-webkit-background-clip: text");
+    expect(loginVueSource).not.toContain("0 8px 20px rgba(124, 73, 166, 0.26)");
+    expect(loginVueSource).toContain("id=\"loginUsername\"");
+    expect(loginVueSource).toContain("id=\"loginPassword\"");
+  });
+
+  it("removes radial orb washes from Admin hero and dark shell", () => {
+    expect(adminCssSource).not.toContain("radial-gradient(");
+    expect(adminCssSource).toContain("background: var(--skin-surface);");
+  });
+
+  it("removes top-page aura orbs while preserving group --accent switches and blog/message colors", () => {
+    expect(archiveCssSource).toContain("--hero-bg: var(--surface);");
+    expect(archiveCssSource).not.toContain("/* Ambient Group Aura Canvas Washes */");
+    expect(archiveCssSource).toContain('html[data-skin="sakamichi"][data-aura="nogizaka"] {\n  --accent: #6c46a8;');
+    expect(archiveCssSource).toContain('html[data-skin="sakamichi"][data-aura="sakurazaka"] {\n  --accent: #c94e82;');
+    expect(archiveCssSource).toContain('html[data-skin="sakamichi"][data-aura="hinatazaka"] {\n  --accent: #1d87c4;');
+    expect(archiveCssSource).toContain('.blog-read-progress[data-group="nogizaka"] .blog-read-progress-fill');
+    expect(archiveCssSource).toContain('.blog-read-progress[data-group="sakurazaka"] .blog-read-progress-fill');
+    expect(archiveCssSource).toContain('.blog-read-progress[data-group="hinatazaka"] .blog-read-progress-fill');
+    expect(archiveCssSource).not.toContain("linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #7dd3fc))");
+  });
+});
+
+describe("Living UI delights hooks & shell contracts", () => {
+  it("preserves shell IDs and adds new living UI containers", () => {
+    for (const id of [
+      "topNavDesktop",
+      "topNavMobile",
+      "footerColophon",
+      "miniTurntableBar",
+      "birthdayPetalCanvas",
+      "lbFlipScene",
+      "lbFlipBtn",
+      "lbFlipBackBtn",
+      "lbBackMember",
+      "lbBackJp",
+      "lbBackZh",
+      "lbSourceBtn",
+    ]) {
+      expect(shellSource).toContain(`id="${id}"`);
+    }
+    expect(shellSource).toContain("tri-slash-svg");
+    expect(shellSource).toContain("nav-spring-line");
+  });
+
+  it("wires living delights in sakamichiEngine", () => {
+    expect(engineSource).toContain("syncNavSpringLine");
+    expect(engineSource).toContain("syncSpringCapsule");
+    expect(engineSource).toContain("/api/archive/on_this_day");
+    expect(engineSource).toContain("/api/archive/random");
+    expect(engineSource).toContain("is-burst-follow");
+    expect(engineSource).toContain("msg-fav-ribbon");
+    expect(engineSource).toContain("voice-tonearm");
+    expect(engineSource).toContain("voice-pin-btn");
+    expect(engineSource).toContain("tl-tier-high");
+    expect(engineSource).toContain("msgBdayBtn");
+    expect(engineSource).toContain("setLightboxFlipped");
+  });
+});

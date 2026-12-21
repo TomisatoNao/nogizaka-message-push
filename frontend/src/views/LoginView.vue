@@ -73,8 +73,6 @@ async function handleLogin() {
     </button>
 
     <form class="sk-auth-card" @submit.prevent="handleLogin">
-      <div class="sk-auth-accent-bar" aria-hidden="true" />
-
       <div class="sk-auth-brand">
         <img :src="triSlashUrl" alt="" class="sk-auth-logo" />
         <span class="sk-auth-kicker">SAKAMICHI ARCHIVE</span>
@@ -145,15 +143,15 @@ async function handleLogin() {
 
 <style scoped>
 .sk-auth-page {
-  --sk-bg: #f6f6fb;
-  --sk-card: rgba(255, 255, 255, 0.86);
-  --sk-input-bg: rgba(247, 247, 252, 0.9);
-  --sk-border: rgba(15, 23, 42, 0.09);
-  --sk-text: #141824;
-  --sk-muted: #64748b;
-  --sk-accent: #7c49a6;
-  --sk-accent-hover: #6a3c91;
-  --sk-shadow: 0 20px 50px rgba(20, 24, 36, 0.08), 0 2px 10px rgba(20, 24, 36, 0.04);
+  --sk-bg: #f6f6f8;
+  --sk-card: #ffffff;
+  --sk-input-bg: #f2f2f6;
+  --sk-border: rgba(36, 31, 46, 0.09);
+  --sk-text: #1c1926;
+  --sk-muted: #767085;
+  --sk-accent: #63438f;
+  --sk-accent-hover: #53367a;
+  --sk-shadow: 0 2px 12px rgba(24, 20, 32, 0.05), 0 12px 32px -18px rgba(24, 20, 32, 0.09);
 
   position: relative;
   min-height: 100vh;
@@ -162,29 +160,20 @@ async function handleLogin() {
   justify-content: center;
   padding: 24px 16px;
   color: var(--sk-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: var(--sk-bg);
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.13), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.10), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(91, 180, 229, 0.14), transparent 58%);
 }
 
 .sk-auth-page.is-dark {
-  --sk-bg: #0b0e17;
-  --sk-card: rgba(19, 24, 38, 0.84);
-  --sk-input-bg: rgba(11, 14, 23, 0.72);
-  --sk-border: rgba(255, 255, 255, 0.09);
-  --sk-text: #f1f5f9;
-  --sk-muted: #94a3b8;
-  --sk-accent: #9d6bd0;
-  --sk-accent-hover: #ad7ce0;
-  --sk-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 2px 12px rgba(0, 0, 0, 0.25);
-
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.22), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.14), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(56, 189, 248, 0.16), transparent 58%);
+  --sk-bg: #131116;
+  --sk-card: #1b1820;
+  --sk-input-bg: #24202b;
+  --sk-border: rgba(244, 238, 228, 0.09);
+  --sk-text: #f2efe9;
+  --sk-muted: #8e8794;
+  --sk-accent: #a685dc;
+  --sk-accent-hover: #b699e6;
+  --sk-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.06), 0 18px 40px -18px rgba(0, 0, 0, 0.65);
 }
 
 .sk-auth-theme-btn {
@@ -196,8 +185,6 @@ async function handleLogin() {
   border-radius: 999px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: var(--sk-text);
   font-size: 16px;
   display: inline-flex;
@@ -222,18 +209,7 @@ async function handleLogin() {
   border-radius: 22px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: var(--sk-shadow);
-}
-
-.sk-auth-accent-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #7c49a6 0%, #eb729f 50%, #5bb4e5 100%);
 }
 
 .sk-auth-brand {
@@ -265,10 +241,7 @@ async function handleLogin() {
 }
 
 .sk-auth-title-accent {
-  background: linear-gradient(135deg, #7c49a6, #eb729f 58%, #5bb4e5);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--sk-accent);
 }
 
 .sk-auth-sub {
@@ -372,7 +345,6 @@ async function handleLogin() {
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(124, 73, 166, 0.26);
   transition: background-color 0.15s, transform 0.15s, opacity 0.15s;
 }
 
