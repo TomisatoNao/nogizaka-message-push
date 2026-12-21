@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
-import triSlashUrl from "./assets/tri-slash.svg";
 </script>
 
 <template>
   <div class="sakamichi-skin-root">
     <div class="paper-grain-layer" aria-hidden="true" />
+    <canvas id="birthdayPetalCanvas" class="birthday-petal-canvas" aria-hidden="true" />
     <!-- Topbar: Single-Row on Desktop; Two-Row (Brand+Tools / Scrollable Tabs) on Mobile -->
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row1">
           <a class="brand" href="#home" data-nav="home">
-            <img :src="triSlashUrl" alt="" class="brand-logo" />
+            <svg class="brand-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+              <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+              <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+              <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+            </svg>
             <span class="brand-name">坂道归档</span>
           </a>
 
           <nav id="topNavDesktop" class="topnav topnav-desktop">
+            <span class="nav-spring-line" aria-hidden="true" />
             <button type="button" class="nav-item active" data-nav="home">首页</button>
             <button type="button" class="nav-item" data-nav="messages">消息</button>
             <button type="button" class="nav-item" data-nav="blogs">博客</button>
@@ -74,6 +79,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
         </div>
 
         <nav id="topNavMobile" class="topnav topnav-mobile">
+          <span class="nav-spring-line" aria-hidden="true" />
           <button type="button" class="nav-item active" data-nav="home">首页</button>
           <button type="button" class="nav-item" data-nav="messages">消息</button>
           <button type="button" class="nav-item" data-nav="blogs">博客</button>
@@ -123,8 +129,13 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="footer-left">
-          <img :src="triSlashUrl" alt="" class="footer-logo" />
+          <svg class="footer-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+            <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+            <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+            <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+          </svg>
           <span>坂道归档</span>
+          <span id="footerColophon" class="footer-colophon hidden" />
         </div>
         <div class="footer-right">SAKAMICHI ARCHIVE</div>
       </div>
@@ -239,6 +250,20 @@ import triSlashUrl from "./assets/tri-slash.svg";
       </div>
     </div>
 
+    <!-- Persistent Mini Turntable Floating Player (User opt-in via 📌 跟听) -->
+    <div id="miniTurntableBar" class="mini-turntable hidden" role="region" aria-label="后台跟听播放器">
+      <span class="mtb-disc" aria-hidden="true" />
+      <div class="mtb-meta">
+        <div id="mtbTitle" class="mtb-title">成员语音</div>
+        <div id="mtbSub" class="mtb-sub">跟听中</div>
+      </div>
+      <div class="mtb-prog-wrap">
+        <div id="mtbProgFill" class="mtb-prog-fill" />
+      </div>
+      <button id="mtbToggleBtn" type="button" class="mtb-btn" aria-label="播放或暂停">❚❚</button>
+      <button id="mtbCloseBtn" type="button" class="mtb-btn mtb-close" aria-label="关闭跟听">✕</button>
+    </div>
+
     <!-- Floating Back-to-Top Button -->
     <button id="backTopFab" type="button" class="back-top-fab" title="回到顶部" aria-label="回到顶部">
       ↑ <span class="back-top-lbl">TOP</span>
@@ -281,14 +306,41 @@ import triSlashUrl from "./assets/tri-slash.svg";
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
       </button>
       <div class="lb-stage">
-        <div class="lb-img-wrap">
-          <img id="lbImg" src="" alt="" />
-          <span id="lbHdBadge" class="lb-hd-badge hidden">原图加载中…</span>
+        <div id="lbFlipScene" class="lb-flip-scene">
+          <div id="lbFlipInner" class="lb-flip-inner">
+            <div class="lb-face lb-face-front">
+              <div class="lb-img-wrap">
+                <img id="lbImg" src="" alt="" />
+                <span id="lbHdBadge" class="lb-hd-badge hidden">原图加载中…</span>
+              </div>
+            </div>
+            <div class="lb-face lb-face-back" aria-label="相片背面档案卡">
+              <div class="lb-back-head">
+                <span id="lbBackGroup" class="lb-back-group">SAKAMICHI ARCHIVE</span>
+                <div class="lb-back-stamp">
+                  <span id="lbBackStampYr" class="lb-stamp-yr">2026</span>
+                  <span id="lbBackStampMd" class="lb-stamp-md">12.22</span>
+                </div>
+              </div>
+              <div class="lb-back-body">
+                <div id="lbBackMember" class="lb-back-member">—</div>
+                <div id="lbBackTime" class="lb-back-time">—</div>
+                <p id="lbBackJp" class="lb-back-jp hidden" />
+                <p id="lbBackZh" class="lb-back-zh hidden" />
+                <div id="lbBackTags" class="lb-back-tags hidden" />
+              </div>
+              <div class="lb-back-foot">
+                <span id="lbBackMeta" class="lb-back-meta">FUJIFILM-STYLE PRINT · ARCHIVE</span>
+                <button id="lbFlipBackBtn" type="button" class="lb-back-btn">↺ 翻回正面</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="lb-bar">
           <span id="lbCount" class="lb-count-pill hidden" />
           <span id="lbArchiveId" class="lb-code-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
+          <button id="lbFlipBtn" type="button" class="lb-source-btn lb-flip-btn" title="翻转查看相片背面 (I)">↻ 背面</button>
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>
         <div id="lbFilmstrip" class="lb-filmstrip hidden" />
