@@ -2715,6 +2715,41 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     fillEl.style.width = `${pct.toFixed(1)}%`;
   }
 
+  const MODAL_LOCK_IDS = ["blogModal", "calModal", "searchModal", "confirmModal", "lightbox"];
+  let modalLockObserver = null;
+
+  function syncModalScrollLock() {
+    const hasOpenModal = MODAL_LOCK_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains("hidden"));
+    });
+    const root = document.documentElement;
+    const isLocked = root.classList.contains("sakamichi-modal-open");
+    if (hasOpenModal && !isLocked) {
+      const sbWidth = Math.max(0, window.innerWidth - root.clientWidth);
+      root.style.setProperty("--sakamichi-scrollbar-comp", `${sbWidth}px`);
+      root.classList.add("sakamichi-modal-open");
+    } else if (!hasOpenModal && isLocked) {
+      root.classList.remove("sakamichi-modal-open");
+      root.style.removeProperty("--sakamichi-scrollbar-comp");
+    }
+  }
+
+  function setupModalScrollLock() {
+    if (typeof MutationObserver === "undefined") return;
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+    }
+    modalLockObserver = new MutationObserver(() => syncModalScrollLock());
+    for (const id of MODAL_LOCK_IDS) {
+      const el = document.getElementById(id);
+      if (el) {
+        modalLockObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+      }
+    }
+    syncModalScrollLock();
+  }
+
   async function openBlogById(id) {
     if (!id) return;
     pauseAllActiveMedia(null, { force: true });
@@ -2726,6 +2761,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (fillEl) fillEl.style.width = "0%";
     body.scrollTop = 0;
     modal.classList.remove("hidden");
+    syncModalScrollLock();
     body.innerHTML = '<div class="loading-box">正在加载博客正文…</div>';
     try {
       state.furiganaOn = false;
@@ -4237,11 +4273,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     // User account dropdown & change-password modal are managed by the shared Vue <AuthUserMenu /> component.
 
     // Wire modals
+    setupModalScrollLock();
     document.getElementById("bmClose")?.addEventListener("click", () => {
       document.getElementById("blogModal").classList.add("hidden");
+      syncModalScrollLock();
     });
     document.getElementById("blogModal")?.addEventListener("click", (e) => {
-      if (e.target.id === "blogModal") e.target.classList.add("hidden");
+      if (e.target.id === "blogModal") {
+        e.target.classList.add("hidden");
+        syncModalScrollLock();
+      }
     });
     document.querySelectorAll("#bmModeGroup .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4621,6 +4662,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (e.key === "ArrowRight") document.getElementById("lbNext").click();
       } else if (!bm.classList.contains("hidden") && e.key === "Escape") {
         bm.classList.add("hidden");
+        syncModalScrollLock();
       }
     });
 
@@ -4733,6 +4775,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       try { scrollObserver.disconnect(); } catch (_) {}
       scrollObserver = null;
     }
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+      modalLockObserver = null;
+    }
+    document.documentElement.classList.remove("sakamichi-modal-open");
+    document.documentElement.style.removeProperty("--sakamichi-scrollbar-comp");
     lifecycleAC.abort();
     try { resetAbortSignal(); } catch (_) {}
     _trackedListeners.forEach(([target, type, fn, opts]) => {

@@ -1694,6 +1694,15 @@ html[data-skin="sakamichi"] .modal-mask, html[data-skin="sakamichi"] .lightbox-m
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overscroll-behavior: contain;
+}
+html[data-skin="sakamichi"].sakamichi-modal-open,
+html[data-skin="sakamichi"].sakamichi-modal-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html[data-skin="sakamichi"].sakamichi-modal-open body {
+  padding-right: var(--sakamichi-scrollbar-comp, 0px);
 }
 html[data-skin="sakamichi"] .modal-card {
   width: 100%;
@@ -1745,6 +1754,8 @@ html[data-skin="sakamichi"] .modal-body {
   padding: 22px 24px 28px;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -4411,6 +4422,7 @@ html[data-skin="sakamichi"] .blog-modal-card .blog-body-shell .modal-body {
   flex: 1 1 auto;
   min-width: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Letters Original Circular Postmark Ink Stamp */
