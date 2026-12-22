@@ -182,3 +182,79 @@ async def test_qr_command_security_cooldown_and_passive_reply(monkeypatch):
 
     monkeypatch.setattr(cfg, "ONEBOT_QR", {"enabled": False}, raising=False)
     assert "/qr" not in (qq_commands.handle("/help", "ADMIN_1") or "")
+
+
+@pytest.mark.asyncio
+async def test_qr_refresh_command_guards_and_invocation(monkeypatch):
+    sent_media = []
+    click_calls = []
+
+    class _FakeOfficialBot:
+        app_id = "APP_1"
+
+        async def send_media_file(self, scope, target_id, file_type, content, *, filename="", msg_id="", msg_seq=1, **_kw):
+            sent_media.append({"scope": scope, "target": target_id, "content": content, "msg_id": msg_id})
+            return True
+
+        async def send_private_text(self, *_args, **_kw):
+            return True
+
+    async def fake_click(_conf=None, **kwargs):
+        click_calls.append(kwargs)
+        return b"REFRESHED_PNG"
+
+    monkeypatch.setattr(cfg, "QQ_OFFICIAL_BOTS", [{"name": "b1", "app_id": "APP_1", "target_openid": "ADMIN_1"}], raising=False)
+    monkeypatch.setattr(cfg, "QQ_COMMANDS_ALLOW", [], raising=False)
+    monkeypatch.setattr(cfg, "QQ_COMMANDS_MODE", "all", raising=False)
+    monkeypatch.setattr(onebot_qr, "click_and_capture_login_qr_png", fake_click)
+    monkeypatch.setattr(qq_commands, "_select_official_bot", lambda _app_id="": _FakeOfficialBot())
+    qq_commands._qr_last_request_at.clear()
+
+    # Disabled click guard
+    monkeypatch.setattr(
+        cfg,
+        "ONEBOT_QR",
+        {"enabled": True, "provider": "vnc", "vnc_host": "127.0.0.1", "allow_vnc_click": False},
+        raising=False,
+    )
+    reply_dis = qq_commands.handle("/qr 刷新", "ADMIN_1", app_id="APP_1", msg_id="m1")
+    assert reply_dis and "allow_vnc_click" in reply_dis
+    assert "/qr 刷新" not in (qq_commands.handle("/help", "ADMIN_1") or "")
+
+    # Unset coordinate guard
+    monkeypatch.setattr(
+        cfg,
+        "ONEBOT_QR",
+        {"enabled": True, "provider": "vnc", "vnc_host": "127.0.0.1", "allow_vnc_click": True, "vnc_refresh_click": ""},
+        raising=False,
+    )
+    reply_unset = qq_commands.handle("刷新登录码", "ADMIN_1", app_id="APP_1", msg_id="m2")
+    assert reply_unset and "vnc_refresh_click" in reply_unset
+
+    # Group and stranger blocked
+    monkeypatch.setattr(
+        cfg,
+        "ONEBOT_QR",
+        {
+            "enabled": True,
+            "provider": "vnc",
+            "vnc_host": "127.0.0.1",
+            "allow_vnc_click": True,
+            "vnc_refresh_click": "1159,503",
+            "command_cooldown_seconds": 30,
+        },
+        raising=False,
+    )
+    assert qq_commands.handle("/qr 刷新", "ADMIN_1", app_id="APP_1", group_openid="GROUP_1", msg_id="m3") is None
+    assert qq_commands.handle("刷新登录码", "STRANGER_1", app_id="APP_1", msg_id="m4") is None
+    assert "/qr 刷新" in (qq_commands.handle("/help", "ADMIN_1") or "")
+
+    # Allowed private admin invokes click refresh
+    ack = qq_commands.handle("/qr 刷新", "ADMIN_1", app_id="APP_1", msg_id="MSG_99")
+    assert ack and "正在点击刷新" in ack
+    await asyncio.sleep(0.05)
+
+    assert click_calls == [{"use_refresh_point": True}]
+    assert len(sent_media) == 1
+    assert sent_media[0]["content"] == b"REFRESHED_PNG"
+    assert sent_media[0]["msg_id"] == "MSG_99"

@@ -27,6 +27,7 @@ def test_login_qr_endpoints_require_admin_auth(monkeypatch):
 
     assert client.get("/api/onebot/login_qr/status").status_code == 401
     assert client.post("/api/onebot/login_qr/snapshot").status_code == 401
+    assert client.post("/api/onebot/login_qr/click").status_code == 401
     assert client.get("/api/onebot/login_qr/status", headers={"X-Auth-Token": "admin-secret-token"}).status_code == 200
 
 
@@ -92,3 +93,37 @@ def test_login_qr_snapshot_returns_png_and_maps_errors(monkeypatch):
     res_un = client.post("/api/onebot/login_qr/snapshot")
     assert res_un.status_code == 502
     assert res_un.json()["error"] == "unreachable"
+
+
+def test_login_qr_click_forwards_payload_and_maps_errors(monkeypatch):
+    client = _make_client(monkeypatch, open_mode=True)
+    calls: list[dict[str, object]] = []
+
+    async def ok_click(**kwargs):
+        calls.append(kwargs)
+        return b"\x89PNG\r\n\x1a\nCLICKED"
+
+    monkeypatch.setattr(onebot_qr, "click_and_capture_login_qr_png", ok_click)
+
+    res_empty = client.post("/api/onebot/login_qr/click")
+    assert res_empty.status_code == 200
+    assert res_empty.content == b"\x89PNG\r\n\x1a\nCLICKED"
+    assert calls[-1]["use_refresh_point"] is True
+
+    res_ratio = client.post("/api/onebot/login_qr/click", json={"x_ratio": 0.6, "y_ratio": 0.46})
+    assert res_ratio.status_code == 200
+    assert calls[-1]["x_ratio"] == 0.6
+    assert calls[-1]["y_ratio"] == 0.46
+    assert calls[-1]["use_refresh_point"] is False
+
+    res_bad = client.post("/api/onebot/login_qr/click", content=b"{bad", headers={"Content-Type": "application/json"})
+    assert res_bad.status_code == 400
+    assert res_bad.json()["error"] == "invalid_json"
+
+    async def disabled_click(**_kwargs):
+        raise onebot_qr.OneBotQrError("click_disabled", "未启用 VNC 点击操作")
+
+    monkeypatch.setattr(onebot_qr, "click_and_capture_login_qr_png", disabled_click)
+    res_dis = client.post("/api/onebot/login_qr/click", json={"use_refresh_point": True})
+    assert res_dis.status_code == 400
+    assert res_dis.json()["error"] == "click_disabled"
