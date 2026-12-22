@@ -50,8 +50,11 @@ def _cmd_help(_args: str, *, is_private: bool = False) -> str:
         try:
             from src.platforms.onebot_qr import load_qr_config
 
-            if load_qr_config().enabled:
+            qr_cfg = load_qr_config()
+            if qr_cfg.enabled:
                 qr_line = "• /qr（扫码）— 抓取当前 OneBot 登录画面\n"
+                if qr_cfg.allow_vnc_click and qr_cfg.provider == "vnc":
+                    qr_line += "• /qr 刷新（刷新登录码）— 点击刷新二维码并重新抓图\n"
         except Exception:
             qr_line = ""
     return (
@@ -391,6 +394,8 @@ def _select_official_bot(app_id: str = ""):
 
 
 _QR_COMMANDS = frozenset({"qr", "onebot_qr", "扫码", "登录码"})
+_QR_REFRESH_COMMANDS = frozenset({"qr_refresh", "刷新登录码", "刷新扫码"})
+_QR_REFRESH_ARGS = frozenset({"refresh", "刷新", "reload", "click"})
 _qr_last_request_at: dict[str, float] = {}
 
 
@@ -418,9 +423,15 @@ async def _async_capture_and_reply_onebot_qr(
     *,
     app_id: str = "",
     msg_id: str = "",
+    click_refresh: bool = False,
 ) -> None:
     from src.logger import log_all
-    from src.platforms.onebot_qr import OneBotQrError, capture_login_qr_png, load_qr_config
+    from src.platforms.onebot_qr import (
+        OneBotQrError,
+        capture_login_qr_png,
+        click_and_capture_login_qr_png,
+        load_qr_config,
+    )
 
     target_bot = _select_official_bot(app_id)
     if target_bot is None:
@@ -429,7 +440,10 @@ async def _async_capture_and_reply_onebot_qr(
 
     try:
         conf = load_qr_config()
-        png_bytes = await capture_login_qr_png(conf)
+        if click_refresh:
+            png_bytes = await click_and_capture_login_qr_png(conf, use_refresh_point=True)
+        else:
+            png_bytes = await capture_login_qr_png(conf)
         sent = await target_bot.send_media_file(
             "users",
             sender_openid,
@@ -464,18 +478,36 @@ async def _async_capture_and_reply_onebot_qr(
         )
 
 
-def _trigger_onebot_qr_reply(sender_openid: str, *, app_id: str = "", msg_id: str = "") -> None:
+def _trigger_onebot_qr_reply(
+    sender_openid: str,
+    *,
+    app_id: str = "",
+    msg_id: str = "",
+    click_refresh: bool = False,
+) -> None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
     if loop and loop.is_running():
-        loop.create_task(_async_capture_and_reply_onebot_qr(sender_openid, app_id=app_id, msg_id=msg_id))
+        loop.create_task(
+            _async_capture_and_reply_onebot_qr(
+                sender_openid,
+                app_id=app_id,
+                msg_id=msg_id,
+                click_refresh=click_refresh,
+            )
+        )
     else:
         import threading
         t = threading.Thread(
             target=lambda: asyncio.run(
-                _async_capture_and_reply_onebot_qr(sender_openid, app_id=app_id, msg_id=msg_id)
+                _async_capture_and_reply_onebot_qr(
+                    sender_openid,
+                    app_id=app_id,
+                    msg_id=msg_id,
+                    click_refresh=click_refresh,
+                )
             ),
             daemon=True,
         )
@@ -526,7 +558,11 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
     else:
         # 支持不带斜杠的中文指令（如"菜单"、"状态"、"最新 冨里奈央"）
         first_word, _, rest = content.partition(" ")
-        if first_word.lower() in _COMMANDS or first_word.lower() in _QR_COMMANDS:
+        if (
+            first_word.lower() in _COMMANDS
+            or first_word.lower() in _QR_COMMANDS
+            or first_word.lower() in _QR_REFRESH_COMMANDS
+        ):
             cmd_name = first_word
             cmd_args = rest
 
@@ -534,7 +570,10 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         return None
 
     cmd_key = cmd_name.lower().strip()
-    if cmd_key in _QR_COMMANDS:
+    is_qr_refresh = cmd_key in _QR_REFRESH_COMMANDS or (
+        cmd_key in _QR_COMMANDS and cmd_args.strip().lower() in _QR_REFRESH_ARGS
+    )
+    if cmd_key in _QR_COMMANDS or is_qr_refresh:
         if group_openid:
             return None
         qr_allow = {x.upper() for x in _allowed_private_qr_senders()}
@@ -545,6 +584,11 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
         qr_cfg = load_qr_config()
         if not qr_cfg.enabled:
             return "⚠️ OneBot 登录画面抓取未启用，请先在管理端或 .env 中配置。"
+        if is_qr_refresh:
+            if qr_cfg.provider != "vnc" or not qr_cfg.allow_vnc_click:
+                return "⚠️ 未启用 VNC 点击刷新功能，请先在管理端开启 allow_vnc_click。"
+            if not qr_cfg.vnc_refresh_click.strip():
+                return "⚠️ 未配置刷新按钮坐标 (vnc_refresh_click)，请先在管理端配置。"
         now_mono = time.monotonic()
         cooldown = max(0.0, float(qr_cfg.command_cooldown_seconds))
         last_at = _qr_last_request_at.get(sender_norm)
@@ -552,7 +596,14 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
             remain = max(1, int(cooldown - (now_mono - last_at) + 0.999))
             return f"⏳ 抓取冷却中，请 {remain} 秒后再试。"
         _qr_last_request_at[sender_norm] = now_mono
-        _trigger_onebot_qr_reply(sender_openid, app_id=app_id, msg_id=msg_id)
+        _trigger_onebot_qr_reply(
+            sender_openid,
+            app_id=app_id,
+            msg_id=msg_id,
+            click_refresh=is_qr_refresh,
+        )
+        if is_qr_refresh:
+            return "🔄 正在点击刷新并重新抓取 OneBot 登录画面，请稍候…"
         return "📸 正在抓取 OneBot 登录画面，请稍候…"
 
     if cmd_key in {"help", "帮助", "菜单"}:

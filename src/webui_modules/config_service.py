@@ -462,6 +462,14 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
                     errors.append("onebot_qr.http_url 必须是有效的 http(s) 地址")
                 elif parsed_qr.username is not None or parsed_qr.password is not None or "@" in parsed_qr.netloc:
                     errors.append("onebot_qr.http_url 不能内嵌账号密码凭据")
+        refresh_click = str(qr_cfg.get("vnc_refresh_click") or "").strip()
+        if refresh_click:
+            from src.platforms.onebot_qr import OneBotQrError, parse_vnc_click_point
+
+            try:
+                parse_vnc_click_point(refresh_click)
+            except OneBotQrError as exc:
+                errors.append(f"onebot_qr.vnc_refresh_click 无效: {exc}")
 
     return errors
 

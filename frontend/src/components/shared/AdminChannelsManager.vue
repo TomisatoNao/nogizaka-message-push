@@ -66,6 +66,9 @@ interface OneBotQrStatusPayload {
   vnc_host?: string;
   vnc_port?: number;
   http_url?: string;
+  allow_vnc_click?: boolean;
+  vnc_refresh_click?: string;
+  click_wait_seconds?: number;
   last_captured_at?: number | null;
   last_error?: string | null;
 }
@@ -111,6 +114,9 @@ function setQrField(key: string, val: unknown) {
       alert_send_snapshot: true,
       command_cooldown_seconds: 10,
       unreachable_alert_threshold: 3,
+      allow_vnc_click: false,
+      vnc_refresh_click: "",
+      click_wait_seconds: 1.5,
     };
   }
   (store.config.onebot_qr as Record<string, unknown>)[key] = val;
@@ -125,9 +131,15 @@ const qrExpanded = ref(false);
 const qrStatusLoading = ref(false);
 const qrStatus = ref<OneBotQrStatusPayload | null>(null);
 const qrSnapshotLoading = ref(false);
+const qrClickLoading = ref(false);
 const qrSnapshotUrl = ref("");
 const qrSnapshotAt = ref("");
 const qrSnapshotError = ref("");
+const qrClickHint = ref("");
+
+const canQrClick = computed(
+  () => qrProvider.value === "vnc" && getQrBool("allow_vnc_click", false),
+);
 
 function revokeQrSnapshotUrl() {
   if (qrSnapshotUrl.value && typeof URL.revokeObjectURL === "function") {
@@ -159,6 +171,7 @@ function onQrToggle(event: Event) {
 async function fetchQrSnapshot() {
   qrSnapshotLoading.value = true;
   qrSnapshotError.value = "";
+  qrClickHint.value = "";
   try {
     const blob = await apiBlobRequest("/api/onebot/login_qr/snapshot", { method: "POST" });
     revokeQrSnapshotUrl();
@@ -172,6 +185,50 @@ async function fetchQrSnapshot() {
   } finally {
     qrSnapshotLoading.value = false;
   }
+}
+
+async function sendQrClick(payload: Record<string, unknown>, label: string) {
+  if (qrClickLoading.value || qrSnapshotLoading.value) return;
+  qrClickLoading.value = true;
+  qrSnapshotError.value = "";
+  qrClickHint.value = label;
+  try {
+    const blob = await apiBlobRequest("/api/onebot/login_qr/click", {
+      method: "POST",
+      body: payload,
+    });
+    revokeQrSnapshotUrl();
+    if (typeof URL.createObjectURL === "function") {
+      qrSnapshotUrl.value = URL.createObjectURL(blob);
+    }
+    qrSnapshotAt.value = new Date().toLocaleTimeString();
+    qrClickHint.value = "";
+    void loadQrStatus();
+  } catch (err) {
+    qrClickHint.value = "";
+    qrSnapshotError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    qrClickLoading.value = false;
+  }
+}
+
+async function triggerQrRefreshClick() {
+  await sendQrClick({ use_refresh_point: true }, "正在点击刷新按钮并重新抓图…");
+}
+
+async function onQrPreviewClick(event: MouseEvent) {
+  if (!canQrClick.value) return;
+  const img = event.currentTarget as HTMLImageElement | null;
+  if (!img) return;
+  const rect = img.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const clamp = (v: number) => Math.max(0, Math.min(1, Number(v.toFixed(4))));
+  const xRatio = clamp((event.clientX - rect.left) / rect.width);
+  const yRatio = clamp((event.clientY - rect.top) / rect.height);
+  await sendQrClick(
+    { x_ratio: xRatio, y_ratio: yRatio },
+    `正在点击画面 (${Math.round(xRatio * 100)}%, ${Math.round(yRatio * 100)}%) 并重新抓图…`,
+  );
 }
 
 onBeforeUnmount(() => {
@@ -902,7 +959,7 @@ async function manualPushSocial() {
           <div class="mt-3 pt-3 border-t border-[var(--skin-border)] space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
               <span>
-                只读抓取并仅私聊推送，密钥请在 .env 中配置
+                抓图仅私聊推送，默认只读（开启点击刷新后支持点图与 /qr 刷新）。密钥请在 .env 中配置
                 <code>{{ qrProvider === "http_image" ? "ONEBOT_QR_HTTP_TOKEN" : "ONEBOT_QR_VNC_PASSWORD" }}</code>。
               </span>
               <span
@@ -972,6 +1029,27 @@ async function manualPushSocial() {
                     @input="setQrField('vnc_port', Number(($event.target as HTMLInputElement).value) || 5900)"
                   />
                 </div>
+                <label class="sm:col-span-2 flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+                  <span>允许点击画面刷新二维码 (<code>allow_vnc_click</code>)</span>
+                  <input
+                    type="checkbox"
+                    :checked="getQrBool('allow_vnc_click', false)"
+                    @change="setQrField('allow_vnc_click', ($event.target as HTMLInputElement).checked)"
+                  />
+                </label>
+                <div v-if="getQrBool('allow_vnc_click', false)" class="sm:col-span-2">
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">
+                    刷新按钮坐标 (<code>vnc_refresh_click</code>，供 <code>/qr 刷新</code> 与快捷按钮使用)
+                  </label>
+                  <input
+                    type="text"
+                    :value="getQrStr('vnc_refresh_click', '')"
+                    placeholder="例如 1159,503 或 0.604,0.466"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_refresh_click', ($event.target as HTMLInputElement).value)"
+                  />
+                </div>
               </template>
               <div v-else class="sm:col-span-2">
                 <label class="block text-[11px] text-[var(--skin-muted)] mb-1">HTTP 取码接口 URL (<code>http_url</code>)</label>
@@ -1015,15 +1093,30 @@ async function manualPushSocial() {
                 type="button"
                 class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-white font-medium disabled:opacity-50"
                 style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-                :disabled="qrSnapshotLoading"
+                :disabled="qrSnapshotLoading || qrClickLoading"
                 @click="fetchQrSnapshot"
               >
                 <RefreshCw class="w-3.5 h-3.5" :class="qrSnapshotLoading ? 'animate-spin' : ''" />
                 <span>{{ qrSnapshotLoading ? "抓取中…" : "抓取当前 OneBot 登录画面" }}</span>
               </button>
+              <button
+                v-if="canQrClick"
+                type="button"
+                class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-medium disabled:opacity-50"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="qrSnapshotLoading || qrClickLoading"
+                @click="triggerQrRefreshClick"
+              >
+                <RefreshCw class="w-3.5 h-3.5" :class="qrClickLoading ? 'animate-spin' : ''" />
+                <span>{{ qrClickLoading ? "刷新点击中…" : "点击刷新并重抓" }}</span>
+              </button>
               <span v-if="qrSnapshotAt" class="text-[11px] text-[var(--skin-muted)] font-mono">
                 最近抓取: {{ qrSnapshotAt }}
               </span>
+            </div>
+
+            <div v-if="qrClickHint" class="text-[11px] text-[var(--skin-muted)] font-mono">
+              {{ qrClickHint }}
             </div>
 
             <div v-if="qrSnapshotError" class="text-[11px] text-rose-500 font-mono">
@@ -1035,10 +1128,15 @@ async function manualPushSocial() {
               class="border border-[var(--skin-border)] bg-[var(--skin-surface)] p-2 space-y-1.5"
               style="border-radius: var(--skin-radius-sm);"
             >
+              <p v-if="canQrClick" class="text-[11px] text-[var(--skin-muted)] text-center">
+                提示：可直接点击画面中的「刷新」「登录」等按钮，将自动点击并重新抓图。
+              </p>
               <img
                 :src="qrSnapshotUrl"
                 alt="OneBot 当前登录画面"
                 class="max-w-full max-h-80 object-contain mx-auto"
+                :class="canQrClick ? 'cursor-crosshair' : ''"
+                @click="onQrPreviewClick"
               />
             </div>
           </div>
