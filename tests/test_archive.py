@@ -562,5 +562,88 @@ def test_archive() -> None:
     main()
 
 
+def test_hero_pics_prefers_card_ratio_portrait(tmp_path) -> None:
+    import json
+    from src import archive, blog_fetcher, webui
+    from src.config import config as cfg
+    from src.webui_modules.archive import home as home_mod
+
+    orig_dir = cfg.ARCHIVE_DIR
+    orig_enabled = cfg.ARCHIVE_ENABLED
+    orig_media = cfg.ARCHIVE_MEDIA
+    orig_auth = cfg.AUTH_ENABLED
+    orig_blog_db = blog_fetcher.BLOG_DB_PATH
+    orig_blog_images = blog_fetcher.BLOG_IMAGE_DIR
+    orig_blog_healed = blog_fetcher._blog_images_healed
+    orig_monitor = list(cfg.MONITOR_LIST)
+    try:
+        cfg.ARCHIVE_DIR = str(tmp_path)
+        cfg.ARCHIVE_ENABLED = True
+        cfg.ARCHIVE_MEDIA = True
+        cfg.AUTH_ENABLED = False
+        blog_fetcher.BLOG_DB_PATH = tmp_path / "blogs.db"
+        blog_fetcher.BLOG_IMAGE_DIR = tmp_path / "blog_images"
+        blog_fetcher._blog_images_healed = False
+        cfg.MONITOR_LIST = [{"m_name": "比例 测试", "m_id": "1", "group_type": "nogizaka46", "account_id": "x"}]
+        archive.close_db()
+        db_conn = archive.init_db()
+        assert db_conn is not None
+
+        for idx in range(12):
+            rel = f"2026/08/images/top_{idx:02d}.jpg"
+            fp = tmp_path / "比例_测试" / rel
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_bytes(b"JPEG")
+            ts = f"2026-08-20T12:{idx:02d}:00Z"
+            db_conn.execute(
+                "INSERT INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (f"top-{idx}", "比例 测试", "比例_测试", 2026, 8, "picture", ts, ts, "", "", "", rel, json.dumps({"thumbnail_width": 900, "thumbnail_height": 1200})),
+            )
+        land_rel = "2026/08/images/cand_landscape.jpg"
+        (tmp_path / "比例_测试" / land_rel).write_bytes(b"JPEG")
+        db_conn.execute(
+            "INSERT INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("cand-land", "比例 测试", "比例_测试", 2026, 8, "picture", "2026-08-19T12:00:00Z", "2026-08-19T12:00:00Z", "横图", "", "", land_rel, json.dumps({"thumbnail_width": 1600, "thumbnail_height": 900})),
+        )
+        port_rel = "2026/08/images/cand_portrait.jpg"
+        (tmp_path / "比例_测试" / port_rel).write_bytes(b"JPEG")
+        db_conn.execute(
+            "INSERT INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("cand-port", "比例 测试", "比例_测试", 2026, 8, "picture", "2026-08-18T12:00:00Z", "2026-08-18T12:00:00Z", "", "", "", port_rel, json.dumps({"thumbnail_width": 900, "thumbnail_height": 1200})),
+        )
+        db_conn.commit()
+        home_mod._home_cache = None
+        home_mod._home_cache_key = None
+
+        payload = None
+        server = webui.start_webui(host="127.0.0.1", port=0)
+        assert server is not None
+        try:
+            code, body, _ = _http("GET", f"http://127.0.0.1:{server.server_address[1]}/api/archive/home")
+            assert code == 200, f"home API expected 200, got {code}"
+            payload = json.loads(body)
+        finally:
+            server.shutdown()
+            server.server_close()
+        hero_pics = payload.get("hero_pics", [])
+        assert hero_pics, "hero_pics should not be empty"
+        assert hero_pics[0]["url"].endswith("cand_portrait.jpg"), f"Expected portrait first, got {hero_pics}"
+        top12_urls = {p["url"] for p in payload.get("recent_pics", [])[:12]}
+        assert hero_pics[0]["url"] not in top12_urls
+    finally:
+        archive.close_db()
+        cfg.ARCHIVE_DIR = orig_dir
+        cfg.ARCHIVE_ENABLED = orig_enabled
+        cfg.ARCHIVE_MEDIA = orig_media
+        cfg.AUTH_ENABLED = orig_auth
+        cfg.MONITOR_LIST = orig_monitor
+        blog_fetcher.BLOG_DB_PATH = orig_blog_db
+        blog_fetcher.BLOG_IMAGE_DIR = orig_blog_images
+        blog_fetcher._blog_images_healed = orig_blog_healed
+
+
 if __name__ == "__main__":
     main()

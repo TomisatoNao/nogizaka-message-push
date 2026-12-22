@@ -4015,17 +4015,22 @@ html[data-skin="sakamichi"][data-theme="dark"] .paper-grain-layer {
 /* Hero Vertical Marginalia & Original Tri-Edge Artbook Slipcase Cover */
 html[data-skin="sakamichi"] .hero-vertical-marginalia {
   position: absolute;
-  right: 14px;
-  top: 28px;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
   writing-mode: vertical-rl;
+  white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.16em;
+  font-size: 8.5px;
+  letter-spacing: 0.15em;
   color: var(--muted);
-  opacity: 0.5;
+  opacity: 0.4;
   pointer-events: none;
   user-select: none;
   z-index: 2;
+}
+html[data-skin="sakamichi"] .nowrap {
+  white-space: nowrap;
 }
 html[data-skin="sakamichi"] .hero-art.artbook-stage {
   position: relative;
@@ -5844,152 +5849,356 @@ html[data-skin="sakamichi"] .gs-quick-wrap {
 
 
 /* ================================================================
- * Hero Option 2: 3-Group Equal-Size Tightly Stacked Fan (35% overlap)
+ * Hero Option D1: Curator's Label + Archival Acrylic Sleeve Stack
+ * (100% full-bleed card-ratio portraits; pure Option D on mobile)
  * + Mobile Lightbox Dock + Mobile 5-Segment Filter Bar Polish
  * ================================================================ */
-html[data-skin="sakamichi"] .hero-art.hero-stack-fan {
+html[data-skin="sakamichi"] .hero-vault .hero-card {
+  position: relative;
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .hero-art.hero-sleeve-desk {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 278px;
-  width: 100%;
-  padding: 4px 10px 12px;
+  justify-content: flex-end;
+  gap: 38px;
+  width: auto;
+  max-width: none;
+  padding: 2px 4px 2px 0;
   overflow: visible;
 }
-html[data-skin="sakamichi"] .hero-stack-card {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 176px;
-  flex-shrink: 0;
-  padding: 6px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+html[data-skin="sakamichi"] .hero-folio-label {
+  width: 236px;
+  min-height: 156px;
+  padding: 4px 0 4px 18px;
+  border-left: 2px solid var(--accent);
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
-  cursor: pointer;
   text-align: left;
+  transition: border-color 0.28s ease;
+}
+html[data-skin="sakamichi"] .hero-folio-label[data-group="nogizaka"] { border-left-color: #6c46a8; }
+html[data-skin="sakamichi"] .hero-folio-label[data-group="sakurazaka"] { border-left-color: #c94e82; }
+html[data-skin="sakamichi"] .hero-folio-label[data-group="hinatazaka"] { border-left-color: #1d87c4; }
+html[data-skin="sakamichi"][data-theme="dark"] .hero-folio-label[data-group="nogizaka"] { border-left-color: #a78bfa; }
+html[data-skin="sakamichi"][data-theme="dark"] .hero-folio-label[data-group="sakurazaka"] { border-left-color: #e879a8; }
+html[data-skin="sakamichi"][data-theme="dark"] .hero-folio-label[data-group="hinatazaka"] { border-left-color: #4fb3e8; }
+
+html[data-skin="sakamichi"] .hfl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+html[data-skin="sakamichi"] .hfl-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .hfl-idx {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .hfl-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  line-height: 1.25;
+}
+html[data-skin="sakamichi"] .hfl-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted);
+}
+html[data-skin="sakamichi"] .hfl-dynamic {
+  margin: 3px 0 6px;
+}
+html[data-skin="sakamichi"] .hfl-cap {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.56;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .hfl-spec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+html[data-skin="sakamichi"] .hfl-spec-pill {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .hfl-spec-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+html[data-skin="sakamichi"] .hfl-cta {
+  appearance: none;
+  -webkit-appearance: none;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+html[data-skin="sakamichi"] .hfl-cta:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+html[data-skin="sakamichi"] .hero-sleeve-stage {
   position: relative;
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  width: 266px;
+  height: 262px;
+  flex-shrink: 0;
+  touch-action: pan-y;
 }
-html[data-skin="sakamichi"][data-theme="dark"] .hero-stack-card {
-  background: #26222e;
-  border-color: rgba(255, 250, 240, 0.18);
+html[data-skin="sakamichi"] .hero-sleeve {
+  position: absolute;
+  top: 18px;
+  left: 32px;
+  width: 184px;
+  height: 240px;
+  transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), filter 0.34s ease;
 }
-html[data-skin="sakamichi"] .hero-stack-media {
+html[data-skin="sakamichi"] .hero-sleeve-body {
+  appearance: none;
+  -webkit-appearance: none;
   position: relative;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  height: 100%;
+  padding: 5px;
+  border-radius: 13px;
+  border: 1px solid rgba(36, 31, 46, 0.16);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(242, 240, 248, 0.88));
+  cursor: pointer;
+  display: block;
+  box-shadow: 0 22px 44px -14px rgba(28, 22, 42, 0.28), inset 0 1px 0 #ffffff;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .hero-sleeve-body {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 24px 48px -14px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+html[data-skin="sakamichi"] .hero-sleeve-photo {
+  position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: 9px;
   overflow: hidden;
   background: var(--surface-2);
 }
-html[data-skin="sakamichi"] .hero-stack-media img {
+html[data-skin="sakamichi"] .hero-sleeve-photo img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 18%;
   display: block;
 }
-html[data-skin="sakamichi"] .hero-stack-sheen {
+html[data-skin="sakamichi"] .hero-sleeve-sheen {
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.20) 0%, transparent 45%, rgba(255, 255, 255, 0.05) 100%);
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 22%, transparent 23%, transparent 64%, rgba(255, 255, 255, 0.10) 65%, transparent 79%);
+}
+html[data-skin="sakamichi"] .hero-sleeve-stamp {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(16, 13, 22, 0.52);
+  color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  transition: opacity 0.22s ease;
   pointer-events: none;
 }
-html[data-skin="sakamichi"] .hero-stack-foot {
+html[data-skin="sakamichi"] .hero-sleeve-mobile-scrim {
+  display: none;
+}
+html[data-skin="sakamichi"] .hero-sleeve:not([data-depth="0"]) .hero-sleeve-stamp {
+  opacity: 0;
+}
+html[data-skin="sakamichi"] .hero-sleeve[data-depth="0"] {
+  z-index: 4;
+  transform: translate3d(0, 0, 0);
+  filter: brightness(1);
+}
+html[data-skin="sakamichi"] .hero-sleeve[data-depth="1"] {
+  z-index: 3;
+  transform: translate3d(-16px, -9px, 0);
+  filter: brightness(0.95);
+}
+html[data-skin="sakamichi"] .hero-sleeve[data-depth="2"] {
+  z-index: 2;
+  transform: translate3d(-32px, -18px, 0);
+  filter: brightness(0.90);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .hero-sleeve[data-depth="1"] {
+  filter: brightness(0.84);
+}
+html[data-skin="sakamichi"][data-theme="dark"] .hero-sleeve[data-depth="2"] {
+  filter: brightness(0.72);
+}
+html[data-skin="sakamichi"] .hero-sleeve-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  right: -36px;
+  width: 38px;
+  height: 54px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 0;
+  border-radius: 0 9px 9px 0;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 4px 2px;
-  min-width: 0;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 5px 6px 14px -4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.2s ease, filter 0.2s ease;
 }
-html[data-skin="sakamichi"] .hero-stack-name {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-html[data-skin="sakamichi"] .hero-stack-card.hs-c1 {
-  transform: rotate(-4deg) translateY(-10px);
-  z-index: 1;
-  margin-right: -46px;
-  box-shadow: 0 12px 26px -10px rgba(24, 18, 38, 0.22);
-}
-html[data-skin="sakamichi"] .hero-stack-card.hs-c2 {
-  transform: rotate(1deg) translateY(4px);
-  z-index: 2;
-  margin-right: -46px;
-  box-shadow: 0 18px 34px -10px rgba(24, 18, 38, 0.26), -10px 0 20px -10px rgba(24, 18, 38, 0.16);
-}
-html[data-skin="sakamichi"] .hero-stack-card.hs-c3 {
-  transform: rotate(5deg) translateY(16px);
-  z-index: 3;
-  box-shadow: 0 24px 44px -10px rgba(24, 18, 38, 0.30), -12px 6px 24px -10px rgba(24, 18, 38, 0.20);
-}
-html[data-skin="sakamichi"][data-theme="dark"] .hero-stack-card.hs-c1 {
-  box-shadow: 0 14px 28px -10px rgba(0, 0, 0, 0.75);
-}
-html[data-skin="sakamichi"][data-theme="dark"] .hero-stack-card.hs-c2 {
-  box-shadow: 0 20px 38px -10px rgba(0, 0, 0, 0.82), -10px 0 24px -10px rgba(0, 0, 0, 0.65);
-}
-html[data-skin="sakamichi"][data-theme="dark"] .hero-stack-card.hs-c3 {
-  box-shadow: 0 26px 50px -10px rgba(0, 0, 0, 0.88), -12px 6px 28px -10px rgba(0, 0, 0, 0.7);
-}
-html[data-skin="sakamichi"] .hero-stack-card.hs-c1 .hero-stack-foot,
-html[data-skin="sakamichi"] .hero-stack-card.hs-c2 .hero-stack-foot {
-  padding-right: 48px;
-}
-html[data-skin="sakamichi"] .hero-stack-card.hs-c3 .hero-stack-foot {
-  padding-right: 4px;
-}
+html[data-skin="sakamichi"] .hero-sleeve-tab.g-tab-nogizaka { background: #6c46a8; }
+html[data-skin="sakamichi"] .hero-sleeve-tab.g-tab-sakurazaka { background: #c94e82; }
+html[data-skin="sakamichi"] .hero-sleeve-tab.g-tab-hinatazaka { background: #1d87c4; }
 @media (hover: hover) and (pointer: fine) {
-  html[data-skin="sakamichi"] .hero-stack-card:hover {
-    z-index: 6;
-    transform: rotate(0deg) translateY(-8px) scale(1.03);
+  html[data-skin="sakamichi"] .hero-sleeve-tab:hover {
+    transform: translateX(4px);
+    filter: brightness(1.12);
   }
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c1:hover .hero-stack-foot,
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c2:hover .hero-stack-foot {
-    padding-right: 4px;
+}
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="0"] .hero-sleeve-tab { top: 24px; right: -40px; width: 42px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="1"] .hero-sleeve-tab { top: 33px; right: -52px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="2"] .hero-sleeve-tab { top: 42px; right: -68px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="0"] .hero-sleeve-tab { top: 92px; right: -40px; width: 42px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="1"] .hero-sleeve-tab { top: 101px; right: -52px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="2"] .hero-sleeve-tab { top: 110px; right: -68px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="0"] .hero-sleeve-tab { top: 160px; right: -40px; width: 42px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="1"] .hero-sleeve-tab { top: 169px; right: -52px; }
+html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="2"] .hero-sleeve-tab { top: 178px; right: -68px; }
+html[data-skin="sakamichi"] .hero-sleeve.is-pulling {
+  transform: translate3d(26px, -4px, 0) rotate(2deg) !important;
+  z-index: 6 !important;
+}
+
+@media (max-width: 1120px) {
+  html[data-skin="sakamichi"] .hero-art.hero-sleeve-desk {
+    gap: 22px;
+  }
+  html[data-skin="sakamichi"] .hero-folio-label {
+    width: 204px;
+  }
+}
+@media (max-width: 960px) {
+  html[data-skin="sakamichi"] .hero-folio-label {
+    display: none;
+  }
+  html[data-skin="sakamichi"] .hero-sleeve-mobile-scrim {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 18px 9px 7px;
+    background: linear-gradient(180deg, transparent 0%, rgba(16, 13, 22, 0.84) 100%);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  html[data-skin="sakamichi"] .hero-sleeve:not([data-depth="0"]) .hero-sleeve-mobile-scrim {
+    opacity: 0;
   }
 }
 
 @media (max-width: 768px) {
-  /* Hero Option 2 Mobile */
-  html[data-skin="sakamichi"] .hero-art.hero-stack-fan {
-    height: 204px;
-    padding: 4px 4px 10px;
+  /* Hero Option D1 Mobile (pure Option D acrylic sleeves) */
+  html[data-skin="sakamichi"] .hero-desc {
+    text-wrap: balance;
   }
-  html[data-skin="sakamichi"] .hero-stack-card {
-    width: clamp(108px, 33vw, 132px);
-    padding: 4px;
-    border-radius: 11px;
-    gap: 5px;
+  html[data-skin="sakamichi"] .hero-art.hero-sleeve-desk {
+    width: 100%;
+    max-width: 100%;
+    justify-content: center;
+    gap: 0;
+    padding: 2px 0 6px;
   }
-  html[data-skin="sakamichi"] .hero-stack-media {
-    border-radius: 7px;
+  html[data-skin="sakamichi"] .hero-sleeve-stage {
+    width: 222px;
+    height: 220px;
   }
-  html[data-skin="sakamichi"] .hero-stack-name {
-    font-size: 9.5px;
+  html[data-skin="sakamichi"] .hero-sleeve {
+    width: 152px;
+    height: 198px;
+    top: 18px;
+    left: 28px;
   }
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c1 {
-    margin-right: -26px;
-    transform: rotate(-4deg) translateY(-8px);
+  html[data-skin="sakamichi"] .hero-sleeve-tab {
+    width: 34px;
+    height: 44px;
+    font-size: 10px;
+    right: -30px;
   }
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c2 {
-    margin-right: -26px;
-    transform: rotate(1deg) translateY(3px);
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="0"] .hero-sleeve-tab { top: 14px; right: -34px; width: 38px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="1"] .hero-sleeve-tab { top: 22px; right: -46px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-0[data-depth="2"] .hero-sleeve-tab { top: 30px; right: -60px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="0"] .hero-sleeve-tab { top: 70px; right: -34px; width: 38px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="1"] .hero-sleeve-tab { top: 78px; right: -46px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="2"] .hero-sleeve-tab { top: 86px; right: -60px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="0"] .hero-sleeve-tab { top: 126px; right: -34px; width: 38px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="1"] .hero-sleeve-tab { top: 134px; right: -46px; }
+  html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="2"] .hero-sleeve-tab { top: 142px; right: -60px; }
+  html[data-skin="sakamichi"] .hero-sleeve[data-depth="1"] {
+    transform: translate3d(-14px, -8px, 0);
   }
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c3 {
-    transform: rotate(5deg) translateY(12px);
-  }
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c1 .hero-stack-foot,
-  html[data-skin="sakamichi"] .hero-stack-card.hs-c2 .hero-stack-foot {
-    padding-left: 2px;
-    padding-right: 26px;
+  html[data-skin="sakamichi"] .hero-sleeve[data-depth="2"] {
+    transform: translate3d(-28px, -16px, 0);
   }
 
   /* Fix 1: Mobile Lightbox Dock (.lb-bar) — sleek 16px 3-row card instead of tall 999px pill */
@@ -6051,7 +6260,8 @@ html[data-skin="sakamichi"] .hero-stack-card.hs-c3 .hero-stack-foot {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-skin="sakamichi"] .hero-stack-card {
+  html[data-skin="sakamichi"] .hero-sleeve,
+  html[data-skin="sakamichi"] .hero-sleeve-tab {
     transition: none !important;
   }
 }
