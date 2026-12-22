@@ -289,7 +289,7 @@ import { archiveTabs } from "@/core/utils/archiveNavigation";
     <div
       id="confirmModal"
       class="modal-mask hidden"
-      style="z-index:95;"
+      style="z-index:90;"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirmTitle"
@@ -353,7 +353,15 @@ import { archiveTabs } from "@/core/utils/archiveNavigation";
           </div>
         </div>
         <div class="lb-bar">
-          <span id="lbCount" class="lb-count-pill hidden" />
+          <div id="lbPager" class="lb-pager hidden">
+            <button id="lbBarPrev" type="button" class="lb-bar-nav" aria-label="上一张">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <span id="lbCount" class="lb-count-pill hidden" />
+            <button id="lbBarNext" type="button" class="lb-bar-nav" aria-label="下一张">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+          </div>
           <span id="lbArchiveId" class="lb-code-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
           <button id="lbFlipBtn" type="button" class="lb-source-btn lb-flip-btn" title="翻转查看相片背面 (I)">↻ 背面</button>

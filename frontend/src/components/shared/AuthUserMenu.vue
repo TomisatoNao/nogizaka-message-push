@@ -332,7 +332,7 @@ async function submitPassword() {
 :where(.modal-mask) {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 70;
   background: rgba(15, 12, 24, 0.72);
   backdrop-filter: blur(6px);
   display: flex;
