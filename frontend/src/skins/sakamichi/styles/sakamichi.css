@@ -5978,12 +5978,28 @@ html[data-skin="sakamichi"] .hfl-cta:hover {
   transform: translateY(-1px);
 }
 
+html[data-skin="sakamichi"] .hero-folio-label .hfl-top,
+html[data-skin="sakamichi"] .hero-folio-label .hfl-name,
+html[data-skin="sakamichi"] .hero-folio-label .hfl-time,
+html[data-skin="sakamichi"] .hero-folio-label .hfl-dynamic {
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-skin="sakamichi"] .hero-folio-label.is-swapping .hfl-top,
+html[data-skin="sakamichi"] .hero-folio-label.is-swapping .hfl-name,
+html[data-skin="sakamichi"] .hero-folio-label.is-swapping .hfl-time,
+html[data-skin="sakamichi"] .hero-folio-label.is-swapping .hfl-dynamic {
+  opacity: 0;
+  transform: translateY(5px);
+  transition-duration: 0.11s;
+}
 html[data-skin="sakamichi"] .hero-sleeve-stage {
   position: relative;
   width: 266px;
   height: 262px;
   flex-shrink: 0;
   touch-action: pan-y;
+  --pull-swing-x: 48px;
+  --pull-swing-y: -11px;
 }
 html[data-skin="sakamichi"] .hero-sleeve {
   position: absolute;
@@ -5991,7 +6007,10 @@ html[data-skin="sakamichi"] .hero-sleeve {
   left: 32px;
   width: 184px;
   height: 240px;
-  transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), filter 0.34s ease;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), filter 0.42s ease;
+}
+html[data-skin="sakamichi"] .hero-sleeve.is-receding {
+  transition-delay: 0.06s;
 }
 html[data-skin="sakamichi"] .hero-sleeve-body {
   appearance: none;
@@ -6033,7 +6052,36 @@ html[data-skin="sakamichi"] .hero-sleeve-sheen {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  overflow: hidden;
   background: linear-gradient(125deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 22%, transparent 23%, transparent 64%, rgba(255, 255, 255, 0.10) 65%, transparent 79%);
+}
+html[data-skin="sakamichi"] .hero-sleeve-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
+  opacity: 0;
+  transform: translateX(-85%);
+  pointer-events: none;
+}
+@keyframes heroSheenSweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-85%);
+  }
+  28% {
+    opacity: 0.5;
+  }
+  72% {
+    opacity: 0.36;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(85%);
+  }
+}
+html[data-skin="sakamichi"] .hero-sleeve.is-drawing .hero-sleeve-sheen::after {
+  animation: heroSheenSweep 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 html[data-skin="sakamichi"] .hero-sleeve-stamp {
   position: absolute;
@@ -6099,7 +6147,7 @@ html[data-skin="sakamichi"] .hero-sleeve-tab {
   color: #fff;
   cursor: pointer;
   box-shadow: 5px 6px 14px -4px rgba(0, 0, 0, 0.45);
-  transition: transform 0.2s ease, filter 0.2s ease;
+  transition: top 0.52s cubic-bezier(0.22, 1, 0.36, 1), right 0.52s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease, box-shadow 0.28s ease;
 }
 html[data-skin="sakamichi"] .hero-sleeve-tab.g-tab-nogizaka { background: #6c46a8; }
 html[data-skin="sakamichi"] .hero-sleeve-tab.g-tab-sakurazaka { background: #c94e82; }
@@ -6119,9 +6167,31 @@ html[data-skin="sakamichi"] .hero-sleeve.tab-slot-1[data-depth="2"] .hero-sleeve
 html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="0"] .hero-sleeve-tab { top: 160px; right: -40px; width: 42px; }
 html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="1"] .hero-sleeve-tab { top: 169px; right: -52px; }
 html[data-skin="sakamichi"] .hero-sleeve.tab-slot-2[data-depth="2"] .hero-sleeve-tab { top: 178px; right: -68px; }
-html[data-skin="sakamichi"] .hero-sleeve.is-pulling {
-  transform: translate3d(26px, -4px, 0) rotate(2deg) !important;
-  z-index: 6 !important;
+@keyframes heroSleeveDrawIn {
+  0% {
+    transform: translate3d(var(--pull-from-x, -16px), var(--pull-from-y, -9px), 0) rotate(0deg) scale(0.96);
+    z-index: 3;
+  }
+  40% {
+    transform: translate3d(var(--pull-swing-x, 48px), var(--pull-swing-y, -11px), 0) rotate(3.2deg) scale(1.02);
+    z-index: 3;
+  }
+  46% {
+    transform: translate3d(calc(var(--pull-swing-x, 48px) + 2px), var(--pull-swing-y, -11px), 0) rotate(3deg) scale(1.03);
+    z-index: 6;
+  }
+  84% {
+    transform: translate3d(-2px, 1px, 0) rotate(-0.35deg) scale(1.003);
+    z-index: 6;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    z-index: 4;
+  }
+}
+html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
+  animation: heroSleeveDrawIn 0.56s cubic-bezier(0.25, 0.9, 0.32, 1) both;
+  will-change: transform;
 }
 
 @media (max-width: 1120px) {
@@ -6172,6 +6242,8 @@ html[data-skin="sakamichi"] .hero-sleeve.is-pulling {
   html[data-skin="sakamichi"] .hero-sleeve-stage {
     width: 222px;
     height: 220px;
+    --pull-swing-x: 32px;
+    --pull-swing-y: -8px;
   }
   html[data-skin="sakamichi"] .hero-sleeve {
     width: 152px;
@@ -6261,7 +6333,15 @@ html[data-skin="sakamichi"] .hero-sleeve.is-pulling {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-skin="sakamichi"] .hero-sleeve,
-  html[data-skin="sakamichi"] .hero-sleeve-tab {
+  html[data-skin="sakamichi"] .hero-sleeve-tab,
+  html[data-skin="sakamichi"] .hero-folio-label .hfl-top,
+  html[data-skin="sakamichi"] .hero-folio-label .hfl-name,
+  html[data-skin="sakamichi"] .hero-folio-label .hfl-time,
+  html[data-skin="sakamichi"] .hero-folio-label .hfl-dynamic {
     transition: none !important;
+  }
+  html[data-skin="sakamichi"] .hero-sleeve.is-drawing,
+  html[data-skin="sakamichi"] .hero-sleeve.is-drawing .hero-sleeve-sheen::after {
+    animation: none !important;
   }
 }

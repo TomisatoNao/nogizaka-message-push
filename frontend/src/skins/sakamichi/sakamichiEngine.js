@@ -1469,41 +1469,103 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const heroStage = document.getElementById("heroArtbookStage");
     const heroLabel = document.getElementById("heroFolioLabel");
     const heroSleeveStage = document.getElementById("heroSleeveStage");
+    let heroDrawTimer = 0;
+    let heroRecedeTimer = 0;
+    let heroLabelSwapTimer = 0;
+    const applyHeroLabelMeta = (m) => {
+      if (!heroLabel || !m) return;
+      heroLabel.dataset.group = m.gk;
+      const dotEl = heroLabel.querySelector("[data-hfl-dot]");
+      if (dotEl) dotEl.style.background = groupColor(m.gk);
+      const setTxt = (k, val) => {
+        const el = heroLabel.querySelector(`[data-hfl="${k}"]`);
+        if (el) el.textContent = val;
+      };
+      setTxt("gname", m.gname);
+      setTxt("src", m.srcLabel);
+      setTxt("code", m.idxText);
+      setTxt("member", m.member);
+      const timeEl = heroLabel.querySelector('[data-hfl="time"]');
+      if (timeEl) {
+        timeEl.textContent = m.timeText;
+        timeEl.classList.toggle("hidden", !m.timeText);
+      }
+      const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
+      if (dynEl) dynEl.innerHTML = m.dynamicHtml;
+    };
     const activateHeroSleeve = (nextIdx, animatePull = true) => {
       if (!heroStage || !issueCovers.length) return;
       const total = issueCovers.length;
       const target = ((nextIdx % total) + total) % total;
+      const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const shouldAnimate = animatePull && !reduceMotion;
+      const isMobile = window.innerWidth <= 768;
+      const stepX = isMobile ? -14 : -16;
+      const stepY = isMobile ? -8 : -9;
+
+      if (heroDrawTimer) { clearTimeout(heroDrawTimer); heroDrawTimer = 0; }
+      if (heroRecedeTimer) { clearTimeout(heroRecedeTimer); heroRecedeTimer = 0; }
+      if (heroLabelSwapTimer) { clearTimeout(heroLabelSwapTimer); heroLabelSwapTimer = 0; }
+
+      const sleeves = Array.from(heroStage.querySelectorAll(".hero-sleeve"));
+      const prevDepths = new Map();
+      sleeves.forEach((slv) => {
+        prevDepths.set(slv, Number(slv.dataset.depth || 0));
+        slv.classList.remove("is-drawing", "is-receding");
+      });
+
       state.heroIssueIdx = target;
       heroStage.dataset.active = String(target);
-      const sleeves = Array.from(heroStage.querySelectorAll(".hero-sleeve"));
+
+      let drawingSlv = null;
       sleeves.forEach((slv) => {
         const sIdx = Number(slv.getAttribute("data-hero-idx") || 0);
-        slv.dataset.depth = String((sIdx - target + total) % total);
-        if (animatePull && sIdx === target) {
-          slv.classList.add("is-pulling");
-          setTimeout(() => slv.classList.remove("is-pulling"), 220);
+        const prevDepth = prevDepths.get(slv) || 0;
+        const newDepth = (sIdx - target + total) % total;
+        slv.dataset.depth = String(newDepth);
+        if (shouldAnimate && sIdx === target && prevDepth > 0) {
+          slv.style.setProperty("--pull-from-x", `${stepX * prevDepth}px`);
+          slv.style.setProperty("--pull-from-y", `${stepY * prevDepth}px`);
+          drawingSlv = slv;
+        } else if (shouldAnimate && prevDepth === 0 && sIdx !== target) {
+          slv.classList.add("is-receding");
         }
       });
-      if (heroLabel && heroDeskMetas[target]) {
-        const m = heroDeskMetas[target];
-        heroLabel.dataset.group = m.gk;
-        const dotEl = heroLabel.querySelector("[data-hfl-dot]");
-        if (dotEl) dotEl.style.background = groupColor(m.gk);
-        const setTxt = (k, val) => {
-          const el = heroLabel.querySelector(`[data-hfl="${k}"]`);
-          if (el) el.textContent = val;
+
+      if (drawingSlv) {
+        void drawingSlv.offsetWidth;
+        drawingSlv.classList.add("is-drawing");
+        const cleanupDraw = () => {
+          drawingSlv.classList.remove("is-drawing");
+          drawingSlv.style.removeProperty("--pull-from-x");
+          drawingSlv.style.removeProperty("--pull-from-y");
         };
-        setTxt("gname", m.gname);
-        setTxt("src", m.srcLabel);
-        setTxt("code", m.idxText);
-        setTxt("member", m.member);
-        const timeEl = heroLabel.querySelector('[data-hfl="time"]');
-        if (timeEl) {
-          timeEl.textContent = m.timeText;
-          timeEl.classList.toggle("hidden", !m.timeText);
+        drawingSlv.addEventListener("animationend", (ev) => {
+          if (ev.animationName === "heroSleeveDrawIn") cleanupDraw();
+        }, { once: true });
+        heroDrawTimer = setTimeout(() => {
+          heroDrawTimer = 0;
+          cleanupDraw();
+        }, 620);
+        heroRecedeTimer = setTimeout(() => {
+          heroRecedeTimer = 0;
+          sleeves.forEach((s) => s.classList.remove("is-receding"));
+        }, 600);
+      }
+
+      const nextMeta = heroDeskMetas[target];
+      if (heroLabel && nextMeta) {
+        if (shouldAnimate) {
+          heroLabel.classList.add("is-swapping");
+          heroLabelSwapTimer = setTimeout(() => {
+            heroLabelSwapTimer = 0;
+            applyHeroLabelMeta(nextMeta);
+            requestAnimationFrame(() => heroLabel.classList.remove("is-swapping"));
+          }, 110);
+        } else {
+          heroLabel.classList.remove("is-swapping");
+          applyHeroLabelMeta(nextMeta);
         }
-        const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
-        if (dynEl) dynEl.innerHTML = m.dynamicHtml;
       }
     };
     const openActiveHeroLightbox = () => {
