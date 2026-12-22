@@ -97,7 +97,7 @@ html[data-skin="sakamichi"] .btn-preview-ghost {
 html[data-skin="sakamichi"] .topbar {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 48;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -601,7 +601,7 @@ html[data-skin="sakamichi"] .carousel-arrow {
   position: absolute;
   top: 42%;
   transform: translateY(-50%);
-  z-index: 5;
+  z-index: 12;
   width: 36px;
   height: 36px;
   border-radius: 999px;
@@ -1148,7 +1148,7 @@ html[data-skin="sakamichi"] .gm-pop {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
-  z-index: 55;
+  z-index: 38;
   width: 280px;
   max-width: calc(100vw - 32px);
   background: var(--surface);
@@ -1687,7 +1687,6 @@ html[data-skin="sakamichi"] .pager-input:focus { border-color: var(--accent); }
 html[data-skin="sakamichi"] .modal-mask, html[data-skin="sakamichi"] .lightbox-mask {
   position: fixed;
   inset: 0;
-  z-index: 60;
   background: rgba(15, 12, 24, 0.72);
   backdrop-filter: blur(6px);
   display: flex;
@@ -1696,6 +1695,8 @@ html[data-skin="sakamichi"] .modal-mask, html[data-skin="sakamichi"] .lightbox-m
   padding: 20px;
   overscroll-behavior: contain;
 }
+html[data-skin="sakamichi"] .modal-mask { z-index: 70; }
+html[data-skin="sakamichi"] .lightbox-mask { z-index: 80; }
 html[data-skin="sakamichi"].sakamichi-modal-open,
 html[data-skin="sakamichi"].sakamichi-modal-open body {
   overflow: hidden;
@@ -1814,8 +1815,8 @@ html[data-skin="sakamichi"] .lb-stage img {
   max-width: 90vw;
   max-height: calc(88vh - 126px);
   border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
+  box-shadow: none;
 }
 html[data-skin="sakamichi"] .lb-hd-badge {
   position: absolute;
@@ -1862,7 +1863,7 @@ html[data-skin="sakamichi"] .app-toast {
   left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 95;
+  z-index: 100;
   max-width: min(90vw, 440px);
   padding: 10px 18px;
   border-radius: 999px;
@@ -1878,14 +1879,26 @@ html[data-skin="sakamichi"] .app-toast {
 html[data-skin="sakamichi"] .app-toast.err { background: rgba(185, 28, 28, 0.94); }
 html[data-skin="sakamichi"] .lb-close, html[data-skin="sakamichi"] .lb-nav {
   position: fixed;
-  border: 0;
-  background: rgba(255, 255, 255, 0.14);
+  z-index: 20;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(18, 15, 28, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: #fff;
   cursor: pointer;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+html[data-skin="sakamichi"] .lb-close:hover, html[data-skin="sakamichi"] .lb-nav:hover {
+  background: rgba(18, 15, 28, 0.82);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+html[data-skin="sakamichi"] .lb-nav.hidden, html[data-skin="sakamichi"] .lb-pager.hidden {
+  display: none;
 }
 html[data-skin="sakamichi"] .lb-close { top: 18px; right: 20px; width: 40px; height: 40px; font-size: 18px; }
 html[data-skin="sakamichi"] .lb-nav { top: 50%; transform: translateY(-50%); width: 44px; height: 44px; font-size: 26px; }
@@ -3096,12 +3109,21 @@ html[data-skin="sakamichi"] .lb-bar {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   gap: 10px;
 }
+html[data-skin="sakamichi"] .lb-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+}
+html[data-skin="sakamichi"] .lb-bar-nav {
+  display: none;
+}
 html[data-skin="sakamichi"] .lb-count-pill {
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.78);
-  padding-right: 10px;
-  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86);
   white-space: nowrap;
 }
 
@@ -5508,7 +5530,7 @@ html[data-skin="sakamichi"] .mini-turntable {
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 78;
+  z-index: 42;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -5657,6 +5679,8 @@ html[data-skin="sakamichi"] .lb-face-front {
 html[data-skin="sakamichi"] .lb-face-front .lb-img-wrap {
   width: 100%;
   height: 100%;
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.48);
 }
 html[data-skin="sakamichi"] .lb-face-front .lb-img-wrap img {
   display: block;
@@ -6273,7 +6297,51 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
     transform: translate3d(-28px, -16px, 0);
   }
 
-  /* Fix 1: Mobile Lightbox Dock (.lb-bar) — sleek 16px 3-row card instead of tall 999px pill */
+  /* Fix 1: Mobile Lightbox Dock (.lb-bar) — sleek 16px 3-row card + inline prev/next buttons */
+  html[data-skin="sakamichi"] .lb-nav { display: none !important; }
+  html[data-skin="sakamichi"] .lb-close {
+    top: max(14px, env(safe-area-inset-top, 0px));
+    right: 14px;
+    width: 38px;
+    height: 38px;
+    z-index: 20;
+  }
+  html[data-skin="sakamichi"] .lightbox-mask {
+    padding: 12px;
+  }
+  html[data-skin="sakamichi"] .lb-stage {
+    max-width: 96vw;
+  }
+  html[data-skin="sakamichi"] .lb-flip-scene,
+  html[data-skin="sakamichi"] .lb-img-wrap,
+  html[data-skin="sakamichi"] .lb-face-front .lb-img-wrap img {
+    max-width: 92vw;
+    max-height: calc(100dvh - 210px);
+  }
+  html[data-skin="sakamichi"] .lb-pager {
+    padding-right: 8px;
+    border-right: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  html[data-skin="sakamichi"] .lb-bar-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html[data-skin="sakamichi"] .lb-bar-nav:active {
+    background: rgba(255, 255, 255, 0.28);
+    transform: scale(0.94);
+  }
   html[data-skin="sakamichi"] .lb-code-pill {
     border-right: 0;
     padding-right: 0;

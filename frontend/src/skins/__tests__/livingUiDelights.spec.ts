@@ -88,6 +88,9 @@ describe("Living UI delights hooks & shell contracts", () => {
       "lbBackJp",
       "lbBackZh",
       "lbSourceBtn",
+      "lbPager",
+      "lbBarPrev",
+      "lbBarNext",
     ]) {
       expect(shellSource).toContain(`id="${id}"`);
     }
@@ -132,5 +135,22 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(adminShellSource).toContain("nav-spring-line");
     expect(adminShellSource).toContain("has-spring-line");
     expect(engineSource).toContain('nav.classList.add("has-spring-line")');
+  });
+
+  it("keeps lightbox navigation clickable above stage and enforces monotonic z-index ladder", () => {
+    expect(shellSource).toContain('style="z-index:90;"');
+    expect(engineSource).toContain("useMetaOnly");
+    expect(engineSource).toContain("lbBarPrev");
+    expect(engineSource).toContain("lbBarNext");
+    expect(archiveCssSource).toMatch(/\.lb-close,\s*html\[data-skin="sakamichi"\]\s*\.lb-nav\s*\{[^}]*z-index:\s*20;/);
+    expect(archiveCssSource).toMatch(/\.topbar\s*\{[^}]*z-index:\s*48;/);
+    expect(archiveCssSource).toMatch(/\.carousel-arrow\s*\{[^}]*z-index:\s*12;/);
+    expect(archiveCssSource).toMatch(/\.gm-pop\s*\{[^}]*z-index:\s*38;/);
+    expect(archiveCssSource).toMatch(/\.mini-turntable\s*\{[^}]*z-index:\s*42;/);
+    expect(archiveCssSource).toMatch(/\.modal-mask\s*\{\s*z-index:\s*70;/);
+    expect(archiveCssSource).toMatch(/\.lightbox-mask\s*\{\s*z-index:\s*80;/);
+    expect(archiveCssSource).toMatch(/\.app-toast\s*\{[^}]*z-index:\s*100;/);
+    expect(archiveCssSource).toContain("background: transparent;\n  box-shadow: none;");
+    expect(archiveCssSource).toContain(".lb-nav { display: none !important; }");
   });
 });

@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
 }
 .rp-suggest {
   position: absolute;
-  z-index: 30;
+  z-index: 38;
   top: calc(100% + 4px);
   left: 0;
   right: 0;

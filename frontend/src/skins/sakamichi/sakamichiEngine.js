@@ -4694,16 +4694,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return "";
   }
 
-  function syncLightboxCardSize(itemHint = null) {
+  function syncLightboxCardSize(itemHint = null, opts = null) {
     const inner = document.getElementById("lbFlipInner");
     const imgEl = document.getElementById("lbImg");
     if (!inner || !imgEl) return;
-    const it = itemHint || state.lbItems[state.lbIndex] || null;
-    const natW = Number(imgEl.naturalWidth || (it && it.w) || 0);
-    const natH = Number(imgEl.naturalHeight || (it && it.h) || 0);
+    const useMetaOnly = Boolean(opts && opts.useMetaOnly);
+    const it = itemHint && typeof itemHint === "object" ? itemHint : (state.lbItems[state.lbIndex] || null);
+    const natW = useMetaOnly ? Number((it && it.w) || 0) : Number(imgEl.naturalWidth || (it && it.w) || 0);
+    const natH = useMetaOnly ? Number((it && it.h) || 0) : Number(imgEl.naturalHeight || (it && it.h) || 0);
     if (natW <= 0 || natH <= 0) return;
-    const maxW = Math.min(window.innerWidth * 0.9, 980);
-    const maxH = Math.max(220, window.innerHeight * 0.86 - 140);
+    const isMobile = window.innerWidth <= 640;
+    const maxW = Math.min(window.innerWidth * (isMobile ? 0.92 : 0.88), 980);
+    const maxH = isMobile ? Math.max(200, window.innerHeight - 210) : Math.max(220, window.innerHeight * 0.86 - 140);
     const ratio = natW / natH;
     let h = Math.min(maxH, natH);
     let w = h * ratio;
@@ -4882,7 +4884,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const innerEl = document.getElementById("lbFlipInner");
     if (innerEl) {
       if (it.w && it.h) {
-        syncLightboxCardSize(it);
+        syncLightboxCardSize(it, { useMetaOnly: true });
       } else {
         innerEl.style.removeProperty("--lb-w");
         innerEl.style.removeProperty("--lb-h");
@@ -4903,7 +4905,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         imgEl.src = fullUrl;
         badgeEl?.classList.add("hidden");
         updateLightboxAmbientGlow(imgEl, it.group);
-        requestAnimationFrame(syncLightboxCardSize);
+        requestAnimationFrame(() => syncLightboxCardSize(it));
       };
       loader.onerror = () => {
         if (myVer !== lbLoadVer) return;
@@ -4915,14 +4917,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       imgEl.src = fullUrl;
       badgeEl?.classList.add("hidden");
     }
-    if (imgEl.complete && imgEl.naturalWidth > 0) requestAnimationFrame(syncLightboxCardSize);
-    else imgEl.addEventListener("load", () => { if (myVer === lbLoadVer) requestAnimationFrame(syncLightboxCardSize); }, { once: true });
+    if (imgEl.complete && imgEl.naturalWidth > 0) requestAnimationFrame(() => syncLightboxCardSize(it));
+    else imgEl.addEventListener("load", () => { if (myVer === lbLoadVer) requestAnimationFrame(() => syncLightboxCardSize(it)); }, { once: true });
     updateLightboxAmbientGlow(imgEl, resolveItemGroupKey(it) || it.group);
     renderLightboxFilmstrip();
 
+    const hasMany = state.lbItems.length > 1;
+    const pagerEl = document.getElementById("lbPager");
     const countEl = document.getElementById("lbCount");
+    const prevBtnEl = document.getElementById("lbPrev");
+    const nextBtnEl = document.getElementById("lbNext");
     if (countEl) {
-      if (state.lbItems.length > 1) {
+      if (hasMany) {
         countEl.textContent = `${state.lbIndex + 1} / ${state.lbItems.length}`;
         countEl.classList.remove("hidden");
       } else {
@@ -4930,6 +4936,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         countEl.classList.add("hidden");
       }
     }
+    pagerEl?.classList.toggle("hidden", !hasMany);
+    prevBtnEl?.classList.toggle("hidden", !hasMany);
+    nextBtnEl?.classList.toggle("hidden", !hasMany);
 
     const code = formatArchiveCode(it.group || it.group_key, it.published_at || it.caption || "", it.id || it.blog_id || (state.lbIndex + 1));
     const codeEl = document.getElementById("lbArchiveId");
@@ -5546,14 +5555,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     document.getElementById("lightbox")?.addEventListener("click", (e) => {
       if (e.target.id === "lightbox") e.target.classList.add("hidden");
     });
-    document.getElementById("lbPrev")?.addEventListener("click", () => {
-      state.lbIndex = (state.lbIndex - 1 + state.lbItems.length) % state.lbItems.length;
+    const stepLightbox = (delta) => {
+      if (!state.lbItems.length) return;
+      setLightboxFlipped(false);
+      state.lbIndex = (state.lbIndex + delta + state.lbItems.length) % state.lbItems.length;
       renderLightbox();
-    });
-    document.getElementById("lbNext")?.addEventListener("click", () => {
-      state.lbIndex = (state.lbIndex + 1) % state.lbItems.length;
-      renderLightbox();
-    });
+    };
+    document.getElementById("lbPrev")?.addEventListener("click", () => stepLightbox(-1));
+    document.getElementById("lbNext")?.addEventListener("click", () => stepLightbox(1));
+    document.getElementById("lbBarPrev")?.addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(-1); });
+    document.getElementById("lbBarNext")?.addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(1); });
     trackWin("keydown", (e) => {
       const lb = document.getElementById("lightbox");
       const bm = document.getElementById("blogModal");
