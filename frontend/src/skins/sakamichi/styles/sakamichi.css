@@ -2069,12 +2069,8 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   html[data-skin="sakamichi"] .filter-row-gal-tools .filter-order-btn {
     flex: 1 1 0;
     min-width: 0;
-    text-align: center;
-    white-space: nowrap;
-  }
-  html[data-skin="sakamichi"] .filter-row-gal-tools [data-glayout] {
-    flex: 0 0 auto;
-    min-width: 68px;
+    height: 40px;
+    min-height: 40px;
     text-align: center;
     white-space: nowrap;
   }
@@ -2652,16 +2648,19 @@ html[data-skin="sakamichi"] .filter-bar {
   margin-bottom: 22px;
 }
 html[data-skin="sakamichi"] .filter-bar .chip-btn {
-  border-color: transparent;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: transparent;
+  background: var(--surface-2);
+  color: var(--text-2);
 }
 html[data-skin="sakamichi"] .filter-bar .chip-btn:hover {
   background: var(--accent-soft);
+  border-color: var(--accent);
   color: var(--text);
 }
 html[data-skin="sakamichi"] .filter-bar .chip-btn.active {
   background: var(--accent);
+  border-color: transparent;
   color: #ffffff;
 }
 html[data-skin="sakamichi"] .ctrl-input,
@@ -2712,7 +2711,8 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
   }
   html[data-skin="sakamichi"] .filter-chip-strip-3,
   html[data-skin="sakamichi"] .filter-chip-strip-4,
-  html[data-skin="sakamichi"] .filter-chip-strip-5 {
+  html[data-skin="sakamichi"] .filter-chip-strip-5,
+  html[data-skin="sakamichi"] .gal-layout-seg {
     display: inline-flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -2723,17 +2723,32 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
     border: 1px solid var(--border);
     flex-shrink: 0;
   }
-  html[data-skin="sakamichi"] .filter-chip-strip .chip-btn {
+  html[data-skin="sakamichi"] .filter-chip-strip .chip-btn,
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn {
     height: 28px;
     padding: 0 9px;
     font-size: 12px;
     white-space: nowrap;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+  }
+  html[data-skin="sakamichi"] .filter-chip-strip .chip-btn:hover,
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn:hover {
+    background: var(--accent-soft);
+    border-color: transparent;
+    color: var(--text);
+  }
+  html[data-skin="sakamichi"] .filter-chip-strip .chip-btn.active,
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn.active {
+    background: var(--accent);
+    border-color: transparent;
+    color: #fff;
   }
   html[data-skin="sakamichi"] .filter-bar .ctrl-select,
   html[data-skin="sakamichi"] .filter-bar .filter-cal-btn,
   html[data-skin="sakamichi"] .filter-bar .filter-fav-btn,
-  html[data-skin="sakamichi"] .filter-bar .filter-order-btn,
-  html[data-skin="sakamichi"] .filter-bar [data-glayout] {
+  html[data-skin="sakamichi"] .filter-bar .filter-order-btn {
     height: 34px;
     padding: 0 10px;
     font-size: 12px;
@@ -2747,8 +2762,7 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
   html[data-skin="sakamichi"] .filter-bar .ctrl-select,
   html[data-skin="sakamichi"] .filter-bar .filter-cal-btn,
   html[data-skin="sakamichi"] .filter-bar .filter-fav-btn,
-  html[data-skin="sakamichi"] .filter-bar .filter-order-btn,
-  html[data-skin="sakamichi"] .filter-bar [data-glayout] {
+  html[data-skin="sakamichi"] .filter-bar .filter-order-btn {
     background-color: var(--surface-2);
     border: 1px solid var(--border);
   }
@@ -6368,10 +6382,12 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
     overflow: hidden;
   }
 
-  /* Fix 3: Mobile Messages 5-segment filter bar — disable desktop spring pill & crisp tap feedback */
+  /* Fix 3: Unified Mobile segmented filter tracks (Gallery / Blogs / Messages) & pill boundaries */
   html[data-skin="sakamichi"] .filter-chip-strip-5 .spring-pill-bg {
     display: none !important;
   }
+  html[data-skin="sakamichi"] .filter-chip-strip-3,
+  html[data-skin="sakamichi"] .filter-chip-strip-4,
   html[data-skin="sakamichi"] .filter-chip-strip-5 {
     padding: 3px;
     gap: 3px;
@@ -6379,6 +6395,8 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
     background: var(--surface-2);
     border: 1px solid var(--border);
   }
+  html[data-skin="sakamichi"] .filter-chip-strip-3 .chip-btn,
+  html[data-skin="sakamichi"] .filter-chip-strip-4 .chip-btn,
   html[data-skin="sakamichi"] .filter-chip-strip-5 .chip-btn {
     min-height: 36px;
     height: 36px;
@@ -6390,12 +6408,61 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
   }
+  html[data-skin="sakamichi"] .filter-chip-strip-3 .chip-btn:active,
+  html[data-skin="sakamichi"] .filter-chip-strip-4 .chip-btn:active,
   html[data-skin="sakamichi"] .filter-chip-strip-5 .chip-btn:active {
     transform: scale(0.96);
   }
+  html[data-skin="sakamichi"] .filter-chip-strip-3 .chip-btn.active,
+  html[data-skin="sakamichi"] .filter-chip-strip-4 .chip-btn.active,
   html[data-skin="sakamichi"] .filter-chip-strip-5 .chip-btn.active {
     background: var(--accent) !important;
     color: #fff !important;
+  }
+  html[data-skin="sakamichi"] .gal-layout-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn {
+    min-height: 32px;
+    height: 32px;
+    min-width: 60px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-2);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn:active {
+    transform: scale(0.96);
+  }
+  html[data-skin="sakamichi"] .gal-layout-seg .chip-btn.active {
+    background: var(--accent) !important;
+    color: #fff !important;
+  }
+  html[data-skin="sakamichi"] .filter-bar .filter-years-row .chip-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  html[data-skin="sakamichi"] .filter-bar .filter-years-row .chip-btn.active {
+    background: var(--accent);
+    border-color: transparent;
+    color: #fff;
+  }
+  html[data-skin="sakamichi"] .filter-bar .filter-clear-btn {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
   }
 }
 

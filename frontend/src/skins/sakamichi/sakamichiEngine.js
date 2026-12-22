@@ -2621,7 +2621,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <button type="button" class="chip-btn filter-fav-btn ${state.msgFavOnly ? "active" : ""}" id="msgFavBtn" aria-pressed="${state.msgFavOnly ? "true" : "false"}" title="仅看收藏消息">${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span></button>
             ${isBdayToday ? `<button type="button" class="chip-btn msg-bday-btn" id="msgBdayBtn" data-group="${esc(normGroup(curMemObj?.group || ""))}" title="今天是 ${esc(curMemObj?.display || "")} 的生日">🎂 Happy Birthday</button>` : ""}
             <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="检索当前成员消息…" />
+            <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="${window.innerWidth <= 640 ? "搜索消息…" : "检索当前成员消息…"}" />
           </div>
         </div>
       </section>
@@ -3983,8 +3983,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </div>
           <div class="filter-row filter-row-gal-tools">
             <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">${state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <button type="button" class="chip-btn ${state.galleryLayout === "masonry" ? "active" : ""}" data-glayout="masonry">瀑布流</button>
-            <button type="button" class="chip-btn ${state.galleryLayout === "grid" ? "active" : ""}" data-glayout="grid">网格</button>
+            <div class="gal-layout-seg" role="group" aria-label="相册布局">
+              <button type="button" class="chip-btn ${state.galleryLayout === "masonry" ? "active" : ""}" data-glayout="masonry">瀑布流</button>
+              <button type="button" class="chip-btn ${state.galleryLayout === "grid" ? "active" : ""}" data-glayout="grid">网格</button>
+            </div>
           </div>
           <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;${yearBtns ? "" : "display:none;"}">${yearBtns}</div>
         </div>
@@ -5550,6 +5552,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     document.getElementById("lbFlipBtn")?.addEventListener("click", (e) => { e.stopPropagation(); setLightboxFlipped(!state.lbFlipped); });
     document.getElementById("lbFlipBackBtn")?.addEventListener("click", (e) => { e.stopPropagation(); setLightboxFlipped(false); });
     trackWin("resize", () => syncNavSpringLine(true), { passive: true });
+    document.fonts?.ready?.then(() => { if (!lifecycleAC.signal.aborted) syncNavSpringLine(true); });
     document.getElementById("lbClose")?.addEventListener("click", () => { state.lbZoom = 1; setLightboxFlipped(false); applyLightboxZoom(); document.getElementById("lightbox").classList.add("hidden"); });
     document.getElementById("lbSourceBtn")?.addEventListener("click", () => { void goToLightboxSource(); });
     document.getElementById("lightbox")?.addEventListener("click", (e) => {
@@ -5596,6 +5599,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.getElementById("adminBtn")?.classList.remove("hidden");
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
+        requestAnimationFrame(() => syncNavSpringLine(true));
         if (state.section === "messages") renderMessages();
       } else if (!u) {
         document.getElementById("loginBtn")?.classList.remove("hidden");

@@ -153,4 +153,15 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(archiveCssSource).toContain("background: transparent;\n  box-shadow: none;");
     expect(archiveCssSource).toContain(".lb-nav { display: none !important; }");
   });
+
+  it("keeps unified filter pill boundaries and segmented tracks across gallery, blogs, and messages", () => {
+    expect(engineSource).toContain("gal-layout-seg");
+    expect(archiveCssSource).toMatch(
+      /\.filter-bar \.chip-btn\s*\{[^}]*border:\s*1px solid var\(--border\);[^}]*background:\s*var\(--surface-2\);/,
+    );
+    expect(archiveCssSource).toContain('.filter-chip-strip-3,\n  html[data-skin="sakamichi"] .filter-chip-strip-4,\n  html[data-skin="sakamichi"] .filter-chip-strip-5');
+    expect(archiveCssSource).toContain('html[data-skin="sakamichi"] .gal-layout-seg');
+    expect(engineSource.replace(/\r\n/g, "\n")).toContain('navLettersMobile")?.classList.remove("hidden");\n        requestAnimationFrame(() => syncNavSpringLine(true));');
+    expect(engineSource).toContain("搜索消息…");
+  });
 });
