@@ -494,7 +494,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                     f"SELECT id, group_key, author, title, {hero_title_zh_col}, date, image_paths_json "
                     "FROM blog_posts WHERE group_key=? AND image_paths_json IS NOT NULL "
                     "AND image_paths_json != '' AND image_paths_json != '[]' "
-                    "ORDER BY date DESC LIMIT 8",
+                    "ORDER BY date DESC LIMIT 16",
                     (gkey,),
                 ).fetchall()
                 for r in rows:
@@ -533,7 +533,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
             older_rows = db.execute(
                 "SELECT id, member_name, text, local_file, published_at, updated_at, raw_json "
                 "FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' "
-                "ORDER BY published_at DESC LIMIT 24 OFFSET 12"
+                "ORDER BY published_at DESC LIMIT 60 OFFSET 12"
             ).fetchall()
             for row in older_rows:
                 canonical_m = _archive.member_dir_name(row[1])
@@ -580,12 +580,27 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 copied["group_key"] = member_group_by_name.get(copied.get("member", ""), "")
             hero_candidates.append(copied)
 
+    def _is_card_ratio(item: dict[str, Any]) -> bool:
+        w = item.get("w") or 0
+        h = item.get("h") or 0
+        if w > 0 and h > 0:
+            ratio = w / h
+            return 0.55 <= ratio <= 0.88
+        return False
+
     def _portrait_rank(item: dict[str, Any]) -> int:
         w = item.get("w") or 0
         h = item.get("h") or 0
         if w > 0 and h > 0:
-            return 0 if h > w else (1 if h == w else 2)
-        return 1
+            ratio = w / h
+            if 0.55 <= ratio <= 0.88:
+                return 0
+            if h > w:
+                return 1
+            if h == w:
+                return 2
+            return 3
+        return 2
 
     buckets: dict[str, list[dict[str, Any]]] = {
         "nogizaka": [],
@@ -605,27 +620,30 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
     picked_members: set[str] = set()
     bucket_order = ("nogizaka", "sakurazaka", "hinatazaka", "other")
 
-    for allow_repeat_member in (False, True):
-        while len(hero_pics) < 4:
-            progressed = False
-            for gk in bucket_order:
-                if len(hero_pics) >= 4:
+    for require_card_ratio in (True, False):
+        for allow_repeat_member in (False, True):
+            while len(hero_pics) < 4:
+                progressed = False
+                for gk in bucket_order:
+                    if len(hero_pics) >= 4:
+                        break
+                    for cand in buckets[gk]:
+                        u = cand.get("url") or ""
+                        if not u or u in picked_hero_urls:
+                            continue
+                        if require_card_ratio and not _is_card_ratio(cand):
+                            continue
+                        mem_key = (cand.get("member") or cand.get("member_display") or "").strip()
+                        if not allow_repeat_member and mem_key and mem_key in picked_members:
+                            continue
+                        hero_pics.append(cand)
+                        picked_hero_urls.add(u)
+                        if mem_key:
+                            picked_members.add(mem_key)
+                        progressed = True
+                        break
+                if not progressed:
                     break
-                for cand in buckets[gk]:
-                    u = cand.get("url") or ""
-                    mem_key = (cand.get("member") or cand.get("member_display") or "").strip()
-                    if not u or u in picked_hero_urls:
-                        continue
-                    if not allow_repeat_member and mem_key and mem_key in picked_members:
-                        continue
-                    hero_pics.append(cand)
-                    picked_hero_urls.add(u)
-                    if mem_key:
-                        picked_members.add(mem_key)
-                    progressed = True
-                    break
-            if not progressed:
-                break
 
     if len(hero_pics) < 4:
         for fallback_pic in agg_pics[12:]:

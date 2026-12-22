@@ -1101,21 +1101,74 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const heroUrlSet = new Set(issueCovers.map((p) => p.url).filter(Boolean));
     state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
+    const buildHeroDeskMeta = (cov, idx) => {
+      const rawGk = normGroup(cov.group);
+      const gk = (rawGk === "nogizaka" || rawGk === "sakurazaka" || rawGk === "hinatazaka") ? rawGk : "nogizaka";
+      const tabLbl = rawGk === "nogizaka" ? "乃木" : rawGk === "sakurazaka" ? "櫻坂" : rawGk === "hinatazaka" ? "日向" : "归档";
+      const gname = groupLabel(rawGk === "other" ? gk : rawGk);
+      const srcLabel = cov.source === "blog" ? "官方博客" : "消息写真";
+      const member = cleanMemberLabel(cov.member || "") || gname;
+      const pubRaw = String(cov.published_at || "").trim();
+      const timeText = pubRaw ? pubRaw.slice(0, 16) : "";
+      const caption = cleanArchiveText(String(cov.caption || "")).trim();
+      const w = Number(cov.w || 0);
+      const h = Number(cov.h || 0);
+      const orient = (w > 0 && h > 0) ? (w / h < 0.92 ? "竖构图" : (w / h > 1.08 ? "横构图" : "方构图")) : "";
+      const specDim = (w > 0 && h > 0) ? `原图 ${w} × ${h} · ${orient}` : "高清原图 · 点击放大";
+      const normMemKey = (cov.member_dir || cov.member || "").replace(/[\s_　]+/g, "");
+      const memRec = (state.members || []).find((m) => {
+        const mk = String(m.name || m.display || "").replace(/[\s_　]+/g, "");
+        return normMemKey && mk === normMemKey;
+      });
+      const code = formatArchiveCode(rawGk === "other" ? gk : rawGk, pubRaw, cov.id || cov.blog_id || (idx + 1));
+      const specMeta = memRec && Number(memRec.count) > 0 ? `已收录 ${fmtNum(memRec.count)} 条 · ${code}` : code;
+      const yrMatch = pubRaw.match(/(\d{4})[-/](\d{2})/);
+      const stamp = yrMatch ? `VOL.${yrMatch[1].slice(2)} · ${yrMatch[2]}` : "ARCHIVE";
+      const idxText = `${String(idx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}`;
+      const dynamicHtml = caption
+        ? `<p class="hfl-cap">${esc(caption)}</p>`
+        : `<div class="hfl-spec"><div class="hfl-spec-pill">${esc(specDim)}</div><div class="hfl-spec-meta">${esc(specMeta)}</div></div>`;
+      return { gk, tabLbl, gname, srcLabel, member, timeText, caption, specDim, specMeta, stamp, idxText, dynamicHtml };
+    };
+    const heroDeskMetas = issueCovers.map((cov, idx) => buildHeroDeskMeta(cov, idx));
+    const curDesk = heroDeskMetas[state.heroIssueIdx] || heroDeskMetas[0];
     const heroArtHtml = issueCovers.length
       ? `
-        <div class="hero-art hero-stack-fan" id="heroArtbookStage">
-          ${issueCovers.map((cov, idx) => `
-            <button type="button" class="hero-stack-card hs-c${idx + 1}" data-hero-idx="${idx}" data-group="${esc(normGroup(cov.group))}" title="查看高清大图 · ${esc(groupLabel(cov.group))} ${esc(cleanMemberLabel(cov.member || ""))}">
-              <div class="hero-stack-media">
-                <img src="${esc(cov.thumb || cov.url)}" alt="${esc(cleanMemberLabel(cov.member || ""))}" />
-                <div class="hero-stack-sheen" aria-hidden="true"></div>
-              </div>
-              <div class="hero-stack-foot">
-                <span class="gdot" style="background:${groupColor(normGroup(cov.group))}"></span>
-                <span class="hero-stack-name">${esc(cleanMemberLabel(cov.member || ""))}</span>
-              </div>
-            </button>
-          `).join("")}
+        <div class="hero-art hero-sleeve-desk" id="heroArtbookStage" data-active="${state.heroIssueIdx}">
+          <div class="hero-folio-label" id="heroFolioLabel" data-group="${esc(curDesk.gk)}">
+            <div class="hfl-top">
+              <span class="hfl-grp"><span class="gdot" data-hfl-dot style="background:${groupColor(curDesk.gk)}"></span><span data-hfl="gname">${esc(curDesk.gname)}</span> · <span data-hfl="src">${esc(curDesk.srcLabel)}</span></span>
+              <span class="hfl-idx" data-hfl="code">${esc(curDesk.idxText)}</span>
+            </div>
+            <div class="hfl-name" data-hfl="member">${esc(curDesk.member)}</div>
+            <div class="hfl-time${curDesk.timeText ? "" : " hidden"}" data-hfl="time">${esc(curDesk.timeText)}</div>
+            <div class="hfl-dynamic" data-hfl="dynamic">${curDesk.dynamicHtml}</div>
+            <button type="button" class="hfl-cta" id="heroFolioOpenBtn">查看高清原图 ↗</button>
+          </div>
+          <div class="hero-sleeve-stage" id="heroSleeveStage">
+            ${issueCovers.map((cov, idx) => {
+              const meta = heroDeskMetas[idx];
+              const depth = (idx - state.heroIssueIdx + issueCovers.length) % issueCovers.length;
+              return `
+                <div class="hero-sleeve tab-slot-${idx}" data-depth="${depth}" data-hero-idx="${idx}" data-group="${esc(meta.gk)}">
+                  <button type="button" class="hero-sleeve-body" data-hero-idx="${idx}" title="查看高清大图 · ${esc(meta.gname)} ${esc(meta.member)}">
+                    <div class="hero-sleeve-photo">
+                      <img src="${esc(cov.thumb || cov.url)}" alt="${esc(meta.member)}" />
+                      <div class="hero-sleeve-sheen" aria-hidden="true"></div>
+                      <span class="hero-sleeve-stamp">${esc(meta.stamp)}</span>
+                      <div class="hero-sleeve-mobile-scrim">
+                        <span class="gdot" style="background:${groupColor(meta.gk)}"></span>
+                        <span class="hero-sleeve-mobile-name">${esc(meta.member)}</span>
+                      </div>
+                    </div>
+                  </button>
+                  <button type="button" class="hero-sleeve-tab g-tab-${esc(meta.gk)}" data-hero-tab="${idx}" aria-label="切换至 ${esc(meta.gname)}">
+                    <span>${esc(meta.tabLbl)}</span>
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
         </div>
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
@@ -1183,8 +1236,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     main.innerHTML = `
       <div class="hero-vault">
-      <div class="hero-vertical-marginalia" aria-hidden="true">SAKAMICHI ARCHIVE · VOL. ${esc(dateSpan.replace(/\s+/g, ""))}</div>
       <section class="hero-card">
+        <div class="hero-vertical-marginalia" aria-hidden="true">SAKAMICHI · VOL. ${esc(dateSpan.replace(/\s+/g, ""))}</div>
         <div class="hero-left">
           <div class="hero-kicker"><img src="${assets.triSlash || ''}" alt="" /><span>SAKAMICHI ARCHIVE</span></div>
           <div class="home-time-bar" id="homeTimeBar">
@@ -1194,7 +1247,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             ${formatRelativeAgo(sum.last_updated || "") ? `<span class="home-heartbeat">最近入档 · ${esc(formatRelativeAgo(sum.last_updated || ""))}</span>` : ""}
           </div>
           <h1 class="hero-title">坂道<span class="hl">时光</span>归档</h1>
-          <p class="hero-desc">收藏乃木坂46、櫻坂46与日向坂46的成员消息、官方博客与写真。</p>
+          <p class="hero-desc">收藏<span class="nowrap">乃木坂46</span>、<span class="nowrap">櫻坂46</span>与<span class="nowrap">日向坂46</span>的成员消息、官方博客与写真。</p>
           <div class="hero-actions">
             <button type="button" class="btn-primary" id="heroGalleryBtn">浏览写真 →</button>
             <button type="button" class="btn-link" id="heroChannelBtn">进入归档频道 ›</button>
@@ -1411,14 +1464,104 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    // Hero Option 2: equal-size 3-group stacked fan (35% overlap, hover lifts card, click opens lightbox)
+    // Hero Option D1: Curator's Label + Archival Acrylic Sleeve Stack
     stopHeroIssueTimer();
-    main.querySelectorAll("#heroArtbookStage .hero-stack-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const idx = Number(card.getAttribute("data-hero-idx") || 0);
-        openLightbox(issueCovers, idx, card.querySelector("img") || card);
+    const heroStage = document.getElementById("heroArtbookStage");
+    const heroLabel = document.getElementById("heroFolioLabel");
+    const heroSleeveStage = document.getElementById("heroSleeveStage");
+    const activateHeroSleeve = (nextIdx, animatePull = true) => {
+      if (!heroStage || !issueCovers.length) return;
+      const total = issueCovers.length;
+      const target = ((nextIdx % total) + total) % total;
+      state.heroIssueIdx = target;
+      heroStage.dataset.active = String(target);
+      const sleeves = Array.from(heroStage.querySelectorAll(".hero-sleeve"));
+      sleeves.forEach((slv) => {
+        const sIdx = Number(slv.getAttribute("data-hero-idx") || 0);
+        slv.dataset.depth = String((sIdx - target + total) % total);
+        if (animatePull && sIdx === target) {
+          slv.classList.add("is-pulling");
+          setTimeout(() => slv.classList.remove("is-pulling"), 220);
+        }
+      });
+      if (heroLabel && heroDeskMetas[target]) {
+        const m = heroDeskMetas[target];
+        heroLabel.dataset.group = m.gk;
+        const dotEl = heroLabel.querySelector("[data-hfl-dot]");
+        if (dotEl) dotEl.style.background = groupColor(m.gk);
+        const setTxt = (k, val) => {
+          const el = heroLabel.querySelector(`[data-hfl="${k}"]`);
+          if (el) el.textContent = val;
+        };
+        setTxt("gname", m.gname);
+        setTxt("src", m.srcLabel);
+        setTxt("code", m.idxText);
+        setTxt("member", m.member);
+        const timeEl = heroLabel.querySelector('[data-hfl="time"]');
+        if (timeEl) {
+          timeEl.textContent = m.timeText;
+          timeEl.classList.toggle("hidden", !m.timeText);
+        }
+        const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
+        if (dynEl) dynEl.innerHTML = m.dynamicHtml;
+      }
+    };
+    const openActiveHeroLightbox = () => {
+      if (!issueCovers.length) return;
+      const curIdx = state.heroIssueIdx || 0;
+      const activeImg = heroStage?.querySelector(`.hero-sleeve[data-hero-idx="${curIdx}"] img`) || heroStage;
+      openLightbox(issueCovers, curIdx, activeImg);
+    };
+    main.querySelectorAll("#heroArtbookStage .hero-sleeve-tab").forEach((tab) => {
+      tab.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(tab.getAttribute("data-hero-tab") || 0);
+        if (idx !== state.heroIssueIdx) {
+          activateHeroSleeve(idx, true);
+        }
       });
     });
+    main.querySelectorAll("#heroArtbookStage .hero-sleeve-body").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-hero-idx") || 0);
+        if (idx === state.heroIssueIdx) {
+          openLightbox(issueCovers, idx, btn.querySelector("img") || btn);
+        } else {
+          activateHeroSleeve(idx, true);
+        }
+      });
+    });
+    const heroFolioOpenBtn = document.getElementById("heroFolioOpenBtn");
+    if (heroFolioOpenBtn) heroFolioOpenBtn.addEventListener("click", openActiveHeroLightbox);
+    if (heroSleeveStage) {
+      let swipeStartX = null;
+      heroSleeveStage.addEventListener("pointerdown", (e) => { swipeStartX = e.clientX; });
+      heroSleeveStage.addEventListener("pointerup", (e) => {
+        if (swipeStartX === null) return;
+        const dx = e.clientX - swipeStartX;
+        swipeStartX = null;
+        if (Math.abs(dx) > 38) {
+          activateHeroSleeve((state.heroIssueIdx || 0) + (dx < 0 ? 1 : -1), true);
+        }
+      });
+      heroSleeveStage.querySelectorAll("img").forEach((imgEl, idx) => {
+        const syncSpecDim = () => {
+          const cov = issueCovers[idx];
+          const meta = heroDeskMetas[idx];
+          if (!cov || !meta || (cov.w > 0 && cov.h > 0) || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+          cov.w = imgEl.naturalWidth;
+          cov.h = imgEl.naturalHeight;
+          const refreshed = buildHeroDeskMeta(cov, idx);
+          heroDeskMetas[idx] = refreshed;
+          if (idx === state.heroIssueIdx && heroLabel) {
+            const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
+            if (dynEl) dynEl.innerHTML = refreshed.dynamicHtml;
+          }
+        };
+        if (imgEl.complete && imgEl.naturalWidth > 0) syncSpecDim();
+        else imgEl.addEventListener("load", syncSpecDim, { once: true });
+      });
+    }
 
     // Equal-height variable-width moving carousel wiring
     stopCarouselTimer();
