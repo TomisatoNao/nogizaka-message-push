@@ -114,9 +114,11 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(engineSource).toContain("heroFolioLabel");
     expect(engineSource).toContain("hero-sleeve-tab");
     expect(engineSource).toContain("activateHeroSleeve");
+    expect(engineSource).toContain("is-drawing");
     expect(archiveCssSource).toContain("border-radius: 16px;");
     expect(archiveCssSource).toContain(".filter-chip-strip-5 .spring-pill-bg");
     expect(archiveCssSource).toContain(".hero-sleeve-desk");
+    expect(archiveCssSource).toContain("heroSleeveDrawIn");
     expect(archiveCssSource).toContain("object-fit: cover;");
   });
 
