@@ -258,6 +258,14 @@ class DeliveryService:
 
     def _dispatch_async(self, coro):
         """兼容同步监控线程和已有 asyncio loop 的调用方。"""
+        async def _run_and_cleanup():
+            try:
+                return await coro
+            finally:
+                from src.browser_pool import close_shared_browser
+
+                await close_shared_browser()
+
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -267,9 +275,9 @@ class DeliveryService:
             import concurrent.futures
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(asyncio.run, coro)
+                future = pool.submit(lambda: asyncio.run(_run_and_cleanup()))
                 return future.result(timeout=self._dispatch_timeout_seconds())
-        return asyncio.run(coro)
+        return asyncio.run(_run_and_cleanup())
 
     @staticmethod
     async def _maybe_await(value):
