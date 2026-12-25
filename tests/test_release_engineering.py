@@ -122,3 +122,9 @@ TARGET_TAG=target
     assert (result.returncode == 0) is allowed, result.stderr
     actual = floor_path.read_text(encoding="utf-8").strip() if floor_path.exists() else None
     assert actual == expected
+
+
+def test_dockerfile_uses_tini_as_pid1_reaper():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "tini" in dockerfile
+    assert 'ENTRYPOINT ["/usr/bin/tini", "--", "./entrypoint.sh"]' in dockerfile

@@ -509,8 +509,13 @@ class InstagramFetcher(SocialFetcher):
             except InstagramDiscoveryUnavailable as e:
                 reason = str(e)
                 self._record_feed_status(account, "unavailable", reason)
-                if self._last_unavailable_reason.get(account) != reason:
-                    self._last_unavailable_reason[account] = reason
+                throttle_key = (
+                    "no_session_ssr"
+                    if (not self.has_cookies and "未配置有效登录态" in reason)
+                    else reason
+                )
+                if self._last_unavailable_reason.get(account) != throttle_key:
+                    self._last_unavailable_reason[account] = throttle_key
                     log.warning("[instagram] @%s Feed 未检查：%s", account, reason)
                 else:
                     log.debug("[instagram] @%s Feed 仍未检查（同原因已节流）：%s", account, reason)

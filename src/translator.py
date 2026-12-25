@@ -411,7 +411,8 @@ async def _do_translate_gemini_json(
                 return {}, ""
 
             curr_model_name = candidate.model
-            has_next_model = cand_idx + 1 < len(candidates)
+            remaining_fallbacks = len(candidates) - cand_idx - 1
+            has_next_model = remaining_fallbacks > 0
             next_model_name = candidates[cand_idx + 1].model if has_next_model else ""
             effective_prov = _effective_provider_for_candidate(candidate)
             levels = _thinking_levels_for_candidate(candidate)
@@ -428,7 +429,9 @@ async def _do_translate_gemini_json(
 
                 async def _call_blog(level: str) -> str:
                     call_timeout = base_timeout
-                    if has_next_model:
+                    if remaining_fallbacks >= 2:
+                        call_timeout = min(call_timeout, 45.0)
+                    elif remaining_fallbacks == 1:
                         call_timeout = min(call_timeout, 60.0)
                     if deadline is not None:
                         rem = deadline - time.monotonic()
@@ -466,6 +469,7 @@ async def _do_translate_gemini_json(
                     elapsed_s = round(time.monotonic() - started, 1)
                     if parsed_json:
                         _clear_candidate_cooldown(candidate)
+                        clear_provider_auth_cooldown(candidate.provider.id)
                         if candidate.provider.id == "legacy_gemini_primary":
                             clear_primary_key_cooldown()
                         log_all(
@@ -725,6 +729,7 @@ async def translate_text_with_model(
                     )
                     if result:
                         _clear_candidate_cooldown(candidate)
+                        clear_provider_auth_cooldown(candidate.provider.id)
                         if candidate.provider.id == "legacy_gemini_primary":
                             clear_primary_key_cooldown()
                         entry = (result, curr_name)
