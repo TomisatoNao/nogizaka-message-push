@@ -592,6 +592,52 @@ def test_instagram_unavailable_warning_deduplicates_per_account(monkeypatch: pyt
     assert len(warn_hits) == 2
 
 
+def test_instagram_no_session_ssr_oscillating_reasons_are_throttled(monkeypatch):
+    from src.social import ig_safety
+
+    cfg = {
+        "platforms": {
+            "instagram": {
+                "enabled": True,
+                "include_feed": True,
+                "include_stories": False,
+                "accounts": ["demo_user"],
+                "safety": {"enabled": False},
+            }
+        }
+    }
+    monkeypatch.setattr(ig_safety, "get_guard", lambda: ig_safety.IgSafety())
+    fetcher = InstagramFetcher(cfg)
+    reasons = [
+        "未配置有效登录态；匿名主页触发登录墙",
+        "未配置有效登录态；匿名主页发现源被限流 (HTTP 429)，已自动退避",
+        "未配置有效登录态；匿名主页发现源暂不可用，未进行 Feed 检查",
+        "OK",
+        "未配置有效登录态；匿名主页触发登录墙",
+    ]
+    idx = 0
+
+    def fake_fetch_feed(_account: str):
+        nonlocal idx
+        current = reasons[idx]
+        idx += 1
+        if current == "OK":
+            return []
+        raise InstagramDiscoveryUnavailable(current)
+
+    monkeypatch.setattr(fetcher, "_fetch_feed", fake_fetch_feed)
+
+    with _capture_social_logs(logging.WARNING) as records:
+        for _ in reasons:
+            fetcher._fetch_account("demo_user")
+
+    warn_hits = [
+        r for r in records
+        if r.levelno == logging.WARNING and "Feed 未检查" in r.getMessage()
+    ]
+    assert len(warn_hits) == 2
+
+
 def test_slow_request_skip_prefixes_and_ebusy_log_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert "/api/archive/blogs/translate" in asgi_app._SLOW_REQUEST_SKIP_PREFIXES
     assert "/api/accounts/verify" in asgi_app._SLOW_REQUEST_SKIP_PREFIXES
