@@ -45,6 +45,9 @@ RUN pip install --no-cache-dir "playwright>=1.40.0,<2.0.0" && \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# 安装轻量级 init 进程 tini 作为 PID 1，自动回收 Chromium 等孙进程退出后的僵尸条目（Z）
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+
 # 预置离线 GeoIP 数据库到 /app/assets/geoip（位于 VOLUME /app/data 之外，缺失时运行期优雅降级）
 RUN mkdir -p /app/assets/geoip && \
     (curl -fsSL https://raw.githubusercontent.com/lionsoul2014/ip2region/master/data/ip2region_v4.xdb -o /app/assets/geoip/ip2region_v4.xdb || true) && \
@@ -83,7 +86,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:46046/api/health/status || exit 1
 
 # 启动入口
-ENTRYPOINT ["./entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "./entrypoint.sh"]
 CMD ["python", "main.py"]
 
 # Image-level compatibility capability for safe rollback-floor checks.

@@ -17,7 +17,9 @@ from src.platforms.onebot_qr import (
     OneBotQrError,
     _des_encrypt_block,
     capture_login_qr_png,
+    click_and_capture_login_qr_png,
     load_qr_config,
+    parse_vnc_click_point,
     qr_status_snapshot,
     vnc_auth_response,
 )
@@ -57,6 +59,7 @@ class _MockRfbServer:
         self.server: asyncio.AbstractServer | None = None
         self.port: int = 0
         self.client_shared_flags: list[int] = []
+        self.pointer_events: list[tuple[int, int, int]] = []
 
     async def start(self) -> None:
         self.server = await asyncio.start_server(self._handle_client, "127.0.0.1", 0)
@@ -133,6 +136,9 @@ class _MockRfbServer:
                 elif msg_id == 3:
                     await reader.readexactly(9)
                     break
+                elif msg_id == 5:
+                    mask, px, py = struct.unpack("!BHH", await reader.readexactly(5))
+                    self.pointer_events.append((mask, px, py))
 
             if self.hang_before_frame:
                 await asyncio.sleep(0.2)
@@ -398,3 +404,71 @@ def test_validate_config_rejects_onebot_qr_plaintext_secrets_and_bad_targets():
         "onebot_qr": {"enabled": True, "provider": "http_image", "http_url": "http://u:p@127.0.0.1:8080/qr"},
     })
     assert any("onebot_qr.http_url" in e for e in errs_url)
+
+    errs_click = config_service.validate_config({
+        "accounts": {},
+        "monitor": [],
+        "onebot_qr": {"enabled": True, "provider": "vnc", "vnc_host": "127.0.0.1", "vnc_refresh_click": "bad"},
+    })
+    assert any("onebot_qr.vnc_refresh_click" in e for e in errs_click)
+
+
+def test_parse_vnc_click_point_variants():
+    assert parse_vnc_click_point("") is None
+    assert parse_vnc_click_point("1159, 503") == (1159.0, 503.0, False)
+    assert parse_vnc_click_point("0.604,0.466") == (0.604, 0.466, True)
+
+    for bad in ("100", "1,2,3", "a,b", "-1,10", "99999,10"):
+        with pytest.raises(OneBotQrError) as exc_info:
+            parse_vnc_click_point(bad)
+        assert exc_info.value.error_code == "invalid_config"
+
+
+@pytest.mark.asyncio
+async def test_click_and_capture_login_qr_png_guards_and_rfb_pointer():
+    with pytest.raises(OneBotQrError) as dis_exc:
+        await click_and_capture_login_qr_png(OneBotQrConfig(enabled=True, provider="vnc", allow_vnc_click=False))
+    assert dis_exc.value.error_code == "click_disabled"
+
+    with pytest.raises(OneBotQrError) as http_exc:
+        await click_and_capture_login_qr_png(OneBotQrConfig(enabled=True, provider="http_image", allow_vnc_click=True))
+    assert http_exc.value.error_code == "unsupported_provider"
+
+    with pytest.raises(OneBotQrError) as unset_exc:
+        await click_and_capture_login_qr_png(
+            OneBotQrConfig(enabled=True, provider="vnc", vnc_host="127.0.0.1", allow_vnc_click=True, vnc_refresh_click=""),
+            use_refresh_point=True,
+        )
+    assert unset_exc.value.error_code == "refresh_point_unset"
+
+    srv = _MockRfbServer(password="click-pw", width=640, height=480)
+    await srv.start()
+    try:
+        conf = OneBotQrConfig(
+            enabled=True,
+            provider="vnc",
+            vnc_host="127.0.0.1",
+            vnc_port=srv.port,
+            vnc_password="click-pw",
+            allow_vnc_click=True,
+            vnc_refresh_click="320,240",
+            click_wait_seconds=0.05,
+            timeout_seconds=5.0,
+        )
+        # 1. Fixed refresh point click
+        png_bytes = await click_and_capture_login_qr_png(conf, use_refresh_point=True)
+        assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+        assert srv.pointer_events == [(0, 320, 240), (1, 320, 240), (0, 320, 240)]
+
+        # 2. Ratio click mapped through last captured frame crop metadata
+        srv.pointer_events.clear()
+        png_ratio = await click_and_capture_login_qr_png(conf, x_ratio=0.5, y_ratio=0.5)
+        assert png_ratio[:8] == b"\x89PNG\r\n\x1a\n"
+        assert len(srv.pointer_events) == 3
+        assert srv.pointer_events[0][0] == 0
+        assert srv.pointer_events[1][0] == 1
+        assert srv.pointer_events[2][0] == 0
+        cx, cy = srv.pointer_events[0][1], srv.pointer_events[0][2]
+        assert 200 <= cx <= 440 and 140 <= cy <= 340
+    finally:
+        await srv.close()
