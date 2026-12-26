@@ -18,12 +18,13 @@ describe("Sakamichi mobile archive layout contracts", () => {
     expect(sakamichiEngine).toMatch(/msgTypeLabels\s*=\s*\{[^}]*picture:\s*"图片"/);
   });
 
-  it("replaces invalid truncate CSS with text-overflow and stacks mobile gallery meta", () => {
+  it("replaces invalid truncate CSS with text-overflow and keeps Option 2A external single-line gallery meta", () => {
     expect(sakamichiCss).not.toContain("truncate: ellipsis");
     expect(sakamichiCss).toMatch(/\.photo-author\s*\{[^}]*text-overflow:\s*ellipsis/);
     expect(sakamichiCss).toMatch(
-      /\.masonry-card \.photo-meta-top,\s*html\[data-skin="sakamichi"\] \.photo-card \.photo-meta-top\s*\{[^}]*flex-direction:\s*column/s,
+      /\.masonry-card \.photo-meta-top,\s*html\[data-skin="sakamichi"\] \.photo-card \.photo-meta-top\s*\{[^}]*flex-direction:\s*row/s,
     );
+    expect(sakamichiCss).toMatch(/\.photo-src\s*\{[^}]*flex-shrink:\s*0/s);
   });
 
   it("keeps gallery years horizontally scrollable and blog meta full-width on mobile", () => {

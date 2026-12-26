@@ -164,4 +164,13 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(engineSource.replace(/\r\n/g, "\n")).toContain('navLettersMobile")?.classList.remove("hidden");\n        requestAnimationFrame(() => syncNavSpringLine(true));');
     expect(engineSource).toContain("搜索消息…");
   });
+
+  it("defines unified pure 5px Toploader sleeve tokens across hero, messages, gallery 2A, and lightbox", () => {
+    expect(archiveCssSource).toContain("--toploader-pad: 5px;");
+    expect(archiveCssSource).toContain(".toploader-sleeve");
+    expect(archiveCssSource).toContain("@keyframes toploaderSweepOnce");
+    expect(engineSource).toContain('class="toploader-sleeve"');
+    expect(engineSource).toContain("const sleevePad = 12;");
+    expect(archiveCssSource).toMatch(/\.masonry-wrap \.photo-thumb-wrap\s*\{[^}]*aspect-ratio:\s*auto;/);
+  });
 });
