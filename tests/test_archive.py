@@ -645,5 +645,104 @@ def test_hero_pics_prefers_card_ratio_portrait(tmp_path) -> None:
         blog_fetcher._blog_images_healed = orig_blog_healed
 
 
+def test_recent_pics_diversifies_members_and_disjoint_from_hero(tmp_path) -> None:
+    import json
+    from src import archive, blog_fetcher, webui
+    from src.config import config as cfg
+    from src.webui_modules.archive import home as home_mod
+
+    orig_dir = cfg.ARCHIVE_DIR
+    orig_enabled = cfg.ARCHIVE_ENABLED
+    orig_media = cfg.ARCHIVE_MEDIA
+    orig_auth = cfg.AUTH_ENABLED
+    orig_blog_db = blog_fetcher.BLOG_DB_PATH
+    orig_blog_images = blog_fetcher.BLOG_IMAGE_DIR
+    orig_blog_healed = blog_fetcher._blog_images_healed
+    orig_monitor = list(cfg.MONITOR_LIST)
+    try:
+        cfg.ARCHIVE_DIR = str(tmp_path)
+        cfg.ARCHIVE_ENABLED = True
+        cfg.ARCHIVE_MEDIA = True
+        cfg.AUTH_ENABLED = False
+        blog_fetcher.BLOG_DB_PATH = tmp_path / "blogs.db"
+        blog_fetcher.BLOG_IMAGE_DIR = tmp_path / "blog_images"
+        blog_fetcher._blog_images_healed = False
+        member_defs = [
+            ("大田 美月", "hinatazaka46", "h1"),
+            ("金村 美玖", "hinatazaka46", "h2"),
+            ("小坂 菜緒", "hinatazaka46", "h3"),
+            ("富里 奈央", "nogizaka46", "n1"),
+            ("五百城 茉央", "nogizaka46", "n2"),
+            ("的野 美青", "sakurazaka46", "s1"),
+        ]
+        cfg.MONITOR_LIST = [
+            {"m_name": name, "m_id": mid, "group_type": gtype, "account_id": "x"}
+            for name, gtype, mid in member_defs
+        ]
+        archive.close_db()
+        db_conn = archive.init_db()
+        assert db_conn is not None
+
+        def _insert_pic(msg_id: str, member_name: str, ts: str, idx: int, w: int = 900, h: int = 1200) -> None:
+            mdir = member_name.replace(" ", "_")
+            rel = f"2026/12/images/{msg_id}_{idx:02d}.jpg"
+            fp = tmp_path / mdir / rel
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_bytes(b"JPEG")
+            db_conn.execute(
+                "INSERT INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (msg_id, member_name, mdir, 2026, 12, "picture", ts, ts, "", "", "", rel, json.dumps({"thumbnail_width": w, "thumbnail_height": h})),
+            )
+
+        # Burst member posts the 8 newest consecutive photos
+        for idx in range(8):
+            _insert_pic(f"burst-{idx}", "大田 美月", f"2026-12-26T12:{50 - idx:02d}:00Z", idx)
+        # 5 other members post slightly older photos
+        for i, (name, _, _) in enumerate(member_defs[1:]):
+            _insert_pic(f"other-{i}", name, f"2026-12-26T11:{50 - i:02d}:00Z", i)
+        # Extra older archive photos across groups for Hero pool
+        for i, (name, _, _) in enumerate(member_defs):
+            _insert_pic(f"deep-{i}", name, f"2026-12-25T10:{50 - i:02d}:00Z", i)
+
+        db_conn.commit()
+        home_mod._home_cache = None
+        home_mod._home_cache_key = None
+
+        server = webui.start_webui(host="127.0.0.1", port=0)
+        assert server is not None
+        try:
+            code, body, _ = _http("GET", f"http://127.0.0.1:{server.server_address[1]}/api/archive/home")
+            assert code == 200, f"home API expected 200, got {code}"
+            payload = json.loads(body)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        recent = payload.get("recent_pics", [])
+        assert len(recent) >= 12, f"Expected >= 12 recent_pics, got {len(recent)}"
+        first6_members = [p["member"] for p in recent[:6]]
+        assert len(set(first6_members)) == 6, f"Expected 6 distinct members in first 6 slots, got {first6_members}"
+        assert first6_members[0] == "大田_美月", f"Newest photo should still come first, got {first6_members}"
+        first6_ts = [p["published_at"] for p in recent[:6]]
+        assert first6_ts == sorted(first6_ts, reverse=True), f"First round must be newest-first: {first6_ts}"
+
+        hero_pics = payload.get("hero_pics", [])
+        assert len(hero_pics) == 4, f"Expected 4 hero_pics, got {hero_pics}"
+        hero_urls = {p["url"] for p in hero_pics}
+        top12_urls = {p["url"] for p in recent[:12]}
+        assert not (hero_urls & top12_urls), f"hero_pics must be disjoint from recent_pics[:12]: overlap={hero_urls & top12_urls}"
+    finally:
+        archive.close_db()
+        cfg.ARCHIVE_DIR = orig_dir
+        cfg.ARCHIVE_ENABLED = orig_enabled
+        cfg.ARCHIVE_MEDIA = orig_media
+        cfg.AUTH_ENABLED = orig_auth
+        cfg.MONITOR_LIST = orig_monitor
+        blog_fetcher.BLOG_DB_PATH = orig_blog_db
+        blog_fetcher.BLOG_IMAGE_DIR = orig_blog_images
+        blog_fetcher._blog_images_healed = orig_blog_healed
+
+
 if __name__ == "__main__":
     main()

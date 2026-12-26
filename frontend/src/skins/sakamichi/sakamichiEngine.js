@@ -1190,14 +1190,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                     <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
                     <span class="toploader-glint" aria-hidden="true"></span>
                     <span class="toploader-sweep" aria-hidden="true"></span>
-                    <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
-                    <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
                     <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
                   </div>
                 </div>
                 <div class="showcase-meta">
                   <div class="showcase-meta-top">
-                    <span class="showcase-author">${esc(p.member)}</span>
+                    <span class="showcase-author"><span class="gdot" style="background:${groupColor(p.group)}"></span><span class="showcase-author-name">${esc(p.member)}</span></span>
                     <span class="showcase-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
                   </div>
                   ${capText ? `<div class="showcase-caption">${esc(capText)}</div>` : ""}

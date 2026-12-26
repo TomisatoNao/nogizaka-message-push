@@ -3062,14 +3062,23 @@ html[data-skin="sakamichi"] .showcase-meta {
 }
 html[data-skin="sakamichi"] .showcase-meta-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 html[data-skin="sakamichi"] .showcase-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 14.5px;
   font-weight: 700;
   color: var(--text);
+}
+html[data-skin="sakamichi"] .showcase-author .gdot {
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .showcase-author-name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5819,6 +5828,7 @@ html[data-skin="sakamichi"] .lb-face-front .lb-img-wrap img {
 }
 html[data-skin="sakamichi"] .lb-face-back {
   --stamp-color: #63438f;
+  box-sizing: border-box;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -5826,13 +5836,39 @@ html[data-skin="sakamichi"] .lb-face-back {
   min-height: 0;
   max-height: none;
   transform: rotateY(180deg) translateZ(0.5px);
+  overflow: hidden;
+  padding: var(--toploader-pad);
+  border-radius: var(--toploader-radius);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.06) 46%, rgba(210, 228, 255, 0.13) 100%);
+  box-shadow:
+    0 26px 56px rgba(0, 0, 0, 0.68),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.58),
+    inset 1px 0 0 rgba(255, 255, 255, 0.20),
+    inset -1px 0 0 rgba(255, 255, 255, 0.14);
+}
+html[data-skin="sakamichi"] .lb-face-back::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.18));
+  pointer-events: none;
+  z-index: 2;
+}
+html[data-skin="sakamichi"] .lb-back-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
-  padding: 20px 20px 16px;
-  border-radius: 12px;
+  padding: 18px 18px 14px;
+  border-radius: var(--toploader-inner-radius);
   background: #f6f4ef;
   color: #27222b;
-  border: 1px solid rgba(39, 34, 43, 0.14);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(39, 34, 43, 0.12);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
