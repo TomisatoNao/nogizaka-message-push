@@ -14,13 +14,14 @@ _SAKAMICHI_ENGINE = (_SAKAMICHI_DIR / "sakamichiEngine.js").read_text(encoding="
 
 
 def test_sakamichi_photo_author_uses_valid_text_overflow():
-    """相册卡片作者名必须使用合法 text-overflow 且移动端双行排布防裁切。"""
+    """相册卡片作者名必须使用合法 text-overflow 且移动端采用方案 2A 单行外置展签。"""
     assert "truncate: ellipsis" not in _SAKAMICHI_CSS
     assert re.search(r"\.photo-author\s*\{[^}]*text-overflow:\s*ellipsis", _SAKAMICHI_CSS)
     assert re.search(
-        r"\.masonry-card \.photo-meta-top,\s*html\[data-skin=\"sakamichi\"\] \.photo-card \.photo-meta-top\s*\{[^}]*flex-direction:\s*column",
+        r"\.masonry-card \.photo-meta-top,\s*html\[data-skin=\"sakamichi\"\] \.photo-card \.photo-meta-top\s*\{[^}]*flex-direction:\s*row",
         _SAKAMICHI_CSS,
     )
+    assert re.search(r"\.photo-src\s*\{[^}]*flex-shrink:\s*0", _SAKAMICHI_CSS)
 
 
 def test_sakamichi_mobile_filter_defaults_collapsed_and_uses_full_hosts():
