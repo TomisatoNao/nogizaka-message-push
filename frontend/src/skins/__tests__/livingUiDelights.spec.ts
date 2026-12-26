@@ -172,5 +172,11 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(engineSource).toContain('class="toploader-sleeve"');
     expect(engineSource).toContain("const sleevePad = 12;");
     expect(archiveCssSource).toMatch(/\.masonry-wrap \.photo-thumb-wrap\s*\{[^}]*aspect-ratio:\s*auto;/);
+    expect(shellSource).toContain('class="lb-back-card"');
+    expect(archiveCssSource).toContain(".lb-face-back::before");
+    expect(archiveCssSource).toContain(".lb-back-card");
+    expect(engineSource).not.toContain("showcase-badge");
+    expect(engineSource).not.toContain("showcase-frame-tag");
+    expect(engineSource).toContain('class="showcase-author-name"');
   });
 });

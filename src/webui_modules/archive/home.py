@@ -52,6 +52,38 @@ _home_cache_building = False
 
 
 
+def _diversify_latest_pics(pool: list[dict[str, Any]], target_count: int) -> list[dict[str, Any]]:
+    """按最新优先 + 成员轮询打散，避免同一成员连续发图霸占首页写真画廊。"""
+    if not pool or target_count <= 0:
+        return []
+    seen_urls: set[str] = set()
+    by_member: dict[str, list[dict[str, Any]]] = {}
+    ordered = sorted(pool, key=lambda x: x.get("published_at", ""), reverse=True)
+    for item in ordered:
+        url = item.get("url") or ""
+        if url:
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+        raw_key = item.get("member") or item.get("member_display") or ""
+        mem_key = re.sub(r"[\s_\u3000]+", "", str(raw_key)) or url
+        by_member.setdefault(mem_key, []).append(item)
+
+    result: list[dict[str, Any]] = []
+    round_idx = 0
+    while len(result) < target_count:
+        round_items = [items[round_idx] for items in by_member.values() if round_idx < len(items)]
+        if not round_items:
+            break
+        round_items.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+        for item in round_items:
+            result.append(item)
+            if len(result) >= target_count:
+                break
+        round_idx += 1
+    return result
+
+
 def _message_media_totals(members: list[dict]) -> dict[str, int]:
     """汇总 Message 媒体数量，保留分类明细供首页展示。"""
     pictures = sum(int((member.get("stats") or {}).get("pictures", 0) or 0) for member in members)
@@ -359,6 +391,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
     total_blog_authors = 0
     recent_blogs = []
     blog_pics = []
+    probe_paths: dict[str, Path] = {}
     today_blog_cnt = 0
     blog_this_week = 0
 
@@ -396,31 +429,31 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                         "latest_post": latest_post,
                     })
 
-            for r in blog_db.execute(f"SELECT id, group_key, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 6").fetchall():
+            for r in blog_db.execute(f"SELECT id, group_key, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 24").fetchall():
                 bp = dict(r)
                 imgs = json.loads(bp.get("image_paths_json") or "[]")
                 first_img = imgs[0].replace("\\", "/") if imgs and imgs[0] else ""
                 cover = _encode_blog_media_url(first_img) if first_img else ""
                 gname = GROUP_INFO.get(bp["group_key"], {}).get("name", bp["group_key"])
                 gicon = GROUP_INFO.get(bp["group_key"], {}).get("icon", "📝")
-                recent_blogs.append({
-                    "type": "blog", "id": bp["id"], "group_key": bp["group_key"],
-                    "group_name": gname, "group_icon": gicon, "author": bp["author"],
-                    "title": bp["title"], "title_zh": bp.get("title_zh") or "", "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
-                })
+                if len(recent_blogs) < 6:
+                    recent_blogs.append({
+                        "type": "blog", "id": bp["id"], "group_key": bp["group_key"],
+                        "group_name": gname, "group_icon": gicon, "author": bp["author"],
+                        "title": bp["title"], "title_zh": bp.get("title_zh") or "", "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
+                    })
                 if cover:
                     thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"
                     clean_first = first_img.lstrip("/")
                     if clean_first.lower().startswith("data/blog_images/"):
                         clean_first = clean_first[len("data/blog_images/"):].lstrip("/")
-                    blog_img_path = Path(_archive_common.BLOG_IMAGE_DIR) / clean_first
-                    b_size = _probe_image_size(blog_img_path)
+                    probe_paths[cover] = Path(_archive_common.BLOG_IMAGE_DIR) / clean_first
                     blog_pics.append({
                         "type": "blog", "id": bp["id"], "group_key": bp["group_key"], "member": bp["author"],
                         "member_display": f"{gicon} {gname} · {bp['author']}", "text": bp["title"], "url": cover,
                         "thumb_url": thumb_url,
-                        "w": b_size[0] if b_size else None,
-                        "h": b_size[1] if b_size else None,
+                        "w": None,
+                        "h": None,
                         "published_at": bp["date"],
                         "year": int(bp["date"][:4]) if len(bp["date"]) >= 4 and bp["date"][:4].isdigit() else 2026,
                         "month": int(bp["date"][5:7]) if len(bp["date"]) >= 7 and bp["date"][5:7].isdigit() else 8,
@@ -443,10 +476,20 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except (ValueError, IndexError):
             return (2026, 1)
 
+    def _fill_pic_size(item: dict[str, Any]) -> None:
+        if item.get("w") and item.get("h"):
+            return
+        fp = probe_paths.get(item.get("url") or "")
+        if not fp:
+            return
+        sz = _probe_image_size(fp)
+        if sz:
+            item["w"], item["h"] = sz
+
     msg_pics = []
     if db:
         try:
-            for row in db.execute("SELECT id, member_name, text, local_file, published_at, updated_at, raw_json FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' ORDER BY published_at DESC LIMIT 12").fetchall():
+            for row in db.execute("SELECT id, member_name, text, local_file, published_at, updated_at, raw_json FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' ORDER BY published_at DESC LIMIT 160").fetchall():
                 rj = json.loads(row[6]) if row[6] else {}
                 pub = row[4] or row[5] or ""
                 norm_m = row[1].replace(" ", "").replace("　", "").replace("_", "")
@@ -456,10 +499,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 mw = rj.get("thumbnail_width")
                 mh = rj.get("thumbnail_height")
                 if not (mw and mh):
-                    local_media = _archive.archive_root() / canonical_m / row[3]
-                    m_size = _probe_image_size(local_media)
-                    if m_size:
-                        mw, mh = m_size
+                    probe_paths[msg_url] = _archive.archive_root() / canonical_m / row[3]
                 msg_pics.append({
                     "type": "msg", "member": canonical_m, "member_display": disp,
                     "id": row[0], "text": row[2] or "",
@@ -471,7 +511,10 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except Exception:
             pass
 
-    agg_pics = sorted(msg_pics + blog_pics[:6], key=lambda x: x.get("published_at", ""), reverse=True)
+    raw_gallery_pool = msg_pics + blog_pics[:24]
+    agg_pics = _diversify_latest_pics(raw_gallery_pool, target_count=30)
+    for _pic in agg_pics:
+        _fill_pic_size(_pic)
 
     # Curate up to 4 Hero Artbook covers disjoint from recent_pics[:12] when deeper archive photos exist.
     member_group_by_name: dict[str, str] = {}
@@ -533,7 +576,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
             older_rows = db.execute(
                 "SELECT id, member_name, text, local_file, published_at, updated_at, raw_json "
                 "FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' "
-                "ORDER BY published_at DESC LIMIT 60 OFFSET 12"
+                "ORDER BY published_at DESC LIMIT 60 OFFSET 160"
             ).fetchall()
             for row in older_rows:
                 canonical_m = _archive.member_dir_name(row[1])
@@ -571,11 +614,12 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except Exception:
             pass
 
-    for extra_pic in agg_pics[12:]:
+    for extra_pic in agg_pics[12:] + raw_gallery_pool:
         u = extra_pic.get("url")
         if u and u not in top_gallery_urls and u not in seen_candidate_urls:
             seen_candidate_urls.add(u)
             copied = dict(extra_pic)
+            _fill_pic_size(copied)
             if not copied.get("group_key"):
                 copied["group_key"] = member_group_by_name.get(copied.get("member", ""), "")
             hero_candidates.append(copied)

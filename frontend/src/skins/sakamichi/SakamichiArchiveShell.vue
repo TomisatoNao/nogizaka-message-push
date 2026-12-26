@@ -331,23 +331,25 @@ import { archiveTabs } from "@/core/utils/archiveNavigation";
               </div>
             </div>
             <div class="lb-face lb-face-back" aria-label="相片背面档案卡">
-              <div class="lb-back-head">
-                <span id="lbBackGroup" class="lb-back-group">SAKAMICHI ARCHIVE</span>
-                <div class="lb-back-stamp">
-                  <span id="lbBackStampYr" class="lb-stamp-yr">2026</span>
-                  <span id="lbBackStampMd" class="lb-stamp-md">12.22</span>
+              <div class="lb-back-card">
+                <div class="lb-back-head">
+                  <span id="lbBackGroup" class="lb-back-group">SAKAMICHI ARCHIVE</span>
+                  <div class="lb-back-stamp">
+                    <span id="lbBackStampYr" class="lb-stamp-yr">2026</span>
+                    <span id="lbBackStampMd" class="lb-stamp-md">12.22</span>
+                  </div>
                 </div>
-              </div>
-              <div class="lb-back-body">
-                <div id="lbBackMember" class="lb-back-member">—</div>
-                <div id="lbBackTime" class="lb-back-time">—</div>
-                <p id="lbBackJp" class="lb-back-jp hidden" />
-                <p id="lbBackZh" class="lb-back-zh hidden" />
-                <div id="lbBackTags" class="lb-back-tags hidden" />
-              </div>
-              <div class="lb-back-foot">
-                <span id="lbBackMeta" class="lb-back-meta">FUJIFILM-STYLE PRINT · ARCHIVE</span>
-                <button id="lbFlipBackBtn" type="button" class="lb-back-btn">↺ 翻回正面</button>
+                <div class="lb-back-body">
+                  <div id="lbBackMember" class="lb-back-member">—</div>
+                  <div id="lbBackTime" class="lb-back-time">—</div>
+                  <p id="lbBackJp" class="lb-back-jp hidden" />
+                  <p id="lbBackZh" class="lb-back-zh hidden" />
+                  <div id="lbBackTags" class="lb-back-tags hidden" />
+                </div>
+                <div class="lb-back-foot">
+                  <span id="lbBackMeta" class="lb-back-meta">FUJIFILM-STYLE PRINT · ARCHIVE</span>
+                  <button id="lbFlipBackBtn" type="button" class="lb-back-btn">↺ 翻回正面</button>
+                </div>
               </div>
             </div>
           </div>
