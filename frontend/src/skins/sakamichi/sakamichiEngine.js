@@ -1181,28 +1181,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
       return `
         <div class="carousel-track gallery-showcase-track" id="homePhotoGrid">
-          ${showPhotos.map((p, idx) => {
-            const capText = cleanArchiveText(String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : ""))).trim();
-            return `
+          ${showPhotos.map((p, idx) => `
               <article class="showcase-card carousel-card deal-in" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)};--deal-i:${idx}">
                 <div class="toploader-sleeve">
                   <div class="showcase-thumb">
                     <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
                     <span class="toploader-glint" aria-hidden="true"></span>
                     <span class="toploader-sweep" aria-hidden="true"></span>
+                    ${buildWashiStickerHtml(p)}
                     <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
                   </div>
                 </div>
-                <div class="showcase-meta">
-                  <div class="showcase-meta-top">
-                    <span class="showcase-author"><span class="gdot" style="background:${groupColor(p.group)}"></span><span class="showcase-author-name">${esc(p.member)}</span></span>
-                    <span class="showcase-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
-                  </div>
-                  ${capText ? `<div class="showcase-caption">${esc(capText)}</div>` : ""}
-                </div>
               </article>
-            `;
-          }).join("")}
+            `).join("")}
         </div>
       `;
     };
@@ -3783,13 +3774,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
   }
 
-  function buildGalleryCardHtml(p, idx, isMasonry) {
+  function buildWashiStickerHtml(p) {
     const isBlog = p.source === "blog" || Boolean(p.blog_id);
     const fullDate = String(p.published_at || "").slice(0, 10);
     const curYear = String(new Date().getFullYear());
     const shortDate = fullDate ? (fullDate.startsWith(curYear) ? fullDate.slice(5, 10) : fullDate.slice(2, 10)) : "";
     const srcLbl = isBlog ? "博客" : "消息";
-    const metaLabel = shortDate ? `${shortDate} · ${srcLbl}` : srcLbl;
+    const gk = resolveItemGroupKey(p) || p.group || "";
+    const titleText = [p.member, fullDate, srcLbl].filter(Boolean).join(" · ");
+    return `<span class="toploader-washi-sticker" title="${esc(titleText)}"><span class="gdot" style="background:${groupColor(gk)}"></span><span class="washi-name">${esc(p.member)}</span>${shortDate ? `<span class="washi-date"><span class="washi-sep">·</span>${esc(shortDate)}</span>` : ""}</span>`;
+  }
+
+  function buildGalleryCardHtml(p, idx, isMasonry) {
     const loadAttr = idx < 8 ? 'loading="eager"' : 'loading="lazy"';
     const prioAttr = idx < 4 ? ' fetchpriority="high"' : "";
     if (isMasonry) {
@@ -3803,12 +3799,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
               <span class="toploader-glint" aria-hidden="true"></span>
               <span class="toploader-sweep" aria-hidden="true"></span>
-            </div>
-          </div>
-          <div class="photo-meta">
-            <div class="photo-meta-top">
-              <span class="photo-author">${esc(p.member)}</span>
-              <span class="photo-src" title="${esc(fullDate)}">${esc(metaLabel)}</span>
+              ${buildWashiStickerHtml(p)}
             </div>
           </div>
         </article>
@@ -3821,13 +3812,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
             <span class="toploader-glint" aria-hidden="true"></span>
             <span class="toploader-sweep" aria-hidden="true"></span>
+            ${buildWashiStickerHtml(p)}
             <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
-          </div>
-        </div>
-        <div class="photo-meta">
-          <div class="photo-meta-top">
-            <span class="photo-author">${esc(p.member)}</span>
-            <span class="photo-src" title="${esc(fullDate)}">${esc(metaLabel)}</span>
           </div>
         </div>
       </article>
@@ -4685,8 +4671,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const direct = normGroup(it.group || it.group_key || "");
     if (direct === "nogizaka" || direct === "sakurazaka" || direct === "hinatazaka") return direct;
     const rawMem = String(it.member_dir || it.member || it.author || "").replace(/[\s　_]+/g, "").toLowerCase();
-    if (rawMem && Array.isArray(state.members)) {
-      const hit = state.members.find((m) => {
+    if (rawMem) {
+      const pools = [
+        ...(Array.isArray(state.members) ? state.members : []),
+        ...(Array.isArray(state.galleryMembers) ? state.galleryMembers : []),
+      ];
+      const hit = pools.find((m) => {
         const mn = String(m.name || "").replace(/[\s　_]+/g, "").toLowerCase();
         const md = String(m.display || "").replace(/[\s　_]+/g, "").toLowerCase();
         return (mn && mn === rawMem) || (md && md === rawMem);
