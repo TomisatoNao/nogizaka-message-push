@@ -1185,11 +1185,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             const capText = cleanArchiveText(String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : ""))).trim();
             return `
               <article class="showcase-card carousel-card deal-in" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)};--deal-i:${idx}">
-                <div class="showcase-thumb">
-                  <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
-                  <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
-                  <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
-                  <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
+                <div class="toploader-sleeve">
+                  <div class="showcase-thumb">
+                    <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
+                    <span class="toploader-glint" aria-hidden="true"></span>
+                    <span class="toploader-sweep" aria-hidden="true"></span>
+                    <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
+                    <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
+                    <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
+                  </div>
                 </div>
                 <div class="showcase-meta">
                   <div class="showcase-meta-top">
@@ -2450,17 +2454,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                 <figure class="msg-photo-frame" data-group="${esc(mGroup)}">
                   <div class="msg-photo-stage">
                     <img src="${esc(mediaUrl)}" alt="" loading="lazy" data-msg-img="${idx}" />
+                    <span class="toploader-glint" aria-hidden="true"></span>
+                    <span class="toploader-sweep" aria-hidden="true"></span>
+                    <button type="button" class="msg-photo-dl-fab" data-msg-dl="${idx}" aria-label="下载原图" title="下载原图">${ICO_DOWNLOAD}</button>
                   </div>
-                  <figcaption class="msg-photo-foot">
-                    <span class="msg-photo-label">
-                      <span class="msg-photo-dot" aria-hidden="true"></span>
-                      <span>${esc(groupPhotoBadge(mGroup))}</span>
-                    </span>
-                    <span class="msg-photo-actions">
-                      <button type="button" class="msg-photo-act" data-msg-zoom="${idx}" aria-label="查看原图" title="查看原图">${ICO_EXPAND}</button>
-                      <button type="button" class="msg-photo-act" data-msg-dl="${idx}" aria-label="下载原图" title="下载原图">${ICO_DOWNLOAD}</button>
-                    </span>
-                  </figcaption>
                 </figure>
               </div>`;
           }
@@ -3790,7 +3787,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
   function buildGalleryCardHtml(p, idx, isMasonry) {
     const isBlog = p.source === "blog" || Boolean(p.blog_id);
-    const srcTagHtml = `<span class="photo-src-tag ${isBlog ? "blog" : "msg"}">${isBlog ? "博客" : "Message"}</span>`;
+    const fullDate = String(p.published_at || "").slice(0, 10);
+    const curYear = String(new Date().getFullYear());
+    const shortDate = fullDate ? (fullDate.startsWith(curYear) ? fullDate.slice(5, 10) : fullDate.slice(2, 10)) : "";
+    const srcLbl = isBlog ? "博客" : "消息";
+    const metaLabel = shortDate ? `${shortDate} · ${srcLbl}` : srcLbl;
     const loadAttr = idx < 8 ? 'loading="eager"' : 'loading="lazy"';
     const prioAttr = idx < 4 ? ' fetchpriority="high"' : "";
     if (isMasonry) {
@@ -3799,14 +3800,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const clsAttr = hasDim ? "" : ' class="is-loading"';
       return `
         <article class="masonry-card" data-gidx="${idx}">
-          <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
+          <div class="toploader-sleeve">
+            <div class="photo-thumb-wrap">
+              <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
+              <span class="toploader-glint" aria-hidden="true"></span>
+              <span class="toploader-sweep" aria-hidden="true"></span>
+            </div>
+          </div>
           <div class="photo-meta">
             <div class="photo-meta-top">
-              <span class="photo-author-wrap">
-                <span class="photo-author">${esc(p.member)}</span>
-                ${srcTagHtml}
-              </span>
-              <span class="photo-src">${esc((p.published_at || "").slice(0, 10))}</span>
+              <span class="photo-author">${esc(p.member)}</span>
+              <span class="photo-src" title="${esc(fullDate)}">${esc(metaLabel)}</span>
             </div>
           </div>
         </article>
@@ -3814,17 +3818,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     return `
       <article class="photo-card" data-gidx="${idx}">
-        <div class="photo-thumb-wrap">
-          <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
-          <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
+        <div class="toploader-sleeve">
+          <div class="photo-thumb-wrap">
+            <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
+            <span class="toploader-glint" aria-hidden="true"></span>
+            <span class="toploader-sweep" aria-hidden="true"></span>
+            <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
+          </div>
         </div>
         <div class="photo-meta">
           <div class="photo-meta-top">
-            <span class="photo-author-wrap">
-              <span class="photo-author">${esc(p.member)}</span>
-              ${srcTagHtml}
-            </span>
-            <span class="photo-src">${esc((p.published_at || "").slice(0, 10))}</span>
+            <span class="photo-author">${esc(p.member)}</span>
+            <span class="photo-src" title="${esc(fullDate)}">${esc(metaLabel)}</span>
           </div>
         </div>
       </article>
@@ -4705,22 +4710,25 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const natW = useMetaOnly ? Number((it && it.w) || 0) : Number(imgEl.naturalWidth || (it && it.w) || 0);
     const natH = useMetaOnly ? Number((it && it.h) || 0) : Number(imgEl.naturalHeight || (it && it.h) || 0);
     if (natW <= 0 || natH <= 0) return;
+    const sleevePad = 12; // 5px padding * 2 + 1px border * 2 (box-sizing: border-box)
     const isMobile = window.innerWidth <= 640;
     const maxW = Math.min(window.innerWidth * (isMobile ? 0.92 : 0.88), 980);
     const maxH = isMobile ? Math.max(200, window.innerHeight - 210) : Math.max(220, window.innerHeight * 0.86 - 140);
+    const maxImgW = Math.max(120, maxW - sleevePad);
+    const maxImgH = Math.max(120, maxH - sleevePad);
     const ratio = natW / natH;
-    let h = Math.min(maxH, natH);
+    let h = Math.min(maxImgH, natH);
     let w = h * ratio;
-    if (w > maxW) {
-      w = maxW;
+    if (w > maxImgW) {
+      w = maxImgW;
       h = w / ratio;
     }
     if (w < 220) {
-      w = Math.min(maxW, 220);
-      h = Math.min(maxH, Math.round(w / ratio));
+      w = Math.min(maxImgW, 220);
+      h = Math.min(maxImgH, Math.round(w / ratio));
     }
-    inner.style.setProperty("--lb-w", `${Math.round(w)}px`);
-    inner.style.setProperty("--lb-h", `${Math.round(h)}px`);
+    inner.style.setProperty("--lb-w", `${Math.round(w) + sleevePad}px`);
+    inner.style.setProperty("--lb-h", `${Math.round(h) + sleevePad}px`);
   }
 
   function setLightboxFlipped(next) {
