@@ -2977,7 +2977,7 @@ html[data-skin="sakamichi"] .carousel-track.gallery-showcase-track .showcase-car
   overflow: visible;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   min-width: 0;
   cursor: pointer;
 }
@@ -3141,7 +3141,7 @@ html[data-skin="sakamichi"] .gallery-grid .photo-card,
 html[data-skin="sakamichi"] .masonry-wrap .masonry-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 0;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -4035,7 +4035,7 @@ html[data-skin="sakamichi"] .letter-text-box {
   html[data-skin="sakamichi"] .masonry-wrap .masonry-card {
     border-radius: 0;
     padding: 0;
-    gap: 6px;
+    gap: 0;
   }
   html[data-skin="sakamichi"] .gallery-grid .photo-meta,
   html[data-skin="sakamichi"] .masonry-wrap .masonry-card .photo-meta {
@@ -6745,6 +6745,90 @@ html[data-skin="sakamichi"] .toploader-sweep {
   html[data-skin="sakamichi"] .masonry-wrap .photo-thumb-wrap,
   html[data-skin="sakamichi"] .showcase-thumb {
     border-radius: 8px;
+  }
+}
+
+/* 17b. Direction A — Frosted Washi Matte Tape Sticker (inside bottom-left, -1.2° tilt) */
+html[data-skin="sakamichi"] .toploader-washi-sticker {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 18px);
+  padding: 4px 8px 3.5px;
+  border-radius: 2px;
+  transform: rotate(-1.2deg);
+  transform-origin: left bottom;
+  background: rgba(252, 249, 241, 0.90);
+  color: #241f2a;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow:
+    0 2px 6px rgba(18, 14, 24, 0.22),
+    0 0 0 0.5px rgba(80, 66, 52, 0.16);
+  clip-path: polygon(0.6% 0%, 99.4% 0%, 100% 48%, 99.2% 100%, 0.8% 100%, 0% 52%);
+  pointer-events: none;
+  transition: max-width 0.18s ease;
+}
+html[data-skin="sakamichi"][data-theme="dark"] .toploader-washi-sticker {
+  background: rgba(245, 240, 231, 0.88);
+  color: #221d28;
+  box-shadow:
+    0 3px 9px rgba(0, 0, 0, 0.44),
+    0 0 0 0.5px rgba(255, 255, 255, 0.36);
+}
+html[data-skin="sakamichi"] .toploader-washi-sticker .gdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .toploader-washi-sticker .washi-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-skin="sakamichi"] .toploader-washi-sticker .washi-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #5c5363;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .toploader-washi-sticker .washi-sep {
+  color: rgba(80, 72, 88, 0.68);
+  font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="sakamichi"] .gallery-grid .photo-card:hover .toploader-washi-sticker,
+  html[data-skin="sakamichi"] .carousel-track.gallery-showcase-track .showcase-card:hover .toploader-washi-sticker {
+    max-width: calc(100% - 48px);
+  }
+}
+@media (max-width: 768px) {
+  html[data-skin="sakamichi"] .toploader-washi-sticker {
+    left: 5px;
+    bottom: 5px;
+    gap: 4px;
+    max-width: calc(100% - 10px);
+    padding: 3px 6.5px 2.5px;
+    font-size: 10px;
+  }
+  html[data-skin="sakamichi"] .toploader-washi-sticker .gdot {
+    width: 5.5px;
+    height: 5.5px;
+  }
+  html[data-skin="sakamichi"] .toploader-washi-sticker .washi-date {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

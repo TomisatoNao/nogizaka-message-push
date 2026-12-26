@@ -177,6 +177,11 @@ describe("Living UI delights hooks & shell contracts", () => {
     expect(archiveCssSource).toContain(".lb-back-card");
     expect(engineSource).not.toContain("showcase-badge");
     expect(engineSource).not.toContain("showcase-frame-tag");
-    expect(engineSource).toContain('class="showcase-author-name"');
+    expect(engineSource).not.toContain('class="showcase-meta"');
+    expect(engineSource).toContain("function buildWashiStickerHtml");
+    expect(engineSource).toContain("buildWashiStickerHtml(p)");
+    expect(archiveCssSource).toContain(".toploader-washi-sticker");
+    expect(archiveCssSource).toContain("transform: rotate(-1.2deg);");
+    expect(archiveCssSource).toMatch(/\.toploader-washi-sticker\s+\.washi-date\s*\{\s*display:\s*none;\s*\}/);
   });
 });
