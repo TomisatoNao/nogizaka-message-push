@@ -261,12 +261,13 @@ def _log_saved_reload(action: str, report: dict) -> None:
         )
 
 
-def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str], list[dict], list[str]]:
+def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str], list[dict], list[dict], list[str]]:
     """校验组合配置提交中的凭证操作，不返回任何凭证值到日志之外。"""
     config = body.get("config")
     updates = body.get("secret_updates") or {}
     removes = body.get("secret_removes") or []
     renames = body.get("secret_renames") or []
+    copies = body.get("secret_copies") or []
     errors: list[str] = []
     if not isinstance(config, dict):
         errors.append("缺少 config 对象")
@@ -280,6 +281,9 @@ def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str
     if not isinstance(renames, list):
         errors.append("secret_renames 必须是数组")
         renames = []
+    if not isinstance(copies, list):
+        errors.append("secret_copies 必须是数组")
+        copies = []
 
     errors.extend(validate_secret_values(updates) if updates else [])
     clean_removes: list[str] = []
@@ -303,9 +307,28 @@ def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str
             continue
         clean_renames.append({"from": old, "to": new})
 
+    clean_copies: list[dict[str, str]] = []
+    for item in copies:
+        if not isinstance(item, dict):
+            errors.append("secret_copies 中每项必须是对象")
+            continue
+        src = str(item.get("from", "")).strip()
+        dst = str(item.get("to", "")).strip()
+        keys = {src, dst}
+        if (not src or not dst or src == dst or
+                any(k in _FORBIDDEN_ENV_KEYS or not _SECRET_KEY_RE.match(k) for k in keys)):
+            errors.append(f"凭证复用变量名无效: {src!r} -> {dst!r}")
+            continue
+        clean_copies.append({"from": src, "to": dst})
+
     update_keys = set(updates)
     remove_keys = set(clean_removes)
     rename_keys = {k for item in clean_renames for k in (item["from"], item["to"])}
+    rename_sources = [item["from"] for item in clean_renames]
+    rename_targets = [item["to"] for item in clean_renames]
+    copy_sources = [item["from"] for item in clean_copies]
+    copy_targets = [item["to"] for item in clean_copies]
+    copy_target_set = set(copy_targets)
     if update_keys & remove_keys:
         errors.append("secret_updates 与 secret_removes 不能包含相同变量")
     if (update_keys | remove_keys) & rename_keys:
@@ -316,15 +339,19 @@ def _validate_secret_commit_operations(body: dict) -> tuple[dict, dict, list[str
         errors.append("secret_removes 中存在无效项")
     if len(clean_removes) != len(set(clean_removes)):
         errors.append("secret_removes 不能重复")
-    rename_sources = [item["from"] for item in clean_renames]
-    rename_targets = [item["to"] for item in clean_renames]
     if len(rename_sources) != len(set(rename_sources)):
         errors.append("secret_renames 的来源变量不能重复")
     if len(rename_targets) != len(set(rename_targets)):
         errors.append("secret_renames 的目标变量不能重复")
     if set(rename_sources) & set(rename_targets):
         errors.append("secret_renames 不能形成交叉迁移")
-    return config, updates, clean_removes, clean_renames, errors
+    if len(copy_targets) != len(copy_target_set):
+        errors.append("secret_copies 的目标变量不能重复")
+    if copy_target_set & (update_keys | remove_keys | rename_keys):
+        errors.append("secret_copies 目标变量不能与 secret_updates/secret_removes/secret_renames 交叉")
+    if set(copy_sources) & (remove_keys | set(rename_sources)):
+        errors.append("secret_copies 来源变量不能同时被删除或迁移")
+    return config, updates, clean_removes, clean_renames, clean_copies, errors
 
 
 def _route_member_delivery_intents(handler: Any) -> None:
@@ -1208,7 +1235,7 @@ class _Handler(BaseHTTPRequestHandler):
             expected_revision = _read_expected_revision(self, body)
             if expected_revision is None:
                 return
-            raw, updates, removes, renames, op_errors = _validate_secret_commit_operations(body)
+            raw, updates, removes, renames, copies, op_errors = _validate_secret_commit_operations(body)
             try:
                 with _mutation_lock:
                     _curr_raw = _load_raw_config()
@@ -1232,6 +1259,7 @@ class _Handler(BaseHTTPRequestHandler):
                         secret_updates=updates,
                         secret_removes=removes,
                         secret_renames=renames,
+                        secret_copies=copies,
                         config_path=CONFIG_PATH,
                         env_path=ENV_PATH,
                     )
@@ -1247,6 +1275,7 @@ class _Handler(BaseHTTPRequestHandler):
                 revision = config_state_revision(CONFIG_PATH, ENV_PATH)
                 report = _trigger_reload_report()
             _log_saved_reload("组合配置与 Bot 凭证", report)
+            copied = result.get("copied", [])
             self._audit(
                 "config.commit",
                 details={
@@ -1256,6 +1285,7 @@ class _Handler(BaseHTTPRequestHandler):
                     "updated": ",".join(result["updated"]),
                     "removed": ",".join(result["removed"]),
                     "renamed": len(result["renamed"]),
+                    "copied": len(copied),
                 },
             )
             try:
@@ -1267,6 +1297,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "updated": result["updated"],
                 "removed": result["removed"],
                 "renamed": result["renamed"],
+                "copied": copied,
                 "cred_status": _cred_status(latest),
                 "qq_bot_status": _qq_bot_status(latest),
                 "env_status": _env_status(latest),

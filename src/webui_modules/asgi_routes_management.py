@@ -154,7 +154,7 @@ async def route_config_commit(request: Request) -> Response:
         expected_revision = webui._read_expected_revision(adapter, body)
         if expected_revision is None:
             return adapter.to_starlette_response()
-        raw, updates, removes, renames, op_errors = webui._validate_secret_commit_operations(body)
+        raw, updates, removes, renames, copies, op_errors = webui._validate_secret_commit_operations(body)
         try:
             with webui._mutation_lock:
                 curr_raw = webui._load_raw_config()
@@ -177,6 +177,7 @@ async def route_config_commit(request: Request) -> Response:
                     secret_updates=updates,
                     secret_removes=removes,
                     secret_renames=renames,
+                    secret_copies=copies,
                     config_path=webui.CONFIG_PATH,
                     env_path=webui.ENV_PATH,
                 )
@@ -190,6 +191,7 @@ async def route_config_commit(request: Request) -> Response:
             revision = webui.config_state_revision(webui.CONFIG_PATH, webui.ENV_PATH)
             report = webui._trigger_reload_report()
         webui._log_saved_reload("组合配置与 Bot 凭证", report)
+        copied = result.get("copied", [])
         adapter._audit(
             "config.commit",
             details={
@@ -199,6 +201,7 @@ async def route_config_commit(request: Request) -> Response:
                 "updated": ",".join(result["updated"]),
                 "removed": ",".join(result["removed"]),
                 "renamed": len(result["renamed"]),
+                "copied": len(copied),
             },
         )
         try:
@@ -213,6 +216,7 @@ async def route_config_commit(request: Request) -> Response:
             "updated": result["updated"],
             "removed": result["removed"],
             "renamed": result["renamed"],
+            "copied": copied,
             "cred_status": webui._cred_status(latest),
             "qq_bot_status": webui._qq_bot_status(latest),
             "env_status": webui._env_status(latest),
