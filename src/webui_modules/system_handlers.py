@@ -535,7 +535,7 @@ def handle_members(handler, load_raw_config_fn) -> None:
 
 def validate_test_push_request(body: dict) -> tuple[tuple[str, str, str] | None, tuple[dict, int] | None]:
     channel = str(body.get("channel", "")).strip().lower()
-    channel = {"official": "qq_official"}.get(channel, channel)
+    channel = {"official": "qq_official", "telegram": "tg"}.get(channel, channel)
     target = str(body.get("target", "")).strip()
     text = str(body.get("text", "这是来自 Sakamichi WebUI 的测试推送。")).strip()
     if channel not in ("tg", "napcat", "qq_official"):
@@ -606,16 +606,27 @@ def validate_openid_action_request(
     app_id = str(body.get("app_id", "")).strip()
     secret = str(body.get("client_secret", "")).strip()
     bot_name = str(body.get("bot_name", "")).strip()
+    source_bot_name = str(body.get("source_bot_name", "")).strip()
     if not app_id:
         return None, ({"ok": False, "errors": ["缺少 App ID"]}, 400)
+    expected_key = ""
     if not secret:
-        if bot_name:
+        if source_bot_name:
+            expected_key = f"{source_bot_name.upper()}_CLIENT_SECRET"
+            secret = os.getenv(expected_key, "").strip()
+        if not secret and bot_name:
             sec_key = f"{bot_name.upper()}_CLIENT_SECRET"
+            expected_key = expected_key or sec_key
             secret = os.getenv(sec_key, "").strip()
         if not secret:
             secret = os.getenv("QQ_BOT_CLIENT_SECRET", "").strip() or os.getenv("QQ_OFFICIAL_BOT_CLIENT_SECRET", "").strip()
     if not secret:
-        return None, ({"ok": False, "errors": ["缺少 Client Secret 且 .env 中未找到"]}, 400)
+        msg = (
+            f"缺少 Client Secret，且 .env 中未找到 {expected_key}"
+            if expected_key
+            else "缺少 Client Secret 且 .env 中未找到"
+        )
+        return None, ({"ok": False, "errors": [msg]}, 400)
     mode = str(body.get("mode", "user")).strip().lower() or "user"
     if mode not in {"user", "group"}:
         return None, ({"ok": False, "errors": ["mode 只能是 user 或 group"]}, 400)
