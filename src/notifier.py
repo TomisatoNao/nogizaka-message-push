@@ -949,6 +949,15 @@ async def send_blog_post(post: dict) -> bool:
                             await asyncio.sleep(0.4)
                             continue
                         if not safe_to_fallback:
+                            checker = getattr(bot, "last_error_is_content_violation", None)
+                            if callable(checker) and checker():
+                                log_all(
+                                    f"⚠️ 官方 Bot [{bot.name}] 博客第 {idx + 1}/{len(media_urls)} 张配图"
+                                    "触发 QQ 内容审核 (40034006)，已跳过并继续发送剩余图片",
+                                    is_warning=True,
+                                )
+                                await asyncio.sleep(0.4)
+                                continue
                             return False
 
                 img_bytes = None
@@ -973,12 +982,23 @@ async def send_blog_post(post: dict) -> bool:
                         if r.status_code == 200:
                             img_bytes = r.content
 
-                if not img_bytes or not await bot.send_media_file(
+                if not img_bytes:
+                    return False
+                if not await bot.send_media_file(
                     scope,
                     target,
                     "image",
                     img_bytes,
                 ):
+                    checker = getattr(bot, "last_error_is_content_violation", None)
+                    if callable(checker) and checker():
+                        log_all(
+                            f"⚠️ 官方 Bot [{bot.name}] 博客第 {idx + 1}/{len(media_urls)} 张配图"
+                            "触发 QQ 内容审核 (40034006)，已跳过并继续发送剩余图片",
+                            is_warning=True,
+                        )
+                        await asyncio.sleep(0.4)
+                        continue
                     return False
             except (OSError, httpx.HTTPError, ValueError) as ex:
                 log_all(f"⚠️ 官方 Bot [{bot.name}] 博客图片推送失败: {type(ex).__name__}", is_debug=True)

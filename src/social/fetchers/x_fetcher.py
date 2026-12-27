@@ -24,6 +24,7 @@ import time
 import os
 import re
 import ssl
+import threading
 import concurrent.futures
 try:
     import defusedxml.ElementTree as ET  # nosec B405
@@ -43,6 +44,27 @@ log = logging.getLogger("social")
 class TimelineUnavailable(RuntimeError):
     """All configured timeline sources failed; this is not an empty timeline."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: float | None = None,
+        attempted: bool = True,
+        attempted_backends: list[str] | None = None,
+    ):
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.attempted = attempted
+        self.attempted_backends = list(attempted_backends or [])
+
+
+_FAIL_WARN_SAME_REASON_INTERVAL = 7200.0
+
+
+def _normalize_error_signature(err_summary: str) -> str:
+    """Normalize an error summary for stable same-reason deduplication."""
+    return " ".join((err_summary or "").split())[:240]
+
 _JST = timezone(timedelta(hours=9))
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -53,6 +75,9 @@ TWEET_RESULT_URL = "https://cdn.syndication.twimg.com/tweet-result"
 APIV2_USER = "https://api.twitter.com/2/users/by/username/{screen_name}"
 APIV2_TWEETS = "https://api.twitter.com/2/users/{uid}/tweets"
 TWEET_URL = "https://x.com/{screen_name}/status/{tweet_id}"
+_DEFAULT_NITTER_INSTANCES = (
+    "https://nitter.perennialte.ch",
+)
 
 _NEXT_DATA_RE = re.compile(
     r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
@@ -244,6 +269,8 @@ class XFetcher(SocialFetcher):
         )
         self._uid_cache: dict[str, str] = {}
         self._last_backend_fail_warn: dict[str, float] = {}
+        self._last_backend_fail_reason: dict[str, str] = {}
+        self._warn_local = threading.local()
         self._last_backend: dict[str, str] = {}
         self._account_health: dict[str, dict] = {}
         self._coverage_risk: dict[str, bool] = {}
@@ -263,7 +290,9 @@ class XFetcher(SocialFetcher):
         due = [account for account in accounts
                if self._account_health.get(account, {}).get("next_retry_at", 0) <= now]
 
-        def check(account: str) -> tuple[str, list[Post], str]:
+        def check(account: str) -> tuple[str, list[Post], str, str, list[str]]:
+            prev_emit = getattr(self._warn_local, "emit_timeline_warning", True)
+            self._warn_local.emit_timeline_warning = False
             try:
                 found = self._fetch_account(account)
                 member = self.member_name(account)
@@ -271,14 +300,20 @@ class XFetcher(SocialFetcher):
                     if member:
                         post.extra["member_name"] = member
                     post.extra["account"] = account
-                return account, found, ""
+                return account, found, "", "", []
             except Exception as exc:
                 from src.logger import redact_sensitive
                 message = redact_sensitive(str(exc).replace("\n", " "))[:300]
-                return account, [], f"{type(exc).__name__}: {message}"
+                attempted_backends = (
+                    list(exc.attempted_backends) if isinstance(exc, TimelineUnavailable) else []
+                )
+                return account, [], f"{type(exc).__name__}: {message}", message, attempted_backends
+            finally:
+                self._warn_local.emit_timeline_warning = prev_emit
 
+        cycle_failures: dict[tuple[tuple[str, ...], str], list[str]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(due), 8) or 1) as executor:
-            for account, found, error in executor.map(check, due):
+            for account, found, error, raw_message, attempted_backends in executor.map(check, due):
                 previous = self._account_health.get(account, {})
                 if error:
                     failures = int(previous.get("consecutive_failures", 0)) + 1
@@ -290,6 +325,8 @@ class XFetcher(SocialFetcher):
                         "backend": previous.get("backend"),
                         "gap_risk": previous.get("gap_risk", False),
                     }
+                    group_key = (tuple(attempted_backends), raw_message or error)
+                    cycle_failures.setdefault(group_key, []).append(account)
                     continue
                 self._account_health[account] = {
                     "state": "ok", "consecutive_failures": 0,
@@ -300,22 +337,85 @@ class XFetcher(SocialFetcher):
                 }
                 if previous.get("state") == "failed":
                     log.info("[x] ✅ @%s 时间线抓取已恢复", account)
-                    self._last_backend_fail_warn.pop(account, None)
                     if self._coverage_risk.get(account):
                         log.warning("[x] ⚠️ @%s 恢复后时间线已满，历史内容可能超出可见窗口", account)
                 if found:
                     log.info("[x] 🆕 @%s 发现 %s 条新内容", account, len(found))
                     posts.extend(found)
 
+        if cycle_failures:
+            now = time.time()
+            api_txt = "已配置" if (self.cfg.get("bearer_token") or "").strip() else "未配置 Bearer Token"
+            for (backends_key, err_summary), failed_accounts in cycle_failures.items():
+                sorted_accs = sorted(failed_accounts)
+                sig = _normalize_error_signature(err_summary)
+                should_warn = any(
+                    self._last_backend_fail_reason.get(acc) != sig
+                    or now - self._last_backend_fail_warn.get(acc, 0.0) >= _FAIL_WARN_SAME_REASON_INTERVAL
+                    for acc in sorted_accs
+                )
+                attempted_txt = ", ".join(backends_key) or "无"
+                if should_warn:
+                    for acc in sorted_accs:
+                        self._last_backend_fail_warn[acc] = now
+                        self._last_backend_fail_reason[acc] = sig
+                    if len(sorted_accs) == 1:
+                        log.warning(
+                            "[x] ⚠️ @%s 时间线抓取失败（实际尝试: %s；API v2 %s）。错误概要: %s。",
+                            sorted_accs[0],
+                            attempted_txt,
+                            api_txt,
+                            err_summary,
+                        )
+                    else:
+                        log.warning(
+                            "[x] ⚠️ %s 个账号（%s）时间线抓取失败（实际尝试: %s；API v2 %s）。错误概要: %s。",
+                            len(sorted_accs),
+                            ", ".join(f"@{acc}" for acc in sorted_accs),
+                            attempted_txt,
+                            api_txt,
+                            err_summary,
+                        )
+                else:
+                    log.debug(
+                        "[x] %s 个账号（%s）时间线持续失败（原因未变，已抑制重复告警）: %s",
+                        len(sorted_accs),
+                        ", ".join(f"@{acc}" for acc in sorted_accs),
+                        err_summary,
+                    )
+
         if all(self._account_health.get(account, {}).get("state") == "failed"
                for account in accounts):
-            raise TimelineUnavailable("所有 X 账号的时间线均不可用或处于退避等待")
+            soonest = min(
+                (float(self._account_health[account].get("next_retry_at") or 0.0) for account in accounts),
+                default=0.0,
+            )
+            retry_after = max(5.0, soonest - time.time())
+            if not due:
+                raise TimelineUnavailable(
+                    "所有 X 账号均处于退避等待",
+                    retry_after=retry_after,
+                    attempted=False,
+                )
+            raise TimelineUnavailable(
+                "所有 X 账号的时间线均不可用或处于退避等待",
+                retry_after=retry_after,
+                attempted=True,
+            )
         return posts
 
     # ── 主流程 ───────────────────────────────────────────
 
-    def _fetch_account(self, account: str) -> list[Post]:
-        tweets = self._fetch_timeline(account)
+    def _fetch_account(self, account: str, *, emit_timeline_warning: bool | None = None) -> list[Post]:
+        if emit_timeline_warning is None:
+            tweets = self._fetch_timeline(account)
+        else:
+            prev_emit = getattr(self._warn_local, "emit_timeline_warning", True)
+            self._warn_local.emit_timeline_warning = emit_timeline_warning
+            try:
+                tweets = self._fetch_timeline(account)
+            finally:
+                self._warn_local.emit_timeline_warning = prev_emit
         if not tweets:
             self._touch_polled_if_bootstrapped(account)
             return []
@@ -442,7 +542,9 @@ class XFetcher(SocialFetcher):
 
     # ── 后端链 ───────────────────────────────────────────
 
-    def _fetch_timeline(self, account: str) -> list[_RawTweet]:
+    def _fetch_timeline(self, account: str, *, emit_warning: bool | None = None) -> list[_RawTweet]:
+        if emit_warning is None:
+            emit_warning = bool(getattr(self._warn_local, "emit_timeline_warning", True))
         backends = self.cfg.get("backends") or ["syndication", "nitter", "apiv2"]
         backend_errors: list[str] = []
         attempted: list[str] = []
@@ -480,8 +582,11 @@ class XFetcher(SocialFetcher):
         now = time.time()
         last_warn = self._last_backend_fail_warn.get(account, 0.0)
         err_summary = "; ".join(backend_errors) if backend_errors else "没有已配置且可执行的后端"
-        if now - last_warn >= 1800:
+        sig = _normalize_error_signature(err_summary)
+        prev_reason = self._last_backend_fail_reason.get(account)
+        if emit_warning and (prev_reason != sig or now - last_warn >= _FAIL_WARN_SAME_REASON_INTERVAL):
             self._last_backend_fail_warn[account] = now
+            self._last_backend_fail_reason[account] = sig
             log.warning(
                 "[x] ⚠️ @%s 时间线抓取失败（实际尝试: %s；API v2 %s）。错误概要: %s。",
                 account,
@@ -491,7 +596,7 @@ class XFetcher(SocialFetcher):
             )
         else:
             log.debug("[x] @%s 所有后端均无结果（可能被限流或账号无公开推文）", account)
-        raise TimelineUnavailable(err_summary)
+        raise TimelineUnavailable(err_summary, attempted=True, attempted_backends=attempted)
 
     # ── 图片 alt（无障碍描述）补齐 ────────────────────────
     #
@@ -648,12 +753,7 @@ class XFetcher(SocialFetcher):
 
     # 后端 2：Nitter RSS（免 token）
     def _backend_nitter(self, account: str) -> list[_RawTweet]:
-        instances = self.cfg.get("nitter_instances") or [
-            "https://nitter.perennialte.ch",
-            "https://nitter.net",
-            "https://nitter.tiekoetter.com",
-            "https://xcancel.com",
-        ]
+        instances = self.cfg.get("nitter_instances") or list(_DEFAULT_NITTER_INSTANCES)
         errors: list[str] = []
         valid_empty = False
         for inst in instances:
@@ -664,7 +764,16 @@ class XFetcher(SocialFetcher):
                 if resp.status_code != 200:
                     errors.append(f"{base}: HTTP {resp.status_code}")
                     continue
-                root = ET.fromstring(resp.text)  # nosec B314
+                content_type = str(resp.headers.get("content-type") or "").lower()
+                body_head = (resp.text or "").lstrip()[:200].lower()
+                if "text/html" in content_type or body_head.startswith(("<!doctype html", "<html")):
+                    errors.append(f"{base}: 返回 HTML/验证页（非 RSS）")
+                    continue
+                try:
+                    root = ET.fromstring(resp.text)  # nosec B314
+                except ET.ParseError:
+                    errors.append(f"{base}: RSS XML 解析失败")
+                    continue
                 if root.tag.rsplit("}", 1)[-1].lower() != "rss" or root.find("channel") is None:
                     raise RuntimeError("不是有效的 RSS 时间线")
             except Exception as e:

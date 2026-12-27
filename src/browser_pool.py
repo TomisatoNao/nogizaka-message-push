@@ -17,6 +17,13 @@ _LAUNCH_ARGS = (
 )
 
 
+def _extract_driver_proc(pw: Any) -> Any:
+    impl = getattr(pw, "_impl_obj", None)
+    conn = getattr(impl, "_connection", None)
+    transport = getattr(conn, "_transport", None)
+    return getattr(transport, "_proc", None)
+
+
 @dataclass
 class _LoopBrowserSlot:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -25,6 +32,7 @@ class _LoopBrowserSlot:
     browser: Any = None
     active_pages: int = 0
     idle_timer: asyncio.Task[None] | None = None
+    disarm_idle_timer: Callable[[], None] | None = None
 
 
 class ChromiumPool:
@@ -56,14 +64,21 @@ class ChromiumPool:
             self._slots[target_loop] = slot
         return slot
 
+    @staticmethod
+    def _cancel_idle_timer_locked(slot: _LoopBrowserSlot) -> None:
+        if slot.disarm_idle_timer is not None:
+            slot.disarm_idle_timer()
+            slot.disarm_idle_timer = None
+        if slot.idle_timer is not None and not slot.idle_timer.done():
+            slot.idle_timer.cancel()
+        slot.idle_timer = None
+
     async def acquire(self, async_playwright_fn: Callable[[], Any]) -> Any:
         slot = self._get_slot()
         await slot.sem.acquire()
         try:
             async with slot.lock:
-                if slot.idle_timer is not None and not slot.idle_timer.done():
-                    slot.idle_timer.cancel()
-                    slot.idle_timer = None
+                self._cancel_idle_timer_locked(slot)
                 if slot.browser is None or not slot.browser.is_connected():
                     await self._close_slot_locked(slot)
                     slot.pw = await async_playwright_fn().start()
@@ -87,35 +102,75 @@ class ChromiumPool:
             slot.sem.release()
 
     def _schedule_idle_close_locked(self, slot: _LoopBrowserSlot) -> None:
-        if slot.idle_timer is not None and not slot.idle_timer.done():
-            slot.idle_timer.cancel()
+        self._cancel_idle_timer_locked(slot)
 
         idle_delay = self._resolve_idle_seconds()
+        disarmed = False
+
+        def _disarm() -> None:
+            nonlocal disarmed
+            disarmed = True
 
         async def _idle_reaper() -> None:
             try:
                 await asyncio.sleep(idle_delay)
                 async with slot.lock:
-                    if slot.active_pages == 0:
+                    if not disarmed and slot.active_pages == 0:
+                        slot.disarm_idle_timer = None
+                        slot.idle_timer = None
                         await self._close_slot_locked(slot)
             except asyncio.CancelledError:
-                pass
+                if disarmed:
+                    raise
+                # 外部取消通常意味着临时 asyncio.run() 事件循环正在销毁。
+                # 在此兜底回收 Playwright 驱动与 Chromium 子进程，避免孤儿进程泄漏。
+                async with slot.lock:
+                    if not disarmed and slot.active_pages == 0:
+                        slot.disarm_idle_timer = None
+                        slot.idle_timer = None
+                        await self._close_slot_locked(slot, loop_closing=True)
+                raise
 
+        slot.disarm_idle_timer = _disarm
         slot.idle_timer = asyncio.create_task(_idle_reaper())
 
-    async def _close_slot_locked(self, slot: _LoopBrowserSlot) -> None:
+    async def _close_slot_locked(
+        self,
+        slot: _LoopBrowserSlot,
+        *,
+        loop_closing: bool = False,
+    ) -> None:
         browser, slot.browser = slot.browser, None
         pw, slot.pw = slot.pw, None
-        if browser is not None:
+        proc = _extract_driver_proc(pw) if pw is not None else None
+        if browser is not None and (not loop_closing or proc is None):
             try:
-                await browser.close()
+                if loop_closing:
+                    await asyncio.wait_for(browser.close(), timeout=1.0)
+                else:
+                    await browser.close()
             except Exception:  # nosec B110
                 pass
         if pw is not None:
             try:
-                await pw.stop()
+                if loop_closing:
+                    await asyncio.wait_for(pw.stop(), timeout=2.0)
+                else:
+                    await pw.stop()
             except Exception:  # nosec B110
                 pass
+        if loop_closing and proc is not None and getattr(proc, "returncode", 0) is None:
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.5)
+            except Exception:  # nosec B110
+                try:
+                    proc.terminate()
+                    await asyncio.wait_for(proc.wait(), timeout=1.5)
+                except Exception:  # nosec B110
+                    try:
+                        proc.kill()
+                    except Exception:  # nosec B110
+                        pass
 
     async def close(self) -> None:
         try:
@@ -126,9 +181,7 @@ class ChromiumPool:
         if slot is None:
             return
         async with slot.lock:
-            if slot.idle_timer is not None and not slot.idle_timer.done():
-                slot.idle_timer.cancel()
-                slot.idle_timer = None
+            self._cancel_idle_timer_locked(slot)
             await self._close_slot_locked(slot)
 
 

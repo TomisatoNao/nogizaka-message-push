@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import { useSkinStore } from "@/core/stores/skin";
@@ -11,6 +11,62 @@ const router = useRouter();
 const skinStore = useSkinStore();
 
 const activeTab = computed<AdminTabId>(() => resolveAdminNav(route.query.tab, route.query.sub).tab);
+const desktopNavRef = ref<HTMLElement | null>(null);
+const desktopLineRef = ref<HTMLElement | null>(null);
+const mobileNavRef = ref<HTMLElement | null>(null);
+const mobileLineRef = ref<HTMLElement | null>(null);
+
+function syncNavSpringLine(immediate = false) {
+  const pairs: Array<[HTMLElement | null, HTMLElement | null]> = [
+    [desktopNavRef.value, desktopLineRef.value],
+    [mobileNavRef.value, mobileLineRef.value],
+  ];
+  for (const [nav, line] of pairs) {
+    if (!nav || !line) continue;
+    const active = nav.querySelector(".nav-item.active") as HTMLElement | null;
+    if (!active) continue;
+    const navRect = nav.getBoundingClientRect();
+    const btnRect = active.getBoundingClientRect();
+    if (!navRect.width || !btnRect.width) continue;
+    const left = btnRect.left - navRect.left + nav.scrollLeft;
+    if (immediate) line.style.transition = "none";
+    line.style.width = `${Math.round(btnRect.width)}px`;
+    line.style.transform = `translateX(${Math.round(left)}px)`;
+    line.classList.add("is-ready");
+    nav.classList.add("has-spring-line");
+    if (immediate) {
+      void line.offsetWidth;
+      line.style.transition = "";
+    }
+  }
+}
+
+let rafId = 0;
+function scheduleSync(immediate = false) {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    syncNavSpringLine(immediate);
+  });
+}
+
+function handleResize() {
+  syncNavSpringLine(true);
+}
+
+onMounted(() => {
+  scheduleSync(true);
+  window.addEventListener("resize", handleResize, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  if (rafId) cancelAnimationFrame(rafId);
+  window.removeEventListener("resize", handleResize);
+});
+
+watch(activeTab, () => {
+  nextTick(() => scheduleSync(false));
+});
 
 function goTab(id: AdminTabId) {
   router.replace({ query: buildAdminNavQuery(id) });
@@ -31,13 +87,15 @@ function goArchive() {
             <span class="brand-name">坂道后台</span>
           </a>
 
-          <nav class="topnav topnav-desktop" aria-label="管理后台导航">
+          <nav ref="desktopNavRef" class="topnav topnav-desktop" aria-label="管理后台导航">
+            <span ref="desktopLineRef" class="nav-spring-line" aria-hidden="true" />
             <button
               v-for="tab in ADMIN_TABS"
               :key="tab.id"
               type="button"
               class="nav-item"
               :class="{ active: activeTab === tab.id }"
+              :aria-current="activeTab === tab.id ? 'page' : undefined"
               @click="goTab(tab.id)"
             >
               {{ tab.label }}
@@ -73,13 +131,15 @@ function goArchive() {
           </div>
         </div>
 
-        <nav class="topnav topnav-mobile" aria-label="移动端管理后台导航">
+        <nav ref="mobileNavRef" class="topnav topnav-mobile" aria-label="移动端管理后台导航">
+          <span ref="mobileLineRef" class="nav-spring-line" aria-hidden="true" />
           <button
             v-for="tab in ADMIN_TABS"
             :key="tab.id"
             type="button"
             class="nav-item"
             :class="{ active: activeTab === tab.id }"
+            :aria-current="activeTab === tab.id ? 'page' : undefined"
             @click="goTab(tab.id)"
           >
             {{ tab.label }}

@@ -194,3 +194,148 @@ def test_social_card_renderer_uses_shared_pool_and_reuses_browser(monkeypatch):
 
     asyncio.run(_run())
     assert events == {"launches": 1, "closes": 1, "stops": 1}
+
+
+def test_chromium_pool_reclaims_browser_when_temporary_loop_exits_without_close():
+    events = {"launches": 0, "closes": 0, "stops": 0}
+    starter = _make_fake_playwright_factory(events)
+    pool = ChromiumPool(idle_seconds=60.0)
+
+    async def _ephemeral_job():
+        await pool.acquire(starter)
+        await pool.release()
+
+    asyncio.run(_ephemeral_job())
+    assert events == {"launches": 1, "closes": 1, "stops": 1}
+
+
+def test_chromium_pool_reaps_driver_subprocess_on_loop_shutdown():
+    def _make_proc_starter(*, hang_until_terminate: bool = False):
+        state = {"stopped": False, "terminated": False, "killed": False, "stops": 0}
+
+        class _FakeProc:
+            def __init__(self) -> None:
+                self.returncode: int | None = None
+
+            def terminate(self) -> None:
+                state["terminated"] = True
+                self.returncode = -15
+
+            def kill(self) -> None:
+                state["killed"] = True
+                self.returncode = -9
+
+            async def wait(self) -> int:
+                if hang_until_terminate and not state["terminated"] and not state["killed"]:
+                    raise asyncio.TimeoutError
+                if state["stopped"] and self.returncode is None:
+                    self.returncode = 0
+                if self.returncode is None:
+                    raise asyncio.TimeoutError
+                return self.returncode
+
+        proc = _FakeProc()
+
+        class _FakeBrowser:
+            connected = True
+
+            def is_connected(self) -> bool:
+                return self.connected
+
+            async def close(self) -> None:
+                self.connected = False
+
+        class _FakeChromium:
+            async def launch(self, **_kwargs):
+                return _FakeBrowser()
+
+        class _FakePW:
+            def __init__(self) -> None:
+                self.chromium = _FakeChromium()
+                self._impl_obj = types.SimpleNamespace(
+                    _connection=types.SimpleNamespace(
+                        _transport=types.SimpleNamespace(_proc=proc)
+                    )
+                )
+
+            async def stop(self) -> None:
+                state["stops"] += 1
+                state["stopped"] = True
+
+        class _FakeStarter:
+            async def start(self):
+                return _FakePW()
+
+        return (lambda: _FakeStarter()), proc, state
+
+    starter_ok, proc_ok, state_ok = _make_proc_starter(hang_until_terminate=False)
+    pool_ok = ChromiumPool(idle_seconds=60.0)
+
+    async def _run_ok():
+        await pool_ok.acquire(starter_ok)
+        await pool_ok.release()
+
+    asyncio.run(_run_ok())
+    assert state_ok["stops"] == 1
+    assert proc_ok.returncode == 0
+    assert not state_ok["terminated"]
+
+    starter_hung, proc_hung, state_hung = _make_proc_starter(hang_until_terminate=True)
+    pool_hung = ChromiumPool(idle_seconds=60.0)
+
+    async def _run_hung():
+        await pool_hung.acquire(starter_hung)
+        await pool_hung.release()
+
+    asyncio.run(_run_hung())
+    assert state_hung["stops"] == 1
+    assert state_hung["terminated"] is True
+    assert proc_hung.returncode == -15
+
+
+def test_delivery_service_deliver_post_closes_shared_browser_across_dispatch_modes(monkeypatch):
+    from src import browser_pool
+    from src.social.contracts import DeliveryTarget
+    from src.social.delivery_service import DeliveryService
+
+    events = {"launches": 0, "closes": 0, "stops": 0}
+    starter = _make_fake_playwright_factory(events)
+    pool = ChromiumPool(idle_seconds=60.0)
+
+    monkeypatch.setattr(browser_pool, "_shared_chromium_pool", pool)
+    monkeypatch.setattr(_card_renderer_mod, "render_social_card_png_async", _REAL_RENDER_CARD_ASYNC)
+    fake_pw_async = types.ModuleType("playwright.async_api")
+    fake_pw_async.async_playwright = starter  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "playwright.async_api", fake_pw_async)
+
+    class _FakeAdapter:
+        async def send_post(self, _target, _text, _media) -> bool:
+            return True
+
+    target = DeliveryTarget("napcat", "533072575", "groups").bind_runtime(
+        {"group_id": 533072575, "social_card_mode": "header_card_and_media"},
+        route_id="napcat:533072575",
+    )
+    service = DeliveryService(
+        {"napcat_send_timeout_seconds": 10.0},
+        adapters={"napcat": _FakeAdapter()},  # type: ignore[dict-item]
+    )
+    post = Post(
+        platform="x",
+        post_id="p_delivery_loop_cleanup",
+        author="@demo",
+        text="hello world",
+        timestamp="2026-12-25 20:00:00 JST",
+        media=[MediaItem(type="image", url="https://example.com/a.jpg")],
+    )
+
+    res_sync = service.deliver_post(post, "hello", targets=[target], archive=False)
+    assert res_sync.outcome == "success"
+    assert events == {"launches": 1, "closes": 1, "stops": 1}
+
+    async def _call_from_running_loop():
+        return service.deliver_post(post, "hello", targets=[target], archive=False)
+
+    res_nested = asyncio.run(_call_from_running_loop())
+    assert res_nested.outcome == "success"
+    assert events == {"launches": 2, "closes": 2, "stops": 2}

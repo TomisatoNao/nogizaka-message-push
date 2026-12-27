@@ -198,6 +198,7 @@ class InstagramFetcher(SocialFetcher):
         self._uid_cache: dict[str, str] = {}
         self._feed_status_lock = threading.Lock()
         self._feed_status: dict[str, dict] = {}
+        self._last_unavailable_reason: dict[str, str] = {}
 
     def discovery_status(self) -> dict:
         """Runtime-only, non-secret Feed check results for the admin status page."""
@@ -497,6 +498,7 @@ class InstagramFetcher(SocialFetcher):
         if cfg.get("include_feed", True):
             try:
                 posts.extend(self._fetch_feed(account))
+                self._last_unavailable_reason.pop(account, None)
                 mode_note = "" if self.has_cookies else "anonymous_ssr"
                 self._record_feed_status(account, "ok", mode_note)
                 guard.record_ok()
@@ -505,8 +507,18 @@ class InstagramFetcher(SocialFetcher):
                 log.info("[instagram] ⏸ %s", e)
                 return posts
             except InstagramDiscoveryUnavailable as e:
-                self._record_feed_status(account, "unavailable", str(e))
-                log.warning("[instagram] @%s Feed 未检查：%s", account, e)
+                reason = str(e)
+                self._record_feed_status(account, "unavailable", reason)
+                throttle_key = (
+                    "no_session_ssr"
+                    if (not self.has_cookies and "未配置有效登录态" in reason)
+                    else reason
+                )
+                if self._last_unavailable_reason.get(account) != throttle_key:
+                    self._last_unavailable_reason[account] = throttle_key
+                    log.warning("[instagram] @%s Feed 未检查：%s", account, reason)
+                else:
+                    log.debug("[instagram] @%s Feed 仍未检查（同原因已节流）：%s", account, reason)
             except Exception as e:
                 self._record_feed_status(account, "error", _safe_feed_reason(e))
                 self._note_risk(e)

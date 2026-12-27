@@ -2,7 +2,7 @@
 
 ``data/archive.db`` references media files inside ``data/social_media/<platform>/...``.
 This module **must fail closed**: if ``archive.db`` exists and cannot be read cleanly,
-no media file is deleted. Live recordings under ``recordings/`` are never touched.
+no media file is deleted. Live recordings under ``recordings/`` or ``data/recordings/`` are never touched.
 """
 
 from __future__ import annotations
@@ -187,6 +187,7 @@ def cleanup_unarchived_social_media(
     cutoff = ts_now - (retention_days * 86400.0)
     data_dir = (root / "data").resolve()
     recordings_dir = (root / "recordings").resolve()
+    data_recordings_dir = (data_dir / "recordings").resolve()
 
     seen_dirs: set[Path] = set()
     for platform in _MANAGED_PLATFORMS:
@@ -198,10 +199,14 @@ def cleanup_unarchived_social_media(
         if not target_dir.is_dir() or target_dir in seen_dirs:
             continue
         # Guard: only operate inside base_dir/data (or explicit tests tmp_path under base_dir)
-        # and NEVER touch recordings/ or archive/.
+        # and NEVER touch recordings/, data/recordings/, or archive/.
         if not _is_within(target_dir, root) and not _is_within(target_dir, data_dir):
             continue
-        if _is_within(target_dir, recordings_dir) or target_dir.name == "archive":
+        if (
+            _is_within(target_dir, recordings_dir)
+            or _is_within(target_dir, data_recordings_dir)
+            or target_dir.name == "archive"
+        ):
             continue
         seen_dirs.add(target_dir)
 
