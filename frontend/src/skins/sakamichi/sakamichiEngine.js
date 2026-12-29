@@ -2417,24 +2417,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (_curAnchor) _curAnchor.count += 1;
         let mediaHtml = "";
         if (mediaUrl) {
-          if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
-            mediaHtml = `
-              <div class="msg-media">
-                <div class="msg-video-card" data-group="${esc(mGroup)}">
-                  <div class="msg-video-head">
-                    <span class="video-eyebrow">
-                      <span class="video-live-dot"></span>
-                      <span class="video-state-text">FILM · 成员影像</span>
-                    </span>
-                    <span class="video-sprockets" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-                    <span class="video-group-badge">${esc(groupFilmBadge(mGroup))}</span>
-                  </div>
-                  <div class="msg-video-screen">
-                    <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
-                  </div>
-                </div>
-              </div>`;
-          } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
+          const isExplicitVoice = mtype === "voice" || mtype === "audio";
+          const isExplicitVideo = mtype === "video" || mtype === "movie";
+          if (isExplicitVoice || (!isExplicitVideo && /\.(m4a|mp3|ogg|wav|aac)(\?|$)/i.test(mediaUrl))) {
             let hash = 2166136261;
             const seedStr = String(mediaUrl || idx);
             for (let i = 0; i < seedStr.length; i++) {
@@ -2470,6 +2455,23 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                       <span class="voice-wave-time">0:00</span>
                     </div>
                     <audio class="voice-audio-native" src="${esc(mediaUrl)}" controls preload="none"></audio>
+                  </div>
+                </div>
+              </div>`;
+          } else if (isExplicitVideo || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
+            mediaHtml = `
+              <div class="msg-media">
+                <div class="msg-video-card" data-group="${esc(mGroup)}">
+                  <div class="msg-video-head">
+                    <span class="video-eyebrow">
+                      <span class="video-live-dot"></span>
+                      <span class="video-state-text">FILM · 成员影像</span>
+                    </span>
+                    <span class="video-sprockets" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                    <span class="video-group-badge">${esc(groupFilmBadge(mGroup))}</span>
+                  </div>
+                  <div class="msg-video-screen">
+                    <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
                   </div>
                 </div>
               </div>`;

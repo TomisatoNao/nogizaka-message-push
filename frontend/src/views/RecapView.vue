@@ -745,7 +745,9 @@ onBeforeUnmount(() => {
   font-family: inherit;
 }
 .rp-container {
+  width: 100%;
   max-width: 72rem;
+  min-width: 0;
   margin: 0 auto;
   padding-left: 1rem;
   padding-right: 1rem;
@@ -757,6 +759,9 @@ onBeforeUnmount(() => {
   }
 }
 .rp-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: var(--skin-surface);
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius);
@@ -823,6 +828,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
+  width: 100%;
+  min-width: 0;
 }
 .rp-scope-row {
   border-top: 1px dashed var(--skin-border);
@@ -1065,6 +1072,9 @@ onBeforeUnmount(() => {
 }
 .rp-chart-frame {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 .rp-chart-tip {
   --tip-width: min(148px, 100%);
@@ -1110,6 +1120,9 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 .rp-chart-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1172,6 +1185,13 @@ onBeforeUnmount(() => {
 .rp-grid-2 {
   display: grid;
   gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rp-grid-2 > * {
+  min-width: 0;
+  max-width: 100%;
 }
 @media (min-width: 901px) {
   .rp-grid-2 {
@@ -1258,6 +1278,13 @@ onBeforeUnmount(() => {
 .rp-words {
   display: grid;
   gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rp-words > * {
+  min-width: 0;
+  max-width: 100%;
 }
 @media (min-width: 901px) {
   .rp-words {
@@ -1324,6 +1351,9 @@ onBeforeUnmount(() => {
   border-radius: 999px;
 }
 .rp-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1501,6 +1531,8 @@ onBeforeUnmount(() => {
     border-left: 1px solid var(--skin-border);
   }
   .rp-seg-wrap .rp-seg-btn.active {
+    background: var(--skin-accent);
+    color: #fff;
     border-color: var(--skin-accent);
   }
   .rp-search {

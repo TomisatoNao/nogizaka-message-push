@@ -23,6 +23,10 @@ const sakamichiAdminCss: string = readFileSync(
   resolve(here, "../../../skins/sakamichi/styles/sakamichi-admin.css"),
   "utf-8",
 );
+const sakamichiArchiveCss: string = readFileSync(
+  resolve(here, "../../../skins/sakamichi/styles/sakamichi.css"),
+  "utf-8",
+);
 const recapDetailsSrc: string = readFileSync(
   resolve(here, "../RecapDetailsDialog.vue"),
   "utf-8",
@@ -161,5 +165,20 @@ describe("UI micro-interaction upgrades", () => {
     expect(recapDetailsSrc).toContain("<VoiceWavePlayer");
     expect(recapDetailsSrc).toContain("@starting-style");
     expect(recapMentionsSrc).toContain("@starting-style");
+  });
+
+  it("prioritizes explicit voice message type before .mp4 extension and keeps mobile vinyl+waveform on one row", () => {
+    expect(sakamichiEngineSrc).toContain('const isExplicitVoice = mtype === "voice" || mtype === "audio";');
+    expect(sakamichiEngineSrc).toContain('const isExplicitVideo = mtype === "video" || mtype === "movie";');
+    expect(sakamichiEngineSrc.indexOf("isExplicitVoice")).toBeLessThan(
+      sakamichiEngineSrc.indexOf("isExplicitVideo"),
+    );
+    const mobileIdx = sakamichiArchiveCss.indexOf("@media (max-width: 560px)");
+    expect(mobileIdx).toBeGreaterThan(-1);
+    const mobileBlock = sakamichiArchiveCss.slice(mobileIdx, mobileIdx + 2600);
+    expect(mobileBlock).toContain("grid-template-columns: auto minmax(0, 1fr);");
+    expect(mobileBlock).toMatch(/\.voice-deck-head\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*1;/s);
+    expect(mobileBlock).toMatch(/\.voice-vinyl-stage\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2;/s);
+    expect(mobileBlock).toMatch(/\.voice-wave-player\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2;/s);
   });
 });

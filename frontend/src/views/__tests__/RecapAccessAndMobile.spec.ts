@@ -103,4 +103,14 @@ describe("Recap mobile adaptation contracts", () => {
     }
     expect(detailsVue).toContain("font-size: 16px;");
   });
+
+  it("prevents flex/grid horizontal overflow and restores active group pill contrast on mobile", () => {
+    expect(recapVue).toMatch(/\.rp-container\s*\{[^}]*min-width:\s*0;/s);
+    expect(recapVue).toMatch(/\.rp-card\s*\{[^}]*min-width:\s*0;/s);
+    expect(recapVue).toMatch(/\.rp-chart-frame\s*\{[^}]*min-width:\s*0;/s);
+    expect(recapVue).toMatch(/\.rp-chart-scroll\s*\{[^}]*min-width:\s*0;/s);
+    expect(recapVue).toMatch(
+      /\.rp-seg-wrap\s+\.rp-seg-btn\.active\s*\{[^}]*background:\s*var\(--skin-accent\);[^}]*color:\s*#fff;/s,
+    );
+  });
 });
