@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell, GitBranch, Monitor, RefreshCw } from "lucide-vue-next";
 import { apiBlobRequest, apiRequest } from "@/core/api/client";
-import { useAdminStore } from "@/core/stores/admin";
+import { useAdminStore, type ChannelSummary } from "@/core/stores/admin";
 import {
   BLOG_GROUP_OPTIONS,
   extractMonitoredSocialAccounts,
@@ -16,13 +16,14 @@ import {
 
 const store = useAdminStore();
 
-// Global push channel master switches (config.channels: napcat / telegram / qq_official)
+// Global push channel master switches (config.channels: napcat / tg / qq_official)
 const globalChannels = computed(() => {
   const ch = (store.config?.channels as Record<string, unknown>) ?? {};
+  const tgEnabled = "tg" in ch ? Boolean(ch.tg) : Boolean(ch.telegram);
   return [
-    { key: "napcat", label: "OneBot QQ 总开关", enabled: ch.napcat !== false },
-    { key: "telegram", label: "Telegram Bot 总开关", enabled: ch.telegram !== false },
-    { key: "qq_official", label: "QQ 官方 Bot 总开关", enabled: ch.qq_official !== false },
+    { key: "napcat", label: "OneBot QQ 总开关", enabled: Boolean(ch.napcat) },
+    { key: "tg", label: "Telegram Bot 总开关", enabled: tgEnabled },
+    { key: "qq_official", label: "QQ 官方 Bot 总开关", enabled: Boolean(ch.qq_official) },
   ];
 });
 
@@ -32,7 +33,59 @@ function toggleGlobalChannel(key: string) {
     store.config.channels = {};
   }
   const ch = store.config.channels as Record<string, unknown>;
-  ch[key] = ch[key] === false;
+  if (key === "tg") {
+    const current = "tg" in ch ? Boolean(ch.tg) : Boolean(ch.telegram);
+    ch.tg = !current;
+    delete ch.telegram;
+  } else {
+    ch[key] = !Boolean(ch[key]);
+  }
+}
+
+interface ChannelStatusBadge {
+  text: string;
+  tone: "ok" | "warn" | "neutral";
+}
+
+function getChannelStatusBadge(ch: ChannelSummary): ChannelStatusBadge | null {
+  if (ch.protocol === "QQ_OFFICIAL") {
+    const list = Array.isArray(store.qqBotStatus)
+      ? (store.qqBotStatus as Array<Record<string, unknown>>)
+      : [];
+    const botName = String(ch.raw.name || "").trim().toLowerCase();
+    const st = list.find((item) => String(item.name || "").trim().toLowerCase() === botName);
+    const hasAppId = Boolean(ch.raw.app_id || st?.app_id);
+    const hasSecret = Boolean(st?.client_secret);
+    const hasOpenid = Boolean(ch.raw.target_openid || ch.raw.group_openid || st?.target_openid || st?.group_openid);
+    if (!hasAppId) return { text: "缺少 AppID", tone: "warn" };
+    if (!hasSecret) return { text: "缺少密钥", tone: "warn" };
+    if (!hasOpenid) return { text: "未配 OpenID", tone: "warn" };
+    return { text: "凭证就绪", tone: "ok" };
+  }
+  if (ch.protocol === "TG_BOT") {
+    const tgMap = (store.envStatus as Record<string, unknown> | undefined)?.tg_bots;
+    if (tgMap && typeof tgMap === "object" && !Array.isArray(tgMap)) {
+      const botName = String(ch.raw.name || "").trim();
+      const entry = (tgMap as Record<string, { configured?: boolean }>)[botName];
+      if (entry) {
+        return entry.configured
+          ? { text: "Token 已配置", tone: "ok" }
+          : { text: "缺少 Token", tone: "warn" };
+      }
+    }
+    return { text: "缺少 Token", tone: "warn" };
+  }
+  const gid = ch.raw.group_id;
+  if (gid !== undefined && gid !== null && String(gid).trim() !== "") {
+    return { text: `群 ${String(gid).trim()}`, tone: "neutral" };
+  }
+  return null;
+}
+
+function channelBadgeClass(tone: ChannelStatusBadge["tone"]): string {
+  if (tone === "ok") return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (tone === "warn") return "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+  return "border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]";
 }
 
 function getTopStr(key: string): string {
@@ -66,13 +119,16 @@ interface OneBotQrStatusPayload {
   vnc_host?: string;
   vnc_port?: number;
   http_url?: string;
+  allow_vnc_click?: boolean;
+  vnc_refresh_click?: string;
+  click_wait_seconds?: number;
   last_captured_at?: number | null;
   last_error?: string | null;
 }
 
 const isOneBotEnabled = computed(() => {
   const ch = (store.config?.channels as Record<string, unknown>) ?? {};
-  return ch.napcat !== false;
+  return Boolean(ch.napcat);
 });
 
 function getQrObj(): Record<string, unknown> {
@@ -111,6 +167,9 @@ function setQrField(key: string, val: unknown) {
       alert_send_snapshot: true,
       command_cooldown_seconds: 10,
       unreachable_alert_threshold: 3,
+      allow_vnc_click: false,
+      vnc_refresh_click: "",
+      click_wait_seconds: 1.5,
     };
   }
   (store.config.onebot_qr as Record<string, unknown>)[key] = val;
@@ -125,9 +184,15 @@ const qrExpanded = ref(false);
 const qrStatusLoading = ref(false);
 const qrStatus = ref<OneBotQrStatusPayload | null>(null);
 const qrSnapshotLoading = ref(false);
+const qrClickLoading = ref(false);
 const qrSnapshotUrl = ref("");
 const qrSnapshotAt = ref("");
 const qrSnapshotError = ref("");
+const qrClickHint = ref("");
+
+const canQrClick = computed(
+  () => qrProvider.value === "vnc" && getQrBool("allow_vnc_click", false),
+);
 
 function revokeQrSnapshotUrl() {
   if (qrSnapshotUrl.value && typeof URL.revokeObjectURL === "function") {
@@ -159,6 +224,7 @@ function onQrToggle(event: Event) {
 async function fetchQrSnapshot() {
   qrSnapshotLoading.value = true;
   qrSnapshotError.value = "";
+  qrClickHint.value = "";
   try {
     const blob = await apiBlobRequest("/api/onebot/login_qr/snapshot", { method: "POST" });
     revokeQrSnapshotUrl();
@@ -172,6 +238,50 @@ async function fetchQrSnapshot() {
   } finally {
     qrSnapshotLoading.value = false;
   }
+}
+
+async function sendQrClick(payload: Record<string, unknown>, label: string) {
+  if (qrClickLoading.value || qrSnapshotLoading.value) return;
+  qrClickLoading.value = true;
+  qrSnapshotError.value = "";
+  qrClickHint.value = label;
+  try {
+    const blob = await apiBlobRequest("/api/onebot/login_qr/click", {
+      method: "POST",
+      body: payload,
+    });
+    revokeQrSnapshotUrl();
+    if (typeof URL.createObjectURL === "function") {
+      qrSnapshotUrl.value = URL.createObjectURL(blob);
+    }
+    qrSnapshotAt.value = new Date().toLocaleTimeString();
+    qrClickHint.value = "";
+    void loadQrStatus();
+  } catch (err) {
+    qrClickHint.value = "";
+    qrSnapshotError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    qrClickLoading.value = false;
+  }
+}
+
+async function triggerQrRefreshClick() {
+  await sendQrClick({ use_refresh_point: true }, "正在点击刷新按钮并重新抓图…");
+}
+
+async function onQrPreviewClick(event: MouseEvent) {
+  if (!canQrClick.value) return;
+  const img = event.currentTarget as HTMLImageElement | null;
+  if (!img) return;
+  const rect = img.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const clamp = (v: number) => Math.max(0, Math.min(1, Number(v.toFixed(4))));
+  const xRatio = clamp((event.clientX - rect.left) / rect.width);
+  const yRatio = clamp((event.clientY - rect.top) / rect.height);
+  await sendQrClick(
+    { x_ratio: xRatio, y_ratio: yRatio },
+    `正在点击画面 (${Math.round(xRatio * 100)}%, ${Math.round(yRatio * 100)}%) 并重新抓图…`,
+  );
 }
 
 onBeforeUnmount(() => {
@@ -213,29 +323,84 @@ function formatChannelSocialLabels(handles: string[]): string {
   return `${clean.slice(0, 2).join("、")} 等 ${clean.length} 项`;
 }
 // Inline Test Push (/api/test_push) & Manual Social Link Parse/Push
-const testChannel = ref<"napcat" | "qq_official" | "telegram">("napcat");
+const testChannel = ref<"napcat" | "qq_official" | "tg">("napcat");
 const testTarget = ref("");
 const testText = ref("这是来自 Sakamichi WebUI V2 的测试推送。");
 const pushBusy = ref(false);
 const pushMsg = ref("");
 
-function prefillTestTarget() {
-  const first = store.channels.find((c) => {
-    if (testChannel.value === "napcat") return c.sectionKey === "napcat_routes";
-    if (testChannel.value === "qq_official") return c.sectionKey === "qq_official_bots";
-    return c.sectionKey === "tg_bots";
-  });
-  if (!first) return;
-  const r = first.raw;
-  testTarget.value = String(r.group_id || r.group_openid || r.target_openid || r.target_chat || "");
+interface TestTargetOption {
+  value: string;
+  label: string;
 }
+
+const testTargetOptions = computed<TestTargetOption[]>(() => {
+  const cfg = store.config;
+  if (!cfg) return [];
+  if (testChannel.value === "napcat") {
+    const routes = Array.isArray(cfg.napcat_routes)
+      ? (cfg.napcat_routes as Record<string, unknown>[])
+      : [];
+    return routes
+      .map((r) => {
+        const gid = String(r.group_id ?? "").trim();
+        if (!gid) return null;
+        const remark = String(r.remark || "").trim();
+        return {
+          value: gid,
+          label: remark ? `${remark} (${gid})` : `群 ${gid}`,
+        };
+      })
+      .filter((x): x is TestTargetOption => x !== null);
+  }
+  if (testChannel.value === "qq_official") {
+    const bots = Array.isArray(cfg.qq_official_bots)
+      ? (cfg.qq_official_bots as Record<string, unknown>[])
+      : [];
+    const out: TestTargetOption[] = [];
+    for (const b of bots) {
+      const bname = String(b.name || "").trim();
+      if (!bname) continue;
+      const remark = String(b.remark || "").trim();
+      const display = remark ? `${remark} (${bname})` : bname;
+      if (String(b.target_openid || "").trim()) {
+        out.push({ value: `${bname}|private`, label: `${display} · 私聊` });
+      }
+      if (String(b.group_openid || "").trim()) {
+        out.push({ value: `${bname}|group`, label: `${display} · 群聊` });
+      }
+    }
+    return out;
+  }
+  const tgBots = Array.isArray(cfg.tg_bots)
+    ? (cfg.tg_bots as Record<string, unknown>[])
+    : [];
+  return tgBots
+    .map((b) => {
+      const bname = String(b.name || "").trim();
+      if (!bname) return null;
+      const remark = String(b.remark || "").trim();
+      return {
+        value: bname,
+        label: remark ? `${remark} (${bname})` : bname,
+      };
+    })
+    .filter((x): x is TestTargetOption => x !== null);
+});
+
+watch(
+  [testChannel, testTargetOptions],
+  ([, options]) => {
+    if (!options.some((opt) => opt.value === testTarget.value)) {
+      testTarget.value = options[0]?.value ?? "";
+    }
+  },
+  { immediate: true },
+);
 
 async function sendTestPush() {
   if (!testTarget.value.trim()) {
-    prefillTestTarget();
-  }
-  if (!testTarget.value.trim()) {
-    pushMsg.value = "请先填写测试推送目标（如群号 / OpenID / Chat ID）";
+    pushMsg.value = "当前通道下没有可用的测试推送目标，请先配置通道";
     return;
   }
   pushBusy.value = true;
@@ -602,10 +767,17 @@ async function manualPushSocial() {
           style="border-radius: var(--skin-radius-sm);"
         >
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="font-semibold truncate">{{ ch.name }}</span>
               <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]">
                 {{ ch.protocol }}
+              </span>
+              <span
+                v-if="getChannelStatusBadge(ch)"
+                class="font-mono text-[10px] px-2 py-0.5 rounded-full border"
+                :class="channelBadgeClass(getChannelStatusBadge(ch)!.tone)"
+              >
+                {{ getChannelStatusBadge(ch)!.text }}
               </span>
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5 break-words sm:truncate">
@@ -902,7 +1074,7 @@ async function manualPushSocial() {
           <div class="mt-3 pt-3 border-t border-[var(--skin-border)] space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
               <span>
-                只读抓取并仅私聊推送，密钥请在 .env 中配置
+                抓图仅私聊推送，默认只读（开启点击刷新后支持点图与 /qr 刷新）。密钥请在 .env 中配置
                 <code>{{ qrProvider === "http_image" ? "ONEBOT_QR_HTTP_TOKEN" : "ONEBOT_QR_VNC_PASSWORD" }}</code>。
               </span>
               <span
@@ -972,6 +1144,27 @@ async function manualPushSocial() {
                     @input="setQrField('vnc_port', Number(($event.target as HTMLInputElement).value) || 5900)"
                   />
                 </div>
+                <label class="sm:col-span-2 flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
+                  <span>允许点击画面刷新二维码 (<code>allow_vnc_click</code>)</span>
+                  <input
+                    type="checkbox"
+                    :checked="getQrBool('allow_vnc_click', false)"
+                    @change="setQrField('allow_vnc_click', ($event.target as HTMLInputElement).checked)"
+                  />
+                </label>
+                <div v-if="getQrBool('allow_vnc_click', false)" class="sm:col-span-2">
+                  <label class="block text-[11px] text-[var(--skin-muted)] mb-1">
+                    刷新按钮坐标 (<code>vnc_refresh_click</code>，供 <code>/qr 刷新</code> 与快捷按钮使用)
+                  </label>
+                  <input
+                    type="text"
+                    :value="getQrStr('vnc_refresh_click', '')"
+                    placeholder="例如 1159,503 或 0.604,0.466"
+                    class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-mono"
+                    style="border-radius: var(--skin-radius-sm);"
+                    @input="setQrField('vnc_refresh_click', ($event.target as HTMLInputElement).value)"
+                  />
+                </div>
               </template>
               <div v-else class="sm:col-span-2">
                 <label class="block text-[11px] text-[var(--skin-muted)] mb-1">HTTP 取码接口 URL (<code>http_url</code>)</label>
@@ -1015,15 +1208,30 @@ async function manualPushSocial() {
                 type="button"
                 class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-white font-medium disabled:opacity-50"
                 style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-                :disabled="qrSnapshotLoading"
+                :disabled="qrSnapshotLoading || qrClickLoading"
                 @click="fetchQrSnapshot"
               >
                 <RefreshCw class="w-3.5 h-3.5" :class="qrSnapshotLoading ? 'animate-spin' : ''" />
                 <span>{{ qrSnapshotLoading ? "抓取中…" : "抓取当前 OneBot 登录画面" }}</span>
               </button>
+              <button
+                v-if="canQrClick"
+                type="button"
+                class="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] font-medium disabled:opacity-50"
+                style="border-radius: var(--skin-radius-sm);"
+                :disabled="qrSnapshotLoading || qrClickLoading"
+                @click="triggerQrRefreshClick"
+              >
+                <RefreshCw class="w-3.5 h-3.5" :class="qrClickLoading ? 'animate-spin' : ''" />
+                <span>{{ qrClickLoading ? "刷新点击中…" : "点击刷新并重抓" }}</span>
+              </button>
               <span v-if="qrSnapshotAt" class="text-[11px] text-[var(--skin-muted)] font-mono">
                 最近抓取: {{ qrSnapshotAt }}
               </span>
+            </div>
+
+            <div v-if="qrClickHint" class="text-[11px] text-[var(--skin-muted)] font-mono">
+              {{ qrClickHint }}
             </div>
 
             <div v-if="qrSnapshotError" class="text-[11px] text-rose-500 font-mono">
@@ -1035,10 +1243,15 @@ async function manualPushSocial() {
               class="border border-[var(--skin-border)] bg-[var(--skin-surface)] p-2 space-y-1.5"
               style="border-radius: var(--skin-radius-sm);"
             >
+              <p v-if="canQrClick" class="text-[11px] text-[var(--skin-muted)] text-center">
+                提示：可直接点击画面中的「刷新」「登录」等按钮，将自动点击并重新抓图。
+              </p>
               <img
                 :src="qrSnapshotUrl"
                 alt="OneBot 当前登录画面"
                 class="max-w-full max-h-80 object-contain mx-auto"
+                :class="canQrClick ? 'cursor-crosshair' : ''"
+                @click="onQrPreviewClick"
               />
             </div>
           </div>
@@ -1118,21 +1331,26 @@ async function manualPushSocial() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select
             v-model="testChannel"
+            data-testid="test-push-channel"
             class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
             style="border-radius: var(--skin-radius-sm);"
-            @change="prefillTestTarget"
           >
             <option value="napcat">NapCat 群聊</option>
             <option value="qq_official">QQ 官方 Bot</option>
-            <option value="telegram">Telegram Bot</option>
+            <option value="tg">Telegram Bot</option>
           </select>
-          <input
+          <select
             v-model="testTarget"
-            type="text"
-            placeholder="目标群号 / OpenID / Chat ID"
+            data-testid="test-push-target"
             class="px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
             style="border-radius: var(--skin-radius-sm);"
-          />
+            :disabled="!testTargetOptions.length"
+          >
+            <option v-if="!testTargetOptions.length" value="">暂无可用测试目标</option>
+            <option v-for="opt in testTargetOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
         </div>
         <div class="flex flex-wrap gap-2">
           <input

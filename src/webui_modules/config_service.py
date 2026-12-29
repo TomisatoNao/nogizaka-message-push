@@ -462,6 +462,14 @@ def validate_config(raw: dict, schema_path: Path | None = None) -> list[str]:
                     errors.append("onebot_qr.http_url 必须是有效的 http(s) 地址")
                 elif parsed_qr.username is not None or parsed_qr.password is not None or "@" in parsed_qr.netloc:
                     errors.append("onebot_qr.http_url 不能内嵌账号密码凭据")
+        refresh_click = str(qr_cfg.get("vnc_refresh_click") or "").strip()
+        if refresh_click:
+            from src.platforms.onebot_qr import OneBotQrError, parse_vnc_click_point
+
+            try:
+                parse_vnc_click_point(refresh_click)
+            except OneBotQrError as exc:
+                errors.append(f"onebot_qr.vnc_refresh_click 无效: {exc}")
 
     return errors
 
@@ -851,7 +859,7 @@ def _replace_or_inplace_write(
                     from src.logger import log_all
                     log_all(
                         f"⚠️ 原子替换受限 (errno={exc.errno})，降级为原地安全覆盖写入: {target_path}",
-                        is_warning=True,
+                        is_debug=True,
                     )
                 except Exception:
                     pass
@@ -1166,6 +1174,7 @@ def commit_config_and_secrets(
     secret_updates: dict[str, str] | None = None,
     secret_removes: list[str] | None = None,
     secret_renames: list[dict[str, str]] | None = None,
+    secret_copies: list[dict[str, str]] | None = None,
     config_path: Path | None = None,
     env_path: Path | None = None,
 ) -> dict:
@@ -1179,6 +1188,7 @@ def commit_config_and_secrets(
     updates = dict(secret_updates or {})
     removes = list(secret_removes or [])
     renames = list(secret_renames or [])
+    copies = list(secret_copies or [])
 
     before_config = target_config.read_bytes() if target_config.exists() else None
     before_env = target_env.read_bytes() if target_env.exists() else None
@@ -1195,6 +1205,8 @@ def commit_config_and_secrets(
     }
     for item in renames:
         touched_env_keys.update({str(item.get("from", "")).strip(), str(item.get("to", "")).strip()})
+    for item in copies:
+        touched_env_keys.add(str(item.get("to", "")).strip())
     env_before_process = {
         key: os.environ.get(key)
         for key in touched_env_keys
@@ -1203,6 +1215,7 @@ def commit_config_and_secrets(
     resolved_updates = dict(updates)
     resolved_removes = set(removes)
     resolved_renames: list[dict[str, str]] = []
+    resolved_copies: list[dict[str, str]] = []
 
     for item in renames:
         old = str(item.get("from", "")).strip()
@@ -1218,6 +1231,17 @@ def commit_config_and_secrets(
             resolved_updates[new] = value
             resolved_removes.add(old)
             resolved_renames.append({"from": old, "to": new})
+
+    for item in copies:
+        src = str(item.get("from", "")).strip()
+        dst = str(item.get("to", "")).strip()
+        if not src or not dst or src == dst:
+            continue
+        value = env_values.get(src, os.environ.get(src, ""))
+        if not str(value).strip():
+            raise ValueError(f"凭证复用来源变量不存在或为空：{src}")
+        resolved_updates[dst] = value
+        resolved_copies.append({"from": src, "to": dst})
 
     # 显式更新优先于同名删除；调用方应在校验阶段阻止冲突，这里再次防御。
     overlap = set(resolved_updates) & resolved_removes
@@ -1260,6 +1284,7 @@ def commit_config_and_secrets(
         "updated": sorted(resolved_updates),
         "removed": sorted(resolved_removes),
         "renamed": resolved_renames,
+        "copied": resolved_copies,
     }
 
 

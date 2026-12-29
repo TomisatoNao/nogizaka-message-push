@@ -259,6 +259,46 @@ export function extractMonitoredSocialAccounts(config: Record<string, unknown> |
   return out;
 }
 
+export const QQ_BOT_NAME_RE = /^[a-z][a-z0-9_]*$/;
+
+/** 与后端 config_service/loader 一致：QQ 官方 Bot 密钥环境变量名为 {NAME_UPPER}_CLIENT_SECRET。 */
+export function qqOfficialSecretEnvKey(name: string): string {
+  const upper = String(name || "").trim().toUpperCase();
+  if (!upper || !/^[A-Z][A-Z0-9_]*$/.test(upper)) return "";
+  return `${upper}_CLIENT_SECRET`;
+}
+
+/** 与后端 src/config/loader.py:tg_token_env_key 完全一致的 TG Bot Token 变量名推导。 */
+export function tgTokenEnvKey(name: string): string {
+  let normalized = String(name || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!normalized) return "";
+  if (!/^[A-Z]/.test(normalized)) {
+    normalized = `TG_BOT_${normalized}`;
+  }
+  if (normalized === "TG_BOT") {
+    normalized = "TG_BOT_INSTANCE";
+  }
+  return `${normalized}_TOKEN`;
+}
+
+export function generateChannelBotName(prefix: "qq" | "tg", existingNames: Iterable<string>): string {
+  const taken = new Set<string>();
+  for (const raw of existingNames) {
+    const clean = String(raw || "").trim().toLowerCase();
+    if (clean) taken.add(clean);
+  }
+  let idx = 1;
+  while (taken.has(`${prefix}_bot_${idx}`)) {
+    idx += 1;
+  }
+  return `${prefix}_bot_${idx}`;
+}
+
 export function isProtocolEnabled(
   config: Record<string, unknown> | null,
   sectionKey: ChannelSectionKey,
@@ -277,8 +317,8 @@ export function isProtocolEnabled(
     if (config.enable_napcat_qq !== undefined) return Boolean(config.enable_napcat_qq);
     return true;
   }
-  if ("telegram" in ch) return Boolean(ch.telegram);
   if ("tg" in ch) return Boolean(ch.tg);
+  if ("telegram" in ch) return Boolean(ch.telegram);
   if (config.enable_tg_bot !== undefined) return Boolean(config.enable_tg_bot);
   return true;
 }

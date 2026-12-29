@@ -208,4 +208,79 @@ describe("AdminChannelsManager social parse preview and manual push", () => {
     const pushCall = calls.find((c) => c.url === "/api/social/manual_push");
     expect(pushCall!.body.channels).toEqual(["official:个人bot:private", "tg:@sakamichi_ch"]);
   });
+
+  it("reads/writes canonical channels.tg switch, displays status badges, and builds valid test push targets", async () => {
+    const store = useAdminStore();
+    store.config = {
+      channels: {
+        qq_official: true,
+        napcat: false,
+        tg: false,
+        telegram: true,
+      },
+      qq_official_bots: [
+        { name: "main_qq", remark: "主QQBot", app_id: "102001", target_openid: "u1", group_openid: "g1" },
+      ],
+      napcat_routes: [{ group_id: 533072575, remark: "闹闹群" }],
+      tg_bots: [{ name: "tg_main", remark: "坂道频道", target_chat: "@sakamichi_ch" }],
+    };
+    store.qqBotStatus = [
+      { name: "main_qq", app_id: true, client_secret: true, target_openid: true, group_openid: true, ok: true },
+    ];
+    store.envStatus = {
+      tg_bots: {
+        tg_main: { env_key: "TG_MAIN_TOKEN", configured: false },
+      },
+    };
+
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, body });
+      return mockJsonResponse({ ok: true, message: "测试推送成功发送" });
+    });
+
+    const wrapper = mount(AdminChannelsManager);
+    await flushPromises();
+
+    // Canonical channels.tg is false -> switch displays 已关闭, toggling writes channels.tg=true & deletes channels.telegram
+    const tgSwitch = wrapper.findAll("button").find((b) => b.text().includes("Telegram Bot 总开关"))!;
+    expect(tgSwitch.text()).toContain("已关闭");
+    await tgSwitch.trigger("click");
+    await flushPromises();
+    const chCfg = store.config!.channels as Record<string, unknown>;
+    expect(chCfg.tg).toBe(true);
+    expect(chCfg.telegram).toBeUndefined();
+
+    // Status badges rendered
+    expect(wrapper.text()).toContain("凭证就绪");
+    expect(wrapper.text()).toContain("缺少 Token");
+    expect(wrapper.text()).toContain("群 533072575");
+
+    // Test push targets: QQ Official uses bot_name|private / bot_name|group, TG sends channel="tg" + target=bot_name
+    const channelSelect = wrapper.find("[data-testid='test-push-channel']");
+    const targetSelect = wrapper.find("[data-testid='test-push-target']");
+    await channelSelect.setValue("qq_official");
+    await flushPromises();
+    const qqOptions = targetSelect.findAll("option").map((o) => o.attributes("value"));
+    expect(qqOptions).toEqual(["main_qq|private", "main_qq|group"]);
+    await targetSelect.setValue("main_qq|group");
+    const sendBtn = wrapper.findAll("button").find((b) => b.text().includes("发送测试推送"))!;
+    await sendBtn.trigger("click");
+    await flushPromises();
+    expect(calls[calls.length - 1]).toMatchObject({
+      url: "/api/test_push",
+      body: { channel: "qq_official", target: "main_qq|group" },
+    });
+
+    await channelSelect.setValue("tg");
+    await flushPromises();
+    await sendBtn.trigger("click");
+    await flushPromises();
+    expect(calls[calls.length - 1]).toMatchObject({
+      url: "/api/test_push",
+      body: { channel: "tg", target: "tg_main" },
+    });
+  });
 });

@@ -157,7 +157,7 @@ describe("UI micro-interaction upgrades", () => {
     expect(sakamichiEngineSrc).toContain("is-slide-prev");
     expect(sakamichiAdminCss).toContain("sk-admin-subtab-slider");
     expect(sakamichiAdminCss).toContain('input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)');
-    expect(sakamichiAdminCss).toContain(".sk-theme-card::after");
+    expect(sakamichiAdminCss).toContain(".sk-theme-card:hover");
     expect(recapDetailsSrc).toContain("<VoiceWavePlayer");
     expect(recapDetailsSrc).toContain("@starting-style");
     expect(recapMentionsSrc).toContain("@starting-style");

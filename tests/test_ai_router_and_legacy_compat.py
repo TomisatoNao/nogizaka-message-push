@@ -702,3 +702,96 @@ def test_explicit_voice_falls_back_when_configured_voice_routes_lack_audio_capab
         ("gem", "gemini-2.5-flash"),
     ]
 
+
+def test_provider_auth_cooldown_escalates_exponentially_and_resets_on_clear():
+    expected_windows = [600.0, 1200.0, 2400.0, 3600.0, 3600.0]
+    for expected in expected_windows:
+        router.mark_provider_auth_cooldown("aliyun_test", seconds=600.0, reason="HTTP 403")
+        rem = router.provider_auth_cooldown_remaining("aliyun_test")
+        assert expected - 5.0 < rem <= expected
+
+    router.clear_provider_auth_cooldown("aliyun_test")
+    assert router.provider_auth_cooldown_remaining("aliyun_test") == 0.0
+    router.mark_provider_auth_cooldown("aliyun_test", seconds=600.0, reason="HTTP 403")
+    rem_after_reset = router.provider_auth_cooldown_remaining("aliyun_test")
+    assert 595.0 < rem_after_reset <= 600.0
+
+
+def test_model_transient_cooldown_escalates_and_resets_on_clear():
+    expected_windows = [60.0, 120.0, 240.0, 480.0, 600.0, 600.0]
+    for expected in expected_windows:
+        router.mark_model_cooldown("qny:z-ai/glm-5.4", seconds=60.0, reason="响应超时")
+        snap = router.get_translator_cooldown_snapshot()
+        entry = next(m for m in snap["models"] if m["name"] == "qny:z-ai/glm-5.4")
+        assert expected - 5.0 < entry["remaining_seconds"] <= expected + 1.0
+
+    router.clear_model_cooldown("qny:z-ai/glm-5.4")
+    router.mark_model_cooldown("qny:z-ai/glm-5.4", seconds=60.0, reason="响应超时")
+    snap_reset = router.get_translator_cooldown_snapshot()
+    entry_reset = next(m for m in snap_reset["models"] if m["name"] == "qny:z-ai/glm-5.4")
+    assert 55.0 < entry_reset["remaining_seconds"] <= 61.0
+
+
+@pytest.mark.asyncio
+async def test_blog_translation_caps_early_candidate_timeout_to_preserve_fallback_headroom(monkeypatch):
+    import json
+    import time
+
+    from src import translator
+    from src.translation.types import ResolvedProvider
+
+    monkeypatch.setattr(translator, "_model_timeout", lambda: 90.0)
+    monkeypatch.setattr(cfg, "GEMINI_MIN_INTERVAL", 0.0, raising=False)
+    monkeypatch.setattr(translator, "_limiter", None)
+
+    def _make_cand(pid: str, model: str):
+        prov = ResolvedProvider(
+            id=pid,
+            name=pid,
+            preset="openai",
+            protocol="openai_chat",
+            base_url="https://example.invalid/v1",
+            api_key="test-key",
+            auth_mode="api_key",
+        )
+        return router.RouteCandidate(
+            provider=prov,
+            model=model,
+            thinking="none",
+            cooldown_key=f"{pid}:{model}",
+            label=f"{pid}:{model}",
+            legacy_dict={"name": model, "provider_id": pid},
+        )
+
+    cands = [
+        _make_cand("p1", "m1"),
+        _make_cand("p2", "m2"),
+        _make_cand("p3", "m3"),
+    ]
+    monkeypatch.setattr(translator, "_resolve_candidates_for_scenario", lambda _s: cands)
+
+    seen_timeouts: list[tuple[str, float]] = []
+
+    async def fake_invoke_text(_prov, model, **kwargs):
+        seen_timeouts.append((model, float(kwargs["timeout"])))
+        if model in ("m1", "m2"):
+            raise TimeoutError("simulated timeout")
+        return json.dumps({"0": "你好"}, ensure_ascii=False)
+
+    monkeypatch.setattr(translator, "invoke_text", fake_invoke_text)
+
+    deadline = time.monotonic() + 180.0
+    parsed, used_model = await translator._do_translate_gemini_json(
+        {"0": "こんにちは"},
+        member_name="测试成员",
+        group_type="nogizaka",
+        deadline=deadline,
+    )
+
+    assert used_model == "m3"
+    assert parsed == {"0": "你好"}
+    assert [m for m, _ in seen_timeouts] == ["m1", "m2", "m3"]
+    assert seen_timeouts[0][1] <= 45.0
+    assert seen_timeouts[1][1] <= 60.0
+    assert seen_timeouts[2][1] >= 80.0
+

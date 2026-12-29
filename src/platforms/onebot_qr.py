@@ -1,13 +1,15 @@
-"""Pluggable read-only OneBot login screen / QR code capture providers.
+"""Pluggable OneBot login screen / QR code capture providers.
 
 Supports generic OneBot deployments without coupling the main codebase to any
 specific OneBot implementation:
-- ``vnc``: reads a single frame over RFB 3.8 / VNCAuth (for GUI/Xvfb containers).
+- ``vnc``: reads a single frame over RFB 3.8 / VNCAuth (for GUI/Xvfb containers),
+  with optional opt-in left-click refresh (``allow_vnc_click``) that sends a
+  single ``PointerEvent`` and recaptures a frame.
 - ``http_image``: fetches a PNG/JPEG login image from a configured HTTP endpoint
   (with optional Bearer token from ``ONEBOT_QR_HTTP_TOKEN``).
 
-Never sends keyboard/mouse input, never modifies OneBot state, and never stores
-or logs secrets.
+Never modifies OneBot state unless ``allow_vnc_click`` is explicitly enabled,
+and never stores or logs secrets.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 import io
+import math
 import os
 import struct
 import threading
@@ -54,6 +57,9 @@ class OneBotQrConfig:
     alert_send_snapshot: bool = True
     command_cooldown_seconds: float = 10.0
     unreachable_alert_threshold: int = 3
+    allow_vnc_click: bool = False
+    vnc_refresh_click: str = ""
+    click_wait_seconds: float = 1.5
 
 
 _DEFAULT_QR_CONFIG = OneBotQrConfig()
@@ -65,6 +71,7 @@ _DEFAULT_MAX_PNG_BYTES = 1_500_000
 _state_lock = threading.Lock()
 _last_captured_at: float | None = None
 _last_error: str | None = None
+_last_frame_meta: dict[str, int] | None = None
 _loop_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
     weakref.WeakKeyDictionary()
 )
@@ -119,6 +126,44 @@ def _parse_float(value: object, default: float, minimum: float, maximum: float) 
     except (TypeError, ValueError):
         return default
     return max(minimum, min(maximum, parsed))
+
+
+def _record_frame_meta(meta: dict[str, int] | None) -> None:
+    global _last_frame_meta
+    with _state_lock:
+        _last_frame_meta = dict(meta) if meta is not None else None
+
+
+def _get_last_frame_meta() -> dict[str, int] | None:
+    with _state_lock:
+        return dict(_last_frame_meta) if _last_frame_meta is not None else None
+
+
+def parse_vnc_click_point(raw: object) -> tuple[float, float, bool] | None:
+    """Parse ``"x,y"`` pixel coords or ``"0.60,0.47"`` ratios.
+
+    Returns ``(x, y, is_ratio)`` or ``None`` when blank. Raises ``OneBotQrError``
+    on malformed values.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise OneBotQrError("invalid_config", "刷新按钮坐标格式无效，应为 \"x,y\" 或 \"0.60,0.47\"")
+    try:
+        vx = float(parts[0])
+        vy = float(parts[1])
+    except ValueError as exc:
+        raise OneBotQrError("invalid_config", "刷新按钮坐标必须是数字") from exc
+    if not (math.isfinite(vx) and math.isfinite(vy)) or vx < 0 or vy < 0:
+        raise OneBotQrError("invalid_config", "刷新按钮坐标不能为负数或非有限数字")
+    is_ratio = ("." in parts[0] or "." in parts[1]) and vx <= 1.0 and vy <= 1.0
+    if is_ratio:
+        return (vx, vy, True)
+    if vx > _MAX_DIMENSIONS or vy > _MAX_DIMENSIONS:
+        raise OneBotQrError("invalid_config", f"刷新按钮坐标超出允许范围 (0..{_MAX_DIMENSIONS})")
+    return (float(round(vx)), float(round(vy)), False)
 
 
 def validate_vnc_host(host: object) -> str:
@@ -209,6 +254,24 @@ def load_qr_config() -> OneBotQrConfig:
         20,
     )
 
+    allow_vnc_click = _parse_bool(data.get("allow_vnc_click"), _DEFAULT_QR_CONFIG.allow_vnc_click)
+    env_allow_click = os.getenv("ONEBOT_QR_ALLOW_VNC_CLICK")
+    if env_allow_click is not None and env_allow_click.strip() != "":
+        allow_vnc_click = _parse_bool(env_allow_click, allow_vnc_click)
+
+    env_refresh_click = os.getenv("ONEBOT_QR_VNC_REFRESH_CLICK")
+    if env_refresh_click is not None and env_refresh_click.strip() != "":
+        vnc_refresh_click = env_refresh_click.strip()
+    else:
+        vnc_refresh_click = str(data.get("vnc_refresh_click") or _DEFAULT_QR_CONFIG.vnc_refresh_click).strip()
+
+    click_wait_seconds = _parse_float(
+        data.get("click_wait_seconds"),
+        _DEFAULT_QR_CONFIG.click_wait_seconds,
+        0.2,
+        5.0,
+    )
+
     vnc_password = os.getenv("ONEBOT_QR_VNC_PASSWORD", "")
     http_token = os.getenv("ONEBOT_QR_HTTP_TOKEN", "")
 
@@ -224,6 +287,9 @@ def load_qr_config() -> OneBotQrConfig:
         alert_send_snapshot=alert_send_snapshot,
         command_cooldown_seconds=command_cooldown_seconds,
         unreachable_alert_threshold=unreachable_alert_threshold,
+        allow_vnc_click=allow_vnc_click,
+        vnc_refresh_click=vnc_refresh_click,
+        click_wait_seconds=click_wait_seconds,
     )
 
 
@@ -263,6 +329,9 @@ def qr_status_snapshot() -> dict[str, object]:
         "alert_send_snapshot": conf.alert_send_snapshot,
         "command_cooldown_seconds": conf.command_cooldown_seconds,
         "unreachable_alert_threshold": conf.unreachable_alert_threshold,
+        "allow_vnc_click": conf.allow_vnc_click,
+        "vnc_refresh_click": conf.vnc_refresh_click,
+        "click_wait_seconds": conf.click_wait_seconds,
         "last_captured_at": captured_at,
         "last_error": last_err,
     }
@@ -488,12 +557,12 @@ def _downscale_and_encode_png(canvas: Image.Image, max_bytes: int) -> bytes:
     return png_bytes
 
 
-def _encode_frame_png(
+def _encode_frame_png_with_meta(
     width: int,
     height: int,
     rects: list[tuple[int, int, int, int, bytes]],
     max_bytes: int,
-) -> bytes:
+) -> tuple[bytes, dict[str, int]]:
     canvas = Image.new("RGB", (width, height), (0, 0, 0))
     for x, y, rw, rh, raw in rects:
         if rw <= 0 or rh <= 0:
@@ -501,6 +570,7 @@ def _encode_frame_png(
         tile = Image.frombytes("RGBX", (rw, rh), raw).convert("RGB")
         canvas.paste(tile, (x, y))
 
+    crop_x, crop_y, crop_w, crop_h = 0, 0, width, height
     # Safely trim uniform solid desktop margin when all 4 corners match.
     corners = (
         canvas.getpixel((0, 0)),
@@ -535,8 +605,27 @@ def _encode_frame_png(
             ch = crop_box[3] - crop_box[1]
             if cw >= 320 and ch >= 320 and (cw < width or ch < height):
                 canvas = canvas.crop(crop_box)
+                crop_x, crop_y, crop_w, crop_h = crop_box[0], crop_box[1], cw, ch
 
-    return _downscale_and_encode_png(canvas, max_bytes)
+    meta = {
+        "fb_width": width,
+        "fb_height": height,
+        "crop_x": crop_x,
+        "crop_y": crop_y,
+        "crop_w": crop_w,
+        "crop_h": crop_h,
+    }
+    return _downscale_and_encode_png(canvas, max_bytes), meta
+
+
+def _encode_frame_png(
+    width: int,
+    height: int,
+    rects: list[tuple[int, int, int, int, bytes]],
+    max_bytes: int,
+) -> bytes:
+    png_bytes, _ = _encode_frame_png_with_meta(width, height, rects, max_bytes)
+    return png_bytes
 
 
 def _normalize_http_image_png(raw_bytes: bytes, max_bytes: int) -> bytes:
@@ -554,21 +643,20 @@ def _normalize_http_image_png(raw_bytes: bytes, max_bytes: int) -> bytes:
         raise OneBotQrError("invalid_image", "HTTP 接口返回的不是有效图片数据") from exc
 
 
-async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
+async def _vnc_connect_and_init(
+    conf: OneBotQrConfig,
+    deadline: float,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, int, int]:
     host = validate_vnc_host(conf.vnc_host)
     port = int(conf.vnc_port)
     if not (1 <= port <= 65535):
         raise OneBotQrError("invalid_config", "VNC 端口无效")
 
-    timeout = _parse_float(conf.timeout_seconds, 10.0, 0.01, 30.0)
-    deadline = time.monotonic() + timeout
-    writer: asyncio.StreamWriter | None = None
+    reader, writer = await asyncio.wait_for(
+        asyncio.open_connection(host, port),
+        timeout=max(0.01, deadline - time.monotonic()),
+    )
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port),
-            timeout=max(0.01, deadline - time.monotonic()),
-        )
-
         # 1. ProtocolVersion handshake
         server_ver = await _read_exact(reader, 12, deadline)
         if not server_ver.startswith(b"RFB ") or not server_ver.endswith(b"\n"):
@@ -671,62 +759,204 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
             raise OneBotQrError("protocol_error", "VNC 桌面名称过长")
         if name_len > 0:
             await _read_exact(reader, name_len, deadline)
+        return reader, writer, width, height
+    except Exception:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:  # nosec B110
+            pass
+        raise
 
-        # 5. SetPixelFormat (32bpp RGBX matching PIL RGBX) + SetEncodings (Raw=0)
-        set_pf = struct.pack(
-            "!B3xBBBBHHHBBB3x",
-            0,
-            32,
-            24,
-            0,
-            1,
-            255, 255, 255,
-            0, 8, 16,
+
+async def _vnc_read_frame(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    width: int,
+    height: int,
+    deadline: float,
+    max_bytes: int,
+) -> tuple[bytes, dict[str, int]]:
+    # SetPixelFormat (32bpp RGBX matching PIL RGBX) + SetEncodings (Raw=0)
+    set_pf = struct.pack(
+        "!B3xBBBBHHHBBB3x",
+        0,
+        32,
+        24,
+        0,
+        1,
+        255, 255, 255,
+        0, 8, 16,
+    )
+    set_enc = struct.pack("!BBHi", 2, 0, 1, 0)
+    fb_req = struct.pack("!BBHHHH", 3, 0, 0, 0, width, height)
+    writer.write(set_pf + set_enc + fb_req)
+    await writer.drain()
+
+    rects: list[tuple[int, int, int, int, bytes]] = []
+    covered_pixels = 0
+    total_pixels = width * height
+    while covered_pixels < total_pixels:
+        msg_type = (await _read_exact(reader, 1, deadline))[0]
+        if msg_type == 0:
+            _, num_rects = struct.unpack("!BH", await _read_exact(reader, 3, deadline))
+            for _ in range(num_rects):
+                rx, ry, rw, rh, enc = struct.unpack(
+                    "!HHHHi", await _read_exact(reader, 12, deadline)
+                )
+                if enc != 0:
+                    raise OneBotQrError("unsupported_encoding", f"不支持的 VNC 编码: {enc}")
+                if rx + rw > width or ry + rh > height:
+                    raise OneBotQrError("protocol_error", "VNC 矩形区域越界")
+                pixel_bytes = await _read_exact(reader, rw * rh * 4, deadline)
+                rects.append((rx, ry, rw, rh, pixel_bytes))
+                covered_pixels += rw * rh
+            if num_rects == 0:
+                break
+        elif msg_type == 1:
+            _, count = struct.unpack("!3xH", await _read_exact(reader, 5, deadline))
+            await _read_exact(reader, min(count * 6, 65536 * 6), deadline)
+        elif msg_type == 2:
+            continue
+        elif msg_type == 3:
+            cut_len = struct.unpack("!3xI", await _read_exact(reader, 7, deadline))[0]
+            if cut_len > _MAX_CUT_TEXT_BYTES:
+                raise OneBotQrError("protocol_error", "VNC 剪贴板负载过大")
+            if cut_len > 0:
+                await _read_exact(reader, cut_len, deadline)
+        else:
+            raise OneBotQrError("protocol_error", f"未知 VNC 服务端消息类型: {msg_type}")
+
+    if not rects:
+        raise OneBotQrError("empty_frame", "VNC 未返回任何画面数据")
+
+    return await asyncio.to_thread(_encode_frame_png_with_meta, width, height, rects, max_bytes)
+
+
+async def _vnc_send_left_click(writer: asyncio.StreamWriter, x: int, y: int) -> None:
+    """Send a single RFB PointerEvent left click (move -> down -> up)."""
+    writer.write(struct.pack("!BBHH", 5, 0, x, y))
+    await writer.drain()
+    await asyncio.sleep(0.05)
+    writer.write(struct.pack("!BBHH", 5, 1, x, y))
+    await writer.drain()
+    await asyncio.sleep(0.08)
+    writer.write(struct.pack("!BBHH", 5, 0, x, y))
+    await writer.drain()
+
+
+def _resolve_vnc_click_target(
+    conf: OneBotQrConfig,
+    width: int,
+    height: int,
+    *,
+    x: int | None,
+    y: int | None,
+    x_ratio: float | None,
+    y_ratio: float | None,
+    use_refresh_point: bool,
+) -> tuple[int, int]:
+    if use_refresh_point or (x is None and y is None and x_ratio is None and y_ratio is None):
+        parsed = parse_vnc_click_point(conf.vnc_refresh_click)
+        if parsed is None:
+            raise OneBotQrError("refresh_point_unset", "未配置刷新按钮坐标 (vnc_refresh_click)")
+        px_val, py_val, is_ratio = parsed
+        if is_ratio:
+            tx = int(round(px_val * (width - 1)))
+            ty = int(round(py_val * (height - 1)))
+        else:
+            tx = int(round(px_val))
+            ty = int(round(py_val))
+        return max(0, min(width - 1, tx)), max(0, min(height - 1, ty))
+
+    if x_ratio is not None and y_ratio is not None:
+        try:
+            rx = float(x_ratio)
+            ry = float(y_ratio)
+        except (TypeError, ValueError) as exc:
+            raise OneBotQrError("invalid_config", "点击比例坐标必须是数字") from exc
+        if not (math.isfinite(rx) and math.isfinite(ry)) or not (0.0 <= rx <= 1.0 and 0.0 <= ry <= 1.0):
+            raise OneBotQrError("invalid_config", "点击比例坐标必须在 0 到 1 之间")
+        meta = _get_last_frame_meta()
+        if meta and meta.get("fb_width") == width and meta.get("fb_height") == height:
+            tx = int(round(meta["crop_x"] + rx * max(0, meta["crop_w"] - 1)))
+            ty = int(round(meta["crop_y"] + ry * max(0, meta["crop_h"] - 1)))
+        else:
+            tx = int(round(rx * max(0, width - 1)))
+            ty = int(round(ry * max(0, height - 1)))
+        return max(0, min(width - 1, tx)), max(0, min(height - 1, ty))
+
+    if x is not None and y is not None:
+        try:
+            tx = int(x)
+            ty = int(y)
+        except (TypeError, ValueError) as exc:
+            raise OneBotQrError("invalid_config", "点击像素坐标必须是整数") from exc
+        if tx < 0 or ty < 0 or tx >= width or ty >= height:
+            raise OneBotQrError("invalid_config", f"点击像素坐标超出画面范围 ({width}x{height})")
+        return tx, ty
+
+    raise OneBotQrError("invalid_config", "点击坐标参数不完整")
+
+
+async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
+    host = validate_vnc_host(conf.vnc_host)
+    port = int(conf.vnc_port)
+    timeout = _parse_float(conf.timeout_seconds, 10.0, 0.01, 30.0)
+    deadline = time.monotonic() + timeout
+    writer: asyncio.StreamWriter | None = None
+    try:
+        reader, writer, width, height = await _vnc_connect_and_init(conf, deadline)
+        png_bytes, meta = await _vnc_read_frame(reader, writer, width, height, deadline, max_bytes)
+        _record_frame_meta(meta)
+        return png_bytes
+    except asyncio.TimeoutError as exc:
+        raise OneBotQrError("timeout", f"连接或读取 VNC 超时 ({host}:{port})") from exc
+    except (OSError, asyncio.IncompleteReadError) as exc:
+        raise OneBotQrError("unreachable", f"VNC 不可达 ({host}:{port}): {type(exc).__name__}") from exc
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:  # nosec B110
+                pass
+
+
+async def _click_and_capture_via_vnc(
+    conf: OneBotQrConfig,
+    *,
+    x: int | None = None,
+    y: int | None = None,
+    x_ratio: float | None = None,
+    y_ratio: float | None = None,
+    use_refresh_point: bool = False,
+    max_bytes: int = _DEFAULT_MAX_PNG_BYTES,
+) -> bytes:
+    host = validate_vnc_host(conf.vnc_host)
+    port = int(conf.vnc_port)
+    timeout = _parse_float(conf.timeout_seconds, 10.0, 0.01, 30.0)
+    wait_sec = _parse_float(conf.click_wait_seconds, 1.5, 0.05, 5.0)
+    deadline = time.monotonic() + timeout
+    writer: asyncio.StreamWriter | None = None
+    try:
+        reader, writer, width, height = await _vnc_connect_and_init(conf, deadline)
+        tx, ty = _resolve_vnc_click_target(
+            conf,
+            width,
+            height,
+            x=x,
+            y=y,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
+            use_refresh_point=use_refresh_point,
         )
-        set_enc = struct.pack("!BBHi", 2, 0, 1, 0)
-        fb_req = struct.pack("!BBHHHH", 3, 0, 0, 0, width, height)
-        writer.write(set_pf + set_enc + fb_req)
-        await writer.drain()
-
-        # 6. Collect FramebufferUpdate rectangles
-        rects: list[tuple[int, int, int, int, bytes]] = []
-        covered_pixels = 0
-        total_pixels = width * height
-        while covered_pixels < total_pixels:
-            msg_type = (await _read_exact(reader, 1, deadline))[0]
-            if msg_type == 0:
-                _, num_rects = struct.unpack("!BH", await _read_exact(reader, 3, deadline))
-                for _ in range(num_rects):
-                    rx, ry, rw, rh, enc = struct.unpack(
-                        "!HHHHi", await _read_exact(reader, 12, deadline)
-                    )
-                    if enc != 0:
-                        raise OneBotQrError("unsupported_encoding", f"不支持的 VNC 编码: {enc}")
-                    if rx + rw > width or ry + rh > height:
-                        raise OneBotQrError("protocol_error", "VNC 矩形区域越界")
-                    pixel_bytes = await _read_exact(reader, rw * rh * 4, deadline)
-                    rects.append((rx, ry, rw, rh, pixel_bytes))
-                    covered_pixels += rw * rh
-                if num_rects == 0:
-                    break
-            elif msg_type == 1:
-                _, count = struct.unpack("!3xH", await _read_exact(reader, 5, deadline))
-                await _read_exact(reader, min(count * 6, 65536 * 6), deadline)
-            elif msg_type == 2:
-                continue
-            elif msg_type == 3:
-                cut_len = struct.unpack("!3xI", await _read_exact(reader, 7, deadline))[0]
-                if cut_len > _MAX_CUT_TEXT_BYTES:
-                    raise OneBotQrError("protocol_error", "VNC 剪贴板负载过大")
-                if cut_len > 0:
-                    await _read_exact(reader, cut_len, deadline)
-            else:
-                raise OneBotQrError("protocol_error", f"未知 VNC 服务端消息类型: {msg_type}")
-
-        if not rects:
-            raise OneBotQrError("empty_frame", "VNC 未返回任何画面数据")
-
-        return await asyncio.to_thread(_encode_frame_png, width, height, rects, max_bytes)
+        await _vnc_send_left_click(writer, tx, ty)
+        await asyncio.sleep(wait_sec)
+        read_deadline = time.monotonic() + timeout
+        png_bytes, meta = await _vnc_read_frame(reader, writer, width, height, read_deadline, max_bytes)
+        _record_frame_meta(meta)
+        return png_bytes
     except asyncio.TimeoutError as exc:
         raise OneBotQrError("timeout", f"连接或读取 VNC 超时 ({host}:{port})") from exc
     except (OSError, asyncio.IncompleteReadError) as exc:
@@ -796,12 +1026,56 @@ async def capture_login_qr_png(
             raise
 
 
+async def click_and_capture_login_qr_png(
+    config: OneBotQrConfig | None = None,
+    *,
+    x: int | None = None,
+    y: int | None = None,
+    x_ratio: float | None = None,
+    y_ratio: float | None = None,
+    use_refresh_point: bool = False,
+    max_bytes: int = _DEFAULT_MAX_PNG_BYTES,
+) -> bytes:
+    """Send a single VNC left click and capture the refreshed login screen PNG."""
+    conf = config if config is not None else load_qr_config()
+    if not conf.enabled:
+        raise OneBotQrError("disabled", "OneBot 登录画面抓取未启用")
+    if conf.provider != "vnc":
+        raise OneBotQrError("unsupported_provider", "仅 VNC 模式支持点击刷新登录画面")
+    if not conf.allow_vnc_click:
+        raise OneBotQrError("click_disabled", "未启用 VNC 点击操作 (allow_vnc_click)")
+
+    if use_refresh_point or (x is None and y is None and x_ratio is None and y_ratio is None):
+        if parse_vnc_click_point(conf.vnc_refresh_click) is None:
+            raise OneBotQrError("refresh_point_unset", "未配置刷新按钮坐标 (vnc_refresh_click)")
+
+    lock = _get_capture_lock()
+    async with lock:
+        try:
+            png_bytes = await _click_and_capture_via_vnc(
+                conf,
+                x=x,
+                y=y,
+                x_ratio=x_ratio,
+                y_ratio=y_ratio,
+                use_refresh_point=use_refresh_point,
+                max_bytes=max_bytes,
+            )
+            _record_capture_result(ok=True)
+            return png_bytes
+        except OneBotQrError as exc:
+            _record_capture_result(ok=False, error=str(exc))
+            raise
+
+
 __all__ = [
     "OneBotQrConfig",
     "OneBotQrError",
     "SUPPORTED_PROVIDERS",
     "capture_login_qr_png",
+    "click_and_capture_login_qr_png",
     "load_qr_config",
+    "parse_vnc_click_point",
     "qr_status_snapshot",
     "validate_http_url",
     "validate_vnc_host",

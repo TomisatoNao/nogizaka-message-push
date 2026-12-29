@@ -64,6 +64,13 @@ describe("AdminChannelsManager OneBot login QR conditional panel", () => {
           blob: async () => new Blob(["PNG"], { type: "image/png" }),
         } as Response;
       }
+      if (url === "/api/onebot/login_qr/click") {
+        return {
+          ok: true,
+          status: 200,
+          blob: async () => new Blob(["PNG2"], { type: "image/png" }),
+        } as Response;
+      }
       return { ok: true, status: 200, text: async () => "{}" } as Response;
     });
 
@@ -108,5 +115,67 @@ describe("AdminChannelsManager OneBot login QR conditional panel", () => {
 
     wrapper.unmount();
     expect(revokeObjSpy).toHaveBeenCalledWith("blob:http://localhost/mock-qr-png");
+  });
+
+  it("supports opt-in VNC click refresh button and preview image click", async () => {
+    const store = useAdminStore();
+    store.config = {
+      channels: { napcat: true, qq_official: true, tg: false },
+      onebot_qr: {
+        enabled: true,
+        provider: "vnc",
+        vnc_host: "onebot-host",
+        vnc_port: 5900,
+        allow_vnc_click: true,
+        vnc_refresh_click: "1159,503",
+      },
+    };
+
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/mock-clicked-png");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/onebot/login_qr/status") {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, secret_set: true }) } as Response;
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(["PNG"], { type: "image/png" }) } as Response;
+    });
+
+    const wrapper = mount(AdminChannelsManager);
+    const details = wrapper.find("details");
+    (details.element as HTMLDetailsElement).open = true;
+    await details.trigger("toggle");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("刷新按钮坐标");
+    const refreshBtn = wrapper.findAll("button").find((b) => b.text().includes("点击刷新并重抓"));
+    expect(refreshBtn).toBeDefined();
+    await refreshBtn!.trigger("click");
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/onebot/login_qr/click",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ use_refresh_point: true }),
+      }),
+    );
+
+    const img = wrapper.find("img[alt='OneBot 当前登录画面']");
+    expect(img.exists()).toBe(true);
+    Object.defineProperty(img.element, "getBoundingClientRect", {
+      value: () => ({ left: 100, top: 200, width: 400, height: 200 }),
+    });
+    await img.trigger("click", { clientX: 300, clientY: 250 });
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/onebot/login_qr/click",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ x_ratio: 0.5, y_ratio: 0.25 }),
+      }),
+    );
   });
 });

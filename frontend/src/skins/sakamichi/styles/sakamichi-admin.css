@@ -35,12 +35,6 @@ html[data-skin="sakamichi"] .sk-admin-shell {
   font-family: var(--skin-serif);
 }
 
-html[data-skin="sakamichi"][data-theme="dark"] .sk-admin-shell {
-  background-image:
-    radial-gradient(640px circle at 18% 0%, rgba(255, 214, 158, 0.048), transparent 70%),
-    radial-gradient(560px circle at 84% 12%, rgba(166, 133, 220, 0.055), transparent 72%);
-}
-
 html[data-skin="sakamichi"] .sk-admin-main {
   flex: 1;
   width: 100%;
@@ -201,43 +195,24 @@ html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):
   cursor: not-allowed;
 }
 
-/* Theme Gallery Specular Silk Rim-Light */
-@media (hover: hover) and (pointer: fine) {
-  html[data-skin="sakamichi"] .sk-theme-card {
-    position: relative;
-  }
-  html[data-skin="sakamichi"] .sk-theme-card::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: radial-gradient(
-      240px circle at var(--rim-x, 50%) var(--rim-y, 50%),
-      color-mix(in srgb, var(--skin-accent) 68%, transparent),
-      color-mix(in srgb, var(--skin-accent) 18%, transparent) 48%,
-      transparent 74%
-    );
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.22s ease;
-    z-index: 3;
-  }
-  html[data-skin="sakamichi"] .sk-theme-card:hover::after {
-    opacity: 1;
-  }
+/* Theme Gallery Clean Elevation Hover (De-AI, zero radial orb glow) */
+html[data-skin="sakamichi"] .sk-theme-card {
+  position: relative;
+  transition: border-color 0.2s ease, box-shadow 0.24s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), transform 0.24s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+html[data-skin="sakamichi"] .sk-theme-card:hover {
+  border-color: color-mix(in srgb, var(--skin-accent) 42%, var(--skin-border));
+  box-shadow: var(--shadow-elevated, 0 12px 26px -14px rgba(24, 20, 32, 0.16));
+  transform: translateY(-2px);
 }
 
 @media (prefers-reduced-motion: reduce) {
   html[data-skin="sakamichi"] .sk-admin-subtab-slider,
   html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain),
   html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before,
-  html[data-skin="sakamichi"] .sk-theme-card::after {
+  html[data-skin="sakamichi"] .sk-theme-card {
     transition-duration: 0.01ms !important;
+    transform: none !important;
   }
 }
 
@@ -248,11 +223,7 @@ html[data-skin="sakamichi"] .sk-ov-hero {
   padding: 24px 26px;
   border-radius: 16px;
   border: 1px solid var(--skin-border);
-  background:
-    radial-gradient(520px circle at 10% 10%, rgba(124, 77, 168, 0.09), transparent 60%),
-    radial-gradient(480px circle at 52% 90%, rgba(217, 107, 152, 0.07), transparent 62%),
-    radial-gradient(500px circle at 92% 20%, rgba(59, 153, 212, 0.10), transparent 58%),
-    var(--skin-surface);
+  background: var(--skin-surface);
   box-shadow: 0 6px 22px -12px rgba(24, 20, 32, 0.08);
   display: flex;
   flex-wrap: wrap;
@@ -262,11 +233,7 @@ html[data-skin="sakamichi"] .sk-ov-hero {
 }
 
 html[data-skin="sakamichi"][data-theme="dark"] .sk-ov-hero {
-  background:
-    radial-gradient(520px circle at 10% 10%, rgba(124, 77, 168, 0.16), transparent 60%),
-    radial-gradient(480px circle at 52% 90%, rgba(217, 107, 152, 0.10), transparent 62%),
-    radial-gradient(500px circle at 92% 20%, rgba(59, 153, 212, 0.13), transparent 58%),
-    var(--skin-surface);
+  background: var(--skin-surface);
   box-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.06), 0 12px 30px -14px rgba(0, 0, 0, 0.6);
 }
 

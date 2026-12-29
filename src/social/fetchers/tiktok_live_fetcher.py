@@ -129,7 +129,10 @@ class TikTokLiveFetcher(SocialFetcher):
                     account, display, live_url, session_key, room_id,
                     float(sess.get("started_at") or time.time()))
             return None
-        if self._store.is_recording(session_key):
+        if self._store.is_recording(
+            session_key,
+            active_session_keys=self._active_recorder_keys(),
+        ):
             log.info("[tiktok_live] %s 该场直播已有录制任务在运行，跳过", display)
             return None
         sess_existing = self._store.get_live_session(session_key)
@@ -322,15 +325,21 @@ class TikTokLiveFetcher(SocialFetcher):
 
     # ── 恢复与清理 ───────────────────────────────────────
 
+    def _active_recorder_keys(self) -> set[str]:
+        return {k for k, rec in self._recorders.items() if rec.is_alive()}
+
     def _recover_stale_sessions(self) -> None:
         """程序重启后把「上次崩溃时仍在录制」的会话标记为 crashed。
 
         标记后 is_recording() 返回 False，下一轮检测若主播仍在直播，
         会以同一 session_key 续录到同一目录（分段编号自动接续）。
         """
-        stale = self._store.stale_recording_sessions(self.platform_name)
+        stale = self._store.stale_recording_sessions(
+            self.platform_name,
+            active_session_keys=self._active_recorder_keys(),
+        )
         for s in stale:
-            self._store.update_live_session(s["session_key"], status="crashed")
+            self._store.update_live_session(s["session_key"], status="crashed", pid=0)
             log.info("[tiktok_live] 🔧 恢复：会话 %s 上次异常中断，将在主播仍开播时续录",
                      s["session_key"])
 

@@ -694,10 +694,10 @@ const igCooldownMinutesLeft = computed(() => {
               <label class="block text-[11px] text-[var(--skin-muted)] mb-1">录像保存目录</label>
               <input
                 type="text"
-                :value="String(activePlatformObj.output_dir || 'recordings/showroom')"
+                :value="String(activePlatformObj.output_dir || 'data/recordings/showroom')"
                 class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
                 style="border-radius: var(--skin-radius-sm);"
-                @change="setPlatformField('showroom', 'output_dir', ($event.target as HTMLInputElement).value.trim() || 'recordings/showroom')"
+                @change="setPlatformField('showroom', 'output_dir', ($event.target as HTMLInputElement).value.trim() || 'data/recordings/showroom')"
               />
             </div>
           </div>
