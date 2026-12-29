@@ -4,6 +4,7 @@
 import asyncio
 from dataclasses import dataclass
 import inspect
+import time
 from typing import Awaitable, Callable
 
 import httpx
@@ -169,6 +170,10 @@ async def _run_delivery(
     )
 
 
+_HELD_REPORT_LOG_COOLDOWN = 1800.0
+_HELD_REPORT_LOG_AT: dict[tuple[str, str], float] = {}
+
+
 def _record_delivery_report(context: str, report: DeliveryReport) -> None:
     """写入通道健康状态和可读日志，不记录不可信的原始异常文本。"""
     for attempt in report.attempts:
@@ -183,6 +188,8 @@ def _record_delivery_report(context: str, report: DeliveryReport) -> None:
 
     failed = [attempt for attempt in report.attempts if not attempt.ok]
     if not failed:
+        for key in [k for k in _HELD_REPORT_LOG_AT if k[0] == context]:
+            _HELD_REPORT_LOG_AT.pop(key, None)
         if report.skipped_count:
             log_all(
                 f"ℹ️ [{context}] 路由幂等跳过 | 匹配 {report.matched_count}，"
@@ -196,11 +203,23 @@ def _record_delivery_report(context: str, report: DeliveryReport) -> None:
         for attempt in failed
     )
     state = "部分目标失败" if report.ok else "全部目标失败"
-    log_all(
+    msg = (
         f"⚠️ [{context}] {state}，匹配 {report.matched_count}，尝试 {report.attempted_count}，"
-        f"成功 {report.success_count}，失败 {report.failure_count}，跳过 {report.skipped_count}；{details}",
-        is_error=True,
+        f"成功 {report.success_count}，失败 {report.failure_count}，跳过 {report.skipped_count}；{details}"
     )
+    held_only = (
+        report.attempted_count == 0
+        and all(attempt.error_code == "delivery_held" for attempt in failed)
+    )
+    if held_only:
+        now = time.monotonic()
+        key = (context, details)
+        last_at = _HELD_REPORT_LOG_AT.get(key)
+        if last_at is not None and now - last_at < _HELD_REPORT_LOG_COOLDOWN:
+            log_all(msg, is_debug=True)
+            return
+        _HELD_REPORT_LOG_AT[key] = now
+    log_all(msg, is_error=True)
     health.get_tracker().record_error(
         f"{context}{state}: {details}", ErrorTier.TRANSIENT
     )
@@ -327,8 +346,12 @@ async def _run_member_delivery_with_intent(
                 channel, route_id, label, target, sender, timeout_seconds=timeout_seconds
             )
         except asyncio.CancelledError:
-            safe = (channel == "napcat" and progress.submission_tracked
-                    and not progress.possible_submission and not progress.confirmed_batches)
+            safe = (
+                channel in {"napcat", "official"}
+                and progress.submission_tracked
+                and not progress.possible_submission
+                and not progress.confirmed_batches
+            )
             try:
                 finish_send_intent(token, "not_submitted" if safe else "unconfirmed")
             except DeliveryStateError:
@@ -337,10 +360,11 @@ async def _run_member_delivery_with_intent(
             raise
     if attempt.ok:
         outcome = "confirmed"
-    elif channel == "napcat" and (
-        attempt.error_code == "circuit_open"
-        or (progress.submission_tracked and not progress.possible_submission
-            and not progress.confirmed_batches)
+    elif (channel == "napcat" and attempt.error_code == "circuit_open") or (
+        channel in {"napcat", "official"}
+        and progress.submission_tracked
+        and not progress.possible_submission
+        and not progress.confirmed_batches
     ):
         outcome = "not_submitted"
     else:
