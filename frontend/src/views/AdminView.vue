@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
 import { useAdminStore } from "@/core/stores/admin";
@@ -53,6 +54,11 @@ const currentSubTabs = computed(() => {
   if (activeTab.value === "overview" || activeTab.value === "security") return [];
   return ADMIN_SUB_TABS[activeTab.value];
 });
+const subTabsRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: subTabStyle, indicatorReady: subTabReady } = useSlidingIndicator(
+  subTabsRef,
+  () => `${activeTab.value}:${activeSub.value}:${currentSubTabs.value.length}`,
+);
 
 watch(
   () => [route.query.tab, route.query.sub] as const,
@@ -103,7 +109,13 @@ onMounted(async () => {
     >
       <!-- Unified Sub-Tab Bar (for modules with secondary views except security which owns its bar) -->
       <div v-if="currentSubTabs.length" class="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar">
+        <div ref="subTabsRef" class="sk-admin-subtabs has-slider max-w-full overflow-x-auto no-scrollbar">
+          <span
+            class="sk-admin-subtab-slider"
+            :class="{ 'is-ready': subTabReady }"
+            :style="subTabStyle"
+            aria-hidden="true"
+          />
           <button
             v-for="st in currentSubTabs"
             :key="st.id"

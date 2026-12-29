@@ -93,6 +93,21 @@ async function resetSettings() {
   const ok = await skinStore.saveThemeSettings(editingTheme.value.id, {}, true);
   if (ok) closeSettingsModal();
 }
+
+function onThemeCardPointerMove(e: PointerEvent) {
+  if (e.pointerType !== "mouse") return;
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--rim-x", `${Math.round(e.clientX - r.left)}px`);
+  el.style.setProperty("--rim-y", `${Math.round(e.clientY - r.top)}px`);
+}
+
+function onThemeCardPointerLeave(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  el?.style.removeProperty("--rim-x");
+  el?.style.removeProperty("--rim-y");
+}
 </script>
 
 <template>
@@ -226,9 +241,11 @@ async function resetSettings() {
       <article
         v-for="t in skinStore.themes"
         :key="t.id"
-        class="sk-card overflow-hidden border transition flex flex-col bg-[var(--skin-surface)]"
+        class="sk-card sk-theme-card overflow-hidden border transition flex flex-col bg-[var(--skin-surface)]"
         style="border-radius: var(--skin-radius);"
         :class="t.id === skinStore.effectiveThemeId ? 'border-[var(--skin-accent)] ring-1 ring-[var(--skin-accent)]' : 'border-[var(--skin-border)] hover:border-[var(--skin-muted)]'"
+        @pointermove="onThemeCardPointerMove"
+        @pointerleave="onThemeCardPointerLeave"
       >
         <!-- Cover Preview -->
         <div

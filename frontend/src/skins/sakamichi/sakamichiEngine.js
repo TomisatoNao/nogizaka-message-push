@@ -232,6 +232,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   const ICO_STAR_SOLID = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const ICO_TAG = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".75" fill="currentColor"/></svg>';
   const ICO_COPY = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+  const ICO_CHECK = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+  const ICO_PLAY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  const ICO_PAUSE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
   const ICO_MORE_H = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg>';
   const ICO_DOWNLOAD = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 19h16"/></svg>';
 
@@ -310,11 +313,38 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return "/api/archive/blog_media/" + clean.split("/").map(encodeURIComponent).join("/");
   }
 
+  function syncNavIndicator() {
+    const nav = document.getElementById("topNavDesktop");
+    const indicator = document.getElementById("navIndicatorDesktop");
+    if (!nav || !indicator) return;
+    const activeEl = nav.querySelector(".nav-item.active:not(.hidden)");
+    if (!activeEl) {
+      indicator.style.opacity = "0";
+      return;
+    }
+    const nRect = nav.getBoundingClientRect();
+    const aRect = activeEl.getBoundingClientRect();
+    if (!nRect.width || !aRect.width) {
+      indicator.style.opacity = "0";
+      return;
+    }
+    const inset = 14;
+    const x = aRect.left - nRect.left + nav.scrollLeft + inset;
+    const w = Math.max(0, aRect.width - inset * 2);
+    indicator.style.width = `${Math.round(w * 10) / 10}px`;
+    indicator.style.transform = `translateX(${Math.round(x * 10) / 10}px)`;
+    indicator.style.opacity = "1";
+    if (!indicator.classList.contains("is-ready")) {
+      requestAnimationFrame(() => indicator.classList.add("is-ready"));
+    }
+  }
+
   function setActiveNav(sec) {
     state.section = sec;
     document.querySelectorAll(".topnav .nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-nav") === sec);
     });
+    requestAnimationFrame(syncNavIndicator);
   }
 
   function isFilterCollapsed(pageKey) {
@@ -417,7 +447,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
   }
 
-  async function copyMessageContent(m) {
+  async function copyMessageContent(m, triggerBtn = null) {
     const memberName = String(m.member_display || m.member || state.selectedMember || "成员").replace(/_/g, " ");
     const timeStr = fmtTime(m.published_at || m.time || m.created_at || "");
     const parts = [timeStr ? `${memberName} ${timeStr}` : memberName];
@@ -442,6 +472,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ta.select();
         document.execCommand("copy");
         ta.remove();
+      }
+      if (triggerBtn) {
+        const prevHtml = triggerBtn.dataset.origHtml || triggerBtn.innerHTML;
+        triggerBtn.dataset.origHtml = prevHtml;
+        triggerBtn.classList.add("is-copied");
+        if (triggerBtn.classList.contains("msg-copy-btn")) {
+          triggerBtn.innerHTML = ICO_CHECK;
+        }
+        clearTimeout(triggerBtn._copyTimer);
+        triggerBtn._copyTimer = setTimeout(() => {
+          triggerBtn.classList.remove("is-copied");
+          if (triggerBtn.classList.contains("msg-copy-btn")) {
+            triggerBtn.innerHTML = prevHtml;
+          }
+        }, 1400);
       }
       showToast("已复制原文与译文");
     } catch {
@@ -1851,6 +1896,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                 </div>
               </div>`;
           } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
+            let hash = 2166136261;
+            const seedStr = String(mediaUrl || idx);
+            for (let i = 0; i < seedStr.length; i++) {
+              hash ^= seedStr.charCodeAt(i);
+              hash = Math.imul(hash, 16777619);
+            }
+            const barsHtml = Array.from({ length: 28 }, (_, i) => {
+              const x = Math.sin((hash >>> 0) * 0.0001 + i * 0.72) * 0.5 + 0.5;
+              const y = Math.cos(i * 0.37 + (hash & 15)) * 0.35 + 0.65;
+              const h = Math.round(24 + x * y * 70);
+              const delay = (i % 6) * 75;
+              return `<span class="voice-wave-bar" style="height:${h}%;animation-delay:${delay}ms"></span>`;
+            }).join("");
             mediaHtml = `
               <div class="msg-media">
                 <div class="msg-voice-card" data-group="${esc(mGroup)}">
@@ -1864,7 +1922,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                       </span>
                       <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
                     </div>
-                    <audio src="${esc(mediaUrl)}" controls></audio>
+                    <div class="voice-wave-player">
+                      <button type="button" class="voice-wave-play" aria-label="播放语音">${ICO_PLAY}</button>
+                      <div class="voice-wave-track" role="slider" aria-label="语音播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">${barsHtml}</div>
+                      <span class="voice-wave-time">0:00</span>
+                    </div>
+                    <audio class="voice-audio-native" src="${esc(mediaUrl)}" controls preload="none"></audio>
                   </div>
                 </div>
               </div>`;
@@ -2115,6 +2178,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       syncActiveTimelineDay();
     }
 
+    const fmtVoiceTime = (sec) => {
+      if (!Number.isFinite(sec) || sec < 0) return "0:00";
+      const s = Math.floor(sec);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+
     main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
       observeMessageMedia(media);
       const isAudio = media.tagName === "AUDIO";
@@ -2122,17 +2191,96 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const labelEl = card?.querySelector(isAudio ? ".voice-state-text" : ".video-state-text");
       const playingText = isAudio ? "ON AIR · 播放中" : "NOW PLAYING · 正在放映";
       const idleText = isAudio ? "ON AIR · 成员语音" : "FILM · 成员影像";
+      const playBtn = isAudio ? card?.querySelector(".voice-wave-play") : null;
+      const trackEl = isAudio ? card?.querySelector(".voice-wave-track") : null;
+      const timeEl = isAudio ? card?.querySelector(".voice-wave-time") : null;
+      const bars = trackEl ? Array.from(trackEl.querySelectorAll(".voice-wave-bar")) : [];
+
+      const syncWave = () => {
+        if (!isAudio || !bars.length) return;
+        const dur = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0;
+        const ratio = dur ? Math.min(1, Math.max(0, media.currentTime / dur)) : 0;
+        const passedCount = Math.round(ratio * bars.length);
+        bars.forEach((b, i) => b.classList.toggle("is-passed", i < passedCount));
+        if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+        if (timeEl) {
+          timeEl.textContent = dur
+            ? `${fmtVoiceTime(media.currentTime)} / ${fmtVoiceTime(dur)}`
+            : fmtVoiceTime(media.currentTime);
+        }
+      };
+
       media.addEventListener("play", () => {
         pauseAllActiveMedia(media, { force: true });
         if (card) card.classList.add("is-playing");
         if (labelEl) labelEl.textContent = playingText;
+        if (playBtn) {
+          playBtn.innerHTML = ICO_PAUSE;
+          playBtn.setAttribute("aria-label", "暂停语音");
+        }
       });
       const stop = () => {
         card?.classList.remove("is-playing");
         if (labelEl) labelEl.textContent = idleText;
+        if (playBtn) {
+          playBtn.innerHTML = ICO_PLAY;
+          playBtn.setAttribute("aria-label", "播放语音");
+        }
       };
       media.addEventListener("pause", stop);
-      media.addEventListener("ended", stop);
+      media.addEventListener("ended", () => {
+        stop();
+        syncWave();
+      });
+      if (isAudio) {
+        media.addEventListener("loadedmetadata", syncWave);
+        media.addEventListener("timeupdate", syncWave);
+        media.addEventListener("error", () => {
+          card?.classList.add("has-audio-error");
+        });
+        playBtn?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (media.paused) {
+            media.play().catch(() => {});
+          } else {
+            media.pause();
+          }
+        });
+        if (trackEl) {
+          const seekFromEvent = (ev) => {
+            const rect = trackEl.getBoundingClientRect();
+            if (!rect.width) return;
+            const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+            if (Number.isFinite(media.duration) && media.duration > 0) {
+              media.currentTime = ratio * media.duration;
+              syncWave();
+            }
+          };
+          let scrubbing = false;
+          trackEl.addEventListener("pointerdown", (ev) => {
+            scrubbing = true;
+            trackEl.setPointerCapture?.(ev.pointerId);
+            seekFromEvent(ev);
+          });
+          trackEl.addEventListener("pointermove", (ev) => {
+            if (scrubbing) seekFromEvent(ev);
+          });
+          trackEl.addEventListener("pointerup", () => { scrubbing = false; });
+          trackEl.addEventListener("pointercancel", () => { scrubbing = false; });
+          trackEl.addEventListener("keydown", (ev) => {
+            if (!Number.isFinite(media.duration) || media.duration <= 0) return;
+            if (ev.key === "ArrowRight") {
+              ev.preventDefault();
+              media.currentTime = Math.min(media.duration, media.currentTime + 5);
+              syncWave();
+            } else if (ev.key === "ArrowLeft") {
+              ev.preventDefault();
+              media.currentTime = Math.max(0, media.currentTime - 5);
+              syncWave();
+            }
+          });
+        }
+      }
     });
     document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
       toggleFilterCollapsed("messages");
@@ -2230,7 +2378,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         e.stopPropagation();
         closeAllMsgMenus();
         const m = state.messages[Number(btn.getAttribute("data-msg-copy"))];
-        if (m) void copyMessageContent(m);
+        if (m) void copyMessageContent(m, btn);
       });
     });
 
@@ -2711,8 +2859,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const fillEl = document.getElementById("bmReadProgressFill");
     if (!bodyEl || !fillEl) return;
     const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
-    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (bodyEl.scrollTop / maxScroll) * 100)) : 0;
-    fillEl.style.width = `${pct.toFixed(1)}%`;
+    const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, bodyEl.scrollTop / maxScroll)) : 0;
+    fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
   }
 
   async function openBlogById(id) {
@@ -2723,7 +2871,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const progEl = document.getElementById("bmReadProgress");
     const fillEl = document.getElementById("bmReadProgressFill");
     if (progEl) progEl.setAttribute("data-group", "");
-    if (fillEl) fillEl.style.width = "0%";
+    if (fillEl) fillEl.style.transform = "scaleX(0)";
     body.scrollTop = 0;
     modal.classList.remove("hidden");
     body.innerHTML = '<div class="loading-box">正在加载博客正文…</div>';
@@ -4085,6 +4233,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  let lbSlideDir = 0;
+
   function renderLightbox() {
     const it = state.lbItems[state.lbIndex];
     if (!it) return;
@@ -4093,6 +4243,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const myVer = ++lbLoadVer;
     const imgEl = document.getElementById("lbImg");
     const badgeEl = document.getElementById("lbHdBadge");
+    if (imgEl && lbSlideDir !== 0) {
+      const cls = lbSlideDir > 0 ? "is-slide-next" : "is-slide-prev";
+      imgEl.classList.remove("is-slide-next", "is-slide-prev");
+      void imgEl.offsetWidth;
+      imgEl.classList.add(cls);
+      lbSlideDir = 0;
+    }
     const fullUrl = it.url || it.thumb || "";
     const thumbUrl = it.thumb || "";
 
@@ -4605,10 +4762,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (e.target.id === "lightbox") e.target.classList.add("hidden");
     });
     document.getElementById("lbPrev")?.addEventListener("click", () => {
+      lbSlideDir = -1;
       state.lbIndex = (state.lbIndex - 1 + state.lbItems.length) % state.lbItems.length;
       renderLightbox();
     });
     document.getElementById("lbNext")?.addEventListener("click", () => {
+      lbSlideDir = 1;
       state.lbIndex = (state.lbIndex + 1) % state.lbItems.length;
       renderLightbox();
     });
@@ -4641,6 +4800,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.getElementById("adminBtn")?.classList.remove("hidden");
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
+        document.getElementById("navRecapDesktop")?.classList.remove("hidden");
+        document.getElementById("navRecapMobile")?.classList.remove("hidden");
+        requestAnimationFrame(syncNavIndicator);
         if (state.section === "messages") renderMessages();
       } else if (!u) {
         document.getElementById("loginBtn")?.classList.remove("hidden");
@@ -4648,6 +4810,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }).catch(() => {
       document.getElementById("adminBtn").classList.remove("hidden");
     });
+
+    trackWin("resize", () => requestAnimationFrame(syncNavIndicator), { passive: true });
+    requestAnimationFrame(syncNavIndicator);
 
     trackDoc("click", (e) => {
       if (!e.target?.closest?.(".msg-more-wrap")) {

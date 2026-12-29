@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import { useSkinStore } from "@/core/stores/skin";
 import { ADMIN_TABS, buildAdminNavQuery, resolveAdminNav, type AdminTabId } from "@/core/utils/adminNav";
 import triSlashUrl from "./assets/tri-slash.svg";
@@ -11,6 +12,10 @@ const router = useRouter();
 const skinStore = useSkinStore();
 
 const activeTab = computed<AdminTabId>(() => resolveAdminNav(route.query.tab, route.query.sub).tab);
+const desktopNavRef = ref<HTMLElement | null>(null);
+const { indicatorStyle, indicatorReady } = useSlidingIndicator(desktopNavRef, () => activeTab.value, {
+  insetX: 14,
+});
 
 function goTab(id: AdminTabId) {
   router.replace({ query: buildAdminNavQuery(id) });
@@ -31,7 +36,7 @@ function goArchive() {
             <span class="brand-name">坂道后台</span>
           </a>
 
-          <nav class="topnav topnav-desktop" aria-label="管理后台导航">
+          <nav ref="desktopNavRef" class="topnav topnav-desktop has-sliding-indicator" aria-label="管理后台导航">
             <button
               v-for="tab in ADMIN_TABS"
               :key="tab.id"
@@ -42,6 +47,12 @@ function goArchive() {
             >
               {{ tab.label }}
             </button>
+            <span
+              class="sk-tab-indicator"
+              :class="{ 'is-ready': indicatorReady }"
+              :style="indicatorStyle"
+              aria-hidden="true"
+            />
           </nav>
 
           <div class="topbar-right">

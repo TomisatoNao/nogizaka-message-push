@@ -249,8 +249,9 @@ def test_mentions_paginate_and_preserve_only_real_token_matches():
 
 
 @pytest.mark.parametrize("sub", ["recap", "report"])
-def test_recap_and_report_routes_are_registered_as_read_routes(monkeypatch, sub):
-    assert sub in archive_handlers._READ_ROUTES
+def test_recap_and_report_routes_are_registered_as_admin_get_routes(monkeypatch, sub):
+    assert sub in archive_handlers._ADMIN_GET_ROUTES
+    assert sub not in archive_handlers._READ_ROUTES
     called = Mock(return_value=True)
     monkeypatch.setattr(report, "handle_report", called)
     h = Mock()
@@ -265,25 +266,25 @@ def test_webui_recap_spa_and_report_redirect(monkeypatch):
     sent = []
     monkeypatch.setattr(webui, "send_spa_index", lambda h: sent.append(h.path))
 
-    # Authorized /recap -> serves SPA index
+    # Authorized admin /recap -> serves SPA index
     h_recap = _Handler.__new__(_Handler)
     h_recap.path = "/recap?period=week"
     h_recap._check_host = lambda: True
     h_recap._guard = Mock(return_value=True)
     h_recap._redirect = Mock()
     h_recap.do_GET()
-    h_recap._guard.assert_called_once_with(need_admin=False, is_page=True)
+    h_recap._guard.assert_called_once_with(need_admin=True, is_page=True)
     assert sent == ["/recap?period=week"]
     h_recap._redirect.assert_not_called()
 
-    # Authorized /report -> redirects to /recap preserving query
+    # Authorized admin /report -> redirects to /recap preserving query
     h_report = _Handler.__new__(_Handler)
     h_report.path = "/report?period=week&group=nogizaka"
     h_report._check_host = lambda: True
     h_report._guard = Mock(return_value=True)
     h_report._redirect = Mock()
     h_report.do_GET()
-    h_report._guard.assert_called_once_with(need_admin=False, is_page=True)
+    h_report._guard.assert_called_once_with(need_admin=True, is_page=True)
     h_report._redirect.assert_called_once_with("/recap?period=week&group=nogizaka")
 
     # Unauthorized /recap -> blocked by _guard, does not serve SPA

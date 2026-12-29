@@ -21,6 +21,7 @@ const router = createRouter({
     {
       path: "/recap",
       name: "recap",
+      meta: { requiresAdmin: true },
       component: () => import("@/views/RecapView.vue"),
     },
     {
@@ -52,7 +53,7 @@ function toLoginRedirect(fullPath: string) {
 
 router.beforeEach(async (to) => {
   setPendingNavigationTarget(null);
-  if (to.name === "archive" || to.name === "recap") {
+  if (to.name === "archive") {
     const authStore = useAuthStore();
     if (!authStore.loaded) {
       await authStore.fetchMe();

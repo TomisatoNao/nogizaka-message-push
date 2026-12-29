@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import NumberFlow from "@number-flow/vue";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import {
   Activity,
   AlertTriangle,
@@ -152,6 +154,11 @@ const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
 const subTab = ref<SecuritySubTab>(props.activeSubTab ?? "overview");
 const actionFeedback = ref<{ type: "ok" | "err"; text: string } | null>(null);
+const secSubTabsRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: secSubTabStyle, indicatorReady: secSubTabReady } = useSlidingIndicator(
+  secSubTabsRef,
+  () => `${isSakamichiSkin.value}:${subTab.value}`,
+);
 
 watch(
   () => props.activeSubTab,
@@ -169,6 +176,11 @@ function selectSubTab(next: SecuritySubTab) {
 
 // ── Shared Noise Filters & Session Context ──
 const selectedScope = ref<SecurityScope>("exclude_admin");
+const scopeSegRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: scopePillStyle, indicatorReady: scopePillReady } = useSlidingIndicator(
+  scopeSegRef,
+  () => `${subTab.value}:${selectedScope.value}`,
+);
 const excludePrivate = ref(true);
 const sessionContext = ref<{ resolved_ip: string; peer_ip: string }>({
   resolved_ip: "",
@@ -1350,10 +1362,17 @@ onUnmounted(() => {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div
         v-if="isSakamichiSkin"
-        class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar"
+        ref="secSubTabsRef"
+        class="sk-admin-subtabs has-slider max-w-full overflow-x-auto no-scrollbar"
         role="tablist"
         aria-label="安全与访客子导航"
       >
+        <span
+          class="sk-admin-subtab-slider"
+          :class="{ 'is-ready': secSubTabReady }"
+          :style="secSubTabStyle"
+          aria-hidden="true"
+        />
         <button
           v-for="t in SUB_TABS"
           :key="t.id"
@@ -1443,21 +1462,29 @@ onUnmounted(() => {
 
           <!-- Scope segmented buttons -->
           <div
-            class="inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5"
+            ref="scopeSegRef"
+            class="relative inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5"
             style="border-radius: var(--skin-radius-sm);"
             role="group"
             aria-label="统计口径"
           >
+            <span
+              class="sk-pill-indicator"
+              :class="{ 'is-ready': scopePillReady }"
+              :style="scopePillStyle"
+              style="top: 2px; bottom: 2px; border-radius: calc(var(--skin-radius-sm) - 2px);"
+              aria-hidden="true"
+            />
             <button
               v-for="sc in SCOPE_OPTIONS"
               :key="sc.value"
               type="button"
               :data-scope="sc.value"
-              class="min-h-[30px] sm:min-h-0 px-2.5 py-1 text-[11px] transition"
+              class="relative z-10 min-h-[30px] sm:min-h-0 px-2.5 py-1 text-[11px] transition-colors duration-200"
               style="border-radius: calc(var(--skin-radius-sm) - 2px);"
               :class="
                 selectedScope === sc.value
-                  ? 'bg-[var(--skin-accent)] text-white font-medium'
+                  ? 'active text-white font-medium bg-transparent'
                   : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
               "
               @click="setScopeFilter(sc.value)"
@@ -1533,7 +1560,11 @@ onUnmounted(() => {
             <Activity class="w-3.5 h-3.5 text-[var(--skin-accent)]" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.pv) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.pv ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.pv) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             响应流量 {{ formatBytes(overview?.summary?.bytes_sent) }}
@@ -1549,7 +1580,11 @@ onUnmounted(() => {
             <Users class="w-3.5 h-3.5 text-sky-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.uv) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.uv ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.uv) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             覆盖地区 {{ formatNumber(overview?.summary?.unique_regions) }} 个
@@ -1565,7 +1600,11 @@ onUnmounted(() => {
             <ShieldAlert class="w-3.5 h-3.5 text-rose-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400">
-            {{ formatNumber(overview?.summary?.blocked_count) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.blocked_count ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.blocked_count) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             限流 {{ formatNumber(overview?.summary?.rate_limited_count) }} · 4xx {{ formatNumber(overview?.summary?.error_4xx) }}
@@ -1581,7 +1620,11 @@ onUnmounted(() => {
             <Ban class="w-3.5 h-3.5 text-amber-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.active_bans) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.active_bans ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.active_bans) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             黑白名单规则 {{ formatNumber(overview?.summary?.active_rules) }} 条
@@ -1789,8 +1832,8 @@ onUnmounted(() => {
           <div
             v-if="hoveredChartPoint"
             data-testid="security-trend-tooltip"
-            class="pointer-events-none absolute z-10 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)]/95 shadow-md text-[11px] space-y-0.5 min-w-[148px]"
-            style="border-radius: var(--skin-radius-sm);"
+            class="pointer-events-none absolute z-10 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)]/92 text-[11px] space-y-0.5 min-w-[148px]"
+            style="border-radius: var(--skin-radius-sm); box-shadow: var(--shadow-elevated); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: left 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), right 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), top 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));"
             :style="hoveredTooltipStyle"
           >
             <div class="font-mono font-semibold">{{ hoveredChartPoint.fullLabel }}</div>

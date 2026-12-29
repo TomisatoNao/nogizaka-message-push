@@ -551,13 +551,13 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/recap" or path.startswith("/recap/"):
-            if not self._guard(need_admin=False, is_page=True):
+            if not self._guard(need_admin=True, is_page=True):
                 return
             send_spa_index(self)
             return
 
         if path == "/report" or path.startswith("/report/"):
-            if not self._guard(need_admin=False, is_page=True):
+            if not self._guard(need_admin=True, is_page=True):
                 return
             raw_qs = self.path.split("?", 1)[1] if "?" in self.path else ""
             self._redirect(f"/recap?{raw_qs}" if raw_qs else "/recap")

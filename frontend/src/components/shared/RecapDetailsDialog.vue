@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ChevronRight, X } from "lucide-vue-next";
+import VoiceWavePlayer from "@/components/shared/VoiceWavePlayer.vue";
 import {
   fetchRecapDetails,
   type RecapCategory,
@@ -112,11 +113,9 @@ onBeforeUnmount(() => {
               <p v-else-if="failed.has(item.media_url)">
                 媒体加载失败，<a :href="item.media_url" target="_blank" rel="noopener">打开原文件</a>
               </p>
-              <audio
+              <VoiceWavePlayer
                 v-else-if="item.type === 'voice'"
                 :src="item.media_url"
-                controls
-                preload="none"
                 :aria-label="`${item.display}的语音`"
                 @play="play"
                 @error="failed.add(item.media_url)"
@@ -174,8 +173,44 @@ dialog {
   color: var(--skin-text);
   font-size: 14px;
   overflow-wrap: anywhere;
+  box-shadow: var(--shadow-elevated, 0 18px 42px -12px rgba(0, 0, 0, 0.35));
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+  transition:
+    opacity 0.24s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.28s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    overlay 0.24s allow-discrete,
+    display 0.24s allow-discrete;
 }
-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+dialog[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0%);
+  backdrop-filter: blur(0px);
+  transition:
+    background-color 0.24s ease,
+    backdrop-filter 0.24s ease,
+    overlay 0.24s allow-discrete,
+    display 0.24s allow-discrete;
+}
+dialog[open]::backdrop {
+  background: rgb(0 0 0 / 45%);
+  backdrop-filter: blur(3px);
+}
+@starting-style {
+  dialog[open]::backdrop {
+    background: rgb(0 0 0 / 0%);
+    backdrop-filter: blur(0px);
+  }
+}
 .panel { display: flex; flex-direction: column; max-height: 86vh; max-height: 86dvh; }
 header, footer, .member, .meta { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 header, footer, article, .status, .member { padding: 14px 18px; }
@@ -199,4 +234,48 @@ time, .member small { margin-left: auto; }
 summary { padding-block: 5px; }
 audio, video { width: 100%; max-height: 42vh; margin-top: 8px; }
 img { max-width: 100%; max-height: 38vh; border-radius: var(--skin-radius-sm); }
+@media (max-width: 640px) {
+  dialog {
+    width: 100vw;
+    max-width: 100vw;
+    margin: auto 0 0;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    transform: translateY(28px);
+  }
+  dialog[open] {
+    transform: translateY(0);
+  }
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+  }
+  .panel {
+    max-height: 88dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  header, footer, article, .status, .member {
+    padding: 12px 14px;
+  }
+  footer {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog,
+  dialog::backdrop {
+    transition: none !important;
+    transform: none !important;
+  }
+}
 </style>

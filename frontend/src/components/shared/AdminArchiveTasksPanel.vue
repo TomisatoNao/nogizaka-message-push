@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import NumberFlow from "@number-flow/vue";
 import { ListChecks, RotateCw, Play, MessageSquare, BookOpen, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
@@ -27,6 +28,17 @@ const selectedTask = ref<{ task: ArchiveTask; items: Array<Record<string, unknow
 const taskMsg = ref("");
 const tasksError = ref("");
 const busy = ref(false);
+
+function taskProgressPct(t: ArchiveTask): number {
+  if (t.total > 0) return Math.min(100, Math.max(0, Math.round((t.done / t.total) * 100)));
+  return t.status === "completed" ? 100 : 0;
+}
+
+function taskProgressBarClass(t: ArchiveTask): string {
+  if (t.status === "failed") return "bg-rose-500";
+  if (t.status === "completed") return t.failure_count > 0 ? "bg-amber-500" : "bg-emerald-500";
+  return "bg-[var(--skin-accent)]";
+}
 
 // Message Backfill Modal
 const msgBackfillOpen = ref(false);
@@ -290,13 +302,32 @@ onMounted(() => {
           class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
           style="border-radius: var(--skin-radius-sm);"
         >
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1 space-y-1.5">
             <div class="font-semibold">
               {{ taskKindLabel(t.kind) }} · <span class="text-[var(--skin-accent)] font-mono">{{ t.status }}</span>
               <span class="text-[var(--skin-muted)] font-mono ml-1">({{ t.done }}/{{ t.total }}, 失败 {{ t.failure_count }})</span>
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] break-words sm:truncate">
               编号 {{ t.id }} {{ t.phase ? `· ${t.phase}` : "" }} {{ t.error ? `· ${t.error}` : "" }}
+            </div>
+            <div
+              v-if="t.total > 0 || t.status === 'running' || t.status === 'completed'"
+              class="flex items-center gap-2 max-w-md"
+              data-testid="archive-task-progress"
+            >
+              <div class="flex-1 h-1.5 rounded-full bg-[var(--skin-surface)] border border-[var(--skin-border)] overflow-hidden">
+                <div
+                  class="h-full rounded-full origin-left transition-transform duration-300"
+                  :class="taskProgressBarClass(t)"
+                  :style="{
+                    transform: `scaleX(${(taskProgressPct(t) / 100).toFixed(3)})`,
+                    transitionTimingFunction: 'var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1))',
+                  }"
+                />
+              </div>
+              <span class="text-[10.5px] font-mono tabular-nums text-[var(--skin-muted)] w-9 text-right shrink-0">
+                <NumberFlow :value="taskProgressPct(t)" suffix="%" />
+              </span>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">

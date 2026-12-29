@@ -17,7 +17,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
             <span class="brand-name">坂道归档</span>
           </a>
 
-          <nav id="topNavDesktop" class="topnav topnav-desktop">
+          <nav id="topNavDesktop" class="topnav topnav-desktop has-sliding-indicator">
             <button
               v-for="tab in archiveTabs"
               :key="tab.id"
@@ -29,7 +29,8 @@ import triSlashUrl from "./assets/tri-slash.svg";
             >
               {{ tab.label }}
             </button>
-            <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
+            <RouterLink id="navRecapDesktop" class="nav-item hidden" to="/recap">回顾</RouterLink>
+            <span id="navIndicatorDesktop" class="sk-tab-indicator" aria-hidden="true" />
           </nav>
 
           <div class="topbar-right">
@@ -94,7 +95,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
           >
             {{ tab.label }}
           </button>
-          <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
+          <RouterLink id="navRecapMobile" class="nav-item hidden" to="/recap">回顾</RouterLink>
         </nav>
       </div>
     </header>

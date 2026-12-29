@@ -64,9 +64,9 @@ _READ_ROUTES = frozenset({
     "home", "members", "months", "messages", "calendar", "search",
     "messages/interactions", "messages/starred", "blog_groups", "blog_calendar",
     "blog_authors", "blogs", "blogs/card_status", "blogs/card_file",
-    "gallery", "gallery_members", "gallery_years", "recap", "report",
+    "gallery", "gallery_members", "gallery_years",
 })
-_ADMIN_GET_ROUTES = frozenset({"integrity", "blogs/local_images_summary"})
+_ADMIN_GET_ROUTES = frozenset({"integrity", "blogs/local_images_summary", "recap", "report"})
 _ADMIN_POST_ROUTES = frozenset({
     "tags", "retry_download", "messages/backfill", "letters_sync", "letters/favorite",
     "blogs/archive_groups", "blogs/archive_member", "blogs/delete_translation",

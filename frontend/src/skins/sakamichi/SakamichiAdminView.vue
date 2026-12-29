@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import NumberFlow from "@number-flow/vue";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { resolveAccountDisplayName } from "@/core/utils/accounts";
@@ -226,14 +227,15 @@ onMounted(() => {
       <div class="stats-grid">
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels' } })">
           <div class="stat-label"><span class="dot" style="background:#7c4da8;" />推送通道</div>
-          <div class="stat-val">{{ enabledChannelCount }}<span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
+          <div class="stat-val"><NumberFlow :value="enabledChannelCount" /><span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
           <div class="stat-sub">QQ / NapCat / Telegram 推送路由</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'monitor' } })">
           <div class="stat-label"><span class="dot" style="background:#d96b98;" />账号与监控</div>
           <div class="stat-val">
-            {{ tokenChecking ? "…" : healthyTokenCount }}<span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
+            <template v-if="tokenChecking">…</template>
+            <NumberFlow v-else :value="healthyTokenCount" /><span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
           </div>
           <div class="stat-sub">IG：{{ igMonitorStatus.text }} · X：{{ xMonitorStatus.text }}</div>
         </button>
@@ -249,7 +251,7 @@ onMounted(() => {
           <div class="stat-val">
             <template v-if="!diagSummary">—</template>
             <template v-else-if="diagSummary.issues === 0">全部正常</template>
-            <template v-else>{{ diagSummary.issues }}<span class="stat-unit"> 项待关注</span></template>
+            <template v-else><NumberFlow :value="diagSummary.issues" /><span class="stat-unit"> 项待关注</span></template>
           </div>
           <div class="stat-sub">待补偿 {{ backlogCount }} 条 · 暂停路由 {{ suspendedRouteCount }} 条</div>
         </button>

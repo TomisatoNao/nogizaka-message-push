@@ -3,6 +3,7 @@
 路由契约：
   - ``/`` 与 ``/index.html``：统一重定向至 ``/archive``（私密模式未登录则先跳转 ``/login``）；
   - ``/archive`` 与 ``/archive/*``：仅访客归档路径允许 ``type="spa"`` 自定义主题接管；
+  - ``/recap``、``/recap/*``、``/report`` 与 ``/report/*``：需管理员权限（未登录跳 ``/login``，只读访客返回 403）；
   - ``/admin`` 与 ``/admin/*``：需管理员权限（未登录跳 ``/login``，只读访客返回 403），永远锁定官方前端；
   - ``/login`` 与 ``/404``：永远锁定官方前端；
   - ``/assets/*``：Vue 3 Vite 构建产物（immutable 长效缓存 + gzip + 路径穿越防护）；
@@ -78,7 +79,7 @@ def route_archive_subpath(request: Request, sub: str) -> Response:
 @router.head("/recap/{sub:path}", include_in_schema=False)
 def route_recap_page(request: Request, sub: str = "") -> Response:
     adapter = make_request_adapter(request)
-    if not adapter._guard(need_admin=False, is_page=True):
+    if not adapter._guard(need_admin=True, is_page=True):
         return adapter.to_starlette_response()
     send_spa_index(adapter)
     return adapter.to_starlette_response()
@@ -90,7 +91,7 @@ def route_recap_page(request: Request, sub: str = "") -> Response:
 @router.head("/report/{sub:path}", include_in_schema=False)
 def route_report_redirect(request: Request, sub: str = "") -> Response:
     adapter = make_request_adapter(request)
-    if not adapter._guard(need_admin=False, is_page=True):
+    if not adapter._guard(need_admin=True, is_page=True):
         return adapter.to_starlette_response()
     raw_qs = adapter.path.split("?", 1)[1] if "?" in adapter.path else ""
     adapter._redirect(f"/recap?{raw_qs}" if raw_qs else "/recap")

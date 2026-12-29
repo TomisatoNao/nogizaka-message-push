@@ -84,6 +84,7 @@ html[data-skin="sakamichi"] .sk-admin-main select:focus {
 
 /* Segmented sub-tab pill bar matching Archive .seg-group */
 html[data-skin="sakamichi"] .sk-admin-subtabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -94,7 +95,28 @@ html[data-skin="sakamichi"] .sk-admin-subtabs {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
+html[data-skin="sakamichi"] .sk-admin-subtab-slider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--skin-accent);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+
+html[data-skin="sakamichi"] .sk-admin-subtab-slider.is-ready {
+  transition:
+    transform var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    width var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--dur-fast, 160ms) ease;
+}
+
 html[data-skin="sakamichi"] .sk-admin-subtab {
+  position: relative;
+  z-index: 1;
   height: 32px;
   padding: 0 14px;
   border: none;
@@ -105,7 +127,7 @@ html[data-skin="sakamichi"] .sk-admin-subtab {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color 0.15s, color 0.18s;
 }
 
 html[data-skin="sakamichi"] .sk-admin-subtab:hover {
@@ -115,6 +137,108 @@ html[data-skin="sakamichi"] .sk-admin-subtab:hover {
 html[data-skin="sakamichi"] .sk-admin-subtab.active {
   background: var(--skin-accent);
   color: #fff;
+}
+
+html[data-skin="sakamichi"] .sk-admin-subtabs.has-slider .sk-admin-subtab.active {
+  background: transparent;
+}
+
+/* Global Spring Toggle Switch for Admin Checkboxes */
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 19px;
+  min-width: 34px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--skin-muted) 32%, transparent);
+  border: 1px solid var(--skin-border);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 0.24s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), border-color 0.24s ease;
+  flex-shrink: 0;
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.34s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), width 0.18s ease;
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked {
+  background: var(--skin-accent);
+  border-color: var(--skin-accent);
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked::before {
+  transform: translateX(15px);
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):active:not(:disabled)::before {
+  width: 16px;
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked:active:not(:disabled)::before {
+  transform: translateX(12px);
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):focus-visible {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: 2px;
+}
+
+html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Theme Gallery Specular Silk Rim-Light */
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="sakamichi"] .sk-theme-card {
+    position: relative;
+  }
+  html[data-skin="sakamichi"] .sk-theme-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(
+      240px circle at var(--rim-x, 50%) var(--rim-y, 50%),
+      color-mix(in srgb, var(--skin-accent) 68%, transparent),
+      color-mix(in srgb, var(--skin-accent) 18%, transparent) 48%,
+      transparent 74%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    z-index: 3;
+  }
+  html[data-skin="sakamichi"] .sk-theme-card:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="sakamichi"] .sk-admin-subtab-slider,
+  html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain),
+  html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before,
+  html[data-skin="sakamichi"] .sk-theme-card::after {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Admin overview hero & cards */
@@ -214,7 +338,14 @@ html[data-skin="sakamichi"] .sk-ov-btn-ghost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: transform 0.14s, opacity 0.14s, border-color 0.14s, color 0.14s;
+  transition: transform 0.2s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.14s ease, border-color 0.16s ease, color 0.16s ease;
+}
+html[data-skin="sakamichi"] .sk-ov-btn-primary:active,
+html[data-skin="sakamichi"] .sk-ov-btn-ghost:active {
+  transform: scale(0.96);
+}
+html[data-skin="sakamichi"] .stat-val {
+  font-variant-numeric: tabular-nums;
 }
 
 html[data-skin="sakamichi"] .sk-ov-btn-primary {

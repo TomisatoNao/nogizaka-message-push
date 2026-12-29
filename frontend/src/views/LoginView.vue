@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { Loader2 } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
@@ -16,6 +17,22 @@ const password = ref("");
 const showPassword = ref(false);
 const busy = ref(false);
 const errorMsg = ref("");
+const errorSeq = ref(0);
+
+function onCardPointerMove(e: PointerEvent) {
+  if (e.pointerType !== "mouse") return;
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--rim-x", `${Math.round(e.clientX - r.left)}px`);
+  el.style.setProperty("--rim-y", `${Math.round(e.clientY - r.top)}px`);
+}
+
+function onCardPointerLeave(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  el?.style.removeProperty("--rim-x");
+  el?.style.removeProperty("--rim-y");
+}
 
 onMounted(() => {
   skinStore.applyDomSkin();
@@ -27,6 +44,7 @@ onMounted(() => {
 async function handleLogin() {
   if (!username.value.trim() || !password.value) {
     errorMsg.value = "请输入用户名和密码";
+    errorSeq.value += 1;
     return;
   }
   busy.value = true;
@@ -54,6 +72,7 @@ async function handleLogin() {
     router.replace(nextPath);
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
+    errorSeq.value += 1;
   } finally {
     busy.value = false;
   }
@@ -72,7 +91,12 @@ async function handleLogin() {
       ◐
     </button>
 
-    <form class="sk-auth-card" @submit.prevent="handleLogin">
+    <form
+      class="sk-auth-card"
+      @submit.prevent="handleLogin"
+      @pointermove="onCardPointerMove"
+      @pointerleave="onCardPointerLeave"
+    >
       <div class="sk-auth-accent-bar" aria-hidden="true" />
 
       <div class="sk-auth-brand">
@@ -121,12 +145,26 @@ async function handleLogin() {
         </div>
       </div>
 
-      <div v-if="errorMsg" class="sk-auth-error" role="alert">
+      <div v-if="errorMsg" :key="errorSeq" class="sk-auth-error" role="alert">
         {{ errorMsg }}
       </div>
 
       <button type="submit" class="sk-auth-submit" :disabled="busy">
-        {{ busy ? "正在登录…" : "登录" }}
+        <span
+          class="sk-auth-submit-layer"
+          :class="busy ? 'is-visible' : 'is-hidden'"
+          :aria-hidden="!busy"
+        >
+          <Loader2 class="w-4 h-4 animate-spin" />
+          <span>正在登录…</span>
+        </span>
+        <span
+          class="sk-auth-submit-layer"
+          :class="busy ? 'is-hidden' : 'is-visible'"
+          :aria-hidden="busy"
+        >
+          登录
+        </span>
       </button>
 
       <div class="sk-auth-footer">
@@ -345,6 +383,12 @@ async function handleLogin() {
   background: rgba(148, 163, 184, 0.14);
 }
 
+@keyframes skAuthShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
 .sk-auth-error {
   margin-top: 16px;
   padding: 10px 12px;
@@ -354,6 +398,7 @@ async function handleLogin() {
   color: #e11d48;
   font-size: 12.5px;
   line-height: 1.45;
+  animation: skAuthShake 0.34s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .sk-auth-page.is-dark .sk-auth-error {
@@ -372,13 +417,74 @@ async function handleLogin() {
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(124, 73, 166, 0.26);
-  transition: background-color 0.15s, transform 0.15s, opacity 0.15s;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(124, 73, 166, 0.26);
+  transition: background-color 0.15s, transform 0.2s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.15s;
+}
+
+.sk-auth-submit-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 0.2s ease, transform 0.22s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.sk-auth-submit-layer.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.sk-auth-submit-layer.is-hidden {
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
 }
 
 .sk-auth-submit:hover:not(:disabled) {
   background: var(--sk-accent-hover);
   transform: translateY(-1px);
+}
+
+.sk-auth-submit:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sk-auth-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(
+      260px circle at var(--rim-x, 50%) var(--rim-y, 50%),
+      color-mix(in srgb, var(--sk-accent) 62%, transparent),
+      color-mix(in srgb, var(--sk-accent) 16%, transparent) 48%,
+      transparent 74%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.24s ease;
+  }
+  .sk-auth-card:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-auth-error,
+  .sk-auth-submit,
+  .sk-auth-submit-layer,
+  .sk-auth-card::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 .sk-auth-submit:disabled {
