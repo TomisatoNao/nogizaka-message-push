@@ -27,6 +27,14 @@ const sakamichiArchiveCss: string = readFileSync(
   resolve(here, "../../../skins/sakamichi/styles/sakamichi.css"),
   "utf-8",
 );
+const useSlidingIndicatorSrc: string = readFileSync(
+  resolve(here, "../../../core/composables/useSlidingIndicator.ts"),
+  "utf-8",
+);
+const aiScenarioRouterSrc: string = readFileSync(
+  resolve(here, "../AiScenarioRouter.vue"),
+  "utf-8",
+);
 const recapDetailsSrc: string = readFileSync(
   resolve(here, "../RecapDetailsDialog.vue"),
   "utf-8",
@@ -180,5 +188,12 @@ describe("UI micro-interaction upgrades", () => {
     expect(mobileBlock).toMatch(/\.voice-deck-head\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*1;/s);
     expect(mobileBlock).toMatch(/\.voice-vinyl-stage\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2;/s);
     expect(mobileBlock).toMatch(/\.voice-wave-player\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2;/s);
+  });
+
+  it("tracks 2D wrapped pill indicators and prevents flex-wrap shrink-0 clipping in AiScenarioRouter", () => {
+    expect(useSlidingIndicatorSrc).toContain("translate3d(");
+    expect(useSlidingIndicatorSrc).toContain("height: `${h}px`");
+    expect(useSlidingIndicatorSrc).toContain("watch(\n    containerRef,");
+    expect(aiScenarioRouterSrc).not.toMatch(/flex-wrap\s+items-center\s+gap-1\.5\s+shrink-0/);
   });
 });

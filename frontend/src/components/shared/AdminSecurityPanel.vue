@@ -1472,7 +1472,7 @@ onUnmounted(() => {
               class="sk-pill-indicator"
               :class="{ 'is-ready': scopePillReady }"
               :style="scopePillStyle"
-              style="top: 2px; bottom: 2px; border-radius: calc(var(--skin-radius-sm) - 2px);"
+              style="border-radius: calc(var(--skin-radius-sm) - 2px);"
               aria-hidden="true"
             />
             <button

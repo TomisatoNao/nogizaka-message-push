@@ -589,7 +589,7 @@ function onDndDragEnd(event: {
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
       <span>{{ activeTabMeta.hint }}（支持拖拽卡片调整接力顺序）</span>
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
         <button
           v-if="currentEntries.length > 0"
           type="button"
@@ -625,7 +625,7 @@ function onDndDragEnd(event: {
           v-if="activeScenario !== 'message' && scenarioCount('message') > 0"
           type="button"
           data-testid="ai-route-sync-from-message"
-          class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
+          class="inline-flex items-center gap-1 max-w-full text-left px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
           style="border-radius: var(--skin-radius-sm);"
           @click="syncFromMessageScenario"
         >
@@ -645,7 +645,7 @@ function onDndDragEnd(event: {
       <span class="text-[var(--skin-muted)]">
         检测到不可用模型（点击红色标签可查看完整报错；404/零配额建议停用或移除，429 限流为临时现象可保留）
       </span>
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
         <button
           v-if="failedProbeCount > 0"
           type="button"
@@ -754,12 +754,12 @@ function onDndDragEnd(event: {
           </button>
         </div>
 
-        <div class="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 min-w-0 shrink-0">
+        <div class="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center sm:justify-end gap-1.5 min-w-0">
           <select
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
             aria-label="思考档位"
-            class="flex-1 sm:flex-none min-w-0 max-w-full px-2 py-1.5 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
+            class="w-full sm:w-auto sm:flex-none min-w-0 max-w-full px-2 py-1.5 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="isProviderDisabled(entry.provider_id)"
             @change="setThinking(idx, ($event.target as HTMLSelectElement).value)"
@@ -769,7 +769,7 @@ function onDndDragEnd(event: {
             </option>
           </select>
 
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 min-w-0">
             <button
               type="button"
               :data-testid="`ai-route-test-${idx}`"

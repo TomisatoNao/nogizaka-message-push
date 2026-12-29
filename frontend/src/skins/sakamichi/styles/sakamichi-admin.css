@@ -91,20 +91,20 @@ html[data-skin="sakamichi"] .sk-admin-subtabs {
 
 html[data-skin="sakamichi"] .sk-admin-subtab-slider {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 0;
   left: 0;
   border-radius: 999px;
   background: var(--skin-accent);
   pointer-events: none;
   z-index: 0;
-  will-change: transform, width;
+  will-change: transform, width, height;
 }
 
 html[data-skin="sakamichi"] .sk-admin-subtab-slider.is-ready {
   transition:
     transform var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
     width var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    height var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
     opacity var(--dur-fast, 160ms) ease;
 }
 

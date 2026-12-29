@@ -174,7 +174,7 @@ function onThemeCardPointerLeave(e: PointerEvent) {
             控制新博客自动推送到各聊天通道时生成的长图卡片视觉风格，切换后即刻生效无需重启容器。
           </p>
         </div>
-        <div class="inline-flex flex-wrap border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
+        <div class="inline-flex flex-wrap max-w-full border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
             class="px-3 py-1.5 transition disabled:opacity-60"
@@ -473,7 +473,7 @@ function onThemeCardPointerLeave(e: PointerEvent) {
                 零构建热换肤引擎 · 自动继承全部官方功能与移动端适配
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-2">
               <a
                 href="/api/themes/spa-guide.md"
                 download="sakamichi-spa-theme-guidelines.md"

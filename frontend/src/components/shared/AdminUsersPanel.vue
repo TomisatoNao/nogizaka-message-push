@@ -371,7 +371,7 @@ onMounted(() => {
               </span>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
             <button type="button" class="inline-flex items-center gap-1 px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="openPwdModal(u.username)">
               <KeyRound class="w-3 h-3" />
               <span>改密</span>

@@ -252,7 +252,7 @@ onMounted(() => {
         <div class="text-[11px] text-[var(--skin-muted)]">
           支持按监控成员多选与三种模式（断点续传 / 智能全量扫描 / 指定起始日期）补档消息，或按三坂团体 / 单成员主页 URL 回填历史博客。
         </div>
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-2">
           <button
             type="button"
             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] font-medium transition disabled:opacity-50"

@@ -103,19 +103,19 @@ html, body {
 .sk-pill-indicator {
   position: absolute;
   top: 0;
-  bottom: 0;
   left: 0;
   border-radius: var(--skin-radius-sm, 8px);
   background: var(--skin-accent, var(--accent));
   pointer-events: none;
   z-index: 0;
-  will-change: transform, width;
+  will-change: transform, width, height;
 }
 
 .sk-pill-indicator.is-ready {
   transition:
     transform var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
     width var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    height var(--dur-normal, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
     opacity var(--dur-fast, 160ms) ease;
 }
 
