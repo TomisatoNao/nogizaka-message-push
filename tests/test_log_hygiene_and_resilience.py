@@ -668,5 +668,131 @@ def test_slow_request_skip_prefixes_and_ebusy_log_level(tmp_path: Path, monkeypa
     assert ebusy_logs[0][2] is True   # debug
 
 
+def _ensure_test_delivery_conn(db_file: Path):
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_file))
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS delivered_routes (
+           group_type TEXT NOT NULL, member_id TEXT NOT NULL, message_id TEXT NOT NULL,
+           route_id TEXT NOT NULL, delivered_at REAL NOT NULL,
+           PRIMARY KEY (group_type, member_id, message_id, route_id))"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS delivery_pending_routes (
+           group_type TEXT NOT NULL, member_id TEXT NOT NULL, message_id TEXT NOT NULL,
+           route_id TEXT NOT NULL, message_time TEXT, last_error TEXT,
+           attempts INTEGER NOT NULL DEFAULT 0, first_seen_at REAL NOT NULL,
+           updated_at REAL NOT NULL, route_state TEXT NOT NULL DEFAULT 'pending',
+           PRIMARY KEY (group_type, member_id, message_id, route_id))"""
+    )
+    conn.commit()
+    return conn
+
+
+@pytest.mark.asyncio
+async def test_qq_official_presubmit_token_failure_stays_pending_and_post_timeout_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from src import archive, delivery_state, notifier
+    from src.platforms.qq_official import QQOfficialBot
+
+    db_file = tmp_path / "archive.db"
+    conn = _ensure_test_delivery_conn(db_file)
+    monkeypatch.setattr(archive, "init_db", lambda: conn)
+    delivery_state._conn()
+
+    bot = QQOfficialBot(
+        name="official_bot4",
+        app_id="1905000000",
+        client_secret="secret",
+        target_openid="user1",
+        group_openid="grp1",
+    )
+
+    try:
+        # Case 1: ensure_access_token fails before any /messages POST -> not_submitted (pending, NOT held)
+        async def fail_token():
+            return False
+
+        monkeypatch.setattr(bot, "ensure_access_token", fail_token)
+        attempt1 = await notifier._run_member_delivery_with_intent(
+            ("hinatazaka46", "83", "492867", "2026-12-28T23:26:23Z"),
+            "official",
+            "official:official_bot4:group",
+            "official_bot4",
+            "grp1",
+            lambda: bot.send_message_chain_to_group("grp1", {"m_name": "test"}, [{"type": "text", "data": {"text": "hi"}}]),
+        )
+        assert attempt1.ok is False
+        assert attempt1.error_code != "delivery_unconfirmed"
+        assert attempt1.error_code != "delivery_held"
+        row1 = conn.execute(
+            "SELECT route_state, last_error FROM delivery_pending_routes WHERE message_id='492867'"
+        ).fetchone()
+        assert row1 == ("pending", None)
+        assert delivery_state.held_member_routes("hinatazaka46", "83") == set()
+
+        # Case 2: ensure_access_token succeeds, /messages POST raises ReadTimeout -> unconfirmed (held)
+        async def ok_token():
+            bot._access_token = "tok"
+            bot._token_expire_at = 9999999999.0
+            return True
+
+        async def timeout_post(*_a, **_kw):
+            raise httpx.ReadTimeout("timed out")
+
+        async def no_wait():
+            return None
+
+        monkeypatch.setattr(bot, "ensure_access_token", ok_token)
+        monkeypatch.setattr(bot, "_safe_post", timeout_post)
+        monkeypatch.setattr(bot, "_wait_rate_limit", no_wait)
+
+        attempt2 = await notifier._run_member_delivery_with_intent(
+            ("hinatazaka46", "83", "492867", "2026-12-28T23:26:23Z"),
+            "official",
+            "official:official_bot4:group",
+            "official_bot4",
+            "grp1",
+            lambda: bot.send_message_chain_to_group("grp1", {"m_name": "test"}, [{"type": "text", "data": {"text": "hi"}}]),
+        )
+        assert attempt2.ok is False
+        assert attempt2.error_code == "delivery_unconfirmed"
+        row2 = conn.execute(
+            "SELECT route_state, last_error FROM delivery_pending_routes WHERE message_id='492867'"
+        ).fetchone()
+        assert row2 == ("held", "delivery_unconfirmed")
+        assert delivery_state.held_member_routes("hinatazaka46", "83") == {"official:official_bot4:group"}
+    finally:
+        conn.close()
+
+
+def test_delivery_held_report_and_qq_openid_disconnect_throttling(monkeypatch: pytest.MonkeyPatch):
+    from src import notifier, qq_openid
+
+    logged: list[tuple[str, bool, bool]] = []
+
+    def capture(msg: str, *, is_error: bool = False, is_debug: bool = False, **_kw):
+        logged.append((msg, is_error, is_debug))
+
+    monkeypatch.setattr(notifier, "log_all", capture)
+    monkeypatch.setattr(notifier, "_HELD_REPORT_LOG_AT", {})
+
+    held_attempt = notifier.DeliveryAttempt(
+        "official", "official:official_bot4:group", "official_bot4", "grp", False, "delivery_held"
+    )
+    report = notifier.DeliveryReport(attempts=(held_attempt,), matched_route_ids=("official:official_bot4:group",))
+
+    notifier._record_delivery_report("成员消息 | 测试", report)
+    notifier._record_delivery_report("成员消息 | 测试", report)
+    assert len(logged) == 2
+    assert logged[0][1] is True   # 1st held -> ERROR
+    assert logged[1][1] is False and logged[1][2] is True  # repeat -> DEBUG
+
+    ladder = [n for n in range(1, 31) if qq_openid._should_log_listener_disconnect(n)]
+    assert ladder == [1, 3, 6, 12, 24]
+
+
 # Keep httpx import referenced for pyright clarity in mock-based tests
 _ = httpx.HTTPError

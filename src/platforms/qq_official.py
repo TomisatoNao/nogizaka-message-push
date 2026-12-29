@@ -6,6 +6,7 @@ import httpx
 from src.config.store import get_config
 from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
+from src.platforms.napcat import current_delivery_progress
 
 from src.platforms import qq_official_media
 from src.platforms.qq_official_media import (
@@ -112,6 +113,10 @@ class QQOfficialBot(QQOfficialClient):
                           message_chain: list[dict],
                           media_payloads: list[MediaPayload | tuple[str, bytes | None]] | None = None) -> bool:
         """共享的链式发送核心：文字 + 媒体。scope='users'|'groups'。"""
+        progress = current_delivery_progress()
+        if progress is not None:
+            progress.submission_tracked = True
+            progress.possible_submission = False
         async with self._send_limiter:
             if not await self.ensure_access_token():
                 return False

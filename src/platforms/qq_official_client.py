@@ -11,6 +11,7 @@ import httpx
 from src.config.store import get_config
 from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
+from src.platforms.napcat import current_delivery_progress
 from src.platforms.qq_official_media import (
     _MEDIA_FILE_TYPES,
     _compress_image_if_needed,
@@ -211,7 +212,9 @@ class QQOfficialClient:
 
     async def _post_json(self, url: str, payload: dict, max_retries: int = 3, timeout: float | None = None) -> httpx.Response | None:
         self._last_error_code = None
-        durable_message = durable_receipts_enabled() and urlparse(url).path.endswith("/messages")
+        is_message_post = urlparse(url).path.endswith("/messages")
+        durable_message = durable_receipts_enabled() and is_message_post
+        progress = current_delivery_progress() if is_message_post else None
         t = timeout or get_config().delivery.qq_official_timeout
         total_attempts = max(1, int(max_retries or 1))
         refreshed_on_401 = False
@@ -219,6 +222,8 @@ class QQOfficialClient:
         while attempt < total_attempts:
             await self._wait_rate_limit()
             try:
+                if progress is not None:
+                    progress.possible_submission = True
                 resp = await self._safe_post(
                     url,
                     json_body=payload,
@@ -228,6 +233,8 @@ class QQOfficialClient:
                 self._last_send_ts = time.monotonic()
 
                 if resp.status_code in {200, 201, 204}:
+                    if progress is not None:
+                        progress.confirmed_batches += 1
                     return resp
 
                 if resp.status_code == 400 and "/files" in url:

@@ -31,6 +31,13 @@ _RECONNECT_MAX_SECONDS = 1560  # 26 分钟
 _seen_msg_ids: dict[str, float] = {}  # 消息 ID 去重缓存 (msg_id -> monotonic_time)
 
 
+def _should_log_listener_disconnect(consecutive_failures: int) -> bool:
+    """连续断连日志阶梯节流：第 1、3、6 次及之后每 12 次输出 ERROR。"""
+    return consecutive_failures in (1, 3, 6) or (
+        consecutive_failures > 6 and consecutive_failures % 12 == 0
+    )
+
+
 def _next_reconnect_delay() -> float:
     """在 23~26 分钟区间内随机错峰主动重连，避免多 Bot 同时请求 access_token。"""
     return random.uniform(_RECONNECT_MIN_SECONDS, _RECONNECT_MAX_SECONDS)
@@ -246,6 +253,7 @@ async def listen_forever(
 
     label = f"[{bot_name}] " if bot_name else f"[{app_id[:6]}...] " if app_id else ""
     backoff = 5
+    consecutive_failures = 0
     first_connect = True
     connection_reported = False
     while True:
@@ -277,6 +285,7 @@ async def listen_forever(
                     else:
                         log_all(f"🤖 官方 Bot {label}指令监听已平滑重连")
                     backoff = 5
+                    consecutive_failures = 0
                     # QQ WebSocket 网关约 30 分钟强制踢人（4009 Session timed out），
                     # 被动等掉线再重连会有几秒~几十秒断口。主动在 23~26 分钟时
                     # 错峰平滑断开重连，保证指令监听始终在线并避免多 Bot 并发拿 token。
@@ -383,8 +392,13 @@ async def listen_forever(
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log_all(f"⚠️ 官方 Bot {label}指令监听断开（{type(e).__name__}: {e}），{backoff}s 后重连",
-                    is_error=True)
+            consecutive_failures += 1
+            suffix = f"（连续失败 {consecutive_failures} 次）" if consecutive_failures > 1 else ""
+            msg = f"⚠️ 官方 Bot {label}指令监听断开{suffix}（{type(e).__name__}: {e}），{backoff}s 后重连"
+            if _should_log_listener_disconnect(consecutive_failures):
+                log_all(msg, is_error=True)
+            else:
+                log_all(msg, is_debug=True)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 300)
 
