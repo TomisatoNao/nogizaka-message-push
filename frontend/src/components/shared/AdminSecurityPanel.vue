@@ -2342,7 +2342,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-2">
           <input
             v-model="filterIp"
             data-test="visitors-filter-ip"
@@ -2381,7 +2381,7 @@ onUnmounted(() => {
             <option value="4xx">4xx 客户端异常</option>
             <option value="5xx">5xx 服务端异常</option>
           </select>
-          <label class="inline-flex items-center gap-2 px-2 py-1.5 cursor-pointer select-none">
+          <label class="col-span-2 lg:col-span-1 inline-flex items-center gap-2 px-2 py-1.5 cursor-pointer select-none">
             <input v-model="filterBlockedOnly" type="checkbox" class="accent-[var(--skin-accent)]" />
             <span>仅看已拦截请求</span>
           </label>

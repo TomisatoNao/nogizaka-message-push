@@ -113,4 +113,14 @@ describe("Recap mobile adaptation contracts", () => {
       /\.rp-seg-wrap\s+\.rp-seg-btn\.active\s*\{[^}]*background:\s*var\(--skin-accent\);[^}]*color:\s*#fff;/s,
     );
   });
+
+  it("integrates date picker into compact stepper and enables sliding single-row group pills", () => {
+    expect(recapVue).toContain("rp-date-stepper");
+    expect(recapVue).toContain("rp-date-trigger");
+    expect(recapVue).toContain("rp-date-overlay");
+    expect(recapVue).toContain("groupSegRef");
+    expect(recapVue).toContain("groupPillStyle");
+    expect(recapVue).toMatch(/\.rp-seg-wrap\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/s);
+    expect(recapVue).toContain(".rp-seg-wrap.has-slider .rp-seg-btn.active");
+  });
 });

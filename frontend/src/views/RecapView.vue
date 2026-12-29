@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import NumberFlow from "@number-flow/vue";
-import { ChevronLeft, ChevronRight, Moon, RefreshCw, Search, Sun, X } from "lucide-vue-next";
+import { Calendar, ChevronLeft, ChevronRight, Moon, RefreshCw, Search, Sun, X } from "lucide-vue-next";
 import { ApiError } from "@/core/api/client";
 import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
@@ -78,10 +78,15 @@ let controller: AbortController | null = null;
 const chartFrame = ref<HTMLElement | null>(null);
 const preview = ref<{ bucket: RecapBucket; offset: number; left: boolean } | null>(null);
 const periodSegRef = ref<HTMLElement | null>(null);
+const groupSegRef = ref<HTMLElement | null>(null);
 const wordSourceSegRef = ref<HTMLElement | null>(null);
 const { indicatorStyle: periodPillStyle, indicatorReady: periodPillReady } = useSlidingIndicator(
   periodSegRef,
   () => period.value,
+);
+const { indicatorStyle: groupPillStyle, indicatorReady: groupPillReady } = useSlidingIndicator(
+  groupSegRef,
+  () => [group.value, groupOptions.value.length],
 );
 const { indicatorStyle: wordSourcePillStyle, indicatorReady: wordSourcePillReady } = useSlidingIndicator(
   wordSourceSegRef,
@@ -345,21 +350,31 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div class="rp-date-nav">
-            <button type="button" class="rp-btn rp-icon-btn" aria-label="上一期" :disabled="!data" @click="shift(-1)">
-              <ChevronLeft class="w-4 h-4" />
-            </button>
-            <span class="rp-range-label">{{ data?.range.label ?? "…" }}</span>
-            <button type="button" class="rp-btn rp-icon-btn" aria-label="下一期" :disabled="!data" @click="shift(1)">
-              <ChevronRight class="w-4 h-4" />
-            </button>
-            <label class="sr-only" for="rpAnchor">选择日期</label>
-            <input id="rpAnchor" v-model="anchor" type="date" class="rp-input rp-date-input" required />
-            <button type="button" class="rp-btn" @click="goToday">本期</button>
+            <div class="rp-date-stepper">
+              <button type="button" class="rp-btn rp-icon-btn rp-step-btn" aria-label="上一期" :disabled="!data" @click="shift(-1)">
+                <ChevronLeft class="w-4 h-4" />
+              </button>
+              <label class="rp-date-trigger" for="rpAnchor" title="点击选择任意日期">
+                <Calendar class="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                <span class="rp-range-label">{{ data?.range.label ?? "…" }}</span>
+                <input id="rpAnchor" v-model="anchor" type="date" class="rp-date-overlay" aria-label="选择日期" required />
+              </label>
+              <button type="button" class="rp-btn rp-icon-btn rp-step-btn" aria-label="下一期" :disabled="!data" @click="shift(1)">
+                <ChevronRight class="w-4 h-4" />
+              </button>
+            </div>
+            <button type="button" class="rp-btn rp-today-btn" @click="goToday">本期</button>
           </div>
         </div>
 
         <div class="rp-filter-row">
-          <div class="rp-seg rp-seg-wrap" role="group" aria-label="团体">
+          <div ref="groupSegRef" class="rp-seg rp-seg-wrap has-slider" role="group" aria-label="团体">
+            <span
+              class="sk-pill-indicator"
+              :class="{ 'is-ready': groupPillReady }"
+              :style="groupPillStyle"
+              aria-hidden="true"
+            />
             <button
               v-for="g in groupOptions"
               :key="g.key"
@@ -403,7 +418,6 @@ onBeforeUnmount(() => {
 
         <div class="rp-filter-row rp-scope-row">
           <div class="flex items-center gap-2 min-w-0 flex-wrap">
-            <span class="text-xs text-[var(--skin-muted)]">统计对象</span>
             <span v-if="data?.member" class="rp-chip">
               <img v-if="data.member.avatar" :src="data.member.avatar" alt="" class="rp-avatar rp-avatar-sm" />
               个人 · {{ data.member.display }}
@@ -411,8 +425,7 @@ onBeforeUnmount(() => {
                 <X class="w-3 h-3" />
               </button>
             </span>
-            <span v-else class="rp-chip">团体 · {{ scopeLabel }}</span>
-            <span v-if="data" class="text-xs text-[var(--skin-muted)] font-mono">{{ data.range.start }} – {{ data.range.end }}（JST，不含结束日）</span>
+            <span v-if="data" class="text-[11px] text-[var(--skin-muted)] font-mono">{{ data.range.start }} ~ {{ data.range.end }} JST</span>
           </div>
           <span v-if="loading" class="text-xs text-[var(--skin-muted)] inline-flex items-center gap-1" role="status">
             <RefreshCw class="w-3.5 h-3.5 animate-spin" /> 统计中…
@@ -882,15 +895,69 @@ onBeforeUnmount(() => {
 }
 .rp-date-nav {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
+.rp-date-stepper {
+  display: inline-grid;
+  grid-template-columns: 34px minmax(8.2rem, auto) 34px;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--skin-border);
+  border-radius: var(--skin-radius-sm);
+  background: var(--skin-surface-2, var(--skin-surface));
+  overflow: hidden;
+}
+.rp-step-btn {
+  width: 34px;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.rp-step-btn:hover:not(:disabled) {
+  background: var(--skin-surface);
+}
+.rp-date-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  cursor: pointer;
+  min-width: 0;
+  border-left: 1px solid var(--skin-border);
+  border-right: 1px solid var(--skin-border);
+}
+.rp-date-trigger:hover {
+  color: var(--skin-accent);
+}
+.rp-date-trigger:focus-within {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: -2px;
+}
+.rp-date-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+  border: 0;
+}
 .rp-range-label {
-  min-width: 8rem;
   text-align: center;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.rp-today-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .rp-input {
   min-height: 36px;
@@ -1494,57 +1561,99 @@ onBeforeUnmount(() => {
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   }
   .rp-card {
-    padding: 14px;
+    padding: 12px;
+  }
+  .rp-filters {
+    gap: 8px;
   }
   .rp-btn,
   .rp-seg-btn,
   .rp-input {
-    min-height: 44px;
+    min-height: 36px;
   }
   .rp-icon-btn {
-    width: 44px;
+    width: 36px;
   }
   .rp-filter-row > .rp-seg:not(.rp-seg-wrap) {
     width: 100%;
     display: flex;
+    border-radius: 10px;
   }
   .rp-filter-row > .rp-seg:not(.rp-seg-wrap) .rp-seg-btn {
     flex: 1 1 0;
+    min-height: 34px;
+    height: 34px;
     padding: 0 10px;
   }
   .rp-seg-wrap {
     width: 100%;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    overflow: visible;
-    gap: 6px;
-  }
-  .rp-seg-wrap .rp-seg-btn {
-    min-height: 38px;
-    padding: 0 12px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 3px;
+    gap: 3px;
     border: 1px solid var(--skin-border);
-    border-radius: 999px;
+    border-radius: 10px;
     background: var(--skin-surface-2, var(--skin-surface));
   }
+  .rp-seg-wrap::-webkit-scrollbar {
+    display: none;
+  }
+  .rp-seg-wrap .rp-seg-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 32px;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+  }
   .rp-seg-wrap .rp-seg-btn + .rp-seg-btn {
-    border-left: 1px solid var(--skin-border);
+    border-left: 0;
   }
   .rp-seg-wrap .rp-seg-btn.active {
     background: var(--skin-accent);
     color: #fff;
     border-color: var(--skin-accent);
   }
+  .rp-seg-wrap.has-slider .rp-seg-btn.active {
+    background: transparent;
+    border-color: transparent;
+    color: #fff;
+  }
+  .rp-seg-wrap.has-slider .sk-pill-indicator {
+    border-radius: 7px;
+  }
   .rp-search {
     flex: 1 1 100%;
     width: 100%;
     max-width: none;
   }
+  .rp-search-input {
+    min-height: 38px;
+    height: 38px;
+    font-size: 16px;
+    border-radius: 10px;
+  }
   .rp-date-nav {
     width: 100%;
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-    gap: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rp-date-stepper {
+    flex: 1 1 auto;
+    min-width: 0;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .rp-step-btn {
+    width: 36px;
+    height: 100%;
+    min-height: 0;
   }
   .rp-range-label {
     min-width: 0;
@@ -1552,17 +1661,15 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .rp-date-input {
-    grid-column: 1 / 3;
-    width: 100%;
-    min-width: 0;
-  }
-  .rp-date-nav > .rp-btn:last-child {
-    padding: 0 6px;
-    white-space: nowrap;
+  .rp-today-btn {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
   }
   .rp-scope-row {
-    gap: 8px;
+    gap: 6px;
+    padding-top: 8px;
   }
   .rp-scope-row .font-mono {
     font-size: 11px;

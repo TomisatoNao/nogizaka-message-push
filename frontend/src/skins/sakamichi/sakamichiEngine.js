@@ -386,6 +386,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  function syncVisibleSpringCapsules(root = document, immediate = false) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll(".pill-group, .filter-chip-strip-3, .filter-chip-strip-4, .filter-chip-strip-5, .gal-layout-seg").forEach((el) => {
+      syncSpringCapsule(el, immediate);
+    });
+  }
+
   function stopTokyoClock() {
     if (tokyoClockTimer) {
       clearInterval(tokyoClockTimer);
@@ -952,6 +959,33 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return pageAbortCtrl ? pageAbortCtrl.signal : undefined;
   }
 
+  function renderSlotSkeleton(slotEl, kind) {
+    if (!slotEl) return;
+    slotEl.classList.remove("is-slot-loading");
+    if (kind === "gallery") {
+      slotEl.innerHTML = `
+        <div class="gallery-grid">
+          ${[1,2,3,4,5,6,7,8].map(() => `<div class="photo-card"><div class="sk-box" style="aspect-ratio:3/4;border-radius:0;"></div><div class="photo-meta"><div class="sk-box sk-line" style="width:60%;margin:0;"></div></div></div>`).join("")}
+        </div>
+      `;
+      return;
+    }
+    slotEl.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        ${[1,2,3,4,5].map(() => `
+          <div class="sk-card-shell">
+            <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+              <div class="sk-box" style="width:140px;height:14px;"></div>
+              <div class="sk-box" style="width:90px;height:12px;"></div>
+            </div>
+            <div class="sk-box sk-line" style="width:92%;"></div>
+            <div class="sk-box sk-line" style="width:74%;margin:0;"></div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
   function renderSkeleton(kind) {
     const main = document.getElementById("appMain");
     if (!main) return;
@@ -1191,15 +1225,24 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
 
-    const galleryPool = photos.filter((p) => !heroUrlSet.has(p.url));
-    const showPhotos = (galleryPool.length ? galleryPool : photos).slice(0, 12);
-    const buildCarouselHtml = () => {
-      if (!showPhotos.length) {
+    let activeShowPhotos = [];
+    const computeHomeGalleryPhotos = () => {
+      const filtered = allPhotos.filter((p) => {
+        if (state.homeGalleryGroup === "all") return true;
+        return normGroup(p.group) === state.homeGalleryGroup;
+      });
+      const pool = filtered.filter((p) => !heroUrlSet.has(p.url));
+      return (pool.length ? pool : filtered).slice(0, 12);
+    };
+    let showPhotos = computeHomeGalleryPhotos();
+    activeShowPhotos = showPhotos;
+    const buildCarouselHtml = (list = activeShowPhotos) => {
+      if (!list.length) {
         return '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>';
       }
       return `
         <div class="carousel-track gallery-showcase-track" id="homePhotoGrid">
-          ${showPhotos.map((p, idx) => `
+          ${list.map((p, idx) => `
               <article class="showcase-card carousel-card deal-in" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)};--deal-i:${idx}">
                 <div class="toploader-sleeve">
                   <div class="showcase-thumb">
@@ -1312,19 +1355,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "sakurazaka" ? "active" : ""}" data-g="sakurazaka"><span class="gdot" style="background:#e27ba6"></span>櫻坂</button>
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "hinatazaka" ? "active" : ""}" data-g="hinatazaka"><span class="gdot" style="background:#4aa8e0"></span>日向坂</button>
             </div>
-            ${showPhotos.length > 1 ? `
-              <div class="spread-nav-arrows">
-                <button type="button" class="spread-arrow" id="carPrev" aria-label="上一张">‹</button>
-                <button type="button" class="spread-arrow" id="carNext" aria-label="下一张">›</button>
-              </div>
-            ` : ""}
+            <div class="spread-nav-arrows${showPhotos.length > 1 ? "" : " hidden"}" id="homeSpreadArrows">
+              <button type="button" class="spread-arrow" id="carPrev" aria-label="上一张">‹</button>
+              <button type="button" class="spread-arrow" id="carNext" aria-label="下一张">›</button>
+            </div>
             <button type="button" class="more-link" id="homeMoreGallery">查看相册 ↗</button>
           </div>
         </div>
         <div class="carousel-wrap" id="homeCarouselWrap">
-          ${buildCarouselHtml()}
+          ${buildCarouselHtml(showPhotos)}
         </div>
-        ${showPhotos.length > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>` : ""}
+        <div class="carousel-dots${showPhotos.length > 1 ? "" : " hidden"}" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>
       </section>
 
       <section id="channelSection">
@@ -1448,31 +1489,119 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     main.querySelectorAll("[data-jump]").forEach((el) => {
       el.addEventListener("click", () => navigate(el.getAttribute("data-jump")));
     });
-    main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.homeGalleryGroup = btn.getAttribute("data-g") || "all";
-        state.carouselIdx = 0;
-        renderHome();
+    const bindHomeCarousel = () => {
+      stopCarouselTimer();
+      const track = document.getElementById("homePhotoGrid");
+      const wrap = document.getElementById("homeCarouselWrap");
+      const dotsWrap = document.getElementById("homeCarouselDots");
+      const arrowsEl = document.getElementById("homeSpreadArrows");
+      const list = activeShowPhotos;
+      if (arrowsEl) arrowsEl.classList.toggle("hidden", list.length <= 1);
+      if (dotsWrap) {
+        dotsWrap.classList.toggle("hidden", list.length <= 1);
+        dotsWrap.innerHTML = list.length > 1
+          ? list.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")
+          : "";
+      }
+      const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
+      state.carouselIdx = 0;
+      const syncDots = (idx) => {
+        state.carouselIdx = idx;
+        dots.forEach((d, i) => d.classList.toggle("active", i === idx));
+      };
+      const scrollToCard = (idx) => {
+        if (!track) return;
+        const cards = track.querySelectorAll(".carousel-card");
+        const target = cards[idx];
+        if (!target) return;
+        track.scrollTo({ left: Math.max(0, target.offsetLeft), behavior: "smooth" });
+        syncDots(idx);
+      };
+      main.querySelectorAll("#homePhotoGrid .carousel-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const idx = Number(card.getAttribute("data-pidx") || 0);
+          openLightbox(list, idx, card.querySelector("img") || card);
+        });
+        const img = card.querySelector(".showcase-thumb img");
+        if (img) {
+          const syncNaturalWidth = () => {
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              card.style.width = carouselCardWidth(img.naturalWidth / img.naturalHeight);
+            }
+          };
+          if (img.complete && img.naturalWidth > 0) {
+            syncNaturalWidth();
+          } else {
+            img.addEventListener("load", syncNaturalWidth, { once: true });
+          }
+        }
       });
-    });
-    main.querySelectorAll("#homePhotoGrid .carousel-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const idx = Number(card.getAttribute("data-pidx") || 0);
-        openLightbox(showPhotos, idx, card.querySelector("img") || card);
-      });
-      const img = card.querySelector(".showcase-thumb img");
-      if (img) {
-        const syncNaturalWidth = () => {
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            card.style.width = carouselCardWidth(img.naturalWidth / img.naturalHeight);
+      if (track && list.length > 1) {
+        track.addEventListener("scroll", () => {
+          const cards = Array.from(track.querySelectorAll(".carousel-card"));
+          let best = 0;
+          let bestDist = Infinity;
+          cards.forEach((c, i) => {
+            const dist = Math.abs(c.offsetLeft - track.scrollLeft);
+            if (dist < bestDist) { bestDist = dist; best = i; }
+          });
+          syncDots(best);
+        }, { passive: true });
+        dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
+        if (wrap) {
+          wrap.onmouseenter = () => { state.carouselPaused = true; };
+          wrap.onmouseleave = () => { state.carouselPaused = false; };
+          wrap.ontouchstart = () => { state.carouselPaused = true; };
+          wrap.ontouchend = () => { state.carouselPaused = false; };
+        }
+        state.carouselTimer = setInterval(() => {
+          if (state.section !== "home" || state.carouselPaused || document.hidden) return;
+          if (!document.getElementById("lightbox").classList.contains("hidden")) return;
+          const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+          scrollToCard(atEnd ? 0 : Math.min(list.length - 1, state.carouselIdx + 1));
+        }, 4500);
+      }
+      const prevBtn = document.getElementById("carPrev");
+      const nextBtn = document.getElementById("carNext");
+      if (prevBtn) {
+        prevBtn.onclick = () => {
+          if (!track || list.length <= 1) return;
+          if (track.scrollLeft <= 4) {
+            track.scrollTo({ left: Math.max(0, track.scrollWidth - track.clientWidth), behavior: "smooth" });
+          } else {
+            scrollToCard(Math.max(0, state.carouselIdx - 1));
           }
         };
-        if (img.complete && img.naturalWidth > 0) {
-          syncNaturalWidth();
-        } else {
-          img.addEventListener("load", syncNaturalWidth, { once: true });
-        }
       }
+      if (nextBtn) {
+        nextBtn.onclick = () => {
+          if (!track || list.length <= 1) return;
+          const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+          scrollToCard(atEnd ? 0 : Math.min(list.length - 1, state.carouselIdx + 1));
+        };
+      }
+    };
+
+    const updateHomeGalleryCarousel = () => {
+      activeShowPhotos = computeHomeGalleryPhotos();
+      const wrap = document.getElementById("homeCarouselWrap");
+      if (wrap) wrap.innerHTML = buildCarouselHtml(activeShowPhotos);
+      bindHomeCarousel();
+    };
+
+    main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextGroup = btn.getAttribute("data-g") || "all";
+        state.homeGalleryGroup = nextGroup;
+        state.carouselIdx = 0;
+        setPageAura(nextGroup === "all" ? "tri" : nextGroup);
+        const pillsEl = document.getElementById("homePhotoGroupPills");
+        if (pillsEl) {
+          pillsEl.querySelectorAll(".pill-btn").forEach((el) => el.classList.toggle("active", el === btn));
+          syncSpringCapsule(pillsEl, false);
+        }
+        updateHomeGalleryCarousel();
+      });
     });
 
     // Hero Option D1: Curator's Label + Archival Acrylic Sleeve Stack
@@ -1637,57 +1766,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
 
     // Equal-height variable-width moving carousel wiring
-    stopCarouselTimer();
-    const track = document.getElementById("homePhotoGrid");
-    const wrap = document.getElementById("homeCarouselWrap");
-    const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
-    state.carouselIdx = 0;
-    function syncDots(idx) {
-      state.carouselIdx = idx;
-      dots.forEach((d, i) => d.classList.toggle("active", i === idx));
-    }
-    function scrollToCard(idx) {
-      if (!track) return;
-      const cards = track.querySelectorAll(".carousel-card");
-      const target = cards[idx];
-      if (!target) return;
-      track.scrollTo({ left: Math.max(0, target.offsetLeft), behavior: "smooth" });
-      syncDots(idx);
-    }
-    if (track && showPhotos.length > 1) {
-      track.addEventListener("scroll", () => {
-        const cards = Array.from(track.querySelectorAll(".carousel-card"));
-        let best = 0;
-        let bestDist = Infinity;
-        cards.forEach((c, i) => {
-          const dist = Math.abs(c.offsetLeft - track.scrollLeft);
-          if (dist < bestDist) { bestDist = dist; best = i; }
-        });
-        syncDots(best);
-      }, { passive: true });
-      dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
-      document.getElementById("carPrev")?.addEventListener("click", () => {
-        if (track.scrollLeft <= 4) {
-          track.scrollTo({ left: Math.max(0, track.scrollWidth - track.clientWidth), behavior: "smooth" });
-        } else {
-          scrollToCard(Math.max(0, state.carouselIdx - 1));
-        }
-      });
-      document.getElementById("carNext")?.addEventListener("click", () => {
-        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
-        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
-      });
-      wrap?.addEventListener("mouseenter", () => { state.carouselPaused = true; });
-      wrap?.addEventListener("mouseleave", () => { state.carouselPaused = false; });
-      wrap?.addEventListener("touchstart", () => { state.carouselPaused = true; }, { passive: true });
-      wrap?.addEventListener("touchend", () => { state.carouselPaused = false; }, { passive: true });
-      state.carouselTimer = setInterval(() => {
-        if (state.section !== "home" || state.carouselPaused || document.hidden) return;
-        if (!document.getElementById("lightbox").classList.contains("hidden")) return;
-        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
-        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
-      }, 4500);
-    }
+    bindHomeCarousel();
     main.querySelectorAll("[data-channel]").forEach((el) => {
       el.addEventListener("click", () => {
         state.blogGroup = el.getAttribute("data-channel") || "all";
@@ -2207,7 +2286,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.dayJumpVer += 1;
       state.msgTotalPages = 1;
       timelinePinUntil = 0;
-      if (!state.messages.length) renderSkeleton("messages");
+      const slot = ensureMessagesShell();
+      syncMessagesFilterBar(false);
+      if (slot) {
+        if (!slot.querySelector(".msg-layout")) {
+          renderSlotSkeleton(slot, "messages");
+        } else {
+          slot.classList.add("is-slot-loading");
+        }
+      }
     } else {
       state.loadingMore = true;
     }
@@ -2241,6 +2328,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (!state.selectedMonth || !availableKeys.includes(state.selectedMonth)) {
           state.selectedMonth = availableKeys[0] || "";
         }
+        syncMessagesFilterBar(true);
       }
       if (!state.msgQuery.trim() && !state.selectedMonth) {
         state.messages = [];
@@ -2273,11 +2361,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (reset && !state._restoreFocusId && !state.jumpMsgId) {
         window.scrollTo({ top: 0, behavior: "instant" });
       }
+      state._restoreFocusId = "";
       renderMessages();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.msgReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载消息失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      const slot = document.getElementById("msgContentSlot") || main;
+      if (slot) {
+        slot.classList.remove("is-slot-loading");
+        slot.innerHTML = `<div class="loading-box">加载消息失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     } finally {
       state.loadingMore = false;
     }
@@ -2367,23 +2460,122 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderMessages() {
-    pauseAllActiveMedia(null, { force: true });
-    clearMediaObservers();
-    clearTimelineScrollSpy();
+  function ensureMessagesShell() {
     const main = document.getElementById("appMain");
-    const memberOpts = state.members.map((m) =>
-      `<option value="${esc(m.name)}" ${m.name === state.selectedMember ? "selected" : ""}>${esc((m.display || m.name).replace(/_/g, " "))} (${m.count || 0})</option>`
-    ).join("");
-    const monthOpts = (state.months || []).length
-      ? (state.months || []).map((mo) => {
-          const val = monthKey(mo);
-          const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
-          if (!val) return "";
-          return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
-        }).filter(Boolean).join("")
-      : '<option value="">暂无月份</option>';
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="messages"]');
+    if (existing) return document.getElementById("msgContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="messages">
+        <section class="filter-bar" id="msgFilterBar">
+          <div class="filter-collapse-hd" id="msgCollapseHd">
+            <span class="filter-collapse-summary" id="msgCollapseSummary">消息筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="msgCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="msgFilterBody">
+            <div class="filter-row filter-row-msg-primary">
+              <div id="msgMemberMount" class="gm-host gm-host-full"></div>
+              <div class="filter-inline-pair">
+                <select class="ctrl-select" id="msgMonthSel"></select>
+                <button type="button" class="chip-btn filter-cal-btn" id="msgCalBtn">${ICO_CAL} <span id="msgCalBtnLabel">月历定位</span></button>
+                <button type="button" class="chip-btn filter-clear-btn hidden" id="msgCalClear" aria-label="清除日期">${ICO_CLOSE}</button>
+              </div>
+              <div class="filter-chip-strip filter-chip-strip-5" id="msgTypeStrip">
+                ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-mtype="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+            </div>
+            <div class="filter-row filter-row-search-pair">
+              <button type="button" class="chip-btn filter-fav-btn" id="msgFavBtn" aria-pressed="false" title="仅看收藏消息">${ICO_STAR_OUTLINE}<span>收藏</span></button>
+              <button type="button" class="chip-btn msg-bday-btn hidden" id="msgBdayBtn"></button>
+              <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">↓ 最新优先</button>
+              <input type="search" class="ctrl-input" id="msgSearchInput" placeholder="${window.innerWidth <= 640 ? "搜索消息…" : "检索当前成员消息…"}" />
+            </div>
+          </div>
+        </section>
+        <div id="msgContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("messages");
+      syncMessagesFilterBar(!isFilterCollapsed("messages"));
+    });
+    document.getElementById("msgMonthSel")?.addEventListener("change", (e) => {
+      state.selectedMonth = e.target.value;
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgCalBtn")?.addEventListener("click", () => openCalendarModal("messages"));
+    document.getElementById("msgCalClear")?.addEventListener("click", () => {
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgBdayBtn")?.addEventListener("click", () => {
+      const curMemObj = state.members.find((m) => m.name === state.selectedMember);
+      launchBirthdayPetals(curMemObj?.group || "");
+    });
+    document.getElementById("msgFavBtn")?.addEventListener("click", () => {
+      state.msgFavOnly = !state.msgFavOnly;
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgOrderBtn")?.addEventListener("click", () => {
+      state.msgOrder = state.msgOrder === "desc" ? "asc" : "desc";
+      savePrefs();
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    const strip = document.getElementById("msgTypeStrip");
+    strip?.querySelectorAll("[data-mtype]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextType = btn.getAttribute("data-mtype") || "";
+        strip.querySelectorAll("[data-mtype]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(strip, false);
+        state.msgType = nextType;
+        savePrefs();
+        syncMessagesFilterBar(false);
+        loadMessages(true);
+      });
+    });
+    const msgSearchEl = document.getElementById("msgSearchInput");
+    if (msgSearchEl) {
+      let composing = false;
+      msgSearchEl.addEventListener("compositionstart", () => { composing = true; });
+      msgSearchEl.addEventListener("compositionend", () => {
+        composing = false;
+        const val = msgSearchEl.value;
+        if (val !== state.msgQuery) {
+          state.msgQuery = val;
+          clearTimeout(state._msgSearchTimer);
+          state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, 280);
+        }
+      });
+      msgSearchEl.addEventListener("input", () => {
+        if (composing) return;
+        const val = msgSearchEl.value;
+        state.msgQuery = val;
+        clearTimeout(state._msgSearchTimer);
+        state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, val.trim() ? 320 : 80);
+      });
+      msgSearchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(state._msgSearchTimer);
+          state.msgQuery = msgSearchEl.value;
+          state._restoreFocusId = "msgSearchInput";
+          loadMessages(true);
+        }
+      });
+    }
+    return document.getElementById("msgContentSlot");
+  }
 
+  function syncMessagesFilterBar(immediate = false) {
+    const bar = document.getElementById("msgFilterBar");
+    if (!bar) return;
     const msgCollapsed = isFilterCollapsed("messages");
     const curMemObj = state.members.find((m) => m.name === state.selectedMember);
     setPageAura(curMemObj && curMemObj.group ? curMemObj.group : "tri");
@@ -2391,6 +2583,109 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const msgTypeLabel = msgTypeLabels[state.msgType] || state.msgType || "全部类型";
     const isBdayToday = Boolean(curMemObj && isMemberBirthdayToday(curMemObj.display || curMemObj.name));
     const msgSummary = [curMemObj ? curMemObj.display : state.selectedMember, state.selectedDate || state.selectedMonth || "全部时间", msgTypeLabel].filter(Boolean).join(" · ");
+
+    bar.classList.toggle("is-collapsed-bar", msgCollapsed);
+    const sumEl = document.getElementById("msgCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", msgCollapsed);
+      sumEl.textContent = msgCollapsed ? msgSummary : "消息筛选条件";
+    }
+    const colBtn = document.getElementById("msgCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!msgCollapsed));
+      colBtn.textContent = msgCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("msgFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", msgCollapsed);
+
+    const memberMount = document.getElementById("msgMemberMount");
+    if (memberMount) {
+      const mKey = `${state.members.length}:${state.selectedMember}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("msgMemberMount", {
+          options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.count || 0 })),
+          value: state.selectedMember,
+          allowAll: false,
+          allLabel: "选择成员",
+          unit: "条",
+          onChange: (picked) => {
+            state.selectedMember = picked;
+            state.selectedMonth = "";
+            state.selectedDate = "";
+            savePrefs();
+            syncMessagesFilterBar(false);
+            loadMessages(true);
+          },
+        });
+      }
+    }
+
+    const monthSel = document.getElementById("msgMonthSel");
+    if (monthSel) {
+      const moKey = `${(state.months || []).map((mo) => `${monthKey(mo)}:${mo?.count ?? ""}`).join(",")}|${state.selectedMonth}`;
+      if (monthSel.dataset.facetKey !== moKey) {
+        monthSel.dataset.facetKey = moKey;
+        monthSel.innerHTML = (state.months || []).length
+          ? (state.months || []).map((mo) => {
+              const val = monthKey(mo);
+              const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
+              if (!val) return "";
+              return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
+            }).filter(Boolean).join("")
+          : '<option value="">暂无月份</option>';
+      }
+      if (monthSel.value !== state.selectedMonth && state.selectedMonth) {
+        monthSel.value = state.selectedMonth;
+      }
+    }
+
+    const calBtn = document.getElementById("msgCalBtn");
+    if (calBtn) calBtn.classList.toggle("active", Boolean(state.selectedDate));
+    const calLbl = document.getElementById("msgCalBtnLabel");
+    if (calLbl) calLbl.textContent = state.selectedDate || "月历定位";
+    document.getElementById("msgCalClear")?.classList.toggle("hidden", !state.selectedDate);
+
+    const favBtn = document.getElementById("msgFavBtn");
+    if (favBtn) {
+      favBtn.classList.toggle("active", Boolean(state.msgFavOnly));
+      favBtn.setAttribute("aria-pressed", state.msgFavOnly ? "true" : "false");
+      favBtn.innerHTML = `${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span>`;
+    }
+    const bdayBtn = document.getElementById("msgBdayBtn");
+    if (bdayBtn) {
+      bdayBtn.classList.toggle("hidden", !isBdayToday);
+      if (isBdayToday) {
+        bdayBtn.setAttribute("data-group", normGroup(curMemObj?.group || ""));
+        bdayBtn.setAttribute("title", `今天是 ${curMemObj?.display || ""} 的生日`);
+        bdayBtn.textContent = "🎂 Happy Birthday";
+      }
+    }
+    const orderBtn = document.getElementById("msgOrderBtn");
+    if (orderBtn) orderBtn.textContent = state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先";
+
+    const msgSearchEl = document.getElementById("msgSearchInput");
+    if (msgSearchEl && document.activeElement !== msgSearchEl && msgSearchEl.value !== state.msgQuery) {
+      msgSearchEl.value = state.msgQuery;
+    }
+
+    const strip = document.getElementById("msgTypeStrip");
+    if (strip) {
+      strip.querySelectorAll("[data-mtype]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-mtype") || "") === state.msgType);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(strip, immediate));
+    }
+  }
+
+  function renderMessagesContent() {
+    pauseAllActiveMedia(null, { force: true });
+    clearMediaObservers();
+    clearTimelineScrollSpy();
+    const slot = document.getElementById("msgContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
+    const curMemObj = state.members.find((m) => m.name === state.selectedMember);
 
     const msgDateAnchors = [];
     const seenDateAnchors = new Set();
@@ -2621,34 +2916,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }).filter(Boolean).join("");
     const hasRail = Boolean(railItemsHtml);
 
-    main.innerHTML = `
-      <section class="filter-bar ${msgCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="msgCollapseHd">
-          <span class="filter-collapse-summary ${msgCollapsed ? "is-summary" : ""}">${esc(msgCollapsed ? msgSummary : "消息筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="msgCollapseBtn" aria-expanded="${!msgCollapsed}">${msgCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${msgCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-msg-primary">
-            <div id="msgMemberMount" class="gm-host gm-host-full"></div>
-            <div class="filter-inline-pair">
-              <select class="ctrl-select" id="msgMonthSel">${monthOpts}</select>
-              <button type="button" class="chip-btn filter-cal-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">${ICO_CAL} <span>${esc(state.selectedDate || "月历定位")}</span></button>
-              ${state.selectedDate ? `<button type="button" class="chip-btn filter-clear-btn" id="msgCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
-            </div>
-            <div class="filter-chip-strip filter-chip-strip-5">
-              ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.msgType === k ? "active" : ""}" data-mtype="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-          </div>
-          <div class="filter-row filter-row-search-pair">
-            <button type="button" class="chip-btn filter-fav-btn ${state.msgFavOnly ? "active" : ""}" id="msgFavBtn" aria-pressed="${state.msgFavOnly ? "true" : "false"}" title="仅看收藏消息">${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span></button>
-            ${isBdayToday ? `<button type="button" class="chip-btn msg-bday-btn" id="msgBdayBtn" data-group="${esc(normGroup(curMemObj?.group || ""))}" title="今天是 ${esc(curMemObj?.display || "")} 的生日">🎂 Happy Birthday</button>` : ""}
-            <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="${window.innerWidth <= 640 ? "搜索消息…" : "检索当前成员消息…"}" />
-          </div>
-        </div>
-      </section>
+    slot.innerHTML = `
       <div class="msg-layout ${hasRail ? "" : "no-rail"}">
         <div class="msg-stream-col">
           <div class="msg-list">${msgListHtml}</div>
@@ -2657,6 +2925,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ${hasRail ? `<aside class="timeline-rail" id="msgTimelineRail" aria-label="时间标尺">${railItemsHtml}</aside>` : ""}
       </div>
     `;
+    const main = slot;
 
     main.querySelectorAll("#msgTimelineRail [data-tl-year]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2849,42 +3118,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         }
       }
     });
-    document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("messages");
-      renderMessages();
-    });
-    mountGroupedSelect("msgMemberMount", {
-      options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.count || 0 })),
-      value: state.selectedMember,
-      allowAll: false,
-      allLabel: "选择成员",
-      unit: "条",
-      onChange: (picked) => {
-        state.selectedMember = picked;
-        state.selectedMonth = "";
-        state.selectedDate = "";
-        savePrefs();
-        loadMessages(true);
-      },
-    });
-    document.getElementById("msgMonthSel")?.addEventListener("change", (e) => {
-      state.selectedMonth = e.target.value;
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgCalBtn")?.addEventListener("click", () => openCalendarModal("messages"));
-    document.getElementById("msgCalClear")?.addEventListener("click", () => {
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgBdayBtn")?.addEventListener("click", () => {
-      launchBirthdayPetals(curMemObj?.group || "");
-    });
-    if (window.innerWidth > 768) {
-      requestAnimationFrame(() => {
-        syncSpringCapsule(main.querySelector(".filter-chip-strip-5"), true);
-      });
-    }
     main.querySelectorAll("[data-voice-pin]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2897,29 +3130,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           title: `${String((m && (m.member_display || m.member)) || state.selectedMember).replace(/_/g, " ")} · 语音`,
           group: (m && m.group) || (curMemObj && curMemObj.group) || "",
         }, audioEl);
-      });
-    });
-    document.getElementById("msgFavBtn")?.addEventListener("click", () => {
-      state.msgFavOnly = !state.msgFavOnly;
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgOrderBtn")?.addEventListener("click", () => {
-      state.msgOrder = state.msgOrder === "desc" ? "asc" : "desc";
-      savePrefs();
-      loadMessages(true);
-    });
-    main.querySelectorAll("[data-mtype]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextType = btn.getAttribute("data-mtype") || "";
-        const strip = btn.closest(".filter-chip-strip-5");
-        if (strip) {
-          strip.querySelectorAll("[data-mtype]").forEach((el) => el.classList.toggle("active", el === btn));
-          if (window.innerWidth > 768) syncSpringCapsule(strip, false);
-        }
-        state.msgType = nextType;
-        savePrefs();
-        loadMessages(true);
       });
     });
 
@@ -3083,40 +3293,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         openMsgTagEditor(Number(btn.getAttribute("data-msg-tag")));
       });
     });
-    const msgSearchEl = document.getElementById("msgSearchInput");
-    if (msgSearchEl) {
-      let composing = false;
-      msgSearchEl.addEventListener("compositionstart", () => { composing = true; });
-      msgSearchEl.addEventListener("compositionend", () => {
-        composing = false;
-        const val = msgSearchEl.value;
-        if (val !== state.msgQuery) {
-          state.msgQuery = val;
-          clearTimeout(state._msgSearchTimer);
-          state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, 280);
-        }
-      });
-      msgSearchEl.addEventListener("input", () => {
-        if (composing) return;
-        const val = msgSearchEl.value;
-        state.msgQuery = val;
-        clearTimeout(state._msgSearchTimer);
-        state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, val.trim() ? 320 : 80);
-      });
-      msgSearchEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          clearTimeout(state._msgSearchTimer);
-          state.msgQuery = msgSearchEl.value;
-          state._restoreFocusId = "msgSearchInput";
-          loadMessages(true);
-        }
-      });
-      if (state._restoreFocusId === "msgSearchInput") {
-        state._restoreFocusId = "";
-        msgSearchEl.focus();
-        try { msgSearchEl.setSelectionRange(msgSearchEl.value.length, msgSearchEl.value.length); } catch (_) {}
-      }
-    }
     document.getElementById("msgMoreBtn")?.addEventListener("click", () => {
       if (state.loadingMore) return;
       state.msgPage += 1;
@@ -3183,6 +3359,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  function renderMessages() {
+    ensureMessagesShell();
+    syncMessagesFilterBar(true);
+    renderMessagesContent();
+  }
+
   // ---------------- BLOGS ----------------
   async function loadBlogs(pageOrReset = true) {
     setActiveNav("blogs");
@@ -3194,7 +3376,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const signal = resetAbortSignal();
     state.blogPage = targetPage;
     state.blogs = [];
-    renderSkeleton("blogs");
+    const slot = ensureBlogsShell();
+    syncBlogsFilterBar(false);
+    if (slot) {
+      if (!slot.querySelector(".blog-list")) {
+        renderSlotSkeleton(slot, "blogs");
+      } else {
+        slot.classList.add("is-slot-loading");
+      }
+    }
     if (isReset && state.blogAuthorsCache[state.blogGroup]) {
       state.blogAuthors = state.blogAuthorsCache[state.blogGroup];
     }
@@ -3231,6 +3421,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.blogs = batch;
       state.blogTotalPages = state.blogDate ? 1 : Math.max(state.blogPage, maxPages);
       state.blogHasMore = !state.blogDate && state.blogPage < state.blogTotalPages;
+      state._restoreFocusId = "";
       renderBlogs();
       if (typeof pageOrReset === "number") {
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3260,21 +3451,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           state.blogAuthorsCache[cacheKey] = mergedAuthors;
           if (state.blogGroup === cacheKey && state.section === "blogs") {
             state.blogAuthors = mergedAuthors;
-            mountGroupedSelect("blogAuthorMount", {
-              options: mergedAuthors.map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
-              value: state.blogAuthor,
-              allowAll: true,
-              allLabel: `全部作者 (${mergedAuthors.length})`,
-              unit: "篇",
-              onChange: (picked) => { state.blogAuthor = picked; state.blogDate = ""; loadBlogs(true); },
-            });
+            syncBlogsFilterBar(true);
           }
         });
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.blogReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载博客失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      const errSlot = document.getElementById("blogContentSlot") || main;
+      if (errSlot) {
+        errSlot.classList.remove("is-slot-loading");
+        errSlot.innerHTML = `<div class="loading-box">加载博客失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     } finally {
       state.loadingMore = false;
     }
@@ -3314,35 +3502,159 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderBlogs() {
-    setPageAura(state.blogGroup === "all" ? "tri" : state.blogGroup);
+  function ensureBlogsShell() {
     const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="blogs"]');
+    if (existing) return document.getElementById("blogContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="blogs">
+        <section class="filter-bar" id="blogFilterBar">
+          <div class="filter-collapse-hd" id="blogCollapseHd">
+            <span class="filter-collapse-summary" id="blogCollapseSummary">博客筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="blogCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="blogFilterBody">
+            <div class="filter-row filter-row-blog-primary">
+              <div class="filter-chip-strip filter-chip-strip-4" id="blogGroupStrip">
+                ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-bgroup="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+              <div class="filter-inline-pair">
+                <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
+                <button type="button" class="chip-btn filter-cal-btn" id="blogCalBtn">${ICO_CAL} <span id="blogCalBtnLabel">博客月历</span></button>
+                <button type="button" class="chip-btn filter-clear-btn hidden" id="blogCalClear" aria-label="清除日期">${ICO_CLOSE}</button>
+              </div>
+            </div>
+            <div class="filter-row">
+              <input type="search" class="ctrl-input" id="blogSearchInput" placeholder="检索博客标题或正文…" />
+            </div>
+          </div>
+        </section>
+        <div id="blogContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("blogCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("blogs");
+      syncBlogsFilterBar(!isFilterCollapsed("blogs"));
+    });
+    const strip = document.getElementById("blogGroupStrip");
+    strip?.querySelectorAll("[data-bgroup]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        strip.querySelectorAll("[data-bgroup]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(strip, false);
+        state.blogGroup = btn.getAttribute("data-bgroup") || "all";
+        state.blogAuthor = "";
+        state.blogDate = "";
+        savePrefs();
+        syncBlogsFilterBar(false);
+        loadBlogs(true);
+      });
+    });
+    document.getElementById("blogCalBtn")?.addEventListener("click", () => openCalendarModal("blogs"));
+    document.getElementById("blogCalClear")?.addEventListener("click", () => {
+      state.blogDate = "";
+      syncBlogsFilterBar(false);
+      loadBlogs(true);
+    });
+    const blogSearchEl = document.getElementById("blogSearchInput");
+    if (blogSearchEl) {
+      let composing = false;
+      blogSearchEl.addEventListener("compositionstart", () => { composing = true; });
+      blogSearchEl.addEventListener("compositionend", () => {
+        composing = false;
+        const val = blogSearchEl.value;
+        if (val !== state.blogQuery) {
+          state.blogQuery = val;
+          clearTimeout(state._blogSearchTimer);
+          state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, 280);
+        }
+      });
+      blogSearchEl.addEventListener("input", () => {
+        if (composing) return;
+        const val = blogSearchEl.value;
+        state.blogQuery = val;
+        clearTimeout(state._blogSearchTimer);
+        state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, val.trim() ? 320 : 80);
+      });
+      blogSearchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(state._blogSearchTimer);
+          state.blogQuery = blogSearchEl.value;
+          state._restoreFocusId = "blogSearchInput";
+          loadBlogs(true);
+        }
+      });
+    }
+    return document.getElementById("blogContentSlot");
+  }
+
+  function syncBlogsFilterBar(immediate = false) {
+    const bar = document.getElementById("blogFilterBar");
+    if (!bar) return;
+    setPageAura(state.blogGroup === "all" ? "tri" : state.blogGroup);
     const blogCollapsed = isFilterCollapsed("blogs");
     const blogSummary = [state.blogGroup === "all" ? "全部团体" : groupLabel(state.blogGroup), state.blogAuthor || "全部作者", state.blogDate || "全部日期"].join(" · ");
-    main.innerHTML = `
-      <section class="filter-bar ${blogCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="blogCollapseHd">
-          <span class="filter-collapse-summary ${blogCollapsed ? "is-summary" : ""}">${esc(blogCollapsed ? blogSummary : "博客筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="blogCollapseBtn" aria-expanded="${!blogCollapsed}">${blogCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${blogCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-blog-primary">
-            <div class="filter-chip-strip filter-chip-strip-4">
-              ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.blogGroup === k ? "active" : ""}" data-bgroup="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-            <div class="filter-inline-pair">
-              <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
-              <button type="button" class="chip-btn filter-cal-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">${ICO_CAL} <span>${esc(state.blogDate || "博客月历")}</span></button>
-              ${state.blogDate ? `<button type="button" class="chip-btn filter-clear-btn" id="blogCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
-            </div>
-          </div>
-          <div class="filter-row">
-            <input type="search" class="ctrl-input" id="blogSearchInput" value="${esc(state.blogQuery)}" placeholder="检索博客标题或正文…" />
-          </div>
-        </div>
-      </section>
+    bar.classList.toggle("is-collapsed-bar", blogCollapsed);
+    const sumEl = document.getElementById("blogCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", blogCollapsed);
+      sumEl.textContent = blogCollapsed ? blogSummary : "博客筛选条件";
+    }
+    const colBtn = document.getElementById("blogCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!blogCollapsed));
+      colBtn.textContent = blogCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("blogFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", blogCollapsed);
+
+    const strip = document.getElementById("blogGroupStrip");
+    if (strip) {
+      strip.querySelectorAll("[data-bgroup]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-bgroup") || "all") === state.blogGroup);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(strip, immediate));
+    }
+    const authorMount = document.getElementById("blogAuthorMount");
+    if (authorMount) {
+      const aKey = `${state.blogGroup}:${(state.blogAuthors || []).length}:${state.blogAuthor}`;
+      if (authorMount.dataset.facetKey !== aKey) {
+        authorMount.dataset.facetKey = aKey;
+        mountGroupedSelect("blogAuthorMount", {
+          options: (state.blogAuthors || []).map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
+          value: state.blogAuthor,
+          allowAll: true,
+          allLabel: (state.blogAuthors || []).length ? `全部作者 (${state.blogAuthors.length})` : "全部作者",
+          unit: "篇",
+          onChange: (picked) => {
+            state.blogAuthor = picked;
+            state.blogDate = "";
+            savePrefs();
+            syncBlogsFilterBar(false);
+            loadBlogs(true);
+          },
+        });
+      }
+    }
+    const calBtn = document.getElementById("blogCalBtn");
+    if (calBtn) calBtn.classList.toggle("active", Boolean(state.blogDate));
+    const calLbl = document.getElementById("blogCalBtnLabel");
+    if (calLbl) calLbl.textContent = state.blogDate || "博客月历";
+    document.getElementById("blogCalClear")?.classList.toggle("hidden", !state.blogDate);
+
+    const blogSearchEl = document.getElementById("blogSearchInput");
+    if (blogSearchEl && document.activeElement !== blogSearchEl && blogSearchEl.value !== state.blogQuery) {
+      blogSearchEl.value = state.blogQuery;
+    }
+  }
+
+  function renderBlogsContent() {
+    const slot = document.getElementById("blogContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
+    slot.innerHTML = `
       <div class="blog-list">
         ${state.blogs.length ? (() => {
           return state.blogs.map((b) => {
@@ -3379,72 +3691,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       ${buildBlogPagerHtml()}
     `;
 
-    document.getElementById("blogCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("blogs");
-      renderBlogs();
-    });
-    main.querySelectorAll("[data-bgroup]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.blogGroup = btn.getAttribute("data-bgroup") || "all";
-        state.blogAuthor = "";
-        state.blogDate = "";
-        savePrefs();
-        loadBlogs(true);
-      });
-    });
-    mountGroupedSelect("blogAuthorMount", {
-      options: (state.blogAuthors || []).map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
-      value: state.blogAuthor,
-      allowAll: true,
-      allLabel: (state.blogAuthors || []).length ? `全部作者 (${state.blogAuthors.length})` : "全部作者",
-      unit: "篇",
-      onChange: (picked) => {
-        state.blogAuthor = picked;
-        state.blogDate = "";
-        savePrefs();
-        loadBlogs(true);
-      },
-    });
-    document.getElementById("blogCalBtn")?.addEventListener("click", () => openCalendarModal("blogs"));
-    document.getElementById("blogCalClear")?.addEventListener("click", () => {
-      state.blogDate = "";
-      loadBlogs(true);
-    });
-    const blogSearchEl = document.getElementById("blogSearchInput");
-    if (blogSearchEl) {
-      let composing = false;
-      blogSearchEl.addEventListener("compositionstart", () => { composing = true; });
-      blogSearchEl.addEventListener("compositionend", () => {
-        composing = false;
-        const val = blogSearchEl.value;
-        if (val !== state.blogQuery) {
-          state.blogQuery = val;
-          clearTimeout(state._blogSearchTimer);
-          state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, 280);
-        }
-      });
-      blogSearchEl.addEventListener("input", () => {
-        if (composing) return;
-        const val = blogSearchEl.value;
-        state.blogQuery = val;
-        clearTimeout(state._blogSearchTimer);
-        state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, val.trim() ? 320 : 80);
-      });
-      blogSearchEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          clearTimeout(state._blogSearchTimer);
-          state.blogQuery = blogSearchEl.value;
-          state._restoreFocusId = "blogSearchInput";
-          loadBlogs(true);
-        }
-      });
-      if (state._restoreFocusId === "blogSearchInput") {
-        state._restoreFocusId = "";
-        blogSearchEl.focus();
-        try { blogSearchEl.setSelectionRange(blogSearchEl.value.length, blogSearchEl.value.length); } catch (_) {}
-      }
-    }
-    main.querySelectorAll("[data-bpage]").forEach((btn) => {
+    slot.querySelectorAll("[data-bpage]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = Number(btn.getAttribute("data-bpage") || 1);
         if (p >= 1 && p <= (state.blogTotalPages || 1) && p !== state.blogPage) {
@@ -3459,9 +3706,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const clamped = Math.min(state.blogTotalPages || 1, raw);
       loadBlogs(clamped);
     });
-    main.querySelectorAll("[data-open-blog]").forEach((el) => {
+    slot.querySelectorAll("[data-open-blog]").forEach((el) => {
       el.addEventListener("click", () => openBlogById(el.getAttribute("data-open-blog")));
     });
+  }
+
+  function renderBlogs() {
+    ensureBlogsShell();
+    syncBlogsFilterBar(true);
+    renderBlogsContent();
   }
 
   function updateBlogReadProgress() {
@@ -3803,7 +4056,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (reset) {
       state.galleryPage = 1;
       state.galleryItems = [];
-      renderSkeleton("gallery");
+      const slot = ensureGalleryShell();
+      syncGalleryFilterBar(false);
+      refreshGalleryFilterFacets();
+      if (slot) {
+        if (!slot.querySelector("#galGrid")) {
+          renderSlotSkeleton(slot, "gallery");
+        } else {
+          slot.classList.add("is-slot-loading");
+        }
+      }
     } else {
       state.loadingMore = true;
     }
@@ -3851,7 +4113,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.galleryReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载相册失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      const errSlot = document.getElementById("galContentSlot") || main;
+      if (errSlot) {
+        errSlot.classList.remove("is-slot-loading");
+        errSlot.innerHTML = `<div class="loading-box">加载相册失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     } finally {
       state.loadingMore = false;
     }
@@ -3944,40 +4210,66 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function refreshGalleryFilterFacets() {
-    mountGroupedSelect("galMemberMount", {
-      options: (state.galleryMembers || []).map((m) => ({
-        value: m.name,
-        label: cleanMemberLabel(m.display || m.name),
-        group: m.group || "",
-        count: m.total_photos || m.count || 0,
-      })),
-      value: state.galleryMember,
-      allowAll: true,
-      allLabel: (state.galleryMembers || []).length ? `全部成员 (${state.galleryMembers.length})` : "全部成员",
-      unit: "张",
-      onChange: (picked) => {
-        state.galleryMember = picked;
-        state.galleryYear = "";
-        savePrefs();
-        loadGallery(true);
-      },
-    });
+    const memberMount = document.getElementById("galMemberMount");
+    if (memberMount) {
+      const mKey = `${(state.galleryMembers || []).length}:${state.galleryMember}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("galMemberMount", {
+          options: (state.galleryMembers || []).map((m) => ({
+            value: m.name,
+            label: cleanMemberLabel(m.display || m.name),
+            group: m.group || "",
+            count: m.total_photos || m.count || 0,
+          })),
+          value: state.galleryMember,
+          allowAll: true,
+          allLabel: (state.galleryMembers || []).length ? `全部成员 (${state.galleryMembers.length})` : "全部成员",
+          unit: "张",
+          onChange: (picked) => {
+            state.galleryMember = picked;
+            state.galleryYear = "";
+            savePrefs();
+            syncGalleryFilterBar(false);
+            loadGallery(true);
+          },
+        });
+      }
+    }
     const yearsRow = document.getElementById("galYearsRow");
     if (yearsRow) {
-      const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
+      const prevScrollLeft = yearsRow.scrollLeft;
+      const yListKey = (state.galleryYears || []).slice(0, 12).map((y) => {
         const yv = String(typeof y === "object" ? y.year : y);
-        const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
-        return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
-      }).join("");
-      yearsRow.innerHTML = yearBtns;
-      yearsRow.style.display = yearBtns ? "" : "none";
-      yearsRow.querySelectorAll("[data-gyear]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const y = btn.getAttribute("data-gyear") || "";
-          state.galleryYear = state.galleryYear === y ? "" : y;
-          loadGallery(true);
+        const cnt = typeof y === "object" && y.count ? y.count : "";
+        return `${yv}:${cnt}`;
+      }).join(",");
+      if (yearsRow.dataset.facetKey !== yListKey) {
+        yearsRow.dataset.facetKey = yListKey;
+        const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
+          const yv = String(typeof y === "object" ? y.year : y);
+          const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
+          return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
+        }).join("");
+        yearsRow.innerHTML = yearBtns;
+        yearsRow.style.display = yearBtns ? "" : "none";
+        yearsRow.querySelectorAll("[data-gyear]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const y = btn.getAttribute("data-gyear") || "";
+            state.galleryYear = state.galleryYear === y ? "" : y;
+            yearsRow.querySelectorAll("[data-gyear]").forEach((el) => {
+              el.classList.toggle("active", (el.getAttribute("data-gyear") || "") === state.galleryYear);
+            });
+            syncGalleryFilterBar(false);
+            loadGallery(true);
+          });
         });
-      });
+        yearsRow.scrollLeft = prevScrollLeft;
+      } else {
+        yearsRow.querySelectorAll("[data-gyear]").forEach((el) => {
+          el.classList.toggle("active", (el.getAttribute("data-gyear") || "") === state.galleryYear);
+        });
+      }
     }
   }
 
@@ -4033,16 +4325,122 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
-  function renderGallery() {
+  function ensureGalleryShell() {
+    const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="gallery"]');
+    if (existing) return document.getElementById("galContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="gallery">
+        <section class="filter-bar" id="galFilterBar">
+          <div class="filter-collapse-hd" id="galCollapseHd">
+            <span class="filter-collapse-summary" id="galCollapseSummary">相册筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="galCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="galFilterBody">
+            <div class="filter-row filter-row-gal-primary">
+              <div class="filter-chip-strip filter-chip-strip-3" id="galSourceStrip">
+                ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-gsrc="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+              <div id="galMemberMount" class="gm-host gm-host-full"></div>
+            </div>
+            <div class="filter-row filter-row-gal-tools">
+              <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">↓ 最新优先</button>
+              <div class="gal-layout-seg" id="galLayoutSeg" role="group" aria-label="相册布局">
+                <button type="button" class="chip-btn" data-glayout="masonry">瀑布流</button>
+                <button type="button" class="chip-btn" data-glayout="grid">网格</button>
+              </div>
+            </div>
+            <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;display:none;"></div>
+          </div>
+        </section>
+        <div id="galContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("galCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("gallery");
+      syncGalleryFilterBar(!isFilterCollapsed("gallery"));
+    });
+    const srcStrip = document.getElementById("galSourceStrip");
+    srcStrip?.querySelectorAll("[data-gsrc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        srcStrip.querySelectorAll("[data-gsrc]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(srcStrip, false);
+        state.gallerySource = btn.getAttribute("data-gsrc") || "all";
+        state.galleryYear = "";
+        savePrefs();
+        syncGalleryFilterBar(false);
+        loadGallery(true);
+      });
+    });
+    document.getElementById("galOrderBtn")?.addEventListener("click", () => {
+      state.galleryOrder = state.galleryOrder === "desc" ? "asc" : "desc";
+      savePrefs();
+      syncGalleryFilterBar(false);
+      loadGallery(true);
+    });
+    const layoutSeg = document.getElementById("galLayoutSeg");
+    layoutSeg?.querySelectorAll("[data-glayout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextLayout = btn.getAttribute("data-glayout") || "masonry";
+        if (state.galleryLayout === nextLayout) return;
+        state.galleryLayout = nextLayout;
+        savePrefs();
+        layoutSeg.querySelectorAll("[data-glayout]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(layoutSeg, false);
+        renderGalleryContent();
+      });
+    });
+    return document.getElementById("galContentSlot");
+  }
+
+  function syncGalleryFilterBar(immediate = false) {
+    const bar = document.getElementById("galFilterBar");
+    if (!bar) return;
     const curGalMem = (state.galleryMembers || []).find((m) => (typeof m === "object" ? (m.name === state.galleryMember || m.display === state.galleryMember) : false));
     setPageAura((curGalMem && curGalMem.group) ? curGalMem.group : "tri");
-    const main = document.getElementById("appMain");
-    const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
-      const yv = String(typeof y === "object" ? y.year : y);
-      const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
-      return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
-    }).join("");
+    const galCollapsed = isFilterCollapsed("gallery");
+    const galSummary = [state.gallerySource === "all" ? "全部图片" : state.gallerySource === "blog" ? "博客配图" : "消息配图", state.galleryMember ? cleanMemberLabel(state.galleryMember) : "全部成员", state.galleryYear || "全部年份"].join(" · ");
 
+    bar.classList.toggle("is-collapsed-bar", galCollapsed);
+    const sumEl = document.getElementById("galCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", galCollapsed);
+      sumEl.textContent = galCollapsed ? galSummary : "相册筛选条件";
+    }
+    const colBtn = document.getElementById("galCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!galCollapsed));
+      colBtn.textContent = galCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("galFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", galCollapsed);
+
+    const srcStrip = document.getElementById("galSourceStrip");
+    if (srcStrip) {
+      srcStrip.querySelectorAll("[data-gsrc]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-gsrc") || "all") === state.gallerySource);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(srcStrip, immediate));
+    }
+    const orderBtn = document.getElementById("galOrderBtn");
+    if (orderBtn) orderBtn.textContent = state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先";
+
+    const layoutSeg = document.getElementById("galLayoutSeg");
+    if (layoutSeg) {
+      layoutSeg.querySelectorAll("[data-glayout]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-glayout") || "masonry") === state.galleryLayout);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(layoutSeg, immediate));
+    }
+  }
+
+  function renderGalleryContent() {
+    const slot = document.getElementById("galContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
     const colCount = window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2;
     let galleryBodyHtml = buildEmptyStateHtml("暂无匹配写真照片");
     if (state.galleryItems.length) {
@@ -4074,64 +4472,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         `;
       }
     }
-
-    const galCollapsed = isFilterCollapsed("gallery");
-    const galSummary = [state.gallerySource === "all" ? "全部图片" : state.gallerySource === "blog" ? "博客配图" : "消息配图", state.galleryMember ? cleanMemberLabel(state.galleryMember) : "全部成员", state.galleryYear || "全部年份"].join(" · ");
-
-    main.innerHTML = `
-      <section class="filter-bar ${galCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="galCollapseHd">
-          <span class="filter-collapse-summary ${galCollapsed ? "is-summary" : ""}">${esc(galCollapsed ? galSummary : "相册筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="galCollapseBtn" aria-expanded="${!galCollapsed}">${galCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${galCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-gal-primary">
-            <div class="filter-chip-strip filter-chip-strip-3">
-              ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.gallerySource === k ? "active" : ""}" data-gsrc="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-            <div id="galMemberMount" class="gm-host gm-host-full"></div>
-          </div>
-          <div class="filter-row filter-row-gal-tools">
-            <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">${state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <div class="gal-layout-seg" role="group" aria-label="相册布局">
-              <button type="button" class="chip-btn ${state.galleryLayout === "masonry" ? "active" : ""}" data-glayout="masonry">瀑布流</button>
-              <button type="button" class="chip-btn ${state.galleryLayout === "grid" ? "active" : ""}" data-glayout="grid">网格</button>
-            </div>
-          </div>
-          <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;${yearBtns ? "" : "display:none;"}">${yearBtns}</div>
-        </div>
-      </section>
+    slot.innerHTML = `
       ${galleryBodyHtml}
       ${state.galleryHasMore ? '<div class="load-more-wrap" id="galMoreWrap"><button type="button" class="btn-primary" id="galMoreBtn">加载更多写真</button></div>' : ""}
     `;
-
-    document.getElementById("galCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("gallery");
-      renderGallery();
-    });
-    main.querySelectorAll("[data-gsrc]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.gallerySource = btn.getAttribute("data-gsrc") || "all";
-        state.galleryYear = "";
-        savePrefs();
-        loadGallery(true);
-      });
-    });
-    refreshGalleryFilterFacets();
-    document.getElementById("galOrderBtn")?.addEventListener("click", () => {
-      state.galleryOrder = state.galleryOrder === "desc" ? "asc" : "desc";
-      savePrefs();
-      loadGallery(true);
-    });
-    main.querySelectorAll("[data-glayout]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.galleryLayout = btn.getAttribute("data-glayout") || "masonry";
-        savePrefs();
-        renderGallery();
-      });
-    });
+    if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
     document.getElementById("galMoreBtn")?.addEventListener("click", () => {
       if (state.loadingMore) return;
       state.galleryPage += 1;
@@ -4146,15 +4491,30 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (state.galleryLayout === "masonry") {
       bindMasonryImgLoad(document.getElementById("galGrid"));
     }
-    main.querySelectorAll("[data-gidx]").forEach((c) => {
+    slot.querySelectorAll("[data-gidx]").forEach((c) => {
       c.addEventListener("click", () => openLightbox(state.galleryItems, Number(c.getAttribute("data-gidx") || 0)));
     });
+  }
+
+  function renderGallery() {
+    ensureGalleryShell();
+    syncGalleryFilterBar(true);
+    refreshGalleryFilterFacets();
+    renderGalleryContent();
   }
 
   // ---------------- LETTERS ----------------
   async function loadLetters(autoPickFirst = false) {
     setActiveNav("letters");
-    renderSkeleton("letters");
+    const slot = ensureLettersShell();
+    syncLettersFilterBar();
+    if (slot) {
+      if (!slot.querySelector(".letter-grid")) {
+        renderSlotSkeleton(slot, "letters");
+      } else {
+        slot.classList.add("is-slot-loading");
+      }
+    }
     const signal = resetAbortSignal();
     if (!state.lettersMembersLoaded || !state.members.length) {
       const m = await api("/api/archive/members").catch(() => null);
@@ -4219,14 +4579,80 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderLetters() {
+  function ensureLettersShell() {
+    const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="letters"]');
+    if (existing) return document.getElementById("letContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="letters">
+        <section class="filter-bar filter-bar-letters" id="letFilterBar">
+          <div class="filter-row filter-inline-pair">
+            <div id="letMemberMount" class="gm-host gm-host-grow"></div>
+            <button type="button" class="btn-primary let-sync-btn" id="letSyncBtn">同步信件</button>
+          </div>
+          <span class="letter-count-info" id="letCountInfo">共 0 封信件</span>
+        </section>
+        <div id="letContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("letSyncBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const activeMember = state.letterMember || state.selectedMember;
+      btn.disabled = true;
+      btn.textContent = "同步中…";
+      try {
+        await api(`/api/archive/letters_sync?member=${encodeURIComponent(activeMember)}`, { method: "POST" });
+        state.lettersMembersLoaded = false;
+        showToast("信件同步完成", "ok");
+        await loadLetters(false);
+      } catch (err) {
+        showToast(`信件同步失败：${err.message || err}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "同步信件";
+      }
+    });
+    return document.getElementById("letContentSlot");
+  }
+
+  function syncLettersFilterBar() {
+    const activeMember = state.letterMember || state.selectedMember;
+    const curMem = state.members.find((m) => m.name === activeMember);
+    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
+    const countEl = document.getElementById("letCountInfo");
+    if (countEl) countEl.textContent = `共 ${state.letters.length} 封信件`;
+    const memberMount = document.getElementById("letMemberMount");
+    if (memberMount) {
+      const mKey = `${state.members.length}:${activeMember}:${state.letters.length}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("letMemberMount", {
+          options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.letters_total || 0 })),
+          value: activeMember,
+          allowAll: false,
+          allLabel: "选择成员",
+          unit: "封",
+          triggerText: curLabel,
+          onChange: (picked) => {
+            state.letterMember = picked;
+            savePrefs();
+            loadLetters(false);
+          },
+        });
+      }
+    }
+  }
+
+  function renderLettersContent() {
     setPageAura("tri");
     ensureWebFontStylesheet("sakamichi-letter-fonts", "https://fontsapi.zeoseven.com/292/main/result.css");
-    const main = document.getElementById("appMain");
+    const slot = document.getElementById("letContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
     const activeMember = state.letterMember || state.selectedMember;
     const curMem = state.members.find((m) => m.name === activeMember);
     const activeLetterGroup = (curMem && curMem.group) || "";
-    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
     const letterLightboxItems = state.letters
       .map((l) => {
         const u = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
@@ -4241,15 +4667,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       })
       .filter(Boolean);
 
-    main.innerHTML = `
-      <section class="filter-bar filter-bar-letters">
-        <div class="filter-row filter-inline-pair">
-          <div id="letMemberMount" class="gm-host gm-host-grow"></div>
-          <button type="button" class="btn-primary let-sync-btn" id="letSyncBtn">同步信件</button>
-        </div>
-        <span class="letter-count-info">共 ${state.letters.length} 封信件</span>
-      </section>
-      ${state.letters.length ? `<div class="letter-grid">
+    slot.innerHTML = state.letters.length ? `<div class="letter-grid">
         ${state.letters.map((l, idx) => {
           const imgUrl = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
           const rawTime = fmtTime(l.created_at || l.published_at || l.updated_at || l.date || "");
@@ -4283,47 +4701,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </article>
         `;
         }).join("")}
-      </div>` : buildEmptyStateHtml("暂无归档信件")}
-    `;
-    mountGroupedSelect("letMemberMount", {
-      options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.letters_total || 0 })),
-      value: activeMember,
-      allowAll: false,
-      allLabel: "选择成员",
-      unit: "封",
-      triggerText: curLabel,
-      onChange: (picked) => {
-        state.letterMember = picked;
-        savePrefs();
-        loadLetters(false);
-      },
-    });
-    document.getElementById("letSyncBtn")?.addEventListener("click", async (e) => {
-      const btn = e.target;
-      btn.disabled = true;
-      btn.textContent = "同步中…";
-      try {
-        await api(`/api/archive/letters_sync?member=${encodeURIComponent(activeMember)}`, { method: "POST" });
-        state.lettersMembersLoaded = false;
-        showToast("信件同步完成", "ok");
-        await loadLetters(false);
-      } catch (err) {
-        showToast(`信件同步失败：${err.message || err}`, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "同步信件";
-      }
-    });
-    main.querySelectorAll("[data-lexpand]").forEach((btn) => {
+      </div>` : buildEmptyStateHtml("暂无归档信件");
+
+    slot.querySelectorAll("[data-lexpand]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const idx = btn.getAttribute("data-lexpand");
-        const box = main.querySelector(`[data-ltxt="${idx}"]`);
+        const box = slot.querySelector(`[data-ltxt="${idx}"]`);
         if (!box) return;
         const clamped = box.classList.toggle("is-clamped");
         btn.textContent = clamped ? "展开全文 ⌄" : "收起 ⌃";
       });
     });
-    main.querySelectorAll("[data-limg]").forEach((el) => {
+    slot.querySelectorAll("[data-limg]").forEach((el) => {
       el.addEventListener("click", () => {
         const l = state.letters[Number(el.getAttribute("data-limg"))];
         if (!l) return;
@@ -4331,7 +4720,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         openLightbox(letterLightboxItems, lbIdx >= 0 ? lbIdx : 0);
       });
     });
-    main.querySelectorAll("[data-lfav]").forEach((btn) => {
+    slot.querySelectorAll("[data-lfav]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-lfav"));
         const l = state.letters[idx];
@@ -4359,6 +4748,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         }
       });
     });
+  }
+
+  function renderLetters() {
+    ensureLettersShell();
+    syncLettersFilterBar();
+    renderLettersContent();
   }
 
   // ---------------- CALENDAR MODAL ----------------
@@ -5739,7 +6134,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       document.getElementById("adminBtn").classList.remove("hidden");
     });
 
-    trackWin("resize", () => requestAnimationFrame(() => syncNavSpringLine(true)), { passive: true });
+    trackWin("resize", () => requestAnimationFrame(() => {
+      syncNavSpringLine(true);
+      syncVisibleSpringCapsules(document.getElementById("appMain") || document, true);
+    }), { passive: true });
     requestAnimationFrame(() => syncNavSpringLine(true));
 
     trackDoc("click", (e) => {

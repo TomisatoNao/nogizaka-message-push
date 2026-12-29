@@ -35,6 +35,10 @@ const aiScenarioRouterSrc: string = readFileSync(
   resolve(here, "../AiScenarioRouter.vue"),
   "utf-8",
 );
+const adminChannelsManagerSrc: string = readFileSync(
+  resolve(here, "../AdminChannelsManager.vue"),
+  "utf-8",
+);
 const recapDetailsSrc: string = readFileSync(
   resolve(here, "../RecapDetailsDialog.vue"),
   "utf-8",
@@ -195,5 +199,35 @@ describe("UI micro-interaction upgrades", () => {
     expect(useSlidingIndicatorSrc).toContain("height: `${h}px`");
     expect(useSlidingIndicatorSrc).toContain("watch(\n    containerRef,");
     expect(aiScenarioRouterSrc).not.toMatch(/flex-wrap\s+items-center\s+gap-1\.5\s+shrink-0/);
+    expect(adminChannelsManagerSrc).not.toMatch(/flex-wrap\s+items-center\s+gap-1\.5\s+shrink-0/);
+    expect(aiScenarioRouterSrc).toMatch(
+      /:data-testid="`ai-route-thinking-\$\{idx\}`"[\s\S]{0,220}class="w-auto max-w-full/,
+    );
+  });
+
+  it("uses persistent archive filter shells, partial content slots, and mobile spring pills", () => {
+    for (const fnName of [
+      "ensureGalleryShell",
+      "ensureMessagesShell",
+      "ensureBlogsShell",
+      "ensureLettersShell",
+      "updateHomeGalleryCarousel",
+      "syncVisibleSpringCapsules",
+      "renderSlotSkeleton",
+    ]) {
+      expect(sakamichiEngineSrc).toContain(fnName);
+    }
+    expect(sakamichiEngineSrc).not.toContain("if (window.innerWidth > 768) {\n      requestAnimationFrame(() => {\n        syncSpringCapsule");
+    expect(sakamichiEngineSrc).not.toContain("if (window.innerWidth > 768) syncSpringCapsule(strip, false);");
+    expect(sakamichiEngineSrc).toContain('document.getElementById("galSourceStrip")');
+    expect(sakamichiEngineSrc).toContain('document.getElementById("galLayoutSeg")');
+    expect(sakamichiEngineSrc).toContain('document.getElementById("blogGroupStrip")');
+    expect(sakamichiEngineSrc).toContain('document.getElementById("msgTypeStrip")');
+    expect(sakamichiArchiveCss).not.toContain(
+      ".filter-chip-strip-5 .spring-pill-bg {\n    display: none !important;\n  }",
+    );
+    expect(sakamichiArchiveCss).toContain(".filter-chip-strip-3.has-spring-pill > .chip-btn.active");
+    expect(sakamichiArchiveCss).toContain(".gal-layout-seg.has-spring-pill > .chip-btn.active");
+    expect(sakamichiArchiveCss).toContain(".is-slot-loading");
   });
 });

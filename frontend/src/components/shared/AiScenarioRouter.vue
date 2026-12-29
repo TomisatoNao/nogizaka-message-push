@@ -754,12 +754,12 @@ function onDndDragEnd(event: {
           </button>
         </div>
 
-        <div class="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center sm:justify-end gap-1.5 min-w-0">
+        <div class="w-full sm:w-auto flex flex-wrap items-center sm:justify-end gap-1.5 min-w-0">
           <select
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
             aria-label="思考档位"
-            class="w-full sm:w-auto sm:flex-none min-w-0 max-w-full px-2 py-1.5 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
+            class="w-auto max-w-full min-h-[32px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="isProviderDisabled(entry.provider_id)"
             @change="setThinking(idx, ($event.target as HTMLSelectElement).value)"
@@ -769,56 +769,56 @@ function onDndDragEnd(event: {
             </option>
           </select>
 
-          <div class="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 min-w-0">
-            <button
-              type="button"
-              :data-testid="`ai-route-test-${idx}`"
-              class="inline-flex items-center justify-center gap-1 min-h-[36px] min-w-[58px] sm:min-h-0 px-2 sm:px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] sm:text-[10px] disabled:opacity-50 transition active:scale-95"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
-              :title="
-                isProviderDisabled(entry.provider_id)
-                  ? '所属渠道已关闭，无法测活'
-                  : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
-              "
-              @click="testSingleRoute(entry)"
-            >
-              <Loader2
-                v-if="testingRouteKey === routeKeyFor(entry.provider_id, entry.model)"
-                class="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin"
-              />
-              <Activity v-else class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-              <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
-            </button>
+          <button
+            type="button"
+            :data-testid="`ai-route-test-${idx}`"
+            class="inline-flex items-center justify-center gap-1 min-h-[32px] min-w-[54px] sm:min-h-0 px-2 sm:px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] sm:text-[10px] disabled:opacity-50 transition active:scale-95"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
+            :title="
+              isProviderDisabled(entry.provider_id)
+                ? '所属渠道已关闭，无法测活'
+                : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
+            "
+            @click="testSingleRoute(entry)"
+          >
+            <Loader2
+              v-if="testingRouteKey === routeKeyFor(entry.provider_id, entry.model)"
+              class="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin"
+            />
+            <Activity v-else class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+            <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
+          </button>
 
-            <label
-              class="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-1 text-[11px] select-none"
-              :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
-              :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
-            >
-              <input
-                :data-testid="`ai-route-enabled-${idx}`"
-                type="checkbox"
-                :checked="isEntryEffectivelyEnabled(entry)"
-                :disabled="isProviderDisabled(entry.provider_id)"
-                class="sr-only"
-                @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
-              />
-              <span
-                class="sk-spring-switch"
-                :class="{
-                  'is-checked': isEntryEffectivelyEnabled(entry),
-                  'is-disabled': isProviderDisabled(entry.provider_id),
-                }"
-                aria-hidden="true"
-              />
-              <span>启用</span>
-            </label>
+          <label
+            class="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 px-1 text-[11px] select-none"
+            :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+            :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
+          >
+            <input
+              :data-testid="`ai-route-enabled-${idx}`"
+              type="checkbox"
+              :checked="isEntryEffectivelyEnabled(entry)"
+              :disabled="isProviderDisabled(entry.provider_id)"
+              class="sr-only"
+              @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
+            />
+            <span
+              class="sk-spring-switch"
+              :class="{
+                'is-checked': isEntryEffectivelyEnabled(entry),
+                'is-disabled': isProviderDisabled(entry.provider_id),
+              }"
+              aria-hidden="true"
+            />
+            <span>启用</span>
+          </label>
 
+          <div class="inline-flex items-center gap-1 ml-auto sm:ml-0">
             <button
               type="button"
               :data-testid="`ai-route-move-up-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="idx === 0"
               title="上移"
@@ -830,7 +830,7 @@ function onDndDragEnd(event: {
             <button
               type="button"
               :data-testid="`ai-route-move-down-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="idx === currentEntries.length - 1"
               title="下移"
@@ -842,7 +842,7 @@ function onDndDragEnd(event: {
             <button
               type="button"
               :data-testid="`ai-route-delete-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-rose-500/30 text-rose-500"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-rose-500/30 text-rose-500"
               style="border-radius: var(--skin-radius-sm);"
               title="移除"
               aria-label="移除"

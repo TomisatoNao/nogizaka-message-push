@@ -793,7 +793,7 @@ async function manualPushSocial() {
               </span>
             </div>
           </div>
-          <div class="w-full sm:w-auto flex flex-wrap items-center gap-1.5 shrink-0">
+          <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               class="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]"

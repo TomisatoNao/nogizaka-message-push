@@ -5522,8 +5522,22 @@ html[data-skin="sakamichi"] .topnav.has-spring-line .nav-item.active::after {
 
 /* 3. Spring sliding capsule behind active filter pills */
 html[data-skin="sakamichi"] .pill-group,
-html[data-skin="sakamichi"] .filter-chip-strip-5 {
+html[data-skin="sakamichi"] .filter-chip-strip-3,
+html[data-skin="sakamichi"] .filter-chip-strip-4,
+html[data-skin="sakamichi"] .filter-chip-strip-5,
+html[data-skin="sakamichi"] .gal-layout-seg {
   position: relative;
+}
+html[data-skin="sakamichi"] .is-slot-loading {
+  opacity: 0.52;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+html[data-skin="sakamichi"] .filter-order-btn {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-skin="sakamichi"] .filter-order-btn:active {
+  transform: scale(0.96);
 }
 html[data-skin="sakamichi"] .spring-pill-bg {
   position: absolute;
@@ -6763,8 +6777,13 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
   }
 
   /* Fix 3: Unified Mobile segmented filter tracks (Gallery / Blogs / Messages) & pill boundaries */
+  html[data-skin="sakamichi"] .filter-chip-strip-3 .spring-pill-bg,
+  html[data-skin="sakamichi"] .filter-chip-strip-4 .spring-pill-bg,
   html[data-skin="sakamichi"] .filter-chip-strip-5 .spring-pill-bg {
-    display: none !important;
+    border-radius: 9px;
+  }
+  html[data-skin="sakamichi"] .gal-layout-seg .spring-pill-bg {
+    border-radius: 999px;
   }
   html[data-skin="sakamichi"] .filter-chip-strip-3,
   html[data-skin="sakamichi"] .filter-chip-strip-4,
@@ -6827,6 +6846,21 @@ html[data-skin="sakamichi"] .hero-sleeve.is-drawing {
   }
   html[data-skin="sakamichi"] .gal-layout-seg .chip-btn.active {
     background: var(--accent) !important;
+    color: #fff !important;
+  }
+  html[data-skin="sakamichi"] .filter-chip-strip-3.has-spring-pill > .chip-btn,
+  html[data-skin="sakamichi"] .filter-chip-strip-4.has-spring-pill > .chip-btn,
+  html[data-skin="sakamichi"] .filter-chip-strip-5.has-spring-pill > .chip-btn,
+  html[data-skin="sakamichi"] .gal-layout-seg.has-spring-pill > .chip-btn {
+    position: relative;
+    z-index: 1;
+  }
+  html[data-skin="sakamichi"] .filter-chip-strip-3.has-spring-pill > .chip-btn.active,
+  html[data-skin="sakamichi"] .filter-chip-strip-4.has-spring-pill > .chip-btn.active,
+  html[data-skin="sakamichi"] .filter-chip-strip-5.has-spring-pill > .chip-btn.active,
+  html[data-skin="sakamichi"] .gal-layout-seg.has-spring-pill > .chip-btn.active {
+    background: transparent !important;
+    border-color: transparent !important;
     color: #fff !important;
   }
   html[data-skin="sakamichi"] .filter-bar .filter-years-row .chip-btn {
