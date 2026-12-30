@@ -578,12 +578,13 @@ describe("AdminSecurityPanel", () => {
     await wrapper.find("button[data-quick-block='198.51.100.77']").trigger("click");
     await flushPromises();
     expect(state.postRuleBodies.length).toBe(postCountBefore);
-    const modal = wrapper.find("[data-testid='quick-rule-confirm-modal']");
-    expect(modal.exists()).toBe(true);
+    const modal = document.body.querySelector("[data-testid='quick-rule-confirm-modal']");
+    expect(modal).not.toBeNull();
 
     // Choose 30 minutes (1800s) and confirm
-    await modal.find("button[data-duration='1800']").trigger("click");
-    await modal.find("button[data-test='quick-rule-confirm-submit']").trigger("click");
+    (modal!.querySelector("button[data-duration='1800']") as HTMLButtonElement).click();
+    await flushPromises();
+    (modal!.querySelector("button[data-test='quick-rule-confirm-submit']") as HTMLButtonElement).click();
     await flushPromises();
     expect(state.postRuleBodies.length).toBe(postCountBefore + 1);
     expect(state.postRuleBodies.at(-1)).toMatchObject({
@@ -595,12 +596,16 @@ describe("AdminSecurityPanel", () => {
     // Private LAN IP requires mandatory warning checkbox
     await wrapper.find("button[data-quick-block='10.0.0.5']").trigger("click");
     await flushPromises();
-    const privModal = wrapper.find("[data-testid='quick-rule-confirm-modal']");
-    const submitBtn = privModal.find("button[data-test='quick-rule-confirm-submit']");
-    expect(submitBtn.attributes("disabled")).toBeDefined();
-    await privModal.find("input[data-test='confirm-private-block']").setValue(true);
-    expect(submitBtn.attributes("disabled")).toBeUndefined();
-    await submitBtn.trigger("click");
+    const privModal = document.body.querySelector("[data-testid='quick-rule-confirm-modal']");
+    expect(privModal).not.toBeNull();
+    const submitBtn = privModal!.querySelector("button[data-test='quick-rule-confirm-submit']") as HTMLButtonElement;
+    expect(submitBtn.hasAttribute("disabled")).toBe(true);
+    const confirmCheckbox = privModal!.querySelector("input[data-test='confirm-private-block']") as HTMLInputElement;
+    confirmCheckbox.checked = true;
+    confirmCheckbox.dispatchEvent(new Event("change"));
+    await flushPromises();
+    expect(submitBtn.hasAttribute("disabled")).toBe(false);
+    submitBtn.click();
     await flushPromises();
     expect(state.postRuleBodies.at(-1)).toMatchObject({
       cidr_or_ip: "10.0.0.5",
