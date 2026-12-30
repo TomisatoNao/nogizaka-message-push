@@ -29,6 +29,19 @@ const failed = ref(new Set<string>());
 let controller: AbortController | undefined;
 let playing: HTMLMediaElement | undefined;
 
+function itemArchiveHref(item: RecapDetails["items"][number]): string {
+  const params = new URLSearchParams();
+  if (item.type === "blog") {
+    params.set("section", "blogs");
+    if (item.title) params.set("q", item.title);
+  } else {
+    params.set("section", "messages");
+    if (item.member) params.set("member", item.member);
+    if (item.date) params.set("date", item.date.slice(0, 10));
+  }
+  return `/archive?${params.toString()}`;
+}
+
 function play(event: Event) {
   const media = event.target as HTMLMediaElement;
   if (playing && playing !== media) playing.pause();
@@ -101,6 +114,7 @@ onBeforeUnmount(() => {
               <strong>{{ item.display }}</strong>
               <small>{{ labels[item.type] }}</small>
               <time :datetime="item.date">{{ item.date.replace("T", " ").slice(0, 16) }}</time>
+              <a :href="itemArchiveHref(item)" target="_blank" rel="noopener" style="font-size: 11px; white-space: nowrap;">前往归档 →</a>
             </div>
             <h3 v-if="item.title">{{ item.title }}</h3>
             <details v-if="item.text.length > 240">

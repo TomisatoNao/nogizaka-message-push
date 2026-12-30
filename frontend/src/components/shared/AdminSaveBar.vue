@@ -9,8 +9,8 @@ const store = useAdminStore();
   <Transition name="sk-bar-slide">
     <div
       v-if="store.isDirty || store.saveFeedback"
-      class="fixed left-1/2 -translate-x-1/2 z-40 w-[min(94vw,760px)] px-4 py-2.5 border bg-[var(--skin-surface)] text-[var(--skin-text)] flex flex-wrap items-center justify-between gap-3 text-xs transition"
-      style="border-radius: var(--skin-radius); bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); box-shadow: var(--shadow-elevated); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);"
+      class="fixed left-1/2 -translate-x-1/2 z-40 w-[min(94vw,760px)] px-4 py-2.5 border bg-[var(--skin-surface)] text-[var(--skin-text)] rounded-skin flex flex-wrap items-center justify-between gap-3 text-xs transition"
+      style="bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); box-shadow: var(--shadow-elevated); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);"
       :class="store.isDirty ? 'border-[var(--skin-accent)] ring-1 ring-[var(--skin-accent)]' : 'border-[var(--skin-border)]'"
     >
       <div class="min-w-0 flex-1">
@@ -25,8 +25,7 @@ const store = useAdminStore();
       <div v-if="store.isDirty" class="w-full sm:w-auto flex items-center gap-2 shrink-0">
         <button
           type="button"
-          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-1.5 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] disabled:opacity-50 transition"
-          style="border-radius: var(--skin-radius-sm);"
+          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-skin-sm border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] disabled:opacity-50 transition"
           :disabled="store.saving"
           @click="store.discardChanges()"
         >
@@ -34,8 +33,8 @@ const store = useAdminStore();
         </button>
         <button
           type="button"
-          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 min-w-[116px] px-4 py-1.5 text-white font-medium disabled:opacity-65 inline-grid place-items-center transition active:scale-[0.97]"
-          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 min-w-[116px] px-4 py-1.5 rounded-skin-sm text-white font-medium disabled:opacity-65 inline-grid place-items-center transition active:scale-[0.97]"
+          style="background: var(--skin-accent);"
           :disabled="store.saving"
           @click="store.saveConfig()"
         >
@@ -58,8 +57,7 @@ const store = useAdminStore();
       <button
         v-else
         type="button"
-        class="px-2.5 py-1 border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] shrink-0 transition"
-        style="border-radius: var(--skin-radius-sm);"
+        class="px-2.5 py-1 rounded-skin-sm border border-[var(--skin-border)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] shrink-0 transition"
         @click="store.saveFeedback = null"
       >
         关闭

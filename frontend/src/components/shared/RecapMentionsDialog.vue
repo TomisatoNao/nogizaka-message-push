@@ -1,11 +1,23 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { X } from "lucide-vue-next";
 import { fetchRecapMentions, type RecapResponse, type WordMentions } from "@/core/api/recap";
 
 const props = defineProps<{ recap: RecapResponse; word: string; scope: string }>();
 defineEmits<{ close: [] }>();
 const labels = { blog: "博客", text: "文字", picture: "图片", video: "视频", voice: "语音" };
+const archiveSearchHref = computed(() => {
+  const params = new URLSearchParams();
+  if (props.recap.word_source === "blog") {
+    params.set("section", "blogs");
+    if (props.recap.group && props.recap.group !== "all") params.set("group", props.recap.group);
+  } else {
+    params.set("section", "messages");
+    if (props.recap.member?.key) params.set("member", props.recap.member.key);
+  }
+  params.set("q", props.word);
+  return `/archive?${params.toString()}`;
+});
 const dialog = ref<HTMLDialogElement>();
 const results = ref<WordMentions>();
 const error = ref("");
@@ -44,7 +56,10 @@ onBeforeUnmount(() => {
         <div class="min-w-0">
           <h2 id="mentionsTitle">「{{ word }}」的来源</h2>
           <p>{{ scope }} · {{ recap.range.label }} · JST</p>
-          <p v-if="results" aria-live="polite">{{ results.total }} 条内容 · 共出现 {{ results.occurrences }} 次</p>
+          <p v-if="results" aria-live="polite">
+            {{ results.total }} 条内容 · 共出现 {{ results.occurrences }} 次
+            <a :href="archiveSearchHref" target="_blank" rel="noopener" style="margin-left: 8px;">去归档检索 →</a>
+          </p>
         </div>
         <button type="button" aria-label="关闭来源" autofocus @click="dialog?.close()">
           <X :size="18" />

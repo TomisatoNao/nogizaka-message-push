@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Users, UserPlus, Trash2, KeyRound, Shield, X } from "lucide-vue-next";
+import BaseModal from "@/components/shared/BaseModal.vue";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -394,87 +395,51 @@ onMounted(() => {
     </div>
 
     <!-- Password Reset Modal -->
-    <Teleport to="body">
-      <div v-if="pwdModalUser" class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" @click.self="pwdModalUser = null">
-        <div class="w-full max-w-sm p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] space-y-4 text-xs shadow-2xl" style="border-radius: var(--skin-radius);">
-          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2.5">
-            <h4 class="text-sm font-semibold">修改密码 · {{ pwdModalUser }}</h4>
-            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="pwdModalUser = null"><X class="w-4 h-4" /></button>
-          </div>
-          <input v-model="pwdModalInput" type="password" placeholder="输入新密码..." class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" style="border-radius: var(--skin-radius-sm);" />
-          <div class="flex justify-end gap-2">
-            <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="pwdModalUser = null">取消</button>
-            <button type="button" class="px-4 py-1.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="submitPwdModal">确认修改</button>
-          </div>
-        </div>
+    <BaseModal :open="Boolean(pwdModalUser)" :title="`修改密码 · ${pwdModalUser || ''}`" size="sm" @close="pwdModalUser = null">
+      <div class="p-5 text-xs">
+        <input v-model="pwdModalInput" type="password" placeholder="输入新密码..." class="w-full px-3 py-2 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" />
       </div>
-    </Teleport>
+      <template #footer>
+        <button type="button" class="px-3 py-1.5 rounded-skin-sm border border-[var(--skin-border)] text-xs" @click="pwdModalUser = null">取消</button>
+        <button type="button" class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium" style="background: var(--skin-accent);" :disabled="busy" @click="submitPwdModal">确认修改</button>
+      </template>
+    </BaseModal>
 
     <!-- Translation Permission & Expiry Modal -->
-    <Teleport to="body">
-      <div v-if="permModalUser" class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" @click.self="permModalUser = null">
-        <div class="w-full max-w-sm p-5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] space-y-4 text-xs shadow-2xl" style="border-radius: var(--skin-radius);">
-          <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2.5">
-            <h4 class="text-sm font-semibold">博客翻译权限 · {{ permModalUser.username }}</h4>
-            <button type="button" class="p-1 text-[var(--skin-muted)]" @click="permModalUser = null"><X class="w-4 h-4" /></button>
-          </div>
-          <label class="flex items-center justify-between px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-pointer" style="border-radius: var(--skin-radius-sm);">
-            <span>允许触发单篇博客翻译</span>
-            <input v-model="permEnabled" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
-          </label>
-          <div>
-            <label class="block text-[var(--skin-muted)] mb-1">每日翻译次数上限</label>
-            <input v-model.number="permDailyLimit" type="number" min="1" max="500" class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" style="border-radius: var(--skin-radius-sm);" />
-          </div>
-          <div>
-            <label class="block text-[var(--skin-muted)] mb-1">权限到期日期（留空表示长期有效）</label>
-            <input v-model="permExpiresDate" type="date" class="w-full px-3 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" style="border-radius: var(--skin-radius-sm);" />
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="px-3 py-1.5 border border-[var(--skin-border)]" @click="permModalUser = null">取消</button>
-            <button type="button" class="px-4 py-1.5 text-white" style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);" :disabled="busy" @click="submitPermModal">保存权限</button>
-          </div>
+    <BaseModal :open="Boolean(permModalUser)" :title="`博客翻译权限 · ${permModalUser?.username || ''}`" size="sm" @close="permModalUser = null">
+      <div class="p-5 space-y-4 text-xs">
+        <label class="flex items-center justify-between px-3 py-2 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] cursor-pointer">
+          <span>允许触发单篇博客翻译</span>
+          <input v-model="permEnabled" type="checkbox" class="accent-[var(--skin-accent)] w-4 h-4" />
+        </label>
+        <div>
+          <label class="block text-[var(--skin-muted)] mb-1">每日翻译次数上限</label>
+          <input v-model.number="permDailyLimit" type="number" min="1" max="500" class="w-full px-3 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" />
+        </div>
+        <div>
+          <label class="block text-[var(--skin-muted)] mb-1">权限到期日期（留空表示长期有效）</label>
+          <input v-model="permExpiresDate" type="date" class="w-full px-3 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono" />
         </div>
       </div>
-    </Teleport>
+      <template #footer>
+        <button type="button" class="px-3 py-1.5 rounded-skin-sm border border-[var(--skin-border)] text-xs" @click="permModalUser = null">取消</button>
+        <button type="button" class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium" style="background: var(--skin-accent);" :disabled="busy" @click="submitPermModal">保存权限</button>
+      </template>
+    </BaseModal>
 
     <!-- Delete User Confirm Modal -->
-    <Teleport to="body">
-      <div
-        v-if="deleteTargetUser"
-        class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-        @click.self="deleteTargetUser = null"
-      >
-        <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
-            确认删除用户
-          </div>
-          <div class="p-5 leading-relaxed">
-            确认永久删除用户「<span class="font-mono font-semibold">{{ deleteTargetUser }}</span>」吗？该操作不可撤销。
-          </div>
-          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
-            <button
-              type="button"
-              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              style="border-radius: var(--skin-radius-sm);"
-              @click="deleteTargetUser = null"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium"
-              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
-              @click="confirmDeleteUser"
-            >
-              确认删除
-            </button>
-          </div>
-        </div>
+    <BaseModal :open="Boolean(deleteTargetUser)" title="确认删除用户" size="sm" @close="deleteTargetUser = null">
+      <div class="p-5 leading-relaxed text-xs">
+        确认永久删除用户「<span class="font-mono font-semibold">{{ deleteTargetUser }}</span>」吗？该操作不可撤销。
       </div>
-    </Teleport>
+      <template #footer>
+        <button type="button" class="px-3.5 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs" @click="deleteTargetUser = null">
+          取消
+        </button>
+        <button type="button" class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium" style="background: #dc2626;" @click="confirmDeleteUser">
+          确认删除
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>

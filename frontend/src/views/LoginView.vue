@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Loader2 } from "lucide-vue-next";
+import { Loader2, Moon, Sun } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
@@ -85,10 +85,11 @@ async function handleLogin() {
       type="button"
       class="sk-auth-theme-btn"
       title="切换浅色 / 深色模式"
-      aria-label="切换深浅色"
+      :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
       @click="skinStore.toggleColorScheme()"
     >
-      ◐
+      <Sun v-if="skinStore.colorScheme === 'dark'" :size="16" />
+      <Moon v-else :size="16" />
     </button>
 
     <form
@@ -181,14 +182,14 @@ async function handleLogin() {
 
 <style scoped>
 .sk-auth-page {
-  --sk-bg: #f6f6f8;
-  --sk-card: #ffffff;
-  --sk-input-bg: #f2f2f6;
-  --sk-border: rgba(36, 31, 46, 0.09);
-  --sk-text: #1c1926;
-  --sk-muted: #767085;
-  --sk-accent: #63438f;
-  --sk-accent-hover: #53367a;
+  --sk-bg: var(--skin-bg, #f6f6f8);
+  --sk-card: var(--skin-surface, #ffffff);
+  --sk-input-bg: var(--skin-surface-2, #f2f2f6);
+  --sk-border: var(--skin-border, rgba(36, 31, 46, 0.09));
+  --sk-text: var(--skin-text, #1c1926);
+  --sk-muted: var(--skin-muted, #767085);
+  --sk-accent: var(--skin-accent, #63438f);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #1c1926);
   --sk-shadow: 0 2px 12px rgba(24, 20, 32, 0.05), 0 12px 32px -18px rgba(24, 20, 32, 0.09);
 
   position: relative;
@@ -203,14 +204,14 @@ async function handleLogin() {
 }
 
 .sk-auth-page.is-dark {
-  --sk-bg: #131116;
-  --sk-card: #1b1820;
-  --sk-input-bg: #24202b;
-  --sk-border: rgba(244, 238, 228, 0.09);
-  --sk-text: #f2efe9;
-  --sk-muted: #8e8794;
-  --sk-accent: #a685dc;
-  --sk-accent-hover: #b699e6;
+  --sk-bg: var(--skin-bg, #131116);
+  --sk-card: var(--skin-surface, #1b1820);
+  --sk-input-bg: var(--skin-surface-2, #24202b);
+  --sk-border: var(--skin-border, rgba(244, 238, 228, 0.09));
+  --sk-text: var(--skin-text, #f2efe9);
+  --sk-muted: var(--skin-muted, #8e8794);
+  --sk-accent: var(--skin-accent, #a685dc);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #ffffff);
   --sk-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.06), 0 18px 40px -18px rgba(0, 0, 0, 0.65);
 }
 

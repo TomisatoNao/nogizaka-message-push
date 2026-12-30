@@ -9,10 +9,22 @@ import {
   setPendingNavigationTarget,
 } from "@/core/utils/chunkRecovery";
 
+const enablePrototype =
+  import.meta.env.DEV || import.meta.env.VITE_PROTOTYPE_MODE === "1";
+
 const router = createRouter({
   history: createWebHistory("/"),
   routes: [
     { path: "/", redirect: "/archive" },
+    ...(enablePrototype
+      ? [
+          {
+            path: "/__prototype",
+            name: "prototype",
+            component: () => import("@/prototype/PrototypeWorkbench.vue"),
+          },
+        ]
+      : []),
     {
       path: "/archive",
       name: "archive",
@@ -53,6 +65,9 @@ function toLoginRedirect(fullPath: string) {
 
 router.beforeEach(async (to) => {
   setPendingNavigationTarget(null);
+  if (to.name === "prototype") {
+    return true;
+  }
   if (to.name === "archive") {
     const authStore = useAuthStore();
     if (!authStore.loaded) {

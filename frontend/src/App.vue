@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
 import { RouterView } from "vue-router";
+import GlobalCommandPalette from "@/components/shared/GlobalCommandPalette.vue";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
 
@@ -8,6 +9,13 @@ const authStore = useAuthStore();
 const skinStore = useSkinStore();
 
 onMounted(async () => {
+  if (
+    (import.meta.env.DEV || import.meta.env.VITE_PROTOTYPE_MODE === "1") &&
+    typeof window !== "undefined" &&
+    window.location.pathname === "/__prototype"
+  ) {
+    return;
+  }
   await Promise.all([skinStore.loadServerThemes(), authStore.fetchMe()]);
 });
 </script>
@@ -42,4 +50,5 @@ onMounted(async () => {
     </div>
   </div>
   <RouterView />
+  <GlobalCommandPalette />
 </template>

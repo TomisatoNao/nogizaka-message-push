@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 :root {
-  --skin-bg: #f6f6fb;
+  --skin-bg: #f6f6f8;
   --skin-surface: #ffffff;
-  --skin-surface-2: #f4f5fa;
-  --skin-border: rgba(15, 23, 42, 0.09);
-  --skin-text: #141824;
-  --skin-muted: #64748b;
-  --skin-accent: #7c49a6;
+  --skin-surface-2: #f2f2f6;
+  --skin-border: rgba(36, 31, 46, 0.09);
+  --skin-text: #1c1926;
+  --skin-muted: #767085;
+  --skin-accent: #63438f;
   --skin-radius: 16px;
   --skin-radius-sm: 10px;
   /* Shared physics easing & duration tokens */
@@ -24,13 +24,13 @@
 }
 
 html[data-theme="dark"] {
-  --skin-bg: #0b0e17;
-  --skin-surface: #131826;
-  --skin-surface-2: #1b2234;
-  --skin-border: rgba(255, 255, 255, 0.09);
-  --skin-text: #f1f5f9;
-  --skin-muted: #94a3b8;
-  --skin-accent: #9d6bd0;
+  --skin-bg: #131116;
+  --skin-surface: #1b1820;
+  --skin-surface-2: #24202b;
+  --skin-border: rgba(244, 238, 228, 0.09);
+  --skin-text: #f2efe9;
+  --skin-muted: #8e8794;
+  --skin-accent: #a685dc;
   --shadow-elevated: inset 0 1px 0 rgba(255, 250, 240, 0.08), 0 16px 36px -14px rgba(0, 0, 0, 0.78), 0 2px 8px rgba(0, 0, 0, 0.35);
   --shadow-drag: inset 0 1px 0 rgba(255, 250, 240, 0.12), 0 24px 44px -14px rgba(0, 0, 0, 0.88);
 }
@@ -61,11 +61,17 @@ html, body {
   word-break: break-word;
 }
 
+/* Global accessible keyboard focus ring */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: 2px;
+}
+
 /* P2-9: Prevent iOS Safari auto-zoom on form field focus (<= 768px) */
 @media (max-width: 768px) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-  select,
-  textarea {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.sk-compact-input),
+  select:not(.sk-compact-input),
+  textarea:not(.sk-compact-input) {
     font-size: 16px !important;
   }
 }

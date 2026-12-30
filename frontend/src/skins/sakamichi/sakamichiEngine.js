@@ -6106,7 +6106,23 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     });
 
-    const initial = archiveSection(new URLSearchParams(window.location.search).get("section"));
+    const initParams = new URLSearchParams(window.location.search);
+    const initial = archiveSection(initParams.get("section"));
+    const initMember = (initParams.get("member") || "").trim();
+    const initGroup = (initParams.get("group") || "").trim();
+    const initQuery = (initParams.get("q") || "").trim();
+    const initDate = (initParams.get("date") || "").trim();
+    if (initial === "messages") {
+      if (initMember) state.selectedMember = initMember;
+      if (initQuery) state.msgQuery = initQuery;
+      if (initDate) state.selectedDate = initDate;
+    } else if (initial === "blogs") {
+      if (initGroup) state.blogGroup = initGroup;
+      if (initQuery) state.blogQuery = initQuery;
+      if (initDate) state.blogDate = initDate;
+    } else if (initial === "gallery") {
+      if (initMember) state.galleryMember = initMember;
+    }
     const initialJob = initial === "letters" ? null : initial === "home" ? loadHome() : navigate(initial);
 
     // Load auth user in parallel without blocking first paint

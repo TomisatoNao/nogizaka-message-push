@@ -45,9 +45,11 @@ const DEFAULT_RANK_LIMIT = 8;
 const props = withDefaults(
   defineProps<{
     activeSubTab?: SecuritySubTab;
+    hideInternalSubTabs?: boolean;
   }>(),
   {
     activeSubTab: undefined,
+    hideInternalSubTabs: false,
   },
 );
 
@@ -1358,8 +1360,8 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full min-w-0 space-y-5 text-xs" data-testid="security-panel">
-    <!-- Sub-tab Navigation -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <!-- Sub-tab Navigation (hidden when hosted under unified AdminView bar) -->
+    <div v-if="!props.hideInternalSubTabs" class="flex flex-wrap items-center justify-between gap-3">
       <div
         v-if="isSakamichiSkin"
         ref="secSubTabsRef"

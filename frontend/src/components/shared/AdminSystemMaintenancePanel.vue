@@ -13,6 +13,7 @@ import {
   Code2,
   ShieldAlert,
 } from "lucide-vue-next";
+import BaseModal from "@/components/shared/BaseModal.vue";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -579,84 +580,57 @@ onMounted(() => {
     </section>
 
     <!-- Graceful Restart Confirm Modal -->
-    <Teleport to="body">
-      <div
-        v-if="restartConfirmOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-        @click.self="restartConfirmOpen = false"
-      >
-        <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
-            确认执行服务优雅重启
-          </div>
-          <div class="p-5 leading-relaxed">
-            重启期间消息抓取与推送将短暂中断数秒，确认立即执行优雅重启吗？
-          </div>
-          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
-            <button
-              type="button"
-              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              style="border-radius: var(--skin-radius-sm);"
-              @click="restartConfirmOpen = false"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium"
-              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
-              @click="confirmGracefulRestart"
-            >
-              确认重启
-            </button>
-          </div>
-        </div>
+    <BaseModal :open="restartConfirmOpen" title="确认执行服务优雅重启" size="sm" @close="restartConfirmOpen = false">
+      <div class="p-5 leading-relaxed text-xs">
+        重启期间消息抓取与推送将短暂中断数秒，确认立即执行优雅重启吗？
       </div>
-    </Teleport>
+      <template #footer>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs"
+          @click="restartConfirmOpen = false"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium"
+          style="background: #dc2626;"
+          @click="confirmGracefulRestart"
+        >
+          确认重启
+        </button>
+      </template>
+    </BaseModal>
 
     <!-- Styled Confirm Modal (Plaintext Reveal / Snapshot Restore) -->
-    <Teleport to="body">
-      <div
-        v-if="toolsConfirmDialog"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-        @click.self="toolsConfirmDialog = null"
-      >
-        <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm">
-            {{ toolsConfirmDialog.title }}
-          </div>
-          <div class="p-5 leading-relaxed">
-            {{ toolsConfirmDialog.message }}
-          </div>
-          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
-            <button
-              type="button"
-              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              style="border-radius: var(--skin-radius-sm);"
-              @click="toolsConfirmDialog = null"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium"
-              :style="{
-                background: toolsConfirmDialog.danger ? '#dc2626' : 'var(--skin-accent)',
-                borderRadius: 'var(--skin-radius-sm)',
-              }"
-              @click="toolsConfirmDialog.onConfirm()"
-            >
-              {{ toolsConfirmDialog.confirmLabel }}
-            </button>
-          </div>
-        </div>
+    <BaseModal
+      :open="Boolean(toolsConfirmDialog)"
+      :title="toolsConfirmDialog?.title || ''"
+      size="sm"
+      @close="toolsConfirmDialog = null"
+    >
+      <div v-if="toolsConfirmDialog" class="p-5 leading-relaxed text-xs">
+        {{ toolsConfirmDialog.message }}
       </div>
-    </Teleport>
+      <template #footer>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs"
+          @click="toolsConfirmDialog = null"
+        >
+          取消
+        </button>
+        <button
+          v-if="toolsConfirmDialog"
+          type="button"
+          class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium"
+          :style="{ background: toolsConfirmDialog.danger ? '#dc2626' : 'var(--skin-accent)' }"
+          @click="toolsConfirmDialog.onConfirm()"
+        >
+          {{ toolsConfirmDialog.confirmLabel }}
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>

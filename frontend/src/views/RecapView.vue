@@ -68,6 +68,10 @@ const wordSource = ref<RecapWordSource>(
 );
 
 const data = ref<RecapResponse | null>(null);
+const groupOptions = computed(() => [
+  { key: "all", name: "全部团体" },
+  ...(data.value?.available_groups ?? []),
+]);
 const loading = ref(false);
 const errorMsg = ref("");
 const suggestOpen = ref(false);
@@ -167,11 +171,6 @@ function selectGroup(key: string) {
   }
 }
 
-const groupOptions = computed(() => [
-  { key: "all", name: "全部团体" },
-  ...(data.value?.available_groups ?? []),
-]);
-
 const rankingRows = computed(() => filterRecapMembers(data.value?.members ?? [], appliedQ.value));
 
 const suggestions = computed(() => {
@@ -261,6 +260,20 @@ function onDocClick(e: MouseEvent) {
   if (!target?.closest(".rp-search")) suggestOpen.value = false;
 }
 
+function openCommandPalette() {
+  window.dispatchEvent(new CustomEvent("sk:open-command-palette"));
+}
+
+const archiveDrilldownHref = computed(() => {
+  if (data.value?.member?.key) {
+    return `/archive?section=messages&member=${encodeURIComponent(data.value.member.key)}`;
+  }
+  if (group.value && group.value !== "all") {
+    return `/archive?section=blogs&group=${encodeURIComponent(group.value)}`;
+  }
+  return "/archive?section=messages";
+});
+
 onMounted(async () => {
   document.addEventListener("click", onDocClick);
   await skinStore.setSurface("archive");
@@ -276,7 +289,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="sakamichi-skin-root rp-root min-h-screen w-full overflow-x-clip bg-[var(--skin-bg)] text-[var(--skin-text)]">
+  <div class="sakamichi-skin-root rp-root min-h-screen w-full flex flex-col overflow-x-clip bg-[var(--skin-bg)] text-[var(--skin-text)]">
     <div class="paper-grain-layer" aria-hidden="true" />
     <header class="topbar">
       <div class="topbar-inner">
@@ -294,6 +307,15 @@ onBeforeUnmount(() => {
           </nav>
 
           <div class="topbar-right">
+            <button
+              type="button"
+              class="icon-btn"
+              title="快速跳转与命令 (Ctrl+K)"
+              aria-label="打开命令面板"
+              @click="openCommandPalette"
+            >
+              <Search :size="15" />
+            </button>
             <button
               type="button"
               class="icon-btn"
@@ -426,6 +448,13 @@ onBeforeUnmount(() => {
               </button>
             </span>
             <span v-if="data" class="text-[11px] text-[var(--skin-muted)] font-mono">{{ data.range.start }} ~ {{ data.range.end }} JST</span>
+            <RouterLink
+              v-if="data"
+              :to="archiveDrilldownHref"
+              class="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--skin-accent)] hover:underline whitespace-nowrap"
+            >
+              在归档中查看 →
+            </RouterLink>
           </div>
           <span v-if="loading" class="text-xs text-[var(--skin-muted)] inline-flex items-center gap-1" role="status">
             <RefreshCw class="w-3.5 h-3.5 animate-spin" /> 统计中…
@@ -744,6 +773,16 @@ onBeforeUnmount(() => {
 
       <div v-else-if="loading" class="rp-card rp-empty" role="status">正在生成回顾…</div>
     </main>
+
+    <footer class="site-footer mt-auto">
+      <div class="footer-inner">
+        <div class="footer-left">
+          <img :src="triSlashUrl" alt="" class="footer-logo" />
+          <span>坂道归档</span>
+        </div>
+        <div class="footer-right">SAKAMICHI RECAP</div>
+      </div>
+    </footer>
   </div>
 </template>
 
@@ -759,7 +798,7 @@ onBeforeUnmount(() => {
 }
 .rp-container {
   width: 100%;
-  max-width: 72rem;
+  max-width: 1320px;
   min-width: 0;
   margin: 0 auto;
   padding-left: 1rem;

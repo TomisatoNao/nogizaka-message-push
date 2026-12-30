@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:prototype": "vite --mode prototype",
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",

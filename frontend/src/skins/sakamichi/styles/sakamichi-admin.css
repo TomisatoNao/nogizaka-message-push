@@ -473,7 +473,8 @@ html[data-skin="sakamichi"] .sk-ov-log-msg {
     display: none;
   }
   html[data-skin="sakamichi"] .sk-admin-subtab {
-    height: 36px;
+    min-height: 40px;
+    height: 40px;
     padding: 0 12px;
   }
   @media (max-width: 420px) {
@@ -485,5 +486,24 @@ html[data-skin="sakamichi"] .sk-ov-log-msg {
   html[data-skin="sakamichi"] .sk-admin-main {
     overflow-x: hidden;
     padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Unified keyboard focus rings inside Sakamichi admin & topbar */
+html[data-skin="sakamichi"] .sk-admin-subtab:focus-visible,
+html[data-skin="sakamichi"] .sk-ov-btn-primary:focus-visible,
+html[data-skin="sakamichi"] .sk-ov-btn-ghost:focus-visible,
+html[data-skin="sakamichi"] .sk-ov-card-link:focus-visible,
+html[data-skin="sakamichi"] .topbar .icon-btn:focus-visible,
+html[data-skin="sakamichi"] .topbar .nav-item:focus-visible,
+html[data-skin="sakamichi"] .topbar .btn-admin:focus-visible {
+  outline: 2px solid var(--skin-accent, var(--accent));
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  html[data-skin="sakamichi"] .topbar .icon-btn {
+    width: 40px;
+    height: 40px;
   }
 }

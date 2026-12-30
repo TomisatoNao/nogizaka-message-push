@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
+import { Moon, Sun } from "lucide-vue-next";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
+import { useSkinStore } from "@/core/stores/skin";
 import { archiveTabs } from "@/core/utils/archiveNavigation";
+
+const skinStore = useSkinStore();
 </script>
 
 <template>
@@ -66,21 +70,10 @@ import { archiveTabs } from "@/core/utils/archiveNavigation";
               type="button"
               class="icon-btn"
               title="切换浅色 / 深色模式"
-              aria-label="切换深浅色"
+              :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
+              <Sun v-if="skinStore.colorScheme === 'dark'" :size="15" />
+              <Moon v-else :size="15" />
             </button>
             <AuthUserMenu />
             <a id="adminBtn" class="btn-admin hidden" href="/admin">管理后台</a>

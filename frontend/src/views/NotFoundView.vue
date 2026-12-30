@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import { RouterLink, useRoute } from "vue-router";
+import { Moon, Sun } from "lucide-vue-next";
+import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
 import triSlashUrl from "@/skins/sakamichi/assets/tri-slash.svg";
 
 const route = useRoute();
+const authStore = useAuthStore();
 const skinStore = useSkinStore();
+const showAdminLink = computed(() => authStore.loaded && authStore.isAdmin);
 
 onMounted(() => {
   skinStore.applyDomSkin();
+  if (!authStore.loaded) {
+    void authStore.fetchMe();
+  }
 });
 </script>
 
@@ -18,10 +25,11 @@ onMounted(() => {
       type="button"
       class="sk-nf-theme-btn"
       title="切换浅色 / 深色模式"
-      aria-label="切换深浅色"
+      :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
       @click="skinStore.toggleColorScheme()"
     >
-      ◐
+      <Sun v-if="skinStore.colorScheme === 'dark'" :size="16" />
+      <Moon v-else :size="16" />
     </button>
 
     <main class="sk-nf-card">
@@ -43,7 +51,7 @@ onMounted(() => {
         <RouterLink to="/archive" class="sk-nf-btn-primary">
           返回归档首页
         </RouterLink>
-        <RouterLink to="/admin" class="sk-nf-btn-ghost">
+        <RouterLink v-if="showAdminLink" to="/admin" class="sk-nf-btn-ghost">
           前往管理后台
         </RouterLink>
       </div>
@@ -53,61 +61,50 @@ onMounted(() => {
 
 <style scoped>
 .sk-nf-page {
-  --sk-bg: #f6f6fb;
-  --sk-card: rgba(255, 255, 255, 0.86);
-  --sk-pill: rgba(241, 245, 249, 0.9);
-  --sk-border: rgba(15, 23, 42, 0.09);
-  --sk-text: #141824;
-  --sk-muted: #64748b;
-  --sk-accent: #7c49a6;
-  --sk-accent-hover: #6a3c91;
-  --sk-shadow: 0 20px 50px rgba(20, 24, 36, 0.08), 0 2px 10px rgba(20, 24, 36, 0.04);
+  --sk-bg: var(--skin-bg, #f6f6f8);
+  --sk-card: var(--skin-surface, #ffffff);
+  --sk-pill: var(--skin-surface-2, #f2f2f6);
+  --sk-border: var(--skin-border, rgba(36, 31, 46, 0.09));
+  --sk-text: var(--skin-text, #1c1926);
+  --sk-muted: var(--skin-muted, #767085);
+  --sk-accent: var(--skin-accent, #63438f);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #1c1926);
+  --sk-shadow: 0 2px 12px rgba(24, 20, 32, 0.05), 0 12px 32px -18px rgba(24, 20, 32, 0.09);
 
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
   color: var(--sk-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: var(--sk-bg);
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.13), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.10), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(91, 180, 229, 0.14), transparent 58%);
 }
 
 .sk-nf-page.is-dark {
-  --sk-bg: #0b0e17;
-  --sk-card: rgba(19, 24, 38, 0.84);
-  --sk-pill: rgba(11, 14, 23, 0.72);
-  --sk-border: rgba(255, 255, 255, 0.09);
-  --sk-text: #f1f5f9;
-  --sk-muted: #94a3b8;
-  --sk-accent: #9d6bd0;
-  --sk-accent-hover: #ad7ce0;
-  --sk-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 2px 12px rgba(0, 0, 0, 0.25);
-
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.22), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.14), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(56, 189, 248, 0.16), transparent 58%);
+  --sk-bg: var(--skin-bg, #131116);
+  --sk-card: var(--skin-surface, #1b1820);
+  --sk-pill: var(--skin-surface-2, #24202b);
+  --sk-border: var(--skin-border, rgba(244, 238, 228, 0.09));
+  --sk-text: var(--skin-text, #f2efe9);
+  --sk-muted: var(--skin-muted, #8e8794);
+  --sk-accent: var(--skin-accent, #a685dc);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #ffffff);
+  --sk-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.06), 0 18px 40px -18px rgba(0, 0, 0, 0.65);
 }
 
 .sk-nf-theme-btn {
   position: fixed;
   top: 18px;
   right: 20px;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: var(--sk-text);
-  font-size: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -130,8 +127,6 @@ onMounted(() => {
   border-radius: 22px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: var(--sk-shadow);
   text-align: center;
 }
@@ -142,7 +137,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, #7c49a6 0%, #eb729f 50%, #5bb4e5 100%);
+  background: linear-gradient(90deg, #7c4da8 0%, #e27ba6 50%, #5bb4e5 100%);
 }
 
 .sk-nf-brand {
@@ -170,7 +165,8 @@ onMounted(() => {
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: -0.04em;
-  background: linear-gradient(135deg, #7c49a6 0%, #eb729f 52%, #5bb4e5 100%);
+  font-family: "Cormorant Garamond", Georgia, serif;
+  background: linear-gradient(135deg, #7c4da8 0%, #e27ba6 52%, #5bb4e5 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -198,7 +194,7 @@ onMounted(() => {
   border: 1px solid var(--sk-border);
   background: var(--sk-pill);
   color: var(--sk-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   word-break: break-all;
 }
@@ -229,7 +225,7 @@ onMounted(() => {
 .sk-nf-btn-primary {
   background: var(--sk-accent);
   color: #fff;
-  box-shadow: 0 8px 18px rgba(124, 73, 166, 0.24);
+  box-shadow: 0 8px 18px rgba(99, 67, 143, 0.24);
 }
 .sk-nf-btn-primary:hover {
   background: var(--sk-accent-hover);

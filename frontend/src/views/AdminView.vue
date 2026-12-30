@@ -49,9 +49,9 @@ const resolvedInitial = resolveAdminNav(route.query.tab, route.query.sub);
 const activeTab = ref<AdminTabId>(resolvedInitial.tab);
 const activeSub = ref<string>(resolvedInitial.sub);
 
-// Security panel has its own internal sub-tab switcher bar (so AdminView skips rendering a duplicate bar for security).
+// All modules with secondary views (including security) now use the unified sliding sub-tab bar.
 const currentSubTabs = computed(() => {
-  if (activeTab.value === "overview" || activeTab.value === "security") return [];
+  if (activeTab.value === "overview") return [];
   return ADMIN_SUB_TABS[activeTab.value];
 });
 const subTabsRef = ref<HTMLElement | null>(null);
@@ -121,6 +121,7 @@ onMounted(async () => {
             :key="st.id"
             type="button"
             class="sk-admin-subtab"
+            :data-subtab="st.id"
             :class="{ active: activeSub === st.id }"
             @click="switchSubTab(st.id)"
           >
@@ -166,6 +167,7 @@ onMounted(async () => {
       <AdminSecurityPanel
         v-else-if="activeTab === 'security'"
         :active-sub-tab="(activeSub as SecuritySubTab)"
+        :hide-internal-sub-tabs="true"
         @update:sub-tab="handleSecuritySubTabUpdate"
       />
 
@@ -183,8 +185,8 @@ onMounted(async () => {
   <Teleport to="body">
     <div
       v-if="adminStore.toastMessage"
-      class="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg"
-      style="background: var(--skin-accent); border-radius: var(--skin-radius-sm); bottom: calc(4rem + env(safe-area-inset-bottom, 0px));"
+      class="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg rounded-skin-sm"
+      style="background: var(--skin-accent); bottom: calc(4rem + env(safe-area-inset-bottom, 0px));"
     >
       {{ adminStore.toastMessage }}
     </div>
