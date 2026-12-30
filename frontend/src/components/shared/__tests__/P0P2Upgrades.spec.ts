@@ -167,4 +167,72 @@ describe("P0–P2 UI upgrades", () => {
     expect(adminCss).toContain(".sk-admin-subtab:focus-visible");
     expect(adminCss).toContain("min-height: 40px;");
   });
+
+  it("enforces stacking z-index hierarchy, dark accent-fg contrast, and teleported modal styling", () => {
+    const styleCss: string = readFileSync(resolve(here, "../../../style.css"), "utf-8");
+    const appSrc: string = readFileSync(resolve(here, "../../../App.vue"), "utf-8");
+    const authMenuSrc: string = readFileSync(resolve(here, "../AuthUserMenu.vue"), "utf-8");
+    const saveBarSrc: string = readFileSync(resolve(here, "../AdminSaveBar.vue"), "utf-8");
+    const overviewSrc: string = readFileSync(
+      resolve(here, "../../../skins/sakamichi/SakamichiAdminView.vue"),
+      "utf-8",
+    );
+    const baseModalSrc: string = readFileSync(resolve(here, "../BaseModal.vue"), "utf-8");
+
+    expect(styleCss).toContain("--skin-accent-fg: #ffffff;");
+    expect(styleCss).toContain("--skin-accent-fg: #120f1c;");
+    expect(styleCss).toContain("scrollbar-gutter: stable;");
+    expect(engineSrc).toContain("options.onSectionChange?.(sec)");
+    expect(engineSrc).toContain("options.registerNavigate?.(");
+    const archiveViewSrc: string = readFileSync(
+      resolve(here, "../../../skins/sakamichi/SakamichiArchiveView.vue"),
+      "utf-8",
+    );
+    expect(archiveViewSrc).toContain("onSectionChange(sec)");
+    expect(archiveViewSrc).toContain("registerNavigate(fn)");
+    expect(archiveViewSrc).toContain("route.query.section");
+    expect(adminCss).toContain("--skin-accent-fg: #120f1c;");
+    expect(adminCss).toContain(":is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal)");
+    expect(adminCss).toContain("padding: 24px 24px 36px;");
+
+    expect(appSrc).toContain("z-[52]");
+    expect(appSrc).toContain("sk-has-preview-banner");
+    expect(adminViewSrc).toContain("z-[95]");
+    expect(authMenuSrc).toContain("--z-user-menu, 49");
+    expect(authMenuSrc).not.toContain("🔑");
+    expect(authMenuSrc).not.toContain("🚪");
+    expect(authMenuSrc).toContain("<KeyRound");
+    expect(authMenuSrc).toContain("<LogOut");
+    expect(saveBarSrc).toContain("text-emerald-700 dark:text-emerald-400");
+    expect(saveBarSrc).toContain("--skin-accent-fg");
+    expect(overviewSrc).toContain("配置快照");
+    expect(overviewSrc).toContain("运行版本");
+    expect(baseModalSrc).toContain("activeModalLocks");
+    expect(baseModalSrc).not.toContain("Math.random()");
+  });
+
+  it("BaseModal uses reference-counted scroll lock across nested modals", async () => {
+    document.body.style.overflow = "auto";
+    const m1 = mount(BaseModal, {
+      props: { open: true, title: "外层弹窗" },
+      attachTo: document.body,
+    });
+    const m2 = mount(BaseModal, {
+      props: { open: true, title: "内层弹窗" },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await m2.setProps({ open: false });
+    await flushPromises();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await m1.setProps({ open: false });
+    await flushPromises();
+    expect(document.body.style.overflow).toBe("auto");
+
+    m1.unmount();
+    m2.unmount();
+  });
 });

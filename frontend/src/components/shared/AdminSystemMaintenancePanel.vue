@@ -12,6 +12,7 @@ import {
   KeyRound,
   Code2,
   ShieldAlert,
+  AlertTriangle,
 } from "lucide-vue-next";
 import BaseModal from "@/components/shared/BaseModal.vue";
 import { apiRequest } from "@/core/api/client";
@@ -545,7 +546,11 @@ onMounted(() => {
       <div v-if="showRawJson" class="space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-[11px] text-[var(--skin-muted)]">
-            {{ rawJsonRevealed ? "⚠ 当前展示明文敏感配置，请勿截屏外泄" : "当前为脱敏后的 config.json 草稿" }}
+            <span v-if="rawJsonRevealed" class="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+              <AlertTriangle class="w-3.5 h-3.5 shrink-0" />
+              <span>当前展示明文敏感配置，请勿截屏外泄</span>
+            </span>
+            <span v-else>当前为脱敏后的 config.json 草稿</span>
           </span>
           <div class="flex flex-wrap gap-1.5">
             <button

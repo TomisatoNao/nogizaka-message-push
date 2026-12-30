@@ -646,14 +646,14 @@ const titleText = computed(() => {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+      class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       :aria-label="titleText"
       @click.self="handleClose"
     >
       <div
-        class="w-full max-w-xl max-h-[90vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
+        class="sk-admin-modal w-full max-w-xl max-h-[90vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
         style="border-radius: var(--skin-radius);"
       >
         <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-3">
@@ -700,7 +700,7 @@ const titleText = computed(() => {
                   />
                 </div>
               </div>
-              <div v-if="qqNameFormatError" class="text-[11px] text-rose-500 flex items-center gap-1">
+              <div v-if="qqNameFormatError" class="text-[11px] text-rose-700 dark:text-rose-400 flex items-center gap-1">
                 <AlertCircle class="w-3.5 h-3.5 shrink-0" />
                 <span>{{ qqNameFormatError }}</span>
               </div>
@@ -830,7 +830,7 @@ const titleText = computed(() => {
                     <button
                       v-if="form.target_openid"
                       type="button"
-                      class="px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-rose-500 shrink-0"
+                      class="px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-rose-700 dark:text-rose-400 shrink-0"
                       style="border-radius: var(--skin-radius-sm);"
                       @click="form.target_openid = ''"
                     >
@@ -861,7 +861,7 @@ const titleText = computed(() => {
                     <button
                       v-if="form.group_openid"
                       type="button"
-                      class="px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-rose-500 shrink-0"
+                      class="px-2 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-rose-700 dark:text-rose-400 shrink-0"
                       style="border-radius: var(--skin-radius-sm);"
                       @click="form.group_openid = ''"
                     >
@@ -895,7 +895,7 @@ const titleText = computed(() => {
                   <div class="flex items-center gap-1.5 font-medium">
                     <Loader2 v-if="isCapturing" class="w-3.5 h-3.5 animate-spin text-[var(--skin-accent)]" />
                     <CheckCircle2 v-else-if="openidState === 'captured'" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <AlertCircle v-else-if="openidState === 'error'" class="w-3.5 h-3.5 text-rose-500" />
+                    <AlertCircle v-else-if="openidState === 'error'" class="w-3.5 h-3.5 text-rose-700 dark:text-rose-400" />
                     <Radio v-else class="w-3.5 h-3.5 text-[var(--skin-muted)]" />
                     <span>
                       {{
@@ -914,7 +914,7 @@ const titleText = computed(() => {
                   <button
                     v-if="isCapturing"
                     type="button"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 border border-rose-500/35 text-rose-500 text-[11px] hover:bg-rose-500/10"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 border border-rose-500/35 text-rose-700 dark:text-rose-400 text-[11px] hover:bg-rose-500/10"
                     style="border-radius: var(--skin-radius-sm);"
                     :disabled="openidBusy"
                     @click="stopOpenidCapture"
@@ -942,7 +942,7 @@ const titleText = computed(() => {
                   <div class="font-mono break-all">{{ openidCaptured }}</div>
                 </div>
 
-                <div v-else-if="openidState === 'error' && openidError" class="text-[11px] text-rose-500 space-y-0.5">
+                <div v-else-if="openidState === 'error' && openidError" class="text-[11px] text-rose-700 dark:text-rose-400 space-y-0.5">
                   <div>{{ openidError }}</div>
                   <div class="text-[var(--skin-muted)]">请检查 AppID、Client Secret 以及 QQ 开放平台 IP 白名单设置。</div>
                 </div>
@@ -1076,7 +1076,7 @@ const titleText = computed(() => {
 
         <div
           v-if="dialogError"
-          class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px] flex items-start gap-1.5"
+          class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 text-[11px] flex items-start gap-1.5"
           style="border-radius: var(--skin-radius-sm);"
         >
           <AlertCircle class="w-3.5 h-3.5 shrink-0 mt-0.5" />

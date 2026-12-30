@@ -340,7 +340,7 @@ function removeAllowOpenid(idx: number) {
                 v-for="gid in orphanAllowedGroups('napcat_inbound')"
                 :key="`inbound-orphan-${gid}`"
                 type="button"
-                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-700 dark:text-rose-400 font-mono"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="toggleSectionGroup('napcat_inbound', gid, false)"
               >
@@ -426,7 +426,7 @@ function removeAllowOpenid(idx: number) {
                 v-for="gid in orphanAllowedGroups('napcat_photo')"
                 :key="`photo-orphan-${gid}`"
                 type="button"
-                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-700 dark:text-rose-400 font-mono"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="toggleSectionGroup('napcat_photo', gid, false)"
               >
@@ -437,7 +437,7 @@ function removeAllowOpenid(idx: number) {
           </div>
           <div v-else class="text-[11px] text-[var(--skin-muted)]">
             当前对「推送通道管理」中全部 {{ configuredOneBotGroups.length }} 个已配置 OneBot 群开放随机美图指令。
-            <span v-if="getAllowedGroupIds('napcat_photo').length" class="text-amber-500">
+            <span v-if="getAllowedGroupIds('napcat_photo').length" class="text-amber-700 dark:text-amber-400">
               （检测到历史白名单 {{ getAllowedGroupIds('napcat_photo').join(", ") }}，因范围设为“全部”未生效；如需限定群请点右侧「仅勾选指定群」）
             </span>
           </div>
@@ -523,7 +523,7 @@ function removeAllowOpenid(idx: number) {
                 v-for="gid in orphanAllowedGroups('napcat_ai_chat')"
                 :key="`aichat-orphan-${gid}`"
                 type="button"
-                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-500 font-mono"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-rose-500/30 text-rose-700 dark:text-rose-400 font-mono"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="toggleSectionGroup('napcat_ai_chat', gid, false)"
               >
@@ -607,7 +607,7 @@ function removeAllowOpenid(idx: number) {
               </div>
               <button
                 type="button"
-                class="px-2 py-0.5 text-[11px] text-rose-500 border border-rose-500/30 hover:bg-rose-500/10 shrink-0"
+                class="px-2 py-0.5 text-[11px] text-rose-700 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/10 shrink-0"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="removeAllowOpenid(idx)"
               >

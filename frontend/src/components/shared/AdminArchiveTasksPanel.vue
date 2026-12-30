@@ -289,7 +289,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="tasksError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+      <div v-if="tasksError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-between gap-2">
         <span>{{ tasksError }}</span>
         <button type="button" class="underline shrink-0" @click="loadTasks">重试</button>
       </div>
@@ -332,7 +332,7 @@ onMounted(() => {
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]" @click="inspectTask(t.id)">详情</button>
-            <button v-if="t.failure_count > 0" type="button" class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-amber-500/40 text-amber-500 bg-[var(--skin-surface)]" :disabled="busy" @click="retryTask(t.id)">
+            <button v-if="t.failure_count > 0" type="button" class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-amber-500/40 text-amber-700 dark:text-amber-400 bg-[var(--skin-surface)]" :disabled="busy" @click="retryTask(t.id)">
               <RotateCw class="w-3 h-3" />
               <span>仅重试失败项</span>
             </button>
@@ -348,7 +348,7 @@ onMounted(() => {
           <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" @click="selectedTask = null">关闭</button>
         </div>
         <div v-if="selectedTask.items.length" class="max-h-36 overflow-y-auto space-y-1 font-mono text-[11px]">
-          <div v-for="(it, idx) in selectedTask.items" :key="idx" class="text-rose-500 break-all">
+          <div v-for="(it, idx) in selectedTask.items" :key="idx" class="text-rose-700 dark:text-rose-400 break-all">
             {{ it.item_key }} — {{ it.error_message || it.status }}
           </div>
         </div>
@@ -360,11 +360,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="msgBackfillOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!busy && (msgBackfillOpen = false)"
       >
         <div
-          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -481,7 +483,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-if="msgBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ msgBackfillErr }}</div>
+            <div v-if="msgBackfillErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ msgBackfillErr }}</div>
           </div>
 
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
@@ -513,11 +515,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="blogBackfillOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!busy && (blogBackfillOpen = false)"
       >
         <div
-          class="w-full max-w-lg border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-lg border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -611,7 +615,7 @@ onMounted(() => {
               </div>
             </details>
 
-            <div v-if="blogBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ blogBackfillErr }}</div>
+            <div v-if="blogBackfillErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ blogBackfillErr }}</div>
           </div>
 
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end">

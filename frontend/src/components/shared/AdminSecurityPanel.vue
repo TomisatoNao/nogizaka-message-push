@@ -18,6 +18,7 @@ import {
   Trash2,
   Unlock,
   Users,
+  X,
 } from "lucide-vue-next";
 import { ApiError, apiRequest } from "@/core/api/client";
 import type { components as ApiComponents } from "@/core/api/openapi.generated";
@@ -3420,37 +3421,38 @@ onUnmounted(() => {
     </div>
 
     <!-- Quick Rule Confirmation Modal -->
-    <div
-      v-if="quickRuleModal.open"
-      data-testid="quick-rule-confirm-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label="IP 名单操作确认"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]"
-      @click.self="closeQuickRuleModal"
-    >
+    <Teleport to="body">
       <div
-        class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] shadow-xl p-5 space-y-4 text-xs"
-        style="border-radius: var(--skin-radius);"
+        v-if="quickRuleModal.open"
+        data-testid="quick-rule-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="IP 名单操作确认"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="closeQuickRuleModal"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-sm font-semibold">
-              {{ quickRuleModal.action === "block" ? "确认封禁 IP" : "确认加入白名单" }}
-            </h3>
-            <p class="text-[11px] text-[var(--skin-muted)] mt-0.5">
-              {{ quickRuleModal.action === "block" ? "请选择封禁时长与备注后提交" : "放行白名单将跳过限流、WAF 与地区封禁" }}
-            </p>
+        <div
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl p-5 space-y-4 text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold">
+                {{ quickRuleModal.action === "block" ? "确认封禁 IP" : "确认加入白名单" }}
+              </h3>
+              <p class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                {{ quickRuleModal.action === "block" ? "请选择封禁时长与备注后提交" : "放行白名单将跳过限流、WAF 与地区封禁" }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+              aria-label="关闭弹窗"
+              @click="closeQuickRuleModal"
+            >
+              <X :size="15" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="px-2 py-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
-            aria-label="关闭弹窗"
-            @click="closeQuickRuleModal"
-          >
-            ✕
-          </button>
-        </div>
 
         <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-1.5" style="border-radius: var(--skin-radius-sm);">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -3558,9 +3560,10 @@ onUnmounted(() => {
           <button
             type="button"
             data-test="quick-rule-confirm-submit"
-            class="px-4 py-1.5 text-white font-medium disabled:opacity-45 disabled:cursor-not-allowed"
+            class="px-4 py-1.5 font-medium disabled:opacity-45 disabled:cursor-not-allowed"
             :style="{
               background: quickRuleModal.action === 'block' ? '#e11d48' : 'var(--skin-accent)',
+              color: quickRuleModal.action === 'block' ? '#ffffff' : 'var(--skin-accent-fg, #fff)',
               borderRadius: 'var(--skin-radius-sm)',
             }"
             :disabled="
@@ -3580,5 +3583,6 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>

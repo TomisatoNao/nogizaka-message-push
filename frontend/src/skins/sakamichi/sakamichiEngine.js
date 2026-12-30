@@ -102,6 +102,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   };
 
   let _toastTimer = null;
+  let lastSyncedSection = null;
+  let suppressUrlSync = false;
+  let isInitialNavSync = true;
   function showToast(text, isError = false) {
     const el = document.getElementById("appToast");
     if (!el) return;
@@ -716,7 +719,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       btn.classList.toggle("active", btn.getAttribute("data-nav") === sec);
     });
     if (sec !== "home") stopTokyoClock();
-    requestAnimationFrame(() => syncNavSpringLine());
+    if (isInitialNavSync) {
+      isInitialNavSync = false;
+      syncNavSpringLine(true);
+    } else {
+      requestAnimationFrame(() => syncNavSpringLine());
+    }
+    if (!suppressUrlSync && sec !== lastSyncedSection) {
+      lastSyncedSection = sec;
+      options.onSectionChange?.(sec);
+    }
   }
 
   function isFilterCollapsed(pageKey) {
@@ -5600,7 +5612,6 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     );
     applyThemeSettings();
     initColorScheme();
-    requestAnimationFrame(() => syncNavSpringLine(true));
 
     // Wire top navigation
     document.querySelectorAll("[data-nav]").forEach((el) => {
@@ -6108,6 +6119,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const initParams = new URLSearchParams(window.location.search);
     const initial = archiveSection(initParams.get("section"));
+    lastSyncedSection = initial;
+    options.registerNavigate?.((sec) => {
+      const target = archiveSection(sec);
+      if (target === state.section && target === lastSyncedSection) return;
+      suppressUrlSync = true;
+      lastSyncedSection = target;
+      try {
+        void navigate(target);
+      } finally {
+        suppressUrlSync = false;
+      }
+    });
     const initMember = (initParams.get("member") || "").trim();
     const initGroup = (initParams.get("group") || "").trim();
     const initQuery = (initParams.get("q") || "").trim();
@@ -6123,7 +6146,35 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     } else if (initial === "gallery") {
       if (initMember) state.galleryMember = initMember;
     }
-    const initialJob = initial === "letters" ? null : initial === "home" ? loadHome() : navigate(initial);
+    const hadInitialAuth = Boolean(options.initialAuth);
+    if (hadInitialAuth) {
+      const ia = options.initialAuth;
+      const u = ia.user || null;
+      state.user = u;
+      state.isAdmin = Boolean(ia.isAdmin) || Boolean(u && u.role === "admin") || ia.auth_enabled === false;
+      state.canTranslateBlog = Boolean(
+        state.isAdmin ||
+        (Array.isArray(ia.capabilities) && ia.capabilities.includes("archive.blog.translate")) ||
+        (u && Array.isArray(u.capabilities) && u.capabilities.includes("archive.blog.translate"))
+      );
+      if (state.isAdmin) {
+        document.getElementById("adminBtn")?.classList.remove("hidden");
+        document.getElementById("navRecapDesktop")?.classList.remove("hidden");
+        document.getElementById("navRecapMobile")?.classList.remove("hidden");
+        document.getElementById("navLettersDesktop")?.classList.remove("hidden");
+        document.getElementById("navLettersMobile")?.classList.remove("hidden");
+      } else if (!u) {
+        document.getElementById("loginBtn")?.classList.remove("hidden");
+      }
+      syncNavSpringLine(true);
+    }
+
+    const initialJob =
+      initial === "letters"
+        ? (state.isAdmin ? navigate("letters") : null)
+        : initial === "home"
+          ? loadHome()
+          : navigate(initial);
 
     // Load auth user in parallel without blocking first paint
     const authJob = api("/api/auth/me").then((me) => {
@@ -6142,7 +6193,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
         requestAnimationFrame(() => syncNavSpringLine(true));
-        if (state.section === "messages") renderMessages();
+        if (state.section === "messages" && !hadInitialAuth) renderMessages();
       } else if (!u) {
         document.getElementById("loginBtn")?.classList.remove("hidden");
       }

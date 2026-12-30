@@ -291,7 +291,7 @@ onMounted(() => {
           </label>
         </div>
 
-        <div v-if="diagError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+        <div v-if="diagError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-between gap-2">
           <span>{{ diagError }}</span>
           <button type="button" class="underline shrink-0" @click="loadDiagnostics">重试</button>
         </div>
@@ -308,12 +308,12 @@ onMounted(() => {
                 <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
                 <div class="text-[11px] text-[var(--skin-muted)] truncate" :title="diagAccountId(row)">
                   账号：{{ diagAccountLabel(row) }} · 命中路由：{{ diagApplicableCount(row) }} 条 · {{ diagSubLabel(row) }}
-                  <span v-if="diagIssueReasons(row).length" class="text-amber-500"> · {{ diagIssueReasons(row).join("、") }}</span>
+                  <span v-if="diagIssueReasons(row).length" class="text-amber-700 dark:text-amber-400"> · {{ diagIssueReasons(row).join("、") }}</span>
                 </div>
               </div>
               <span
                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] shrink-0"
-                :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
+                :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'"
               >
                 <AlertTriangle v-if="diagHasIssue(row)" class="w-3 h-3" />
                 <CheckCircle2 v-else class="w-3 h-3" />
@@ -367,7 +367,7 @@ onMounted(() => {
               <div class="text-[11px] text-[var(--skin-muted)] truncate">
                 投递目标：{{ intentTargetLabel(intent) }} · {{ intentStateLabel(intent) }}
               </div>
-              <div v-if="intent.reason || intent.last_error" class="font-mono text-[10px] text-amber-500 truncate">
+              <div v-if="intent.reason || intent.last_error" class="font-mono text-[10px] text-amber-700 dark:text-amber-400 truncate">
                 原因：{{ intent.reason || intent.last_error }}
               </div>
             </div>
@@ -425,7 +425,7 @@ onMounted(() => {
             重复投递风险确认：我已核实该条投递状态，知晓授权重发可能导致部分群聊收到重复消息。
           </span>
         </label>
-        <div v-if="intentModal.err" class="text-rose-500 font-mono text-[11px]">{{ intentModal.err }}</div>
+        <div v-if="intentModal.err" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ intentModal.err }}</div>
       </div>
       <template #footer>
         <button

@@ -488,8 +488,15 @@ export function createMockApiHandler(ctx: MockHandlerContext) {
     }
 
     // ---------- Admin Endpoints ----------
-    if (path === "/api/health") {
-      return ok({ status: "healthy", uptime_sec: 86420, version: "2.0.0-proto" });
+    if (path === "/api/health" || path === "/api/health/status") {
+      return ok({
+        status: "healthy",
+        startup_state: "READY",
+        ready: true,
+        uptime_sec: 86420,
+        version: "sha-7d21d4d",
+        git_sha: "7d21d4d3087afcb8be4d20edd05d6915274d86fd",
+      });
     }
     if (path === "/api/status") {
       return { status: 200, body: buildAdminStatus(empty) };

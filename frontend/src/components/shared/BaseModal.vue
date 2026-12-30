@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { X } from "lucide-vue-next";
+
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
   defineProps<{
@@ -19,7 +21,7 @@ const props = withDefaults(
     size: "md",
     closeOnBackdrop: true,
     labelledBy: undefined,
-    zClass: "z-50",
+    zClass: "z-[60]",
     panelClass: "",
   },
 );
@@ -28,9 +30,9 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-const titleId = computed(
-  () => props.labelledBy || `sk-modal-title-${Math.random().toString(36).slice(2, 8)}`,
-);
+const panelRef = ref<HTMLElement | null>(null);
+const autoTitleId = `sk-modal-title-${++modalSeq}`;
+const titleId = computed(() => props.labelledBy || autoTitleId);
 
 const maxWidthClass = computed(() => {
   switch (props.size) {
@@ -46,7 +48,7 @@ const maxWidthClass = computed(() => {
 });
 
 let prevFocused: HTMLElement | null = null;
-let prevOverflow = "";
+let isLocked = false;
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && props.open) {
@@ -62,17 +64,33 @@ function onBackdropClick() {
 }
 
 function lockScrollAndListen() {
-  if (typeof document === "undefined") return;
+  if (typeof document === "undefined" || isLocked) return;
   prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  prevOverflow = document.body.style.overflow;
-  document.body.style.overflow = "hidden";
+  if (activeModalLocks === 0) {
+    savedOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  activeModalLocks += 1;
+  isLocked = true;
   document.addEventListener("keydown", onKeydown);
+  void nextTick(() => {
+    const panel = panelRef.value;
+    if (!panel) return;
+    if (!panel.contains(document.activeElement)) {
+      panel.focus({ preventScroll: true });
+    }
+  });
 }
 
 function unlockScrollAndRestore() {
-  if (typeof document === "undefined") return;
+  if (typeof document === "undefined" || !isLocked) return;
   document.removeEventListener("keydown", onKeydown);
-  document.body.style.overflow = prevOverflow;
+  activeModalLocks = Math.max(0, activeModalLocks - 1);
+  if (activeModalLocks === 0) {
+    document.body.style.overflow = savedOverflow;
+    savedOverflow = "";
+  }
+  isLocked = false;
   if (prevFocused && typeof prevFocused.focus === "function") {
     try {
       prevFocused.focus();
@@ -96,10 +114,16 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  if (props.open) {
+  if (isLocked) {
     unlockScrollAndRestore();
   }
 });
+</script>
+
+<script lang="ts">
+let modalSeq = 0;
+let activeModalLocks = 0;
+let savedOverflow = "";
 </script>
 
 <template>
@@ -115,7 +139,9 @@ onBeforeUnmount(() => {
         @click.self="onBackdropClick"
       >
         <div
-          class="sk-modal-panel w-full max-h-[92dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden bg-[var(--skin-surface)] text-[var(--skin-text)] border border-[var(--skin-border)] rounded-t-2xl sm:rounded-skin shadow-2xl pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
+          ref="panelRef"
+          tabindex="-1"
+          class="sk-modal-panel focus:outline-none w-full max-h-[92dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden bg-[var(--skin-surface)] text-[var(--skin-text)] border border-[var(--skin-border)] rounded-t-2xl sm:rounded-skin shadow-2xl pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
           :class="[maxWidthClass, panelClass]"
         >
           <slot name="header">
@@ -133,7 +159,7 @@ onBeforeUnmount(() => {
               </div>
               <button
                 type="button"
-                class="shrink-0 inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+                class="shrink-0 inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
                 aria-label="关闭弹窗"
                 @click="emit('close')"
               >

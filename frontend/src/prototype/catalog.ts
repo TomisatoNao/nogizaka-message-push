@@ -16,7 +16,8 @@ export const PROTOTYPE_CATALOG: PrototypePageEntry[] = [
     ],
     resolved: [
       "接入 --skin-* 语义变量，支持自定义 .zip 主题换肤与暖色基调",
-      "主题按钮统一为 Lucide Sun / Moon 图标（移除旧 ◐ 字符）",
+      "主题按钮统一为 Lucide Sun / Moon 图标（移除旧 ◐ 字符）并对齐 40px 尺寸",
+      "补齐顶部 3px 三团色条、100dvh 视口高度与深色主按钮高对比度",
       "零 CLS 提交按钮双层动效与错误抖动提示已就绪",
     ],
     issues: [],
@@ -167,9 +168,9 @@ export const PROTOTYPE_CATALOG: PrototypePageEntry[] = [
     ],
     resolved: [
       "修复 origin/main 中 groupOptions TDZ 白屏 Bug",
-      "主容器版心对齐 1320px，补齐 SAKAMICHI RECAP 页脚",
-      "顶栏接入 GlobalCommandPalette（Ctrl+K），支持快速跳转后台与归档",
-      "打通「回顾 → 归档」深链接下钻（在归档中查看 / 前往归档 / 去归档检索）",
+      "主容器版心对齐 1320px / 24px 左右边距，补齐 SAKAMICHI RECAP 页脚",
+      "顶栏接入 GlobalCommandPalette（Ctrl+K），按钮样式与归档/后台顶栏保持统一",
+      "打通「回顾 → 归档」深链接下钻，并补齐错误态深色对比度与移动端 40px 触控高度",
     ],
     issues: [
       "可选统一：RecapDetailsDialog / RecapMentionsDialog 当前为原生 <dialog>，后续可按需迁至 BaseModal",
@@ -197,9 +198,11 @@ export const PROTOTYPE_CATALOG: PrototypePageEntry[] = [
       { id: "ov-pw", label: "用户改密弹窗", kind: "auth-modal", target: "password" },
     ],
     resolved: [
-      "顶栏新增 Ctrl+K 命令面板入口与响应式 Lucide Sun / Moon 图标",
-      "补齐全局 :focus-visible 焦点环与移动端 40px 触控热区",
-      "AdminSaveBar 与 Toast 圆角改为 rounded-skin / rounded-skin-sm",
+      "顶栏搜索/命令按钮前后台统一为 34×34px .icon-btn，并统一 Lucide 图标（移除 ↻/⚡/🔑/🚪/🎬/⚠）",
+      "明确区分「配置快照 rev:」与「运行版本 sha-7d21d4d」，避免混淆",
+      "修复深色主按钮 #120f1c 高对比度、浅色 -500 状态字发虚与 Teleported 弹窗开关掉皮",
+      "统一 z-index 叠层（下拉 40 < 顶栏 48 < 用户菜单 49 < 预览条 52 < 弹窗 60 < 命令面板 70 < Toast 95）",
+      "补齐全局 :focus-visible 焦点环、BaseModal 嵌套滚动锁与移动端 40px 触控热区",
     ],
     issues: [],
     sourceFiles: [

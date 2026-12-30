@@ -29,6 +29,7 @@ const open = ref(false);
 const query = ref("");
 const activeIdx = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
+const listRef = ref<HTMLElement | null>(null);
 
 const isEnabledOnRoute = computed(() => {
   const name = String(route.name || "");
@@ -137,6 +138,13 @@ watch(filteredCommands, () => {
   activeIdx.value = 0;
 });
 
+watch(activeIdx, (idx) => {
+  void nextTick(() => {
+    const items = listRef.value?.querySelectorAll<HTMLElement>('[role="option"]');
+    items?.[idx]?.scrollIntoView?.({ block: "nearest" });
+  });
+});
+
 function openPalette() {
   open.value = true;
   query.value = "";
@@ -229,7 +237,7 @@ onBeforeUnmount(() => {
       <div v-if="!filteredCommands.length" class="py-8 text-center text-xs text-[var(--skin-muted)]">
         未找到匹配「{{ query }}」的命令或页面
       </div>
-      <div v-else class="space-y-0.5" role="listbox" aria-label="命令候选">
+      <div v-else ref="listRef" class="space-y-0.5" role="listbox" aria-label="命令候选">
         <button
           v-for="(item, idx) in filteredCommands"
           :key="item.id"

@@ -1,42 +1,48 @@
 /* 1:1 Scoped from sakamichi-time-spa v1.7.12 */
 html[data-skin="sakamichi"] {
-  --bg: #f6f6f8;
-  --surface: #ffffff;
-  --surface-2: #f2f2f6;
-  --border: rgba(36, 31, 46, 0.09);
+  --bg: var(--skin-bg, #f6f6f8);
+  --surface: var(--skin-surface, #ffffff);
+  --surface-2: var(--skin-surface-2, #f2f2f6);
+  --border: var(--skin-border, rgba(36, 31, 46, 0.09));
   --border-strong: rgba(36, 31, 46, 0.17);
   --highlight-top: rgba(255, 255, 255, 0.85);
-  --text: #1c1926;
+  --text: var(--skin-text, #1c1926);
   --text-2: #464154;
-  --muted: #767085;
-  --accent: #63438f;
-  --accent-soft: rgba(99, 67, 143, 0.10);
-  --radius: 16px;
+  --muted: var(--skin-muted, #767085);
+  --accent: var(--skin-accent, #63438f);
+  --accent-fg: var(--skin-accent-fg, #ffffff);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --radius: var(--skin-radius, 16px);
   --radius-card: 12px;
-  --radius-sm: 8px;
+  --radius-sm: var(--skin-radius-sm, 8px);
   --shadow: 0 1px 2px rgba(24, 20, 32, 0.04), 0 8px 24px -14px rgba(24, 20, 32, 0.08);
   --shadow-hover: 0 14px 30px -14px rgba(56, 38, 92, 0.15), 0 2px 8px rgba(24, 18, 42, 0.05);
   --hero-bg: var(--surface);
-  --font: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font: var(--skin-font, "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 
 html[data-skin="sakamichi"][data-theme="dark"] {
-  --bg: #131116;
-  --surface: #1b1820;
-  --surface-2: #24202b;
-  --border: rgba(244, 238, 228, 0.09);
+  --bg: var(--skin-bg, #131116);
+  --surface: var(--skin-surface, #1b1820);
+  --surface-2: var(--skin-surface-2, #24202b);
+  --border: var(--skin-border, rgba(244, 238, 228, 0.09));
   --border-strong: rgba(244, 238, 228, 0.17);
   --highlight-top: rgba(255, 250, 240, 0.06);
-  --text: #f2efe9;
+  --text: var(--skin-text, #f2efe9);
   --text-2: #c9c3bc;
-  --muted: #8e8794;
-  --accent: #a685dc;
-  --accent-soft: rgba(166, 133, 220, 0.14);
+  --muted: var(--skin-muted, #8e8794);
+  --accent: var(--skin-accent, #a685dc);
+  --accent-fg: var(--skin-accent-fg, #120f1c);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --shadow: inset 0 1px 0 var(--highlight-top), 0 12px 28px -16px rgba(0, 0, 0, 0.65);
   --shadow-hover: inset 0 1px 0 rgba(255, 250, 240, 0.09), 0 18px 34px -16px rgba(0, 0, 0, 0.78);
   --hero-bg: var(--surface);
 }
 
+html[data-skin="sakamichi"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
 html[data-skin="sakamichi"] * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 html[data-skin="sakamichi"] ::-webkit-scrollbar { width: 6px; height: 6px; }
 html[data-skin="sakamichi"] ::-webkit-scrollbar-track { background: transparent; }
@@ -69,7 +75,7 @@ html[data-skin="sakamichi"] .sakamichi-skin-root .hidden { display: none !import
 /* Preview Banner */
 html[data-skin="sakamichi"] .preview-banner {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-size: 12px;
   padding: 8px 20px;
   display: flex;
@@ -167,6 +173,9 @@ html[data-skin="sakamichi"] .nav-item.active::after {
 html[data-skin="sakamichi"] .topnav-desktop.has-sliding-indicator {
   position: relative;
 }
+html[data-skin="sakamichi"] .topnav-desktop .nav-item {
+  min-width: 60px;
+}
 html[data-skin="sakamichi"] .topnav-desktop.has-sliding-indicator .nav-item.active::after {
   display: none;
 }
@@ -221,7 +230,7 @@ html[data-skin="sakamichi"] .user-menu {
   -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--shadow-elevated, 0 14px 36px rgba(15, 12, 24, 0.18));
   animation: skPopIn 0.22s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) both;
-  z-index: 80;
+  z-index: var(--z-user-menu, 49);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -286,7 +295,7 @@ html[data-skin="sakamichi"] .user-avatar {
   height: 22px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-weight: 700;
   font-size: 11px;
   display: inline-flex;
@@ -396,7 +405,7 @@ html[data-skin="sakamichi"] .btn-primary {
   border-radius: var(--radius-sm);
   border: 0;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
@@ -549,7 +558,7 @@ html[data-skin="sakamichi"] .pill-btn {
   transition: background 0.15s, color 0.15s;
 }
 html[data-skin="sakamichi"] .pill-btn:hover { color: var(--text); }
-html[data-skin="sakamichi"] .pill-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
+html[data-skin="sakamichi"] .pill-btn.active { background: var(--accent); color: var(--accent-fg, #fff); font-weight: 600; }
 html[data-skin="sakamichi"] .gdot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
 html[data-skin="sakamichi"] .more-link {
   border: 0;
@@ -727,7 +736,7 @@ html[data-skin="sakamichi"] .cal-day.has-data {
   font-weight: 600;
 }
 html[data-skin="sakamichi"] .cal-day.has-data:hover { border-color: var(--accent); color: var(--accent); }
-html[data-skin="sakamichi"] .cal-day.selected { background: var(--accent); color: #fff !important; border-color: transparent; }
+html[data-skin="sakamichi"] .cal-day.selected { background: var(--accent); color: var(--accent-fg, #fff) !important; border-color: transparent; }
 html[data-skin="sakamichi"] .cal-cnt { font-size: 9.5px; opacity: 0.78; margin-top: 1px; }
 
 /* Search FAB & Modal */
@@ -1094,7 +1103,7 @@ html[data-skin="sakamichi"] .chip-btn {
 }
 html[data-skin="sakamichi"] .chip-btn svg { flex-shrink: 0; }
 html[data-skin="sakamichi"] .chip-btn:hover { color: var(--text); border-color: var(--accent); }
-html[data-skin="sakamichi"] .chip-btn.active { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+html[data-skin="sakamichi"] .chip-btn.active { background: var(--accent); color: var(--accent-fg, #fff); border-color: transparent; font-weight: 600; }
 
 /* Message List */
 html[data-skin="sakamichi"] .msg-list { display: flex; flex-direction: column; gap: 16px; }
@@ -1707,7 +1716,7 @@ html[data-skin="sakamichi"] .pager-btn:hover:not(:disabled) { border-color: var(
 html[data-skin="sakamichi"] .pager-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-weight: 700;
 }
 html[data-skin="sakamichi"] .pager-btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -1801,7 +1810,7 @@ html[data-skin="sakamichi"] .seg-btn {
   border-radius: 6px;
   cursor: pointer;
 }
-html[data-skin="sakamichi"] .seg-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
+html[data-skin="sakamichi"] .seg-btn.active { background: var(--accent); color: var(--accent-fg, #fff); font-weight: 600; }
 html[data-skin="sakamichi"] .modal-body {
   padding: 22px 24px 28px;
   overflow-y: auto;
@@ -2028,7 +2037,7 @@ html[data-skin="sakamichi"] .footer-right { letter-spacing: 0.16em; font-size: 1
   }
   html[data-skin="sakamichi"] .user-pill { padding: 4px 6px 4px 4px; }
   html[data-skin="sakamichi"] .user-name { display: none; }
-  html[data-skin="sakamichi"] .icon-btn { min-width: 38px; min-height: 38px; }
+  html[data-skin="sakamichi"] .icon-btn { min-width: 40px; min-height: 40px; }
   html[data-skin="sakamichi"] .btn-admin { height: 36px; padding: 0 11px; font-size: 12px; }
 
   /* Compact balanced mobile spacing (search moved to topbar; back-top FAB sits above footer) */
@@ -2504,22 +2513,129 @@ html[data-skin="sakamichi"] .cal-modal-card .cal-cnt {
 }
 
 
-/* Unified <select> appearance across entire SPA (v1.7.11) */
+/* Unified <select> appearance across entire SPA + customizable base-select picker */
 html[data-skin="sakamichi"] select, html[data-skin="sakamichi"] .ctrl-select, html[data-skin="sakamichi"] .cal-select {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  padding-right: 28px;
+  padding-right: 30px;
   background-color: var(--surface-2, var(--surface));
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' viewBox='0 0 10 10'%3E%3Cpath fill='%2394a3b8' d='M2 3.2L5 7.2L8 3.2Z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238e8794' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
-  background-size: 9px 9px;
+  background-size: 12px 12px;
   cursor: pointer;
 }
 html[data-skin="sakamichi"] select option, html[data-skin="sakamichi"] .ctrl-select option, html[data-skin="sakamichi"] .cal-select option {
   background: var(--surface);
   color: var(--text);
+}
+
+@supports (appearance: base-select) {
+  html[data-skin="sakamichi"] select,
+  html[data-skin="sakamichi"] .ctrl-select,
+  html[data-skin="sakamichi"] .cal-select {
+    appearance: base-select;
+    background-image: none;
+    padding-right: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  html[data-skin="sakamichi"] select::picker-icon,
+  html[data-skin="sakamichi"] .ctrl-select::picker-icon,
+  html[data-skin="sakamichi"] .cal-select::picker-icon {
+    color: var(--skin-muted, var(--muted));
+    font-size: 11px;
+    margin-inline-start: auto;
+    transition: transform 0.2s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  html[data-skin="sakamichi"] select:open::picker-icon,
+  html[data-skin="sakamichi"] .ctrl-select:open::picker-icon,
+  html[data-skin="sakamichi"] .cal-select:open::picker-icon {
+    transform: rotate(180deg);
+  }
+  html[data-skin="sakamichi"] select::picker(select),
+  html[data-skin="sakamichi"] .ctrl-select::picker(select),
+  html[data-skin="sakamichi"] .cal-select::picker(select) {
+    appearance: base-select;
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-height: 280px;
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid var(--skin-border, var(--border));
+    border-radius: 12px;
+    background: var(--skin-surface, var(--surface));
+    color: var(--skin-text, var(--text));
+    box-shadow: var(--shadow-elevated, 0 14px 36px rgba(15, 12, 24, 0.18));
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+    transition:
+      opacity 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+      transform 0.2s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+      overlay 0.16s allow-discrete,
+      display 0.16s allow-discrete;
+  }
+  html[data-skin="sakamichi"] select:open::picker(select),
+  html[data-skin="sakamichi"] .ctrl-select:open::picker(select),
+  html[data-skin="sakamichi"] .cal-select:open::picker(select) {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  @starting-style {
+    html[data-skin="sakamichi"] select:open::picker(select),
+    html[data-skin="sakamichi"] .ctrl-select:open::picker(select),
+    html[data-skin="sakamichi"] .cal-select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+  html[data-skin="sakamichi"] select option,
+  html[data-skin="sakamichi"] .ctrl-select option,
+  html[data-skin="sakamichi"] .cal-select option {
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--skin-text, var(--text));
+    cursor: pointer;
+    gap: 8px;
+    transition: background-color 0.12s ease;
+  }
+  html[data-skin="sakamichi"] select option:hover,
+  html[data-skin="sakamichi"] select option:focus-visible,
+  html[data-skin="sakamichi"] .ctrl-select option:hover,
+  html[data-skin="sakamichi"] .ctrl-select option:focus-visible,
+  html[data-skin="sakamichi"] .cal-select option:hover,
+  html[data-skin="sakamichi"] .cal-select option:focus-visible {
+    background: var(--skin-surface-2, var(--surface-2));
+    outline: none;
+  }
+  html[data-skin="sakamichi"] select option:checked,
+  html[data-skin="sakamichi"] .ctrl-select option:checked,
+  html[data-skin="sakamichi"] .cal-select option:checked {
+    background: color-mix(in srgb, var(--skin-accent, var(--accent)) 14%, transparent);
+    color: var(--skin-accent, var(--accent));
+    font-weight: 600;
+  }
+  html[data-skin="sakamichi"] select option::checkmark,
+  html[data-skin="sakamichi"] .ctrl-select option::checkmark,
+  html[data-skin="sakamichi"] .cal-select option::checkmark {
+    color: var(--skin-accent, var(--accent));
+    font-size: 11px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-skin="sakamichi"] select::picker-icon,
+    html[data-skin="sakamichi"] select::picker(select),
+    html[data-skin="sakamichi"] .ctrl-select::picker-icon,
+    html[data-skin="sakamichi"] .ctrl-select::picker(select),
+    html[data-skin="sakamichi"] .cal-select::picker-icon,
+    html[data-skin="sakamichi"] .cal-select::picker(select) {
+      transition: none !important;
+      transform: none !important;
+    }
+  }
 }
 
 /* Mobile Calendar Modal cascade override (must follow base .modal-card.cal-modal-card) */
@@ -2568,28 +2684,14 @@ html[data-skin="sakamichi"] {
   --font-en-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-letter: "LXGW WenKai", "Noto Serif SC", "Shippori Mincho", "Songti SC", serif;
-  --bg: #f6f6f8;
-  --surface: #ffffff;
-  --surface-2: #f2f2f6;
-  --border: rgba(36, 31, 46, 0.09);
-  --border-strong: rgba(36, 31, 46, 0.17);
   --sheen: rgba(255, 255, 255, 0.85);
   --kpi-dock-bg: rgba(255, 255, 255, 0.84);
   --kpi-dock-border: rgba(36, 31, 46, 0.09);
-  --shadow: 0 1px 2px rgba(24, 20, 32, 0.04), 0 8px 24px -14px rgba(24, 20, 32, 0.08);
-  --shadow-hover: 0 14px 30px -14px rgba(56, 38, 92, 0.15), 0 2px 8px rgba(24, 18, 42, 0.05);
 }
 html[data-skin="sakamichi"][data-theme="dark"] {
-  --bg: #131116;
-  --surface: #1b1820;
-  --surface-2: #24202b;
-  --border: rgba(244, 238, 228, 0.09);
-  --border-strong: rgba(244, 238, 228, 0.17);
   --sheen: rgba(255, 250, 240, 0.06);
   --kpi-dock-bg: rgba(20, 17, 24, 0.72);
   --kpi-dock-border: rgba(244, 238, 228, 0.09);
-  --shadow: inset 0 1px 0 var(--sheen), 0 12px 28px -16px rgba(0, 0, 0, 0.65);
-  --shadow-hover: inset 0 1px 0 rgba(255, 250, 240, 0.09), 0 18px 34px -16px rgba(0, 0, 0, 0.78);
 }
 
 /* Group Accent Token Switches (Top-page radial gradient orbs removed) */
@@ -2869,6 +2971,7 @@ html[data-skin="sakamichi"] .gm-trigger:hover {
 /* 4. Home: Unified Hero Vault + Frosted KPI Dock + 1+4 Photobook Spread + Closed Dual Feed */
 html[data-skin="sakamichi"] .hero-vault {
   position: relative;
+  isolation: isolate;
   border-radius: 22px;
   background: var(--hero-bg);
   border: 1px solid var(--border-strong);
@@ -2879,7 +2982,7 @@ html[data-skin="sakamichi"] .hero-vault {
 html[data-skin="sakamichi"] .hero-vault .hero-card {
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: 21px 21px 0 0;
   box-shadow: none;
   margin-bottom: 0;
   padding: 32px 58px 28px 46px;
@@ -2893,11 +2996,10 @@ html[data-skin="sakamichi"] .hero-vault .hero-title {
 }
 html[data-skin="sakamichi"] .hero-vault .stats-card {
   background: var(--kpi-dock-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   border: 0;
   border-top: 1px solid var(--kpi-dock-border);
-  border-radius: 0;
+  border-radius: 0 0 21px 21px;
+  overflow: hidden;
   box-shadow: none;
   margin-bottom: 0;
   padding-bottom: 14px;
@@ -4129,7 +4231,11 @@ html[data-skin="sakamichi"] .letter-text-box {
     margin-bottom: 24px;
   }
   html[data-skin="sakamichi"] .hero-vault .hero-card {
+    border-radius: 17px 17px 0 0;
     padding: 20px 16px 18px;
+  }
+  html[data-skin="sakamichi"] .hero-vault .stats-card {
+    border-radius: 0 0 17px 17px;
   }
   html[data-skin="sakamichi"] .hero-vault .hero-title {
     font-size: 28px;
@@ -6253,6 +6359,8 @@ html[data-skin="sakamichi"] .gs-quick-wrap {
   html[data-skin="sakamichi"] .deal-in,
   html[data-skin="sakamichi"] .home-clock-dot,
   html[data-skin="sakamichi"] .fav-spark-dot,
+  html[data-skin="sakamichi"] .sk-box,
+  html[data-skin="sakamichi"] .user-menu,
   html[data-skin="sakamichi"] .mini-turntable.is-playing .mtb-disc {
     animation: none !important;
   }
@@ -6260,8 +6368,10 @@ html[data-skin="sakamichi"] .gs-quick-wrap {
   html[data-skin="sakamichi"] .spring-pill-bg,
   html[data-skin="sakamichi"] .voice-tonearm,
   html[data-skin="sakamichi"] .lb-flip-inner,
+  html[data-skin="sakamichi"] .carousel-card:hover img,
   html[data-skin="sakamichi"] .tri-slash-svg .ts-bar {
     transition: none !important;
+    transform: none !important;
   }
 }
 

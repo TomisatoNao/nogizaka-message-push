@@ -924,14 +924,14 @@ async function confirmDeleteProvider() {
     <Teleport to="body">
       <div
         v-if="modalOpen"
-        class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         :aria-label="modalMode === 'create' ? '新增 AI 渠道' : '编辑 AI 渠道'"
         @click.self="closeModal"
       >
         <div
-          class="w-full max-w-2xl max-h-[90dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl text-xs overflow-hidden"
+          class="sk-admin-modal w-full max-w-2xl max-h-[90dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl text-xs overflow-hidden"
           style="border-radius: var(--skin-radius);"
         >
           <div class="flex items-center justify-between border-b border-[var(--skin-border)] px-4 sm:px-5 py-3 shrink-0">
@@ -1286,14 +1286,14 @@ async function confirmDeleteProvider() {
     <Teleport to="body">
       <div
         v-if="deletingProvider"
-        class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         aria-label="删除 AI 渠道"
         @click.self="closeDeleteModal"
       >
         <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-2.5">

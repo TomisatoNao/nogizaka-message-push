@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
           </h2>
           <p>{{ scope }} · {{ recap.range.label }} · JST</p>
         </div>
-        <button type="button" autofocus aria-label="关闭明细" @click="dialog?.close()">
+        <button type="button" aria-label="关闭明细" @click="dialog?.close()">
           <X :size="18" />
         </button>
       </header>
@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
               <strong>{{ item.display }}</strong>
               <small>{{ labels[item.type] }}</small>
               <time :datetime="item.date">{{ item.date.replace("T", " ").slice(0, 16) }}</time>
-              <a :href="itemArchiveHref(item)" target="_blank" rel="noopener" style="font-size: 11px; white-space: nowrap;">前往归档 →</a>
+              <a :href="itemArchiveHref(item)" target="_blank" rel="noopener" class="rp-archive-link">前往归档 →</a>
             </div>
             <h3 v-if="item.title">{{ item.title }}</h3>
             <details v-if="item.text.length > 240">
@@ -216,8 +216,8 @@ dialog::backdrop {
     display 0.24s allow-discrete;
 }
 dialog[open]::backdrop {
-  background: rgb(0 0 0 / 45%);
-  backdrop-filter: blur(3px);
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(2px);
 }
 @starting-style {
   dialog[open]::backdrop {
@@ -241,7 +241,8 @@ button:disabled { color: var(--skin-muted); opacity: .6; cursor: default; }
 .member { width: 100%; text-align: left; }
 .member:hover { background: var(--skin-bg); }
 footer { padding-block: 5px; }
-input { width: 4em; text-align: center; padding: 6px 0; background: var(--skin-bg); border: 1px solid var(--skin-border); }
+input { width: 4em; text-align: center; padding: 6px 0; border-radius: var(--skin-radius-sm, 10px); background: var(--skin-bg); border: 1px solid var(--skin-border); }
+.rp-archive-link { font-size: 11px; white-space: nowrap; }
 .meta { justify-content: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
 time, .member small { margin-left: auto; }
 .copy { white-space: pre-wrap; line-height: 1.75; }

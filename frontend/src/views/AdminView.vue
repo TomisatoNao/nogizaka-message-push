@@ -185,8 +185,8 @@ onMounted(async () => {
   <Teleport to="body">
     <div
       v-if="adminStore.toastMessage"
-      class="fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 text-xs text-white shadow-lg rounded-skin-sm"
-      style="background: var(--skin-accent); bottom: calc(4rem + env(safe-area-inset-bottom, 0px));"
+      class="fixed left-1/2 -translate-x-1/2 z-[95] px-4 py-2 text-xs font-medium shadow-lg rounded-skin-sm"
+      style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); bottom: calc(4rem + env(safe-area-inset-bottom, 0px));"
     >
       {{ adminStore.toastMessage }}
     </div>

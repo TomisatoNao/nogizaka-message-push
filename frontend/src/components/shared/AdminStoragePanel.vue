@@ -445,11 +445,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="blogPurgeOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!blogPurgeBusy && (blogPurgeOpen = false)"
       >
         <div
-          class="w-full max-w-2xl max-h-[84vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-2xl max-h-[84vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2">

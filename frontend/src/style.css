@@ -10,8 +10,20 @@
   --skin-text: #1c1926;
   --skin-muted: #767085;
   --skin-accent: #63438f;
+  --skin-accent-fg: #ffffff;
   --skin-radius: 16px;
-  --skin-radius-sm: 10px;
+  --skin-radius-sm: 8px;
+  --skin-font: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --skin-serif: "Cormorant Garamond", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  --skin-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Shared stacking-layer tokens */
+  --z-dropdown: 40;
+  --z-topbar: 48;
+  --z-user-menu: 49;
+  --z-preview-banner: 52;
+  --z-modal: 60;
+  --z-palette: 70;
+  --z-toast: 95;
   /* Shared physics easing & duration tokens */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -31,8 +43,18 @@ html[data-theme="dark"] {
   --skin-text: #f2efe9;
   --skin-muted: #8e8794;
   --skin-accent: #a685dc;
+  --skin-accent-fg: #120f1c;
   --shadow-elevated: inset 0 1px 0 rgba(255, 250, 240, 0.08), 0 16px 36px -14px rgba(0, 0, 0, 0.78), 0 2px 8px rgba(0, 0, 0, 0.35);
   --shadow-drag: inset 0 1px 0 rgba(255, 250, 240, 0.12), 0 24px 44px -14px rgba(0, 0, 0, 0.88);
+}
+
+html {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+html:has(.pw-root) {
+  scrollbar-gutter: auto;
 }
 
 html, body {
@@ -42,6 +64,11 @@ html, body {
   color: var(--skin-text);
   min-height: 100%;
   overflow-x: clip;
+}
+
+/* Push sticky topbar below the active theme preview banner */
+html.sk-has-preview-banner .topbar {
+  top: var(--preview-banner-h, 40px);
 }
 
 .no-scrollbar {

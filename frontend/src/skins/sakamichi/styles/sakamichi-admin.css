@@ -8,10 +8,11 @@ html[data-skin="sakamichi"] {
   --skin-text: #1c1926;
   --skin-muted: #767085;
   --skin-accent: #63438f;
+  --skin-accent-fg: #ffffff;
   --skin-radius: 16px;
   --skin-radius-sm: 8px;
   --skin-radius-lg: 20px;
-  --skin-serif: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --skin-serif: "Cormorant Garamond", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
 }
 
 html[data-skin="sakamichi"][data-theme="dark"] {
@@ -22,6 +23,7 @@ html[data-skin="sakamichi"][data-theme="dark"] {
   --skin-text: #f2efe9;
   --skin-muted: #8e8794;
   --skin-accent: #a685dc;
+  --skin-accent-fg: #120f1c;
 }
 
 /* Admin shell container */
@@ -32,7 +34,7 @@ html[data-skin="sakamichi"] .sk-admin-shell {
   flex-direction: column;
   background-color: var(--skin-bg);
   color: var(--skin-text);
-  font-family: var(--skin-serif);
+  font-family: var(--skin-font, "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 
 html[data-skin="sakamichi"] .sk-admin-main {
@@ -40,7 +42,7 @@ html[data-skin="sakamichi"] .sk-admin-main {
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 24px 20px 32px;
+  padding: 24px 24px 36px;
 }
 
 @media (max-width: 768px) {
@@ -61,19 +63,19 @@ html[data-skin="sakamichi"][data-theme="dark"] .sk-admin-main [class*="bg-[var(-
   box-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.055), 0 10px 26px -14px rgba(0, 0, 0, 0.55);
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-html[data-skin="sakamichi"] .sk-admin-main textarea,
-html[data-skin="sakamichi"] .sk-admin-main select {
-  border-radius: 10px;
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) textarea,
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) select {
+  border-radius: 8px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input:not([type="checkbox"]):not([type="radio"]):focus,
-html[data-skin="sakamichi"] .sk-admin-main textarea:focus,
-html[data-skin="sakamichi"] .sk-admin-main select:focus {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input:not([type="checkbox"]):not([type="radio"]):focus,
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) textarea:focus,
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) select:focus {
   outline: none;
   border-color: var(--skin-accent);
-  box-shadow: 0 0 0 3px rgba(124, 73, 166, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--skin-accent) 16%, transparent);
 }
 
 /* Segmented sub-tab pill bar matching Archive .seg-group */
@@ -130,15 +132,15 @@ html[data-skin="sakamichi"] .sk-admin-subtab:hover {
 
 html[data-skin="sakamichi"] .sk-admin-subtab.active {
   background: var(--skin-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
 }
 
 html[data-skin="sakamichi"] .sk-admin-subtabs.has-slider .sk-admin-subtab.active {
   background: transparent;
 }
 
-/* Global Spring Toggle Switch for Admin Checkboxes */
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain) {
+/* Global Spring Toggle Switch for Admin Checkboxes (including Teleported modals) */
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain) {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
@@ -155,7 +157,7 @@ html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):
   flex-shrink: 0;
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before {
   content: "";
   position: absolute;
   top: 2px;
@@ -168,31 +170,50 @@ html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):
   transition: transform 0.34s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), width 0.18s ease;
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked {
   background: var(--skin-accent);
   border-color: var(--skin-accent);
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked::before {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked::before {
   transform: translateX(15px);
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):active:not(:disabled)::before {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):active:not(:disabled)::before {
   width: 16px;
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked:active:not(:disabled)::before {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):checked:active:not(:disabled)::before {
   transform: translateX(12px);
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):focus-visible {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):focus-visible {
   outline: 2px solid var(--skin-accent);
   outline-offset: 2px;
 }
 
-html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):disabled {
+html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain):disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Overview meta pill grouping (distinguishes config revision vs build version) */
+html[data-skin="sakamichi"] .sk-ov-meta-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+html[data-skin="sakamichi"] .sk-ov-meta-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-skin="sakamichi"] .sk-ov-meta-label {
+  font-size: 11.5px;
+  color: var(--skin-muted);
+  font-weight: 500;
 }
 
 /* Theme Gallery Clean Elevation Hover (De-AI, zero radial orb glow) */
@@ -208,8 +229,8 @@ html[data-skin="sakamichi"] .sk-theme-card:hover {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-skin="sakamichi"] .sk-admin-subtab-slider,
-  html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain),
-  html[data-skin="sakamichi"] .sk-admin-main input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before,
+  html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain),
+  html[data-skin="sakamichi"] :is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal) input[type="checkbox"]:not(.sr-only):not(.sk-checkbox-plain)::before,
   html[data-skin="sakamichi"] .sk-theme-card {
     transition-duration: 0.01ms !important;
     transform: none !important;
@@ -318,8 +339,8 @@ html[data-skin="sakamichi"] .stat-val {
 html[data-skin="sakamichi"] .sk-ov-btn-primary {
   border: none;
   background: var(--skin-accent);
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(124, 73, 166, 0.24);
+  color: var(--skin-accent-fg, #fff);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--skin-accent) 26%, transparent);
 }
 html[data-skin="sakamichi"] .sk-ov-btn-primary:hover {
   opacity: 0.92;

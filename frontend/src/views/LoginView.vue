@@ -19,21 +19,6 @@ const busy = ref(false);
 const errorMsg = ref("");
 const errorSeq = ref(0);
 
-function onCardPointerMove(e: PointerEvent) {
-  if (e.pointerType !== "mouse") return;
-  const el = e.currentTarget as HTMLElement | null;
-  if (!el) return;
-  const r = el.getBoundingClientRect();
-  el.style.setProperty("--rim-x", `${Math.round(e.clientX - r.left)}px`);
-  el.style.setProperty("--rim-y", `${Math.round(e.clientY - r.top)}px`);
-}
-
-function onCardPointerLeave(e: PointerEvent) {
-  const el = e.currentTarget as HTMLElement | null;
-  el?.style.removeProperty("--rim-x");
-  el?.style.removeProperty("--rim-y");
-}
-
 onMounted(() => {
   skinStore.applyDomSkin();
   if (!authStore.loaded) {
@@ -95,9 +80,8 @@ async function handleLogin() {
     <form
       class="sk-auth-card"
       @submit.prevent="handleLogin"
-      @pointermove="onCardPointerMove"
-      @pointerleave="onCardPointerLeave"
     >
+      <div class="sk-auth-accent-bar" aria-hidden="true" />
       <div class="sk-auth-brand">
         <img :src="triSlashUrl" alt="" class="sk-auth-logo" />
         <span class="sk-auth-kicker">SAKAMICHI ARCHIVE</span>
@@ -194,6 +178,7 @@ async function handleLogin() {
 
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -219,8 +204,8 @@ async function handleLogin() {
   position: fixed;
   top: 18px;
   right: 20px;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
@@ -249,6 +234,15 @@ async function handleLogin() {
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
   box-shadow: var(--sk-shadow);
+}
+
+.sk-auth-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #7c4da8 0%, #e27ba6 50%, #5bb4e5 100%);
 }
 
 .sk-auth-brand {
@@ -325,7 +319,7 @@ async function handleLogin() {
 
 .sk-auth-input:focus {
   border-color: var(--sk-accent);
-  box-shadow: 0 0 0 3px rgba(124, 73, 166, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sk-accent) 18%, transparent);
 }
 
 .sk-auth-pw-wrap {
@@ -386,7 +380,7 @@ async function handleLogin() {
   border: none;
   border-radius: 12px;
   background: var(--sk-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: 0.02em;

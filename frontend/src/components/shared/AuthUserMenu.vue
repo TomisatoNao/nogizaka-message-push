@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { KeyRound, LogOut } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
+import BaseModal from "@/components/shared/BaseModal.vue";
 
 const authStore = useAuthStore();
 const menuRoot = ref<HTMLElement | null>(null);
+const pillRef = ref<HTMLButtonElement | null>(null);
+const menuRef = ref<HTMLElement | null>(null);
 const oldPwdInput = ref<HTMLInputElement | null>(null);
 const openMenu = ref(false);
 const showPwdModal = ref(false);
@@ -53,8 +57,26 @@ function openPasswordModal() {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
+    const hadMenuOpen = openMenu.value;
     openMenu.value = false;
-    closePasswordModal();
+    if (showPwdModal.value) {
+      closePasswordModal();
+    } else if (hadMenuOpen) {
+      pillRef.value?.focus();
+    }
+    return;
+  }
+  if (!openMenu.value || showPwdModal.value) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const items = Array.from(menuRef.value?.querySelectorAll<HTMLButtonElement>(".user-menu-item") ?? []);
+    if (!items.length) return;
+    e.preventDefault();
+    const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === "ArrowDown"
+        ? (cur + 1 + items.length) % items.length
+        : (cur - 1 + items.length) % items.length;
+    items[next]?.focus();
   }
 }
 
@@ -140,6 +162,7 @@ async function submitPassword() {
 <template>
   <div v-if="authStore.isLoggedIn" ref="menuRoot" class="user-menu-wrap">
     <button
+      ref="pillRef"
       type="button"
       class="user-pill"
       aria-haspopup="menu"
@@ -152,86 +175,76 @@ async function submitPassword() {
       <span class="user-caret" aria-hidden="true">▾</span>
     </button>
 
-    <div v-if="openMenu" class="user-menu" role="menu">
+    <div v-if="openMenu" ref="menuRef" class="user-menu" role="menu">
       <div class="user-menu-hd">
         <div class="user-menu-name">{{ authStore.user?.username }}</div>
         <div class="user-menu-role">{{ roleLabel }}</div>
       </div>
       <button type="button" class="user-menu-item" role="menuitem" @click="openPasswordModal">
-        🔑 更改密码
+        <KeyRound :size="14" class="shrink-0" aria-hidden="true" />
+        <span>更改密码</span>
       </button>
       <button type="button" class="user-menu-item danger" role="menuitem" @click="doLogout">
-        🚪 退出登录
+        <LogOut :size="14" class="shrink-0" aria-hidden="true" />
+        <span>退出登录</span>
       </button>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="showPwdModal"
-        class="modal-mask"
-        role="dialog"
-        aria-modal="true"
-        aria-label="更改密码"
-        @click.self="closePasswordModal"
-      >
-        <div class="modal-card pw-card">
-          <div class="modal-head">
-            <div>
-              <div class="modal-kicker">账号安全</div>
-              <h3 class="modal-title">更改登录密码</h3>
-            </div>
-            <button type="button" class="icon-btn" aria-label="关闭" @click="closePasswordModal">
-              ✕
-            </button>
-          </div>
-          <form class="pw-form" @submit.prevent="submitPassword">
-            <div class="pw-field">
-              <label for="authPwOld">当前密码</label>
-              <input
-                id="authPwOld"
-                ref="oldPwdInput"
-                v-model="oldPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-                placeholder="请输入当前密码"
-              />
-            </div>
-            <div class="pw-field">
-              <label for="authPwNew">新密码</label>
-              <input
-                id="authPwNew"
-                v-model="newPassword"
-                type="password"
-                autocomplete="new-password"
-                required
-                minlength="8"
-                placeholder="请输入新密码（至少 8 位）"
-              />
-            </div>
-            <div class="pw-field">
-              <label for="authPwConfirm">确认新密码</label>
-              <input
-                id="authPwConfirm"
-                v-model="confirmPassword"
-                type="password"
-                autocomplete="new-password"
-                required
-                minlength="8"
-                placeholder="再次输入新密码"
-              />
-            </div>
-            <div v-if="pwdMsg" class="pw-msg" :class="pwdOk ? 'ok' : 'err'">{{ pwdMsg }}</div>
-            <div class="pw-actions">
-              <button type="button" class="btn-ghost" @click="closePasswordModal">取消</button>
-              <button type="submit" class="btn-primary" :disabled="pwdBusy">
-                {{ pwdBusy ? "提交中…" : "确认修改" }}
-              </button>
-            </div>
-          </form>
+    <BaseModal
+      :open="showPwdModal"
+      title="更改登录密码"
+      subtitle="账号安全"
+      size="sm"
+      z-class="z-[60]"
+      panel-class="pw-card"
+      @close="closePasswordModal"
+    >
+      <form class="pw-form" @submit.prevent="submitPassword">
+        <div class="pw-field">
+          <label for="authPwOld">当前密码</label>
+          <input
+            id="authPwOld"
+            ref="oldPwdInput"
+            v-model="oldPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="请输入当前密码"
+          />
         </div>
-      </div>
-    </Teleport>
+        <div class="pw-field">
+          <label for="authPwNew">新密码</label>
+          <input
+            id="authPwNew"
+            v-model="newPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            placeholder="请输入新密码（至少 8 位）"
+          />
+        </div>
+        <div class="pw-field">
+          <label for="authPwConfirm">确认新密码</label>
+          <input
+            id="authPwConfirm"
+            v-model="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            placeholder="再次输入新密码"
+          />
+        </div>
+        <div v-if="pwdMsg" class="pw-msg" :class="pwdOk ? 'ok' : 'err'">{{ pwdMsg }}</div>
+        <div class="pw-actions">
+          <button type="button" class="btn-ghost" @click="closePasswordModal">取消</button>
+          <button type="submit" class="btn-primary" :disabled="pwdBusy">
+            {{ pwdBusy ? "提交中…" : "确认修改" }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
   </div>
 </template>
 
@@ -266,7 +279,7 @@ async function submitPassword() {
   height: 22px;
   border-radius: 999px;
   background: var(--skin-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-weight: 700;
   font-size: 11px;
   display: inline-flex;
@@ -289,7 +302,7 @@ async function submitPassword() {
   background: var(--skin-surface);
   color: var(--skin-text);
   box-shadow: 0 14px 36px rgba(15, 12, 24, 0.18);
-  z-index: 80;
+  z-index: var(--z-user-menu, 49);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -312,6 +325,9 @@ async function submitPassword() {
 }
 :where(.user-menu-item) {
   width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   text-align: left;
   border: 0;
   background: transparent;
@@ -327,7 +343,10 @@ async function submitPassword() {
   background: var(--skin-surface-2);
 }
 :where(.user-menu-item.danger) {
-  color: #dc2626;
+  color: #b91c1c;
+}
+html[data-theme="dark"] :where(.user-menu-item.danger) {
+  color: #fca5a5;
 }
 :where(.modal-mask) {
   position: fixed;
@@ -421,13 +440,19 @@ async function submitPassword() {
 }
 :where(.pw-msg.err) {
   background: rgba(220, 38, 38, 0.1);
-  color: #dc2626;
+  color: #b91c1c;
   border: 1px solid rgba(220, 38, 38, 0.25);
+}
+html[data-theme="dark"] :where(.pw-msg.err) {
+  color: #fca5a5;
 }
 :where(.pw-msg.ok) {
   background: rgba(16, 185, 129, 0.12);
-  color: #059669;
+  color: #047857;
   border: 1px solid rgba(16, 185, 129, 0.28);
+}
+html[data-theme="dark"] :where(.pw-msg.ok) {
+  color: #6ee7b7;
 }
 :where(.pw-actions) {
   display: flex;
@@ -448,7 +473,7 @@ async function submitPassword() {
 :where(.pw-actions .btn-primary) {
   border: 0;
   background: var(--skin-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-size: 13px;
   font-weight: 600;
   padding: 8px 16px;

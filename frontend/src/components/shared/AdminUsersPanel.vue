@@ -348,7 +348,7 @@ onMounted(() => {
         </h3>
         <button type="button" class="px-2.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]" @click="loadUsers">刷新</button>
       </div>
-      <div v-if="loadError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+      <div v-if="loadError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-between gap-2">
         <span>{{ loadError }}</span>
         <button type="button" class="underline shrink-0" @click="loadUsers">重试</button>
       </div>
@@ -363,7 +363,7 @@ onMounted(() => {
             <div class="font-semibold flex items-center gap-2">
               <span>{{ u.username }}</span>
               <span class="text-[10.5px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)]">{{ u.role === "admin" ? "系统管理员" : "只读访客" }}</span>
-              <span v-if="u.is_me" class="text-[10px] text-emerald-500">(当前登录)</span>
+              <span v-if="u.is_me" class="text-[10px] text-emerald-700 dark:text-emerald-400">(当前登录)</span>
             </div>
             <div class="text-[11px] text-[var(--skin-muted)] mt-0.5">
               博客翻译权限：
@@ -384,7 +384,7 @@ onMounted(() => {
             <button v-if="u.role !== 'admin'" type="button" class="px-2 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)]" :disabled="busy" @click="openPermModal(u)">
               翻译权限
             </button>
-            <button v-if="!u.is_me" type="button" class="inline-flex items-center px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]" :disabled="busy" @click="deleteUser(u.username)">
+            <button v-if="!u.is_me" type="button" class="inline-flex items-center px-2 py-1 border border-rose-500/30 text-rose-700 dark:text-rose-400 bg-[var(--skin-surface)]" :disabled="busy" @click="deleteUser(u.username)">
               <Trash2 class="w-3 h-3" />
             </button>
           </div>

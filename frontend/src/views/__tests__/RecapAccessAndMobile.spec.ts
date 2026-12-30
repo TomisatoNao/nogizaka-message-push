@@ -110,7 +110,7 @@ describe("Recap mobile adaptation contracts", () => {
     expect(recapVue).toMatch(/\.rp-chart-frame\s*\{[^}]*min-width:\s*0;/s);
     expect(recapVue).toMatch(/\.rp-chart-scroll\s*\{[^}]*min-width:\s*0;/s);
     expect(recapVue).toMatch(
-      /\.rp-seg-wrap\s+\.rp-seg-btn\.active\s*\{[^}]*background:\s*var\(--skin-accent\);[^}]*color:\s*#fff;/s,
+      /\.rp-seg-wrap\s+\.rp-seg-btn\.active\s*\{[^}]*background:\s*var\(--skin-accent\);[^}]*color:\s*var\(--skin-accent-fg,\s*#fff\);/s,
     );
   });
 

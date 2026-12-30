@@ -22,6 +22,7 @@ import {
 } from "@/core/api/recap";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
+import { preloadSkinSlots } from "@/skins/SkinSlot.vue";
 import { archiveHref, archiveTabs } from "@/core/utils/archiveNavigation";
 import triSlashUrl from "@/skins/sakamichi/assets/tri-slash.svg";
 
@@ -276,6 +277,13 @@ const archiveDrilldownHref = computed(() => {
 
 onMounted(async () => {
   document.addEventListener("click", onDocClick);
+  void preloadSkinSlots(skinStore.activeSkinId, [
+    "ArchiveShell",
+    "ArchiveBody",
+    "AdminShell",
+    "AdminBody",
+  ]);
+  void import("@/views/ArchiveView.vue");
   await skinStore.setSurface("archive");
   if (!authStore.loaded) await authStore.fetchMe();
   if (!authStore.isAdmin) return;
@@ -295,7 +303,11 @@ onBeforeUnmount(() => {
       <div class="topbar-inner">
         <div class="topbar-row1">
           <RouterLink class="brand" :to="archiveHref('home')">
-            <img :src="triSlashUrl" alt="" class="brand-logo" />
+            <svg class="brand-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+              <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+              <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+              <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+            </svg>
             <span class="brand-name">坂道归档</span>
           </RouterLink>
 
@@ -806,8 +818,8 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 640px) {
   .rp-container {
-    padding-left: 2rem;
-    padding-right: 2rem;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
   }
 }
 .rp-card {
@@ -924,7 +936,7 @@ onBeforeUnmount(() => {
 }
 .rp-seg-btn.active {
   background: var(--skin-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-weight: 600;
 }
 .rp-seg-sm {
@@ -1107,8 +1119,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #dc2626;
+  color: #b91c1c;
   font-size: 13px;
+}
+:global(html[data-theme="dark"]) .rp-error {
+  color: #fca5a5;
 }
 .rp-summary {
   display: grid;
@@ -1608,10 +1623,10 @@ onBeforeUnmount(() => {
   .rp-btn,
   .rp-seg-btn,
   .rp-input {
-    min-height: 36px;
+    min-height: 40px;
   }
   .rp-icon-btn {
-    width: 36px;
+    width: 40px;
   }
   .rp-filter-row > .rp-seg:not(.rp-seg-wrap) {
     width: 100%;
@@ -1620,8 +1635,8 @@ onBeforeUnmount(() => {
   }
   .rp-filter-row > .rp-seg:not(.rp-seg-wrap) .rp-seg-btn {
     flex: 1 1 0;
-    min-height: 34px;
-    height: 34px;
+    min-height: 38px;
+    height: 38px;
     padding: 0 10px;
   }
   .rp-seg-wrap {
@@ -1642,8 +1657,8 @@ onBeforeUnmount(() => {
   .rp-seg-wrap .rp-seg-btn {
     flex-shrink: 0;
     white-space: nowrap;
-    min-height: 32px;
-    height: 32px;
+    min-height: 36px;
+    height: 36px;
     padding: 0 12px;
     border: 0;
     border-radius: 7px;
@@ -1654,13 +1669,13 @@ onBeforeUnmount(() => {
   }
   .rp-seg-wrap .rp-seg-btn.active {
     background: var(--skin-accent);
-    color: #fff;
+    color: var(--skin-accent-fg, #fff);
     border-color: var(--skin-accent);
   }
   .rp-seg-wrap.has-slider .rp-seg-btn.active {
     background: transparent;
     border-color: transparent;
-    color: #fff;
+    color: var(--skin-accent-fg, #fff);
   }
   .rp-seg-wrap.has-slider .sk-pill-indicator {
     border-radius: 7px;
@@ -1671,8 +1686,8 @@ onBeforeUnmount(() => {
     max-width: none;
   }
   .rp-search-input {
-    min-height: 38px;
-    height: 38px;
+    min-height: 40px;
+    height: 40px;
     font-size: 16px;
     border-radius: 10px;
   }
@@ -1685,12 +1700,12 @@ onBeforeUnmount(() => {
   .rp-date-stepper {
     flex: 1 1 auto;
     min-width: 0;
-    grid-template-columns: 36px minmax(0, 1fr) 36px;
-    height: 36px;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    height: 40px;
     border-radius: 10px;
   }
   .rp-step-btn {
-    width: 36px;
+    width: 40px;
     height: 100%;
     min-height: 0;
   }
@@ -1701,8 +1716,8 @@ onBeforeUnmount(() => {
     white-space: nowrap;
   }
   .rp-today-btn {
-    height: 36px;
-    min-height: 36px;
+    height: 40px;
+    min-height: 40px;
     padding: 0 12px;
     border-radius: 10px;
   }
@@ -1784,6 +1799,10 @@ onBeforeUnmount(() => {
   .rp-btn,
   .rp-seg-btn {
     transition: none;
+  }
+  .rp-suggest,
+  .rp-chart-tip {
+    animation: none !important;
   }
 }
 </style>

@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
-import { Moon, Sun } from "lucide-vue-next";
+import { computed } from "vue";
+import { RouterLink, useRoute } from "vue-router";
+import { Moon, Search, Sun } from "lucide-vue-next";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
+import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
-import { archiveTabs } from "@/core/utils/archiveNavigation";
+import { archiveSection, archiveTabs } from "@/core/utils/archiveNavigation";
 
+const route = useRoute();
+const authStore = useAuthStore();
 const skinStore = useSkinStore();
+const initialSection = archiveSection(route.query.section);
+const showAdminImmediate = computed(() => authStore.loaded && authStore.isAdmin);
 </script>
 
 <template>
@@ -33,13 +39,12 @@ const skinStore = useSkinStore();
               type="button"
               class="nav-item"
               :id="tab.id === 'letters' ? 'navLettersDesktop' : undefined"
-              :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+              :class="{ active: tab.id === initialSection, hidden: tab.id === 'letters' && !showAdminImmediate }"
               :data-nav="tab.id"
             >
               {{ tab.label }}
             </button>
             <RouterLink id="navRecapDesktop" class="nav-item hidden" to="/recap">回顾</RouterLink>
-            <span id="navIndicatorDesktop" class="sk-tab-indicator" aria-hidden="true" />
           </nav>
 
           <div class="topbar-right">
@@ -50,20 +55,7 @@ const skinStore = useSkinStore();
               title="全局全文搜索 (Ctrl+K)"
               aria-label="全局全文搜索"
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
+              <Search :size="15" />
             </button>
             <button
               id="themeToggle"
@@ -76,8 +68,8 @@ const skinStore = useSkinStore();
               <Moon v-else :size="15" />
             </button>
             <AuthUserMenu />
-            <a id="adminBtn" class="btn-admin hidden" href="/admin">管理后台</a>
-            <a id="loginBtn" class="btn-admin hidden" href="/login">登录</a>
+            <RouterLink id="adminBtn" class="btn-admin" :class="{ hidden: !showAdminImmediate }" to="/admin">管理后台</RouterLink>
+            <RouterLink id="loginBtn" class="btn-admin hidden" to="/login">登录</RouterLink>
           </div>
         </div>
 
@@ -89,7 +81,7 @@ const skinStore = useSkinStore();
             type="button"
             class="nav-item"
             :id="tab.id === 'letters' ? 'navLettersMobile' : undefined"
-            :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+            :class="{ active: tab.id === initialSection, hidden: tab.id === 'letters' && !showAdminImmediate }"
             :data-nav="tab.id"
           >
             {{ tab.label }}
@@ -100,38 +92,41 @@ const skinStore = useSkinStore();
     </header>
 
     <main id="appMain" class="container">
-      <div
-        class="sk-card-shell"
-        style="height:210px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:24px;"
-      >
-        <div style="flex:1;max-width:440px;">
-          <div class="sk-box sk-line" style="width:140px;height:12px;" />
-          <div class="sk-box sk-line" style="width:260px;height:36px;margin:12px 0;" />
-          <div class="sk-box sk-line" style="width:90%;height:14px;" />
-          <div class="sk-box" style="width:130px;height:38px;margin-top:18px;" />
+      <template v-if="initialSection === 'home'">
+        <div
+          class="sk-card-shell"
+          style="height:210px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:24px;"
+        >
+          <div style="flex:1;max-width:440px;">
+            <div class="sk-box sk-line" style="width:140px;height:12px;" />
+            <div class="sk-box sk-line" style="width:260px;height:36px;margin:12px 0;" />
+            <div class="sk-box sk-line" style="width:90%;height:14px;" />
+            <div class="sk-box" style="width:130px;height:38px;margin-top:18px;" />
+          </div>
+          <div class="sk-box" style="width:320px;height:140px;max-width:40%;" />
         </div>
-        <div class="sk-box" style="width:320px;height:140px;max-width:40%;" />
-      </div>
-      <div class="stats-card" style="padding:20px;">
-        <div class="stats-grid" style="gap:16px;">
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
+        <div class="stats-card" style="padding:20px;">
+          <div class="stats-grid" style="gap:16px;">
+            <div>
+              <div class="sk-box sk-line" style="width:80px;" />
+              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+            </div>
+            <div>
+              <div class="sk-box sk-line" style="width:80px;" />
+              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+            </div>
+            <div>
+              <div class="sk-box sk-line" style="width:80px;" />
+              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+            </div>
+            <div>
+              <div class="sk-box sk-line" style="width:80px;" />
+              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+            </div>
           </div>
         </div>
-      </div>
+      </template>
+      <div v-else class="loading-box" style="min-height: 220px;" />
     </main>
 
     <slot />

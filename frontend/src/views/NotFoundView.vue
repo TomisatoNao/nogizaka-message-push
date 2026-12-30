@@ -224,8 +224,8 @@ onMounted(() => {
 
 .sk-nf-btn-primary {
   background: var(--sk-accent);
-  color: #fff;
-  box-shadow: 0 8px 18px rgba(99, 67, 143, 0.24);
+  color: var(--skin-accent-fg, #fff);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--sk-accent) 26%, transparent);
 }
 .sk-nf-btn-primary:hover {
   background: var(--sk-accent-hover);
@@ -250,6 +250,14 @@ onMounted(() => {
   }
   .sk-nf-code {
     font-size: 54px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-nf-theme-btn,
+  .sk-nf-btn-primary,
+  .sk-nf-btn-ghost {
+    transition: none !important;
   }
 }
 </style>

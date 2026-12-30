@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell, GitBranch, Monitor, RefreshCw } from "lucide-vue-next";
+import { Plus, Pencil, Trash2, SlidersHorizontal, Radio, Bot, Send, Link2, Bell, GitBranch, Monitor, RefreshCw, Film } from "lucide-vue-next";
 import { apiBlobRequest, apiRequest } from "@/core/api/client";
 import { useAdminStore, type ChannelSummary } from "@/core/stores/admin";
 import {
@@ -814,7 +814,7 @@ async function manualPushSocial() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center justify-center gap-1 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)]"
+              class="inline-flex items-center justify-center gap-1 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 border border-rose-500/30 text-rose-700 dark:text-rose-400 bg-[var(--skin-surface)]"
               style="border-radius: var(--skin-radius-sm);"
               aria-label="删除通道"
               @click="store.deleteChannelDraft(ch.id)"
@@ -1234,7 +1234,7 @@ async function manualPushSocial() {
               {{ qrClickHint }}
             </div>
 
-            <div v-if="qrSnapshotError" class="text-[11px] text-rose-500 font-mono">
+            <div v-if="qrSnapshotError" class="text-[11px] text-rose-700 dark:text-rose-400 font-mono">
               {{ qrSnapshotError }}
             </div>
 
@@ -1399,7 +1399,7 @@ async function manualPushSocial() {
             解析
           </button>
         </div>
-        <div v-if="parseError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px]" style="border-radius: var(--skin-radius-sm);">
+        <div v-if="parseError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 text-[11px]" style="border-radius: var(--skin-radius-sm);">
           {{ parseError }}
         </div>
         <div v-if="parsedPost" class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-2.5" style="border-radius: var(--skin-radius-sm);">
@@ -1493,7 +1493,7 @@ async function manualPushSocial() {
                   class="p-2 border border-[var(--skin-border)] bg-[var(--skin-surface)] flex items-center justify-between gap-2 text-[11px]"
                   style="border-radius: var(--skin-radius-sm);"
                 >
-                  <span>🎬 视频媒体</span>
+                  <span class="inline-flex items-center gap-1.5"><Film class="w-3.5 h-3.5 text-[var(--skin-muted)]" />视频媒体</span>
                   <a
                     v-if="safeHttpUrl(m.url)"
                     :href="safeHttpUrl(m.url)"
@@ -1572,7 +1572,7 @@ async function manualPushSocial() {
               <span
                 v-if="socialPushMsg"
                 class="font-mono text-[11px]"
-                :class="socialPushIsError ? 'text-rose-500' : 'text-[var(--skin-accent)]'"
+                :class="socialPushIsError ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--skin-accent)]'"
               >
                 {{ socialPushMsg }}
               </span>

@@ -58,10 +58,10 @@ onBeforeUnmount(() => {
           <p>{{ scope }} · {{ recap.range.label }} · JST</p>
           <p v-if="results" aria-live="polite">
             {{ results.total }} 条内容 · 共出现 {{ results.occurrences }} 次
-            <a :href="archiveSearchHref" target="_blank" rel="noopener" style="margin-left: 8px;">去归档检索 →</a>
+            <a :href="archiveSearchHref" target="_blank" rel="noopener" class="rp-archive-search-link">去归档检索 →</a>
           </p>
         </div>
-        <button type="button" aria-label="关闭来源" autofocus @click="dialog?.close()">
+        <button type="button" aria-label="关闭来源" @click="dialog?.close()">
           <X :size="18" />
         </button>
       </header>
@@ -152,8 +152,8 @@ dialog::backdrop {
     display 0.24s allow-discrete;
 }
 dialog[open]::backdrop {
-  background: rgb(0 0 0 / 45%);
-  backdrop-filter: blur(3px);
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(2px);
 }
 @starting-style {
   dialog[open]::backdrop {
@@ -180,6 +180,7 @@ footer { padding-block: 4px; }
 .original, .excerpt { white-space: pre-wrap; line-height: 1.8; }
 summary { font-size: 13px; padding-block: 6px; }
 mark { background: color-mix(in srgb, var(--skin-accent) 20%, transparent); color: inherit; font-weight: 600; }
+.rp-archive-search-link { margin-left: 8px; }
 @media (max-width: 640px) {
   dialog {
     width: 100vw;

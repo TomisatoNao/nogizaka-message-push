@@ -14,7 +14,7 @@ const store = useAdminStore();
       :class="store.isDirty ? 'border-[var(--skin-accent)] ring-1 ring-[var(--skin-accent)]' : 'border-[var(--skin-border)]'"
     >
       <div class="min-w-0 flex-1">
-        <span v-if="store.saveFeedback" class="inline-flex items-center gap-1.5" :class="store.saveFeedback.type === 'ok' ? 'text-emerald-500 font-medium' : 'text-rose-500 font-medium'">
+        <span v-if="store.saveFeedback" class="inline-flex items-center gap-1.5" :class="store.saveFeedback.type === 'ok' ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-rose-700 dark:text-rose-400 font-medium'">
           <Check v-if="store.saveFeedback.type === 'ok'" class="w-3.5 h-3.5 shrink-0" />
           <span>{{ store.saveFeedback.text }}</span>
         </span>
@@ -33,8 +33,8 @@ const store = useAdminStore();
         </button>
         <button
           type="button"
-          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 min-w-[116px] px-4 py-1.5 rounded-skin-sm text-white font-medium disabled:opacity-65 inline-grid place-items-center transition active:scale-[0.97]"
-          style="background: var(--skin-accent);"
+          class="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 min-w-[116px] px-4 py-1.5 rounded-skin-sm font-medium disabled:opacity-65 inline-grid place-items-center transition active:scale-[0.97]"
+          style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff);"
           :disabled="store.saving"
           @click="store.saveConfig()"
         >
