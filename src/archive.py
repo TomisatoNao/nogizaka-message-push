@@ -129,6 +129,7 @@ _bg_tasks: set = set()
 _local_storage = threading.local()
 _sqlite_conn: sqlite3.Connection | None = None
 _schema_initialized: bool = False
+_db_epoch: int = 0
 _schema_lock = threading.Lock()
 _has_fts5: bool = False
 _MESSAGE_INDEX_VERSION = 3
@@ -142,15 +143,26 @@ def init_db() -> sqlite3.Connection | None:
     """初始化 SQLite 归档数据库与 FTS5 全文索引表（支持线程局部独立连接与并发安全）。"""
     global _sqlite_conn, _has_fts5, _schema_initialized
 
-    conn = getattr(_local_storage, "conn", None)
-    if conn is not None:
-        try:
-            conn.execute("SELECT 1;")
-            return conn
-        except Exception:
-            conn = None
-
     db_file = get_db_path()
+    conn = getattr(_local_storage, "conn", None)
+    conn_path = getattr(_local_storage, "db_path", None)
+    conn_epoch = getattr(_local_storage, "db_epoch", -1)
+    if conn is not None:
+        if conn_path == db_file and conn_epoch == _db_epoch:
+            try:
+                conn.execute("SELECT 1;")
+                return conn
+            except Exception:
+                pass
+        try:
+            conn.close()
+        except (sqlite3.Error, OSError):
+            pass
+        _local_storage.conn = None
+        _local_storage.db_path = None
+        _local_storage.db_epoch = -1
+        conn = None
+
     try:
         db_file.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(db_file), timeout=30.0, check_same_thread=False)
@@ -352,6 +364,8 @@ def init_db() -> sqlite3.Connection | None:
                 _schema_initialized = True
 
         _local_storage.conn = conn
+        _local_storage.db_path = db_file
+        _local_storage.db_epoch = _db_epoch
         _sqlite_conn = conn
         return conn
     except Exception as e:
@@ -361,7 +375,8 @@ def init_db() -> sqlite3.Connection | None:
 
 def close_db() -> None:
     """关闭当前线程与全局数据库连接。"""
-    global _sqlite_conn, _schema_initialized
+    global _sqlite_conn, _schema_initialized, _db_epoch
+    _db_epoch += 1
     conn = getattr(_local_storage, "conn", None)
     if conn is not None:
         try:
@@ -369,6 +384,8 @@ def close_db() -> None:
         except (sqlite3.Error, OSError):
             pass
         _local_storage.conn = None
+    _local_storage.db_path = None
+    _local_storage.db_epoch = -1
     if _sqlite_conn is not None:
         try:
             _sqlite_conn.close()

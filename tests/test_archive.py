@@ -744,5 +744,42 @@ def test_recent_pics_diversifies_members_and_disjoint_from_hero(tmp_path) -> Non
         blog_fetcher._blog_images_healed = orig_blog_healed
 
 
+def test_close_db_invalidates_worker_thread_local_connection(tmp_path) -> None:
+    """Regression: reused worker threads must reopen the new archive.db after close_db()/ARCHIVE_DIR swap."""
+    from concurrent.futures import ThreadPoolExecutor
+    from src import archive
+    from src.config import config as cfg
+
+    orig_dir = cfg.ARCHIVE_DIR
+    dir_a = tmp_path / "archive_a"
+    dir_b = tmp_path / "archive_b"
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            cfg.ARCHIVE_DIR = str(dir_a)
+            archive.close_db()
+
+            def _write_and_list(member: str) -> list[str]:
+                conn = archive.init_db()
+                assert conn is not None
+                conn.execute(
+                    "INSERT INTO messages (id, member_name, member_dir, year, month, type, published_at, updated_at, text, translation, tags, local_file, raw_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    ("1", member, member, 2026, 12, "text", "2026-12-30T10:00:00Z", "2026-12-30T10:00:00Z", "hi", "", "", "", "{}"),
+                )
+                conn.commit()
+                return [r[0] for r in conn.execute("SELECT member_name FROM messages").fetchall()]
+
+            assert pool.submit(_write_and_list, "member_a").result() == ["member_a"]
+
+            # Simulate next test switching ARCHIVE_DIR and calling close_db() on main thread
+            cfg.ARCHIVE_DIR = str(dir_b)
+            archive.close_db()
+
+            assert pool.submit(_write_and_list, "member_b").result() == ["member_b"]
+    finally:
+        archive.close_db()
+        cfg.ARCHIVE_DIR = orig_dir
+
+
 if __name__ == "__main__":
     main()
