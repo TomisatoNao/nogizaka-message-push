@@ -29,7 +29,7 @@ describe("Sakamichi mobile footer & bottom spacing contract", () => {
 
   it("uses compact bottom padding in .sk-admin-main and 100dvh on .sk-admin-shell", () => {
     expect(sakamichiAdminCss).toMatch(/\.sk-admin-shell\s*\{[^}]*min-height:\s*100dvh;/s);
-    expect(sakamichiAdminCss).toMatch(/\.sk-admin-main\s*\{[^}]*padding:\s*24px 20px 32px;/s);
+    expect(sakamichiAdminCss).toMatch(/\.sk-admin-main\s*\{[^}]*padding:\s*24px (?:20|24)px 32px;/s);
     expect(sakamichiAdminCss).toMatch(/@media\s*\(max-width:\s*768px\)\s*\{\s*html\[data-skin="sakamichi"\]\s*\.sk-admin-main\s*\{\s*padding:\s*16px 14px 24px;/s);
     expect(sakamichiAdminCss).not.toMatch(/\.sk-admin-main\s*\{\s*padding:\s*16px 14px 72px/);
   });

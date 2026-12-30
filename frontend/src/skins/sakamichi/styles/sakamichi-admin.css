@@ -42,7 +42,7 @@ html[data-skin="sakamichi"] .sk-admin-main {
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 24px 24px 36px;
+  padding: 24px 24px 32px;
 }
 
 @media (max-width: 768px) {

@@ -17,7 +17,7 @@ export const PROTOTYPE_CATALOG: PrototypePageEntry[] = [
     resolved: [
       "接入 --skin-* 语义变量，支持自定义 .zip 主题换肤与暖色基调",
       "主题按钮统一为 Lucide Sun / Moon 图标（移除旧 ◐ 字符）并对齐 40px 尺寸",
-      "补齐顶部 3px 三团色条、100dvh 视口高度与深色主按钮高对比度",
+      "补齐 100dvh 视口高度与深色主按钮高对比度（保持去彩虹条的克制设计）",
       "零 CLS 提交按钮双层动效与错误抖动提示已就绪",
     ],
     issues: [],

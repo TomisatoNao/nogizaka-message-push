@@ -81,7 +81,6 @@ async function handleLogin() {
       class="sk-auth-card"
       @submit.prevent="handleLogin"
     >
-      <div class="sk-auth-accent-bar" aria-hidden="true" />
       <div class="sk-auth-brand">
         <img :src="triSlashUrl" alt="" class="sk-auth-logo" />
         <span class="sk-auth-kicker">SAKAMICHI ARCHIVE</span>
@@ -234,15 +233,6 @@ async function handleLogin() {
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
   box-shadow: var(--sk-shadow);
-}
-
-.sk-auth-accent-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #7c4da8 0%, #e27ba6 50%, #5bb4e5 100%);
 }
 
 .sk-auth-brand {

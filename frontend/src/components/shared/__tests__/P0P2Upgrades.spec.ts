@@ -193,7 +193,7 @@ describe("P0–P2 UI upgrades", () => {
     expect(archiveViewSrc).toContain("route.query.section");
     expect(adminCss).toContain("--skin-accent-fg: #120f1c;");
     expect(adminCss).toContain(":is(.sk-admin-main, .sk-modal-panel, .sk-admin-modal)");
-    expect(adminCss).toContain("padding: 24px 24px 36px;");
+    expect(adminCss).toContain("padding: 24px 24px 32px;");
 
     expect(appSrc).toContain("z-[52]");
     expect(appSrc).toContain("sk-has-preview-banner");
