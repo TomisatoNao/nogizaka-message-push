@@ -51,6 +51,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     blogGroup: "all",
     blogAuthor: "",
     blogAuthors: [],
+    blogAuthorsLoading: false,
+    membersLoading: false,
+    galleryMembersLoading: false,
     blogDate: "",
     blogQuery: "",
     blogs: [],
@@ -1822,11 +1825,23 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       allLabel = "全部成员",
       unit = "",
       triggerText = "",
+      loading = false,
+      loadingLabel = "正在加载…",
       onChange = () => {},
     } = cfg;
 
+    const oldPop = host.querySelector("[data-gm-pop]");
+    const oldSearch = host.querySelector("[data-gm-search]");
+    const wasOpen = Boolean(oldPop && !oldPop.classList.contains("hidden"));
+    const prevQuery = oldSearch ? oldSearch.value : "";
+    if (wasOpen) closeActiveGm();
+
     const currentOpt = options.find((o) => o.value === value);
-    const displayLabel = triggerText || (currentOpt ? `${currentOpt.label}${currentOpt.count ? ` (${currentOpt.count}${unit})` : ""}` : allLabel);
+    const displayLabel = triggerText || (
+      currentOpt
+        ? `${currentOpt.label}${currentOpt.count ? ` (${currentOpt.count}${unit})` : ""}`
+        : allLabel
+    );
 
     host.innerHTML = `
       <div class="gm-wrap">
@@ -1850,6 +1865,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const collapsedGroups = {};
 
     function renderList(kw) {
+      if (loading && options.length === 0) {
+        listEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px;">${esc(loadingLabel)}</div>`;
+        return;
+      }
       const q = (kw || "").trim().toLowerCase();
       const buckets = { nogizaka: [], sakurazaka: [], hinatazaka: [], other: [] };
       options.forEach((o) => {
@@ -1906,14 +1925,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
     }
 
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = pop.classList.contains("hidden");
+    function openPopover(initialQuery) {
       closeActiveGm();
-      if (!willOpen) return;
       pop.classList.remove("hidden");
       btn.classList.add("open");
-      renderList("");
+      if (typeof initialQuery === "string") searchInput.value = initialQuery;
+      renderList(searchInput.value);
       setTimeout(() => searchInput.focus(), 20);
       const onDocClick = (ev) => {
         if (!host.contains(ev.target)) closeActiveGm();
@@ -1929,9 +1946,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.removeEventListener("click", onDocClick);
         document.removeEventListener("keydown", onKey);
       };
+    }
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = pop.classList.contains("hidden");
+      if (!willOpen) { closeActiveGm(); return; }
+      openPopover("");
     });
 
     searchInput.addEventListener("input", () => renderList(searchInput.value));
+    if (wasOpen) openPopover(prevQuery);
   }
 
   // ---------------- INFINITE SCROLL LAZY LOADER ----------------
@@ -2299,6 +2324,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.msgTotalPages = 1;
       timelinePinUntil = 0;
       const slot = ensureMessagesShell();
+      if (!state.members.length) {
+        state.membersLoading = true;
+      }
       syncMessagesFilterBar(false);
       if (slot) {
         if (!slot.querySelector(".msg-layout")) {
@@ -2313,8 +2341,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const signal = reset ? resetAbortSignal() : undefined;
     try {
       if (!state.members.length) {
-        const m = await api("/api/archive/members").catch(() => ({ members: [] }));
-        state.members = (m.members || []).map(normMember);
+        state.membersLoading = true;
+        try {
+          const m = await api("/api/archive/members").catch(() => ({ members: [] }));
+          state.members = (m.members || []).map(normMember);
+        } finally {
+          state.membersLoading = false;
+          if (state.section === "messages") {
+            syncMessagesFilterBar(true);
+          }
+        }
       }
       if (!state.selectedMember && state.members.length) {
         const first = state.members.find((m) => (m.count || 0) > 0) || state.members[0];
@@ -2612,7 +2648,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const memberMount = document.getElementById("msgMemberMount");
     if (memberMount) {
-      const mKey = `${state.members.length}:${state.selectedMember}`;
+      const mKey = `${state.members.length}:${state.selectedMember}:${state.membersLoading ? 1 : 0}`;
       if (memberMount.dataset.facetKey !== mKey) {
         memberMount.dataset.facetKey = mKey;
         mountGroupedSelect("msgMemberMount", {
@@ -2621,6 +2657,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           allowAll: false,
           allLabel: "选择成员",
           unit: "条",
+          loading: Boolean(state.membersLoading),
+          loadingLabel: "正在加载成员列表…",
           onChange: (picked) => {
             state.selectedMember = picked;
             state.selectedMonth = "";
@@ -3389,6 +3427,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     state.blogPage = targetPage;
     state.blogs = [];
     const slot = ensureBlogsShell();
+    const authorCacheKey = state.blogGroup;
+    if (state.blogAuthorsCache[authorCacheKey]) {
+      state.blogAuthors = state.blogAuthorsCache[authorCacheKey];
+      state.blogAuthorsLoading = false;
+    } else if (isReset) {
+      state.blogAuthors = [];
+      state.blogAuthorsLoading = true;
+    }
     syncBlogsFilterBar(false);
     if (slot) {
       if (!slot.querySelector(".blog-list")) {
@@ -3399,6 +3445,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     if (isReset && state.blogAuthorsCache[state.blogGroup]) {
       state.blogAuthors = state.blogAuthorsCache[state.blogGroup];
+      state.blogAuthorsLoading = false;
     }
     try {
       const ap = state.blogAuthor ? `&author=${encodeURIComponent(state.blogAuthor)}` : "";
@@ -3442,30 +3489,40 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       // Defer author list until AFTER first-page blogs are painted (never compete for browser connections!)
       const cacheKey = state.blogGroup;
       if (!state.blogAuthorsCache[cacheKey]) {
-        Promise.all(
-          groups.map((g) => api(`/api/archive/blog_authors?group=${encodeURIComponent(g)}`).then((r) => ({ g, authors: r.authors || [] })).catch(() => ({ g, authors: [] })))
-        ).then((authorResults) => {
-          const mergedAuthors = [];
-          const seenA = new Set();
-          authorResults.forEach(({ g, authors }) => {
-            authors.forEach((a) => {
+        state.blogAuthorsLoading = true;
+        syncBlogsFilterBar(true);
+        api(`/api/archive/blog_authors?group=${encodeURIComponent(cacheKey)}`)
+          .then((r) => {
+            const fetchOk = Boolean(r && r.ok !== false && Array.isArray(r.authors));
+            const rawAuthors = fetchOk ? r.authors : [];
+            const mergedAuthors = [];
+            const seenA = new Set();
+            rawAuthors.forEach((a) => {
               const name = typeof a === "string" ? a : (a.name || a.author || "");
               if (name && !seenA.has(name)) {
                 seenA.add(name);
                 mergedAuthors.push({
                   name,
-                  group: (typeof a === "object" && (a.group || a.group_key)) || g,
+                  group: (typeof a === "object" && (a.group || a.group_key)) || (cacheKey === "all" ? "" : cacheKey),
                   total: typeof a === "object" ? (a.total || a.count || 0) : 0,
                 });
               }
             });
+            if (fetchOk) {
+              state.blogAuthorsCache[cacheKey] = mergedAuthors;
+            }
+            if (state.blogGroup === cacheKey && state.section === "blogs") {
+              state.blogAuthorsLoading = false;
+              state.blogAuthors = mergedAuthors;
+              syncBlogsFilterBar(true);
+            }
+          })
+          .catch(() => {
+            if (state.blogGroup === cacheKey && state.section === "blogs") {
+              state.blogAuthorsLoading = false;
+              syncBlogsFilterBar(true);
+            }
           });
-          state.blogAuthorsCache[cacheKey] = mergedAuthors;
-          if (state.blogGroup === cacheKey && state.section === "blogs") {
-            state.blogAuthors = mergedAuthors;
-            syncBlogsFilterBar(true);
-          }
-        });
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -3631,7 +3688,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const authorMount = document.getElementById("blogAuthorMount");
     if (authorMount) {
-      const aKey = `${state.blogGroup}:${(state.blogAuthors || []).length}:${state.blogAuthor}`;
+      const aKey = `${state.blogGroup}:${(state.blogAuthors || []).length}:${state.blogAuthor}:${state.blogAuthorsLoading ? 1 : 0}`;
       if (authorMount.dataset.facetKey !== aKey) {
         authorMount.dataset.facetKey = aKey;
         mountGroupedSelect("blogAuthorMount", {
@@ -3640,6 +3697,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           allowAll: true,
           allLabel: (state.blogAuthors || []).length ? `全部作者 (${state.blogAuthors.length})` : "全部作者",
           unit: "篇",
+          loading: Boolean(state.blogAuthorsLoading),
+          loadingLabel: "正在加载作者列表…",
           onChange: (picked) => {
             state.blogAuthor = picked;
             state.blogDate = "";
@@ -4141,10 +4200,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const needMembers = !state.galleryMembers.length;
     const src = state.gallerySource;
     const mem = state.galleryMember;
+    if (needMembers) {
+      state.galleryMembersLoading = true;
+      refreshGalleryFilterFacets();
+    }
     return Promise.all([
       needMembers ? api("/api/archive/gallery_members").catch(() => null) : Promise.resolve(null),
       api(`/api/archive/gallery_years?source=${encodeURIComponent(src)}${mem ? `&member=${encodeURIComponent(mem)}` : ""}`).catch(() => null),
     ]).then(([gm, gy]) => {
+      if (needMembers) {
+        state.galleryMembersLoading = false;
+      }
       if (gm && Array.isArray(gm.members) && gm.members.length) {
         state.galleryMembers = gm.members;
       }
@@ -4153,6 +4219,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
       if (state.section === "gallery") {
         refreshGalleryFilterFacets();
+      }
+    }).catch(() => {
+      if (needMembers) {
+        state.galleryMembersLoading = false;
+        if (state.section === "gallery") {
+          refreshGalleryFilterFacets();
+        }
       }
     });
   }
@@ -4224,7 +4297,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   function refreshGalleryFilterFacets() {
     const memberMount = document.getElementById("galMemberMount");
     if (memberMount) {
-      const mKey = `${(state.galleryMembers || []).length}:${state.galleryMember}`;
+      const mKey = `${(state.galleryMembers || []).length}:${state.galleryMember}:${state.galleryMembersLoading ? 1 : 0}`;
       if (memberMount.dataset.facetKey !== mKey) {
         memberMount.dataset.facetKey = mKey;
         mountGroupedSelect("galMemberMount", {
@@ -4238,6 +4311,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           allowAll: true,
           allLabel: (state.galleryMembers || []).length ? `全部成员 (${state.galleryMembers.length})` : "全部成员",
           unit: "张",
+          loading: Boolean(state.galleryMembersLoading),
+          loadingLabel: "正在加载成员列表…",
           onChange: (picked) => {
             state.galleryMember = picked;
             state.galleryYear = "";
@@ -4519,6 +4594,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   async function loadLetters(autoPickFirst = false) {
     setActiveNav("letters");
     const slot = ensureLettersShell();
+    if (!state.members.length) {
+      state.membersLoading = true;
+    }
     syncLettersFilterBar();
     if (slot) {
       if (!slot.querySelector(".letter-grid")) {
@@ -4529,10 +4607,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const signal = resetAbortSignal();
     if (!state.lettersMembersLoaded || !state.members.length) {
-      const m = await api("/api/archive/members").catch(() => null);
-      if (m && Array.isArray(m.members) && m.members.length) {
-        state.members = m.members.map(normMember);
-        state.lettersMembersLoaded = true;
+      if (!state.members.length) {
+        state.membersLoading = true;
+        syncLettersFilterBar();
+      }
+      try {
+        const m = await api("/api/archive/members").catch(() => null);
+        if (m && Array.isArray(m.members) && m.members.length) {
+          state.members = m.members.map(normMember);
+          state.lettersMembersLoaded = true;
+        }
+      } finally {
+        state.membersLoading = false;
+        if (state.section === "letters") {
+          syncLettersFilterBar();
+        }
       }
     }
     const curObj = state.members.find((m) => m.name === state.letterMember);
@@ -4636,7 +4725,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (countEl) countEl.textContent = `共 ${state.letters.length} 封信件`;
     const memberMount = document.getElementById("letMemberMount");
     if (memberMount) {
-      const mKey = `${state.members.length}:${activeMember}:${state.letters.length}`;
+      const mKey = `${state.members.length}:${activeMember}:${state.letters.length}:${state.membersLoading ? 1 : 0}`;
       if (memberMount.dataset.facetKey !== mKey) {
         memberMount.dataset.facetKey = mKey;
         mountGroupedSelect("letMemberMount", {
@@ -4645,6 +4734,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           allowAll: false,
           allLabel: "选择成员",
           unit: "封",
+          loading: Boolean(state.membersLoading),
+          loadingLabel: "正在加载成员列表…",
           triggerText: curLabel,
           onChange: (picked) => {
             state.letterMember = picked;

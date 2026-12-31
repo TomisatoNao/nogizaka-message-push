@@ -7,6 +7,7 @@ import asyncio
 import json
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -30,6 +31,18 @@ _ALLOWED_GROUP_KEYS = frozenset({
 })
 
 _lock = asyncio.Lock()
+_AVATAR_SCHEMA_LOCK = threading.Lock()
+_INITIALIZED_AVATAR_DBS: set[str] = set()
+_AVATAR_MAP_LOCK = threading.Lock()
+_AVATAR_MAP_TTL_SECONDS = 60.0
+_AVATAR_MAP_CACHE: tuple[tuple[str, str], float, dict[str, str]] | None = None
+
+
+def clear_avatar_map_cache() -> None:
+    """Clear the cached member avatar web-path mapping."""
+    global _AVATAR_MAP_CACHE
+    with _AVATAR_MAP_LOCK:
+        _AVATAR_MAP_CACHE = None
 
 
 def _resolve_within_avatar_dir(path: Path) -> Path | None:
@@ -59,20 +72,30 @@ def get_avatar_db() -> sqlite3.Connection:
     AVATAR_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(AVATAR_DB_PATH), timeout=60.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS member_avatars (
-            group_key TEXT NOT NULL,
-            name TEXT NOT NULL,
-            display_name TEXT NOT NULL,
-            avatar_url TEXT NOT NULL,
-            local_file TEXT DEFAULT '',
-            updated_at REAL NOT NULL,
-            PRIMARY KEY (group_key, name)
-        );
-    """)
-    conn.commit()
+    try:
+        db_key = str(AVATAR_DB_PATH.resolve())
+    except OSError:
+        db_key = str(AVATAR_DB_PATH)
+    if db_key not in _INITIALIZED_AVATAR_DBS or not AVATAR_DB_PATH.exists():
+        with _AVATAR_SCHEMA_LOCK:
+            if db_key not in _INITIALIZED_AVATAR_DBS:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS member_avatars (
+                        group_key TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        display_name TEXT NOT NULL,
+                        avatar_url TEXT NOT NULL,
+                        local_file TEXT DEFAULT '',
+                        updated_at REAL NOT NULL,
+                        PRIMARY KEY (group_key, name)
+                    );
+                """)
+                conn.commit()
+                if len(_INITIALIZED_AVATAR_DBS) >= 64:
+                    _INITIALIZED_AVATAR_DBS.clear()
+                _INITIALIZED_AVATAR_DBS.add(db_key)
     return conn
 
 
@@ -287,6 +310,7 @@ def save_member_avatar_record(group_key: str, name: str, display_name: str, avat
                     local_file = CASE WHEN excluded.local_file != '' THEN excluded.local_file ELSE member_avatars.local_file END,
                     updated_at = excluded.updated_at;
             """, (group_key, norm, disp, avatar_url, local_file, now_ts))
+        clear_avatar_map_cache()
     except Exception as e:
         log_all(f"⚠️ 保存头像记录失败: {e}", is_debug=True)
     finally:
@@ -341,6 +365,7 @@ async def sync_all_avatars(force: bool = False) -> dict[str, int]:
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
+        clear_avatar_map_cache()
         log_all(f"✨ 成员与博客头像同步完成：已索引 {counts['total']} 位成员，成功缓存 {counts['downloaded']} 张本地头像")
         return counts
 
@@ -421,7 +446,21 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
 
 
 def get_member_avatar_map() -> dict[str, str]:
-    """返回全站成员规范名到本地头像 Web 路径的映射字典。"""
+    """返回全站成员规范名到本地头像 Web 路径的映射字典（带 60s TTL 内存缓存）。"""
+    global _AVATAR_MAP_CACHE
+    try:
+        cache_key = (str(AVATAR_DB_PATH.resolve()), str(AVATAR_DIR.resolve()))
+    except OSError:
+        cache_key = (str(AVATAR_DB_PATH), str(AVATAR_DIR))
+    now_mono = time.monotonic()
+    with _AVATAR_MAP_LOCK:
+        if (
+            _AVATAR_MAP_CACHE is not None
+            and _AVATAR_MAP_CACHE[0] == cache_key
+            and (now_mono - _AVATAR_MAP_CACHE[1]) < _AVATAR_MAP_TTL_SECONDS
+        ):
+            return dict(_AVATAR_MAP_CACHE[2])
+
     conn = get_avatar_db()
     res: dict[str, str] = {}
     try:
@@ -440,4 +479,6 @@ def get_member_avatar_map() -> dict[str, str]:
         pass
     finally:
         conn.close()
-    return res
+    with _AVATAR_MAP_LOCK:
+        _AVATAR_MAP_CACHE = (cache_key, time.monotonic(), res)
+    return dict(res)

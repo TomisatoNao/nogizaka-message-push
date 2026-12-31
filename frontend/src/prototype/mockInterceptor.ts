@@ -346,9 +346,11 @@ export function createMockApiHandler(ctx: MockHandlerContext) {
       return ok({ id, custom_tags: tags });
     }
     if (path === "/api/archive/blog_authors") {
+      const grp = qp.get("group") || "nogizaka";
+      const rows = grp === "all" ? MOCK_MEMBERS : MOCK_MEMBERS.filter((x) => x.group === grp);
       return ok({
-        group: qp.get("group") || "nogizaka",
-        authors: empty ? [] : MOCK_MEMBERS.filter((x) => x.group === (qp.get("group") || "nogizaka")).map((x) => ({ name: x.name, display: x.display, count: 12 })),
+        group: grp,
+        authors: empty ? [] : rows.map((x) => ({ name: x.name, display: x.display, group: x.group, count: 12 })),
       });
     }
     if (path === "/api/archive/blogs") {

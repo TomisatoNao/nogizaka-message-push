@@ -115,3 +115,30 @@ def test_avatar_path_traversal_blocked(temp_avatar_env, tmp_path):
 
     assert handle_messages(_DummyHandler(), "avatar", lambda **_: True, lambda: {}) is True
     assert responses and responses[-1][0] == 404
+
+
+def test_avatar_map_caches_and_invalidates_on_save(temp_avatar_env):
+    """Ensure get_member_avatar_map() uses TTL cache and invalidates when records update."""
+    avatar_manager.clear_avatar_map_cache()
+    avatar_manager.save_member_avatar_record(
+        group_key="nogizaka",
+        name="贺喜遥香",
+        display_name="賀喜 遥香",
+        avatar_url="https://example.com/kaki.jpg",
+    )
+    m1 = avatar_manager.get_member_avatar_map()
+    assert "nogizaka:贺喜遥香" in m1
+    # Mutating returned copy must not pollute cached dict
+    m1["fake"] = "x"
+    m2 = avatar_manager.get_member_avatar_map()
+    assert "fake" not in m2
+
+    # Saving a new record invalidates cache immediately
+    avatar_manager.save_member_avatar_record(
+        group_key="sakurazaka",
+        name="松田里奈",
+        display_name="松田 里奈",
+        avatar_url="https://example.com/matsuda.jpg",
+    )
+    m3 = avatar_manager.get_member_avatar_map()
+    assert "sakurazaka:松田里奈" in m3

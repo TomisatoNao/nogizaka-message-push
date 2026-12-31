@@ -364,5 +364,60 @@ async def test_concurrent_orig_cards_render_once_and_use_distinct_variant(tmp_pa
     assert sorted(sent_cards) == [("b1", "card_orig.jpg"), ("b2", "card_orig.jpg")]
 
 
+def test_blog_group_author_covering_index_and_group_all(tmp_path, monkeypatch):
+    """Ensure blog_posts has (group_key, author) covering index and blog_authors supports group=all."""
+    from pathlib import Path
+    from src import blog_fetcher
+    from src.webui_modules.archive import blogs as archive_blogs
+
+    db_path = tmp_path / "blogs.db"
+    monkeypatch.setattr(blog_fetcher, "BLOG_DB_PATH", Path(db_path))
+    blog_fetcher.close_blog_db()
+    db = blog_fetcher.init_blog_db()
+    assert db is not None
+    try:
+        db.execute(
+            "INSERT INTO blog_posts (id, group_key, author, title, url, date, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("1", "nogizaka", "冨里 奈央", "t1", "https://example.com/1", "2026-12-30", "{}"),
+        )
+        db.execute(
+            "INSERT INTO blog_posts (id, group_key, author, title, url, date, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("2", "sakurazaka", "松田 里奈", "t2", "https://example.com/2", "2026-12-31", "{}"),
+        )
+        db.commit()
+
+        plan_rows = db.execute(
+            "EXPLAIN QUERY PLAN SELECT author, COUNT(*) FROM blog_posts "
+            "WHERE group_key=? AND author != '' AND author IS NOT NULL GROUP BY author",
+            ("sakurazaka",),
+        ).fetchall()
+        plan_text = " ".join(str(r[3]) for r in plan_rows)
+        assert "idx_blog_group_author" in plan_text
+        assert "COVERING INDEX" in plan_text
+
+        responses = []
+
+        class _DummyHandler:
+            path = "/api/archive/blog_authors?group=all"
+            command = "GET"
+            headers = {}
+            _pending_headers = []
+            _pending_set_cookies = []
+
+            def _send_json(self, payload, code=200):
+                responses.append((code, payload))
+
+        monkeypatch.setattr(archive_blogs, "_get_db", lambda: db)
+        assert archive_blogs.handle_blogs(_DummyHandler(), "blog_authors", lambda **_: True, lambda: {}) is True
+        code, payload = responses[-1]
+        assert code == 200
+        assert payload["group"] == "all"
+        pairs = {(a["group"], a["name"], a["total"]) for a in payload["authors"]}
+        assert ("nogizaka", "冨里 奈央", 1) in pairs
+        assert ("sakurazaka", "松田 里奈", 1) in pairs
+    finally:
+        blog_fetcher.close_blog_db()
+
+
 if __name__ == "__main__":
     main()
