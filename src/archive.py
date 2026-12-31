@@ -129,6 +129,7 @@ _bg_tasks: set = set()
 _local_storage = threading.local()
 _sqlite_conn: sqlite3.Connection | None = None
 _schema_initialized: bool = False
+_schema_initialized_key: tuple[str, int] | None = None
 _db_epoch: int = 0
 _schema_lock = threading.Lock()
 _has_fts5: bool = False
@@ -141,9 +142,13 @@ def get_db_path() -> Path:
 
 def init_db() -> sqlite3.Connection | None:
     """初始化 SQLite 归档数据库与 FTS5 全文索引表（支持线程局部独立连接与并发安全）。"""
-    global _sqlite_conn, _has_fts5, _schema_initialized
+    global _sqlite_conn, _has_fts5, _schema_initialized, _schema_initialized_key
 
     db_file = get_db_path()
+    try:
+        schema_key = (str(db_file.resolve()), _db_epoch)
+    except OSError:
+        schema_key = (str(db_file), _db_epoch)
     conn = getattr(_local_storage, "conn", None)
     conn_path = getattr(_local_storage, "db_path", None)
     conn_epoch = getattr(_local_storage, "db_epoch", -1)
@@ -173,7 +178,7 @@ def init_db() -> sqlite3.Connection | None:
         conn.execute("PRAGMA temp_store=MEMORY;")
 
         with _schema_lock:
-            if not _schema_initialized:
+            if not _schema_initialized or _schema_initialized_key != schema_key:
                 # 自动静默自愈旧版 messages 表（将单一 id 主键升级为 member_dir, id 复合主键）
                 cursor = conn.cursor()
                 cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='messages';")
@@ -362,6 +367,7 @@ def init_db() -> sqlite3.Connection | None:
                         pass
 
                 _schema_initialized = True
+                _schema_initialized_key = schema_key
 
         _local_storage.conn = conn
         _local_storage.db_path = db_file
@@ -374,8 +380,8 @@ def init_db() -> sqlite3.Connection | None:
 
 
 def close_db() -> None:
-    """关闭当前线程与全局数据库连接。"""
-    global _sqlite_conn, _schema_initialized, _db_epoch
+    """关闭当前线程连接并递增 epoch，避免跨线程强关其他线程正在使用的连接。"""
+    global _sqlite_conn, _schema_initialized, _schema_initialized_key, _db_epoch
     _db_epoch += 1
     conn = getattr(_local_storage, "conn", None)
     if conn is not None:
@@ -386,13 +392,12 @@ def close_db() -> None:
         _local_storage.conn = None
     _local_storage.db_path = None
     _local_storage.db_epoch = -1
-    if _sqlite_conn is not None:
-        try:
-            _sqlite_conn.close()
-        except (sqlite3.Error, OSError):
-            pass
+    if _sqlite_conn is not None and _sqlite_conn is conn:
+        _sqlite_conn = None
+    else:
         _sqlite_conn = None
     _schema_initialized = False
+    _schema_initialized_key = None
 
 
 def get_timeline_watermark(group_type: str, m_id: str) -> str | None:

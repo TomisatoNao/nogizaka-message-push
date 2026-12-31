@@ -105,12 +105,36 @@ async def _post_request(
             cached_proxy, cached_client = cached
             if cached_proxy == proxy_url and not cached_client.is_closed:
                 return await cached_client.post(url, timeout=req_timeout, **kwargs)
+            if not cached_client.is_closed:
+                try:
+                    await cached_client.aclose()
+                except Exception:  # nosec B110
+                    pass
         warm_client = create_client(timeout=req_timeout)
         _LOOP_CLIENTS[curr_loop] = (proxy_url, warm_client)
         return await warm_client.post(url, timeout=req_timeout, **kwargs)
 
     async with httpx_mod.AsyncClient(timeout=req_timeout, proxy=proxy_url) as client:
         return await client.post(url, **kwargs)
+
+
+async def close_loop_clients(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Close and evict the cached translation AsyncClient for ``loop``."""
+    target_loop = loop
+    if target_loop is None:
+        try:
+            target_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+    cached = _LOOP_CLIENTS.pop(target_loop, None)
+    if cached is None:
+        return
+    _, client = cached
+    if client is not None and not client.is_closed:
+        try:
+            await client.aclose()
+        except Exception:  # nosec B110
+            pass
 
 
 async def _post_json(

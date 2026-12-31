@@ -708,6 +708,9 @@ def clear_failures(ip: str) -> None:
 # 会话管理（内存高速缓存 + data/auth.db 持久化）
 # ================================================================
 
+_SESSION_RENEW_PERSIST_INTERVAL = 60.0
+
+
 def _load_sessions_from_db() -> None:
     """系统启动或首次使用时从 data/auth.db 加载未过期的活跃会话到内存中。"""
     global _sessions_loaded_from_db
@@ -721,10 +724,12 @@ def _load_sessions_from_db() -> None:
             conn.execute("DELETE FROM sessions WHERE expires_at <= ?;", (now,))
             cur = conn.execute("SELECT token, username, role, expires_at FROM sessions WHERE expires_at > ?;", (now,))
             for row in cur.fetchall():
+                exp = float(row[3])
                 _sessions[row[0]] = {
                     "username": row[1],
                     "role": row[2],
-                    "expires_at": float(row[3]),
+                    "expires_at": exp,
+                    "last_persisted_exp": exp,
                 }
     except sqlite3.Error:
         pass
@@ -761,6 +766,7 @@ def create_session(username: str, role: str, ttl_seconds: int) -> str:
             "username": username,
             "role": role,
             "expires_at": expires_at,
+            "last_persisted_exp": expires_at,
         }
     return token
 
@@ -787,7 +793,8 @@ def issue_login_tokens(username: str, role: str, access_ttl_seconds: int,
                 (refresh, username, role, refresh_expiry, now, now),
             )
         _sessions[access] = {"username": username, "role": role,
-                             "expires_at": access_expiry}
+                             "expires_at": access_expiry,
+                             "last_persisted_exp": access_expiry}
     return access, refresh
 
 
@@ -811,10 +818,12 @@ def get_session(token: str, ttl_seconds: int = 0) -> dict | None:
                 )
                 row = cur.fetchone()
                 if row:
+                    exp = float(row[2])
                     sess = {
                         "username": row[0],
                         "role": row[1],
-                        "expires_at": float(row[2]),
+                        "expires_at": exp,
+                        "last_persisted_exp": exp,
                     }
                     _sessions[token] = sess
             except sqlite3.Error:
@@ -824,13 +833,21 @@ def get_session(token: str, ttl_seconds: int = 0) -> dict | None:
         if ttl_seconds > 0:
             new_exp = now + ttl_seconds
             sess["expires_at"] = new_exp
-            conn = get_auth_db()
-            try:
-                with conn:
-                    conn.execute("UPDATE sessions SET expires_at = ? WHERE token = ?;", (new_exp, token))
-            except sqlite3.Error:
-                pass
-        return dict(sess)
+            last_persisted = float(sess.get("last_persisted_exp", 0.0))
+            persist_interval = min(_SESSION_RENEW_PERSIST_INTERVAL, max(1.0, float(ttl_seconds) / 4.0))
+            if new_exp - last_persisted >= persist_interval:
+                conn = get_auth_db()
+                try:
+                    with conn:
+                        conn.execute("UPDATE sessions SET expires_at = ? WHERE token = ?;", (new_exp, token))
+                    sess["last_persisted_exp"] = new_exp
+                except sqlite3.Error:
+                    pass
+        return {
+            "username": sess["username"],
+            "role": sess["role"],
+            "expires_at": sess["expires_at"],
+        }
 
 
 def destroy_session(token: str) -> None:
@@ -963,6 +980,7 @@ def verify_and_rotate_refresh_token(
             _sessions[new_access_token] = {
                 "username": username, "role": role,
                 "expires_at": new_access_expires_at,
+                "last_persisted_exp": new_access_expires_at,
             }
         except sqlite3.Error as e:
             log_all(f"⚠️ 轮换 refresh_token 数据库异常: {type(e).__name__}", is_error=True)

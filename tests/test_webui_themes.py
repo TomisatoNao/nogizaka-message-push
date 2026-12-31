@@ -315,3 +315,41 @@ def test_spa_guide_markdown_endpoint():
     assert "window.__SAKAMICHI_THEME__" in md
     assert "/api/archive/home" in md
     assert "thumb_url" in md
+
+
+def test_theme_upload_rejects_oversized_stream_and_replaces_existing_safely(tmp_path: Path, monkeypatch):
+    """P1 regression: streaming zip-bomb accounting rejects forged sizes and leaves no staging dir."""
+    themes_dir = tmp_path / "themes"
+    monkeypatch.setattr(theme_handlers, "THEMES_DIR", themes_dir)
+    h = _FakeHandler()
+
+    # Create a real zip whose uncompressed payload exceeds _MAX_UNZIP_BYTES
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "sakamichi-theme.json",
+            json.dumps({"id": "bomb-theme", "name": "Bomb"}),
+        )
+        zf.writestr("assets/pad.txt", "A" * (theme_handlers._MAX_UNZIP_BYTES + 1024))
+    bomb_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    theme_handlers.handle_theme_upload(h, {"zip_base64": bomb_b64})
+    assert h.responses[-1][0] == 400
+    assert "超过上限" in h.responses[-1][1]["errors"][0]
+    assert not list(themes_dir.glob(".staging-*"))
+
+    # Re-uploading an existing theme replaces it atomically without leaving backup dirs
+    v1_zip = _make_zip_b64({
+        "sakamichi-theme.json": json.dumps({"id": "swap-theme", "name": "Swap v1", "version": "1.0.0"}),
+        "tokens.css": ":root { --accent: #111111; }",
+    })
+    v2_zip = _make_zip_b64({
+        "sakamichi-theme.json": json.dumps({"id": "swap-theme", "name": "Swap v2", "version": "2.0.0"}),
+        "tokens.css": ":root { --accent: #222222; }",
+    })
+    theme_handlers.handle_theme_upload(h, {"zip_base64": v1_zip})
+    assert h.responses[-1][0] == 200
+    theme_handlers.handle_theme_upload(h, {"zip_base64": v2_zip})
+    assert h.responses[-1][0] == 200
+    assert h.responses[-1][1]["installed"]["name"] == "Swap v2"
+    assert not list(themes_dir.glob(".backup-*"))

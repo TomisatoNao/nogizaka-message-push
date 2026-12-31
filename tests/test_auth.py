@@ -525,5 +525,37 @@ def test_auth() -> None:
     main()
 
 
+def test_get_session_throttles_db_renewal_writes(tmp_path: Path, monkeypatch) -> None:
+    """P1 regression: sliding session renewal should not UPDATE auth.db on every request."""
+    from src import auth
+
+    orig_db = auth.AUTH_DB_PATH
+    orig_conn = auth._auth_conn
+    monkeypatch.setattr(auth, "AUTH_DB_PATH", tmp_path / "auth_throttle.db")
+    monkeypatch.setattr(auth, "_auth_conn", None)
+    with auth._lock:
+        auth._sessions.clear()
+        auth._sessions_loaded_from_db = False
+    try:
+        tok = auth.create_session("u1", "viewer", 3600)
+        db = auth.get_auth_db()
+        before_exp = float(
+            db.execute("SELECT expires_at FROM sessions WHERE token = ?;", (tok,)).fetchone()[0]
+        )
+        sess = auth.get_session(tok, ttl_seconds=3600)
+        assert sess is not None
+        assert "last_persisted_exp" not in sess
+        after_exp = float(
+            db.execute("SELECT expires_at FROM sessions WHERE token = ?;", (tok,)).fetchone()[0]
+        )
+        assert after_exp == before_exp
+    finally:
+        auth.AUTH_DB_PATH = orig_db
+        auth._auth_conn = orig_conn
+        with auth._lock:
+            auth._sessions.clear()
+            auth._sessions_loaded_from_db = False
+
+
 if __name__ == "__main__":
     main()

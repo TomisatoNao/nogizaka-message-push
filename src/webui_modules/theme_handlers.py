@@ -18,11 +18,16 @@ import os
 from pathlib import Path
 import re
 import shutil
+import threading
 from typing import Any
+import uuid
 import zipfile
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 THEMES_DIR = _PROJECT_ROOT / "data" / "themes"
+_THEME_IO_LOCK = threading.RLock()
+_MAX_MANIFEST_BYTES = 256 * 1024
+_STREAM_CHUNK_BYTES = 64 * 1024
 
 _THEME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,40}$")
 _SETTING_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -106,10 +111,18 @@ def _read_all_theme_settings() -> dict[str, dict[str, str]]:
 
 
 def _write_all_theme_settings(data: dict[str, dict[str, str]]) -> None:
-    THEMES_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = THEMES_DIR / f"settings.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, _settings_file())
+    with _THEME_IO_LOCK:
+        THEMES_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = THEMES_DIR / f"settings.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, _settings_file())
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
 
 def _sanitize_settings_schema(raw: Any) -> list[dict[str, Any]]:
@@ -181,11 +194,19 @@ def _read_active_state() -> dict[str, Any]:
 
 
 def _write_active_state(patch: dict[str, Any]) -> None:
-    THEMES_DIR.mkdir(parents=True, exist_ok=True)
-    merged = {**_read_active_state(), **patch}
-    tmp = THEMES_DIR / f"active.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, _active_file())
+    with _THEME_IO_LOCK:
+        THEMES_DIR.mkdir(parents=True, exist_ok=True)
+        merged = {**_read_active_state(), **patch}
+        tmp = THEMES_DIR / f"active.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, _active_file())
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
 
 def get_active_theme_id() -> str:
@@ -392,7 +413,13 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
             raise ValueError("缺少必需的清单文件 sakamichi-theme.json")
 
         try:
-            manifest = json.loads(zf.read(manifest_entry[0]).decode("utf-8"))
+            with zf.open(manifest_entry[0], "r") as mf:
+                manifest_raw = mf.read(_MAX_MANIFEST_BYTES + 1)
+            if len(manifest_raw) > _MAX_MANIFEST_BYTES:
+                raise ValueError("sakamichi-theme.json 文件过大（上限 256 KB）")
+            manifest = json.loads(manifest_raw.decode("utf-8"))
+        except ValueError:
+            raise
         except Exception as exc:
             raise ValueError("sakamichi-theme.json 解析失败，必须是合法 UTF-8 JSON") from exc
 
@@ -421,26 +448,51 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
             if not any(e[1].as_posix() == entry_rel for e in normalized_entries):
                 raise ValueError(f"SPA 主题缺少入口文件: {entry_rel}")
 
-        THEMES_DIR.mkdir(parents=True, exist_ok=True)
-        target_dir = (THEMES_DIR / theme_id).resolve()
-        target_dir.relative_to(THEMES_DIR.resolve())
+        with _THEME_IO_LOCK:
+            THEMES_DIR.mkdir(parents=True, exist_ok=True)
+            target_dir = (THEMES_DIR / theme_id).resolve()
+            target_dir.relative_to(THEMES_DIR.resolve())
 
-        staging = THEMES_DIR / f".staging-{theme_id}-{os.getpid()}"
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
-        staging.mkdir(parents=True, exist_ok=True)
-        try:
-            for info, rel in normalized_entries:
-                out_path = (staging / rel).resolve()
-                out_path.relative_to(staging.resolve())
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_bytes(zf.read(info))
-            if target_dir.exists():
-                shutil.rmtree(target_dir)
-            os.replace(staging, target_dir)
-        except Exception:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+            staging = THEMES_DIR / f".staging-{theme_id}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+            backup_dir = THEMES_DIR / f".backup-{theme_id}-{uuid.uuid4().hex[:8]}"
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True, exist_ok=True)
+            actual_total_bytes = 0
+            try:
+                for info, rel in normalized_entries:
+                    out_path = (staging / rel).resolve()
+                    out_path.relative_to(staging.resolve())
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(info, "r") as src, open(out_path, "wb") as dst:
+                        while True:
+                            chunk = src.read(_STREAM_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            actual_total_bytes += len(chunk)
+                            if actual_total_bytes > _MAX_UNZIP_BYTES:
+                                raise ValueError(
+                                    f"主题包解压总大小超过上限（最大 {_MAX_UNZIP_BYTES // (1024 * 1024)} MB）"
+                                )
+                            dst.write(chunk)
+                moved_backup = False
+                if target_dir.exists():
+                    os.replace(target_dir, backup_dir)
+                    moved_backup = True
+                try:
+                    os.replace(staging, target_dir)
+                except Exception:
+                    if moved_backup and backup_dir.exists() and not target_dir.exists():
+                        try:
+                            os.replace(backup_dir, target_dir)
+                        except OSError:
+                            pass
+                    raise
+                if moved_backup:
+                    shutil.rmtree(backup_dir, ignore_errors=True)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
 
         return {
             "id": theme_id,
@@ -493,17 +545,18 @@ def handle_theme_delete(handler: Any, theme_id: str) -> None:
     except ValueError:
         handler._send_json({"ok": False, "errors": ["非法路径"]}, 400)
         return
-    if not target.is_dir():
-        handler._send_json({"ok": False, "errors": ["主题不存在"]}, 404)
-        return
+    with _THEME_IO_LOCK:
+        if not target.is_dir():
+            handler._send_json({"ok": False, "errors": ["主题不存在"]}, 404)
+            return
 
-    shutil.rmtree(target)
-    all_settings = _read_all_theme_settings()
-    if tid in all_settings:
-        all_settings.pop(tid, None)
-        _write_all_theme_settings(all_settings)
-    if get_active_theme_id() == tid:
-        _save_active_theme_id("sakamichi")
+        shutil.rmtree(target)
+        all_settings = _read_all_theme_settings()
+        if tid in all_settings:
+            all_settings.pop(tid, None)
+            _write_all_theme_settings(all_settings)
+        if get_active_theme_id() == tid:
+            _save_active_theme_id("sakamichi")
     if hasattr(handler, "_audit"):
         handler._audit("themes.delete", target=tid, details={"theme_id": tid})
     handler._send_json(list_all_themes(), 200)
@@ -521,65 +574,66 @@ def handle_theme_settings_set(handler: Any, body: dict[str, Any]) -> None:
     schema = list(theme_obj.get("settings_schema") or []) if theme_obj else []
     schema_by_key = {s["key"]: s for s in schema}
 
-    all_settings = _read_all_theme_settings()
-    if body.get("reset"):
-        all_settings.pop(theme_id, None)
+    with _THEME_IO_LOCK:
+        all_settings = _read_all_theme_settings()
+        if body.get("reset"):
+            all_settings.pop(theme_id, None)
+            _write_all_theme_settings(all_settings)
+            if hasattr(handler, "_audit"):
+                handler._audit("themes.settings.reset", target=theme_id, details={"theme_id": theme_id})
+            handler._send_json(list_all_themes(), 200)
+            return
+
+        raw_values = body.get("values")
+        if not isinstance(raw_values, dict):
+            handler._send_json({"ok": False, "errors": ["values 必须是 JSON 对象"]}, 400)
+            return
+
+        validated: dict[str, str] = {}
+        for key, val in raw_values.items():
+            if key not in schema_by_key:
+                continue
+            spec = schema_by_key[key]
+            sval = str(val if val is not None else "").strip()
+            if not sval:
+                continue
+            if len(sval) > 300 or _UNSAFE_CSS_RE.search(sval):
+                handler._send_json(
+                    {"ok": False, "errors": [f"配置项 {spec['label']} 包含非法字符或超出长度限制"]},
+                    400,
+                )
+                return
+            stype = spec["type"]
+            if stype == "color" and not _COLOR_VALUE_RE.match(sval):
+                handler._send_json(
+                    {"ok": False, "errors": [f"配置项 {spec['label']} 必须是合法颜色值（如 #6d4c7d）"]},
+                    400,
+                )
+                return
+            if stype == "select":
+                allowed = {opt["value"] for opt in spec.get("options") or []}
+                if sval not in allowed:
+                    handler._send_json(
+                        {"ok": False, "errors": [f"配置项 {spec['label']} 的选项值不在允许范围内"]},
+                        400,
+                    )
+                    return
+            if stype == "number":
+                try:
+                    float(sval)
+                except ValueError:
+                    handler._send_json(
+                        {"ok": False, "errors": [f"配置项 {spec['label']} 必须是数字"]},
+                        400,
+                    )
+                    return
+            validated[key] = sval
+
+        if validated:
+            all_settings[theme_id] = validated
+        else:
+            all_settings.pop(theme_id, None)
         _write_all_theme_settings(all_settings)
-        if hasattr(handler, "_audit"):
-            handler._audit("themes.settings.reset", target=theme_id, details={"theme_id": theme_id})
-        handler._send_json(list_all_themes(), 200)
-        return
-
-    raw_values = body.get("values")
-    if not isinstance(raw_values, dict):
-        handler._send_json({"ok": False, "errors": ["values 必须是 JSON 对象"]}, 400)
-        return
-
-    validated: dict[str, str] = {}
-    for key, val in raw_values.items():
-        if key not in schema_by_key:
-            continue
-        spec = schema_by_key[key]
-        sval = str(val if val is not None else "").strip()
-        if not sval:
-            continue
-        if len(sval) > 300 or _UNSAFE_CSS_RE.search(sval):
-            handler._send_json(
-                {"ok": False, "errors": [f"配置项 {spec['label']} 包含非法字符或超出长度限制"]},
-                400,
-            )
-            return
-        stype = spec["type"]
-        if stype == "color" and not _COLOR_VALUE_RE.match(sval):
-            handler._send_json(
-                {"ok": False, "errors": [f"配置项 {spec['label']} 必须是合法颜色值（如 #6d4c7d）"]},
-                400,
-            )
-            return
-        if stype == "select":
-            allowed = {opt["value"] for opt in spec.get("options") or []}
-            if sval not in allowed:
-                handler._send_json(
-                    {"ok": False, "errors": [f"配置项 {spec['label']} 的选项值不在允许范围内"]},
-                    400,
-                )
-                return
-        if stype == "number":
-            try:
-                float(sval)
-            except ValueError:
-                handler._send_json(
-                    {"ok": False, "errors": [f"配置项 {spec['label']} 必须是数字"]},
-                    400,
-                )
-                return
-        validated[key] = sval
-
-    if validated:
-        all_settings[theme_id] = validated
-    else:
-        all_settings.pop(theme_id, None)
-    _write_all_theme_settings(all_settings)
     if hasattr(handler, "_audit"):
         handler._audit("themes.settings", target=theme_id, details={"keys": sorted(validated.keys())})
     handler._send_json(list_all_themes(), 200)

@@ -17,8 +17,41 @@ from src.logger import log_all
 
 AVATAR_DIR = Path("data/avatars")
 AVATAR_DB_PATH = Path("data/archive/archive.db")
+_ALLOWED_GROUP_KEYS = frozenset({
+    "nogizaka",
+    "nogizaka46",
+    "sakurazaka",
+    "sakurazaka46",
+    "hinatazaka",
+    "hinatazaka46",
+    "yodel",
+    "msg",
+    "general",
+})
 
 _lock = asyncio.Lock()
+
+
+def _resolve_within_avatar_dir(path: Path) -> Path | None:
+    """Resolve ``path`` and ensure it stays strictly inside ``AVATAR_DIR``."""
+    try:
+        root = AVATAR_DIR.resolve()
+        resolved = path.resolve()
+        if resolved.is_relative_to(root):
+            return resolved
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _is_safe_group_key(group_key: str) -> bool:
+    """Allow only known group identifiers without path separators or traversal."""
+    normalized = (group_key or "").strip().lower()
+    if not normalized:
+        return False
+    if "/" in normalized or "\\" in normalized or ".." in normalized:
+        return False
+    return normalized in _ALLOWED_GROUP_KEYS
 
 
 def get_avatar_db() -> sqlite3.Connection:
@@ -55,10 +88,13 @@ def _safe_filename(name: str) -> str:
 
 async def _download_avatar(client: httpx.AsyncClient, url: str, group_key: str, norm_name: str) -> str:
     """下载单个头像到 data/avatars/{group_key}/{norm_name}.jpg。"""
-    if not url or not group_key or not norm_name:
+    group_key = (group_key or "").strip().lower()
+    if not url or not _is_safe_group_key(group_key) or not norm_name:
         return ""
     try:
         dest_dir = AVATAR_DIR / group_key
+        if _resolve_within_avatar_dir(dest_dir) is None:
+            return ""
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         ext = url.rsplit(".", 1)[-1].split("?")[0].lower()
@@ -66,6 +102,8 @@ async def _download_avatar(client: httpx.AsyncClient, url: str, group_key: str, 
             ext = "jpg"
         fname = f"{_safe_filename(norm_name)}.{ext}"
         fpath = dest_dir / fname
+        if _resolve_within_avatar_dir(fpath) is None:
+            return ""
 
         # 如果本地已存在且文件大小 > 500 字节，直接复用
         if fpath.exists() and fpath.stat().st_size > 500:
@@ -229,7 +267,10 @@ async def fetch_hinatazaka_avatars(client: httpx.AsyncClient) -> list[dict]:
 
 def save_member_avatar_record(group_key: str, name: str, display_name: str, avatar_url: str, local_file: str = "") -> None:
     """持久化保存单条成员头像记录至 SQLite。"""
-    if not group_key or not name or not avatar_url:
+    group_key = (group_key or "").strip().lower()
+    if not _is_safe_group_key(group_key) or not name or not avatar_url:
+        return
+    if local_file and _resolve_within_avatar_dir(AVATAR_DIR / local_file) is None:
         return
     norm = _norm_name(name)
     disp = display_name or name
@@ -308,6 +349,9 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
     """查询指定成员/作者的本地头像文件路径（相对于 data/avatars/）。"""
     if not name:
         return None
+    group_key = (group_key or "").strip().lower()
+    if group_key and not _is_safe_group_key(group_key):
+        return None
     norm = _norm_name(name)
     conn = get_avatar_db()
     try:
@@ -326,20 +370,28 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
 
         if row:
             local_file = row[0]
-            if local_file and (AVATAR_DIR / local_file).exists() and (AVATAR_DIR / local_file).stat().st_size > 500:
-                return local_file
+            if local_file:
+                resolved_local = _resolve_within_avatar_dir(AVATAR_DIR / local_file)
+                if resolved_local is not None and resolved_local.exists() and resolved_local.stat().st_size > 500:
+                    return local_file
             remote_url = row[1]
             if remote_url and remote_url.startswith("http"):
                 try:
                     import urllib.request
                     target_grp = group_key or "general"
+                    if not _is_safe_group_key(target_grp):
+                        return None
                     dest_dir = AVATAR_DIR / target_grp
+                    if _resolve_within_avatar_dir(dest_dir) is None:
+                        return None
                     dest_dir.mkdir(parents=True, exist_ok=True)
                     ext = remote_url.rsplit(".", 1)[-1].split("?")[0].lower()
                     if ext not in ("jpg", "jpeg", "png", "webp"):
                         ext = "jpg"
                     fname = f"{_safe_filename(norm)}.{ext}"
                     fpath = dest_dir / fname
+                    if _resolve_within_avatar_dir(fpath) is None:
+                        return None
                     req = urllib.request.Request(remote_url, headers={
                         "User-Agent": "Mozilla/5.0",
                         "Referer": "https://www.nogizaka46.com/" if "nogizaka" in target_grp else "https://sakurazaka46.com/",
@@ -362,7 +414,8 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
     for g in ([group_key] if group_key else ["nogizaka", "sakurazaka", "hinatazaka", "yodel", "msg"]):
         for ext in ("jpg", "png", "webp", "jpeg"):
             cand = AVATAR_DIR / g / f"{_safe_filename(norm)}.{ext}"
-            if cand.exists() and cand.stat().st_size > 500:
+            resolved_cand = _resolve_within_avatar_dir(cand)
+            if resolved_cand is not None and resolved_cand.exists() and resolved_cand.stat().st_size > 500:
                 return f"{g}/{_safe_filename(norm)}.{ext}"
     return None
 

@@ -75,3 +75,43 @@ def test_html_scrapers_mocked():
     assert len(items) == 1
     name_el = items[0].find("div", class_="c-member__name")
     assert name_el.get_text(strip=True) == "金村 美玖"
+
+
+def test_avatar_path_traversal_blocked(temp_avatar_env, tmp_path):
+    """P0 regression: arbitrary absolute/relative group keys must not escape AVATAR_DIR."""
+    secret_dir = tmp_path / "secret"
+    secret_dir.mkdir(parents=True, exist_ok=True)
+    secret_img = secret_dir / "private.jpg"
+    secret_img.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 1024)
+
+    assert avatar_manager.get_member_avatar_path("private", str(secret_dir)) is None
+    assert avatar_manager.get_member_avatar_path("private", "../secret") is None
+    assert avatar_manager.get_member_avatar_path("private", "nogizaka/../secret") is None
+
+    # DB rows with escaping local_file must also be rejected
+    avatar_manager.save_member_avatar_record(
+        group_key="nogizaka",
+        name="escape",
+        display_name="escape",
+        avatar_url="https://example.com/escape.jpg",
+        local_file="../secret/private.jpg",
+    )
+    assert avatar_manager.get_member_avatar_path("escape", "nogizaka") is None
+
+    # HTTP handler defense-in-depth returns 404
+    from src.webui_modules.archive.messages import handle_messages
+
+    responses: list[tuple[int, dict]] = []
+
+    class _DummyHandler:
+        path = f"/avatar/test?group={secret_dir}&name=private&raw=1"
+        command = "GET"
+        headers: dict = {}
+        _pending_headers: list = []
+        _pending_set_cookies: list = []
+
+        def _send_json(self, payload, code=200):
+            responses.append((code, payload))
+
+    assert handle_messages(_DummyHandler(), "avatar", lambda **_: True, lambda: {}) is True
+    assert responses and responses[-1][0] == 404

@@ -235,16 +235,24 @@ class DeliveryService:
         if hasattr(self._state, "release_held"):
             self._state.release_held(platform, item_id)
 
-    def _route_timeout_seconds(self, route: PlannedRoute) -> float | None:
+    def _route_timeout_seconds(
+        self,
+        route: PlannedRoute,
+        *,
+        has_video: bool = False,
+    ) -> float | None:
         """返回社交投递路由的总预算；目前只约束 NapCat。"""
 
         if getattr(route.target, "channel", "") != "napcat":
             return None
         raw = self._runtime.value("napcat_send_timeout_seconds", 45.0)
         try:
-            return max(1.0, min(300.0, float(raw)))
+            budget = max(1.0, min(300.0, float(raw)))
         except (TypeError, ValueError):
-            return 45.0
+            budget = 45.0
+        if has_video:
+            budget = max(budget, 120.0)
+        return budget
 
     def _dispatch_timeout_seconds(self) -> float:
         """同步线程桥接等待超时，必须高于单条 NapCat 路由总预算。"""
@@ -396,7 +404,11 @@ class DeliveryService:
                             break
                 return bool(sent)
 
-            timeout = self._route_timeout_seconds(route)
+            has_video = any(getattr(item, "type", "") == "video" for item in media)
+            try:
+                timeout = self._route_timeout_seconds(route, has_video=has_video)
+            except TypeError:
+                timeout = self._route_timeout_seconds(route)
             if timeout is None:
                 sent = await _invoke_adapter()
             elif getattr(route.target, "channel", "") == "napcat":

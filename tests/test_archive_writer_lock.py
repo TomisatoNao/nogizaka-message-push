@@ -261,3 +261,30 @@ for index in range(40):
     )
     json_path = archive_env / "测试成员" / "2026" / "09" / "messages.json"
     assert len(json.loads(json_path.read_text(encoding="utf-8"))) == 40
+
+
+def test_archive_schema_reinitializes_on_dir_change_and_delivery_state_caches_ddl(
+    archive_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 regression: switching archive dir re-runs schema init; delivery_state skips repeat DDL."""
+    from src import delivery_state
+
+    # 1. Initialize in archive_env, then switch ARCHIVE_DIR without resetting _schema_initialized
+    conn1 = archive.init_db()
+    assert conn1 is not None
+    new_dir = tmp_path / "archive_switched"
+    new_dir.mkdir()
+    monkeypatch.setattr(cfg, "ARCHIVE_DIR", str(new_dir))
+    conn2 = archive.init_db()
+    assert conn2 is not None
+    row = conn2.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='messages';"
+    ).fetchone()
+    assert row is not None
+
+    # 2. delivery_state._conn() initializes once per (db_path, epoch)
+    assert delivery_state._conn() is not None
+    db_key = (str(archive.get_db_path().resolve()), int(archive._db_epoch))
+    assert db_key in delivery_state._INITIALIZED_DB_KEYS
+    conn_cached = delivery_state._conn()
+    assert conn_cached is conn2

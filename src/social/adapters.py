@@ -8,6 +8,7 @@ NapCat 消息链的一次性发送语义。
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import time
@@ -45,6 +46,32 @@ class TelegramTarget:
     card_mode: str = ""
     card_path: str = ""
     translation_mode: str = "bilingual"
+
+
+def _is_telegram_timeout_error(exc: BaseException) -> bool:
+    """Return True when a Telegram send may already have reached the server."""
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return True
+    try:
+        from telegram.error import TimedOut
+
+        if isinstance(exc, TimedOut):
+            return True
+    except ImportError:
+        pass
+    return False
+
+
+def _is_telegram_retry_or_network_error(exc: BaseException) -> bool:
+    """Return True for Telegram rate-limit or transport errors unsafe to fan out."""
+    try:
+        from telegram.error import NetworkError, RetryAfter
+
+        if isinstance(exc, (RetryAfter, NetworkError)):
+            return True
+    except ImportError:
+        pass
+    return False
 
 
 @runtime_checkable
@@ -166,7 +193,9 @@ class TelegramAdapter:
                 parse_mode="HTML",
             )
             return True
-        except Exception:
+        except Exception as exc:
+            if _is_telegram_timeout_error(exc):
+                raise SocialDeliveryUnconfirmed("Telegram 图文单发超时，送达状态未确认") from exc
             return False
 
     async def _send_image_album(
@@ -200,8 +229,18 @@ class TelegramAdapter:
                 for item in batch:
                     with open(item.local_path, "rb") as f:
                         payloads.append(InputMediaPhoto(media=f.read()))
+            except OSError:
+                for item in batch:
+                    if not await self.send_media(target, item):
+                        return False
+                continue
+            try:
                 await raw_bot.send_media_group(chat_id=bot.target_chat, media=payloads)
-            except Exception:
+            except Exception as exc:
+                if _is_telegram_timeout_error(exc):
+                    raise SocialDeliveryUnconfirmed("Telegram 相册发送超时，送达状态未确认") from exc
+                if _is_telegram_retry_or_network_error(exc):
+                    return False
                 for item in batch:
                     if not await self.send_media(target, item):
                         return False

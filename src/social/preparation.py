@@ -40,6 +40,15 @@ class TranslationService:
 
     def _run_translation(self, text: str) -> str | None:
         from src import translator
+        from src.translation.http_client import close_loop_clients
+        from src.translation.protocols import close_proxy_loop_clients
+
+        async def _translate_and_cleanup() -> str | None:
+            try:
+                return await translator.translate_text(text, "社媒", "偶像")
+            finally:
+                await close_proxy_loop_clients()
+                await close_loop_clients()
 
         try:
             loop = asyncio.get_running_loop()
@@ -50,12 +59,9 @@ class TranslationService:
             import concurrent.futures
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(
-                    asyncio.run,
-                    translator.translate_text(text, "社媒", "偶像"),
-                )
+                future = pool.submit(asyncio.run, _translate_and_cleanup())
                 return future.result(timeout=40)
-        return asyncio.run(translator.translate_text(text, "社媒", "偶像"))
+        return asyncio.run(_translate_and_cleanup())
 
     def translate(self, text: str, *, force: bool = False) -> str | None:
         """翻译单段文本；``force=True`` 用于显式单贴入口，绕过定时社媒翻译总开关。"""

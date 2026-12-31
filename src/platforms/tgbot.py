@@ -29,6 +29,15 @@ _MEDIA_FETCH_UA = (
 )
 
 
+def _scrub_token(text: object, token: str | None) -> str:
+    """Replace any literal bot token occurrence with a redacted marker."""
+    raw = str(text)
+    tok = str(token or "")
+    if tok and tok in raw:
+        return raw.replace(tok, "***HIDDEN***")
+    return raw
+
+
 def _is_bad_request(exc: Exception) -> bool:
     """判断异常是否为 Telegram 明确返回的 HTTP 400 BadRequest（未投递、可安全改用本地二进制回退）。"""
     try:
@@ -397,7 +406,10 @@ class TGBot:
                         raise
             return await self._send_with_retry("本地图片发送", action)
         except Exception as e:
-            log_all(f"⚠️ TG Bot [{self.name}] 本地图片读取或发送失败: {e}", is_error=True)
+            log_all(
+                f"⚠️ TG Bot [{self.name}] 本地图片读取或发送失败: {_scrub_token(e, getattr(self, 'token', ''))}",
+                is_error=True,
+            )
             return False
 
     async def send_media_group_photos(self, photos: list[str], caption: str = "") -> bool:
@@ -730,6 +742,9 @@ async def health_check() -> bool:
             log_all(f"🟢 TG Bot [{display_name}] 连通正常 (@{me.username})")
             any_ok = True
         except Exception as e:
-            log_all(f"🔴 TG Bot [{display_name}] 无法连接: {e}", is_error=True)
+            log_all(
+                f"🔴 TG Bot [{display_name}] 无法连接: {_scrub_token(e, getattr(bot, 'token', ''))}",
+                is_error=True,
+            )
             
     return any_ok

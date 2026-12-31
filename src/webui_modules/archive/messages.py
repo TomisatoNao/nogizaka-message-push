@@ -36,8 +36,13 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         from src import avatar_manager
         rel_path = avatar_manager.get_member_avatar_path(name, group)
         if rel_path:
-            full_path = avatar_manager.AVATAR_DIR / rel_path
-            if full_path.is_file():
+            avatar_root = avatar_manager.AVATAR_DIR.resolve()
+            try:
+                full_path = (avatar_manager.AVATAR_DIR / rel_path).resolve()
+                is_within_root = full_path.is_relative_to(avatar_root)
+            except (OSError, ValueError):
+                is_within_root = False
+            if is_within_root and full_path.is_file():
                 if not is_raw:
                     from src.webui_modules.archive.thumbnails import get_or_create_thumbnail
                     thumb_path = get_or_create_thumbnail(full_path, max_width=160, quality=85)

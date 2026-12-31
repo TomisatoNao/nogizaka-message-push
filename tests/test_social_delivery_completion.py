@@ -310,3 +310,78 @@ async def test_deliver_to_target_archive_error_handling():
     assert "archive: archive_failed" in result.errors
     assert result.complete is False
 
+
+def test_napcat_social_video_route_timeout_floor():
+    """P1 regression: NapCat social video routes must keep >=120s budget."""
+    service = DeliveryService({})
+    route = PlannedRoute("napcat:123456", _MockAdapter(), DeliveryTarget("napcat", "123456"))
+    assert service._route_timeout_seconds(route, has_video=False) == 45.0
+    assert service._route_timeout_seconds(route, has_video=True) == 120.0
+
+
+@pytest.mark.asyncio
+async def test_telegram_album_timeout_raises_unconfirmed_without_fanout(tmp_path):
+    """P1 regression: Telegram send_media_group timeout must not re-send images individually."""
+    import sys
+    import types
+    from unittest.mock import AsyncMock
+    from src.social.adapters import TelegramAdapter
+    from src.social.errors import SocialDeliveryUnconfirmed
+    from src.social.models import MediaItem
+
+    img1 = tmp_path / "1.jpg"
+    img2 = tmp_path / "2.jpg"
+    img1.write_bytes(b"img1")
+    img2.write_bytes(b"img2")
+
+    raw_bot = AsyncMock()
+    raw_bot.send_media_group = AsyncMock(side_effect=TimeoutError("timed out"))
+    bot = types.SimpleNamespace(target_chat="123", _bot=raw_bot)
+    adapter = TelegramAdapter()
+    adapter.send_media = AsyncMock(return_value=True)
+
+    fake_tg = types.ModuleType("telegram")
+    fake_tg.InputMediaPhoto = lambda media: media  # type: ignore[attr-defined]
+    orig_tg = sys.modules.get("telegram")
+    sys.modules["telegram"] = fake_tg
+    try:
+        with pytest.raises(SocialDeliveryUnconfirmed):
+            await adapter._send_image_album(
+                DeliveryTarget("tg", "123"),
+                bot,
+                [
+                    MediaItem(type="image", url="", local_path=str(img1)),
+                    MediaItem(type="image", url="", local_path=str(img2)),
+                ],
+            )
+    finally:
+        if orig_tg is None:
+            sys.modules.pop("telegram", None)
+        else:
+            sys.modules["telegram"] = orig_tg
+
+    adapter.send_media.assert_not_awaited()
+
+
+def test_social_service_parse_url_closes_ephemeral_parser(monkeypatch):
+    """P1 regression: SocialService.parse_url must close the temporary SocialUrlParser."""
+    from src.social import single_fetcher
+
+    closed = []
+
+    class _FakeParser:
+        def __init__(self, _cfg):
+            pass
+
+        def parse(self, _url):
+            return _make_post("ephemeral-1")
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(single_fetcher, "SocialUrlParser", _FakeParser)
+    svc = SocialService({})
+    post = svc.parse_url("https://x.com/test/status/1")
+    assert post.post_id == "ephemeral-1"
+    assert closed == [True]
+

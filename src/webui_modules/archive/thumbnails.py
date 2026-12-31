@@ -11,6 +11,7 @@ import hashlib
 import os
 from pathlib import Path
 from typing import Final
+import uuid
 
 THUMBNAIL_CACHE_DIR: Final[Path] = Path("data/cache/thumbnails")
 
@@ -71,9 +72,16 @@ def get_or_create_thumbnail(
                     img = img.convert("RGB")
 
             thumb_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_thumb = thumb_path.with_suffix(".tmp")
-            img.save(tmp_thumb, format="WEBP", quality=quality, method=2)
-            os.replace(tmp_thumb, thumb_path)
+            tmp_thumb = thumb_path.with_name(f"{thumb_path.stem}.{uuid.uuid4().hex[:8]}.tmp")
+            try:
+                img.save(tmp_thumb, format="WEBP", quality=quality, method=2)
+                os.replace(tmp_thumb, thumb_path)
+            except Exception:
+                try:
+                    tmp_thumb.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
 
         return thumb_path
     except Exception:

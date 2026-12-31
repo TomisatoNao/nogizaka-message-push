@@ -128,6 +128,19 @@ class SocialUrlParser:
             follow_redirects=True,
         )
 
+    def close(self) -> None:
+        """Close the underlying synchronous HTTP client."""
+        try:
+            self.session.close()
+        except Exception:  # nosec B110
+            pass
+
+    def __enter__(self) -> "SocialUrlParser":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
     def parse(self, url: str) -> Post:
         url = (url or "").strip()
         if not url:
@@ -521,53 +534,13 @@ class SocialUrlParser:
         avatar_url = ""
         taken_at = 0
 
-        # 若为 Story Highlight
-        if highlight_id:
-            reel_id = f"highlight:{highlight_id}"
-            r_reel = session.get(
-                "https://i.instagram.com/api/v1/feed/reels_media/",
-                params={"reel_ids": reel_id},
-                timeout=15,
-            )
-            if r_reel.status_code in (401, 403):
-                raise InstagramAuthRequired(
-                    f"Instagram Story 接口 HTTP {r_reel.status_code}（登录态被拒）"
-                )
-            if r_reel.status_code == 200:
-                reel_data = r_reel.json()
-                reels = reel_data.get("reels") or {}
-                reel = reels.get(reel_id) or (list(reels.values())[0] if reels else {})
-                items = reel.get("items") or []
-                u = reel.get("user") or {}
-                author = u.get("full_name") or u.get("username") or author
-                avatar_url = u.get("profile_pic_url") or ""
-        elif username:
-            # 1. 尝试直接获取 reels_media (通过 username 解析 uid)
-            uid = ""
-            try:
-                r_user = session.get(
-                    f"https://i.instagram.com/api/v1/feed/user/{username}/username/",
-                    timeout=15,
-                )
-                if r_user.status_code in (401, 403):
-                    raise InstagramAuthRequired(
-                        f"Instagram Story 用户接口 HTTP {r_user.status_code}（登录态被拒）"
-                    )
-                if r_user.status_code == 200:
-                    u_data = r_user.json()
-                    u_obj = u_data.get("user") or {}
-                    uid = str(u_obj.get("pk") or u_obj.get("id") or "")
-                    author = u_obj.get("full_name") or u_obj.get("username") or username
-                    avatar_url = u_obj.get("profile_pic_url") or ""
-            except InstagramAuthRequired:
-                raise
-            except Exception as e:
-                log.debug("[single_fetcher] Story 用户 UID 解析异常: %s", e)
-
-            if uid:
+        try:
+            # 若为 Story Highlight
+            if highlight_id:
+                reel_id = f"highlight:{highlight_id}"
                 r_reel = session.get(
                     "https://i.instagram.com/api/v1/feed/reels_media/",
-                    params={"reel_ids": uid},
+                    params={"reel_ids": reel_id},
                     timeout=15,
                 )
                 if r_reel.status_code in (401, 403):
@@ -577,26 +550,69 @@ class SocialUrlParser:
                 if r_reel.status_code == 200:
                     reel_data = r_reel.json()
                     reels = reel_data.get("reels") or {}
-                    reel = reels.get(uid) or (list(reels.values())[0] if reels else {})
+                    reel = reels.get(reel_id) or (list(reels.values())[0] if reels else {})
                     items = reel.get("items") or []
-
-            # 如果 reels_media 没拿到但有 story_id，尝试 media/{story_id}/info/
-            if not items and story_id:
+                    u = reel.get("user") or {}
+                    author = u.get("full_name") or u.get("username") or author
+                    avatar_url = u.get("profile_pic_url") or ""
+            elif username:
+                # 1. 尝试直接获取 reels_media (通过 username 解析 uid)
+                uid = ""
                 try:
-                    resp = session.get(
-                        f"https://i.instagram.com/api/v1/media/{story_id}/info/",
+                    r_user = session.get(
+                        f"https://i.instagram.com/api/v1/feed/user/{username}/username/",
                         timeout=15,
                     )
-                    if resp.status_code in (401, 403):
+                    if r_user.status_code in (401, 403):
                         raise InstagramAuthRequired(
-                            f"Instagram Story media/info HTTP {resp.status_code}（登录态被拒）"
+                            f"Instagram Story 用户接口 HTTP {r_user.status_code}（登录态被拒）"
                         )
-                    if resp.status_code == 200:
-                        items = resp.json().get("items") or []
+                    if r_user.status_code == 200:
+                        u_data = r_user.json()
+                        u_obj = u_data.get("user") or {}
+                        uid = str(u_obj.get("pk") or u_obj.get("id") or "")
+                        author = u_obj.get("full_name") or u_obj.get("username") or username
+                        avatar_url = u_obj.get("profile_pic_url") or ""
                 except InstagramAuthRequired:
                     raise
                 except Exception as e:
-                    log.debug("[single_fetcher] media/%s/info 尝试失败: %s", story_id, e)
+                    log.debug("[single_fetcher] Story 用户 UID 解析异常: %s", e)
+
+                if uid:
+                    r_reel = session.get(
+                        "https://i.instagram.com/api/v1/feed/reels_media/",
+                        params={"reel_ids": uid},
+                        timeout=15,
+                    )
+                    if r_reel.status_code in (401, 403):
+                        raise InstagramAuthRequired(
+                            f"Instagram Story 接口 HTTP {r_reel.status_code}（登录态被拒）"
+                        )
+                    if r_reel.status_code == 200:
+                        reel_data = r_reel.json()
+                        reels = reel_data.get("reels") or {}
+                        reel = reels.get(uid) or (list(reels.values())[0] if reels else {})
+                        items = reel.get("items") or []
+
+                # 如果 reels_media 没拿到但有 story_id，尝试 media/{story_id}/info/
+                if not items and story_id:
+                    try:
+                        resp = session.get(
+                            f"https://i.instagram.com/api/v1/media/{story_id}/info/",
+                            timeout=15,
+                        )
+                        if resp.status_code in (401, 403):
+                            raise InstagramAuthRequired(
+                                f"Instagram Story media/info HTTP {resp.status_code}（登录态被拒）"
+                            )
+                        if resp.status_code == 200:
+                            items = resp.json().get("items") or []
+                    except InstagramAuthRequired:
+                        raise
+                    except Exception as e:
+                        log.debug("[single_fetcher] media/%s/info 尝试失败: %s", story_id, e)
+        finally:
+            session.close()
 
         if not items:
             raise RuntimeError("未能从 Instagram Story 接口获取到媒体内容（可能已超过 24 小时过期或需要登录）")

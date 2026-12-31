@@ -9,12 +9,32 @@ from pathlib import Path as _Path
 import re as _re
 import sys as _sys
 from typing import Any as _Any
+import uuid as _uuid
 
 from src.delivery_policy import (
     normalize_social_card_mode as _normalize_social_card_mode,
     normalize_translation_mode as _normalize_translation_mode,
     resolve_live_flags as _resolve_live_flags,
 )
+
+
+def _atomic_copy_file(src: _Path, dst: _Path) -> None:
+    """Atomically copy ``src`` to ``dst`` with fsync and temp-file replacement."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.{_os.getpid()}.{_uuid.uuid4().hex[:8]}.tmp")
+    data = src.read_bytes()
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            _os.fsync(f.fileno())
+        _os.replace(tmp, dst)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 # ── 路径常量（运行时推导，不触发文件读取）─────────────────────────
 _BASE_DIR = _Path(__file__).resolve().parent.parent.parent
@@ -963,9 +983,7 @@ def _load_config(
 
     if not target_cfg_path.exists() and target_example_path.exists():
         try:
-            import shutil as _shutil
-            target_cfg_path.parent.mkdir(parents=True, exist_ok=True)
-            _shutil.copyfile(target_example_path, target_cfg_path)
+            _atomic_copy_file(target_example_path, target_cfg_path)
             print(f"[INFO ] ⚙️ 首次运行：已从 config.example.json 自动创建本地 {target_cfg_path.name}")
         except Exception:
             pass
@@ -975,8 +993,7 @@ def _load_config(
         _bak = target_cfg_path.with_name(f"{target_cfg_path.name}.bak")
         if _bak.exists() and _bak.stat().st_size > 0:
             try:
-                import shutil as _shutil
-                _shutil.copyfile(_bak, target_cfg_path)
+                _atomic_copy_file(_bak, target_cfg_path)
                 print(f"[WARN ] ⚠️ 检测到 {target_cfg_path.name} 为空文件（疑似异常掉电），已从备份 {_bak.name} 自动自愈恢复")
                 _healed = True
             except Exception:
@@ -987,8 +1004,7 @@ def _load_config(
                 for _s in sorted(_hist.glob("config-*.json"), reverse=True):
                     if _s.stat().st_size > 0:
                         try:
-                            import shutil as _shutil
-                            _shutil.copyfile(_s, target_cfg_path)
+                            _atomic_copy_file(_s, target_cfg_path)
                             print(f"[WARN ] ⚠️ 检测到 {target_cfg_path.name} 为空文件，已从配置历史 {_s.name} 自动自愈恢复")
                             _healed = True
                             break
@@ -1015,8 +1031,7 @@ def _load_config(
             try:
                 with open(_bak, "r", encoding="utf-8") as f:
                     _healed_raw = _json5.load(f)
-                import shutil as _shutil
-                _shutil.copyfile(_bak, target_cfg_path)
+                _atomic_copy_file(_bak, target_cfg_path)
                 print(f"[WARN ] ⚠️ config.json 解析失败 ({e})，已从 {_bak.name} 自动自愈恢复")
             except Exception:
                 pass
@@ -1028,8 +1043,7 @@ def _load_config(
                         try:
                             with open(_s, "r", encoding="utf-8") as f:
                                 _healed_raw = _json5.load(f)
-                            import shutil as _shutil
-                            _shutil.copyfile(_s, target_cfg_path)
+                            _atomic_copy_file(_s, target_cfg_path)
                             print(f"[WARN ] ⚠️ config.json 解析失败 ({e})，已从配置历史 {_s.name} 自动自愈恢复")
                             break
                         except Exception:

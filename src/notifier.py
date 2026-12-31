@@ -801,6 +801,7 @@ def _strip_blog_post_translation(post: dict) -> dict:
     import json
 
     stripped = dict(post)
+    stripped["_card_variant"] = "orig"
     stripped["title_zh"] = ""
     stripped["translation"] = ""
     stripped["translation_model"] = ""
@@ -942,14 +943,19 @@ async def send_blog_post(post: dict) -> bool:
     orig_card_paths: list = []
     orig_card_bytes: list[bytes] = []
     orig_cards_loaded = False
+    orig_cards_lock = asyncio.Lock()
 
     async def _get_orig_cards() -> tuple[list, list[bytes]]:
         nonlocal orig_card_paths, orig_card_bytes, orig_cards_loaded
-        if not orig_cards_loaded:
-            orig_cards_loaded = True
-            orig_card_paths, orig_card_bytes = await _render_cards_for(
-                _strip_blog_post_translation(post)
-            )
+        if orig_cards_loaded:
+            return orig_card_paths, orig_card_bytes
+        async with orig_cards_lock:
+            if not orig_cards_loaded:
+                rendered_paths, rendered_bytes = await _render_cards_for(
+                    _strip_blog_post_translation(post)
+                )
+                orig_card_paths, orig_card_bytes = rendered_paths, rendered_bytes
+                orig_cards_loaded = True
         return orig_card_paths, orig_card_bytes
 
     # 辅助函数：向 QQ 官方 Bot 发送全量原始写真
