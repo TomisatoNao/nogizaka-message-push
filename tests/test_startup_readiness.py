@@ -275,3 +275,107 @@ def test_health_probe_distinguishes_starting_from_ready():
             assert body["ready"] is True
     finally:
         server.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_startup_degraded_auto_recovers_to_ready_when_napcat_comes_online(monkeypatch):
+    """启动时 NapCat 不可达进入 DEGRADED，后续会话恢复 online 时应自动回到 READY。"""
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": True})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+
+    class _FailingClient:
+        async def get(self, *_args, **_kwargs):
+            raise httpx.ConnectError("simulated NapCat outage")
+
+    logs: list[tuple[str, dict]] = []
+    monkeypatch.setattr(app, "log_all", lambda content, **kwargs: logs.append((str(content), kwargs)))
+    health.initialize()
+
+    result = await app._health_check(_FailingClient())
+    assert result is False
+    tracker = health.get_tracker()
+    assert tracker.snapshot()["startup"]["state"] == "DEGRADED"
+    assert tracker.monitor_snapshot()["monitor_reason"] == "startup_degraded"
+
+    # 非 online 状态不应触发恢复
+    assert app._reconcile_napcat_startup_recovery("offline") is None
+    assert tracker.snapshot()["startup"]["state"] == "DEGRADED"
+
+    # NapCat 恢复 online 后应自动恢复为 READY 并清空降级原因
+    recovered = app._reconcile_napcat_startup_recovery("online")
+    assert recovered == "READY"
+    startup = tracker.snapshot()["startup"]
+    assert startup["state"] == "READY"
+    assert startup["reasons"] == []
+    assert tracker.monitor_snapshot()["monitor_reason"] != "startup_degraded"
+    assert any("已自动恢复：READY" in text for text, _ in logs)
+
+
+@pytest.mark.asyncio
+async def test_startup_degraded_recovers_to_setup_required_when_setup_reasons_remain(monkeypatch):
+    """启动时同时存在 NapCat 故障与未配置项，NapCat 上线后应回到 SETUP_REQUIRED 并保留提示。"""
+    monkeypatch.setattr("src.config.config.ENABLE_NAPCAT_QQ", True)
+    monkeypatch.setattr("src.config.config.ENABLE_QQ_OFFICIAL_BOT", False)
+    monkeypatch.setattr("src.config.config.ENABLE_TG_BOT", False)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", False)
+    monkeypatch.setattr("src.config.config.MONITOR_LIST", [])
+    monkeypatch.setattr("src.config.config.BLOG_MONITOR", {"enabled": False})
+    monkeypatch.setattr("src.config.config.PLATFORMS", {})
+    monkeypatch.setattr("src.config.config.QQ_BOT_API", "http://127.0.0.1:3000/send_group_msg")
+
+    class _FailingClient:
+        async def get(self, *_args, **_kwargs):
+            raise httpx.ConnectError("simulated NapCat outage")
+
+    monkeypatch.setattr(app, "log_all", lambda *_args, **_kwargs: None)
+    health.initialize()
+
+    await app._health_check(_FailingClient())
+    tracker = health.get_tracker()
+    startup_before = tracker.snapshot()["startup"]
+    assert startup_before["state"] == "DEGRADED"
+    assert "NapCat 无法连接" in startup_before["reasons"]
+    assert "尚未启用监控任务" in startup_before["reasons"]
+
+    recovered = app._reconcile_napcat_startup_recovery("online")
+    assert recovered == "SETUP_REQUIRED"
+    startup_after = tracker.snapshot()["startup"]
+    assert startup_after["state"] == "SETUP_REQUIRED"
+    assert startup_after["reasons"] == ["尚未启用监控任务"]
+
+
+def test_startup_degraded_stays_degraded_when_other_degraded_reasons_remain(monkeypatch):
+    """存在其他启动降级项时，NapCat 恢复 online 仅移除 NapCat 项，保持 DEGRADED。"""
+    monkeypatch.setattr(app, "log_all", lambda *_args, **_kwargs: None)
+    health.initialize()
+    tracker = health.get_tracker()
+    tracker.set_startup_state(
+        "DEGRADED",
+        degraded_reasons=["NapCat 无法连接", "Telegram Bot 无法连接"],
+        setup_reasons=[],
+    )
+
+    recovered = app._reconcile_napcat_startup_recovery("online")
+    assert recovered is None
+    startup = tracker.snapshot()["startup"]
+    assert startup["state"] == "DEGRADED"
+    assert startup["reasons"] == ["Telegram Bot 无法连接"]
+
+
+def test_legacy_positional_set_startup_state_supports_clear_degraded_reasons():
+    """兼容旧版位置参数 set_startup_state('DEGRADED', [...]) 调用并支持自动清除。"""
+    health.initialize()
+    tracker = health.get_tracker()
+    tracker.set_startup_state("DEGRADED", ["NapCat 无法连接"])
+
+    recovered = tracker.clear_startup_degraded_reasons(lambda r: r.startswith("NapCat"))
+    assert recovered == "READY"
+    startup = tracker.snapshot()["startup"]
+    assert startup["state"] == "READY"
+    assert startup["reasons"] == []

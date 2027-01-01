@@ -131,6 +131,23 @@ async def _handle_inbound_bot_offline(event: object) -> None:
         await _send_napcat_session_alert(alert_event, reason)
 
 
+def _is_napcat_startup_degraded_reason(reason: str) -> bool:
+    """判断启动降级原因是否仅由 NapCat 会话未就绪引起。"""
+    return str(reason).strip().startswith("NapCat")
+
+
+def _reconcile_napcat_startup_recovery(session_state: str) -> str | None:
+    """当 NapCat 会话恢复 online 时，自动清除启动阶段的 NapCat 降级项。"""
+    if str(session_state or "").strip().lower() != "online":
+        return None
+    recovered = health.get_tracker().clear_startup_degraded_reasons(
+        _is_napcat_startup_degraded_reason
+    )
+    if recovered:
+        log_all(f"🚦 启动状态已自动恢复：{recovered}（NapCat 会话已上线）")
+    return recovered
+
+
 # ──────────────────────────────────────────────
 # 启动监控项检查与工作负载判定
 # ──────────────────────────────────────────────
@@ -473,7 +490,12 @@ async def _health_check(qq_client: httpx.AsyncClient) -> bool:
     else:
         startup_state = "READY"
         startup_reasons = []
-    health.get_tracker().set_startup_state(startup_state, startup_reasons)
+    health.get_tracker().set_startup_state(
+        startup_state,
+        startup_reasons,
+        degraded_reasons=degraded_reasons,
+        setup_reasons=setup_reasons,
+    )
     log_all(
         f"🚦 启动状态：{startup_state}"
         + (f"（{'；'.join(startup_reasons)}）" if startup_reasons else ""),
@@ -1243,6 +1265,7 @@ async def main() -> None:
                     consecutive_failures=snapshot.consecutive_failures,
                 )
                 napcat.set_session_state(snapshot.state)
+                _reconcile_napcat_startup_recovery(snapshot.state)
                 alert_event = napcat_alert_tracker.update(snapshot.state)
                 if alert_event:
                     await _send_napcat_session_alert(alert_event, snapshot.reason)
@@ -1494,6 +1517,7 @@ __all__ = [
     "_health_check",
     "_alert_group_for_account",
     "_send_napcat_session_alert",
+    "_reconcile_napcat_startup_recovery",
     "_install_stop_handlers",
     "_init_accounts",
     "_sync_command_listeners",

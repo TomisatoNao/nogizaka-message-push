@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import NumberFlow from "@number-flow/vue";
 import { ArrowRight, RefreshCw, Zap } from "lucide-vue-next";
-import { apiRequest } from "@/core/api/client";
+import { ApiError, apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { resolveAccountDisplayName } from "@/core/utils/accounts";
 import AdminRevisionPill from "@/components/shared/AdminRevisionPill.vue";
@@ -22,6 +22,33 @@ const appVersion = ref<string>("");
 const appGitSha = ref<string>("");
 const refreshing = ref(false);
 const polling = ref(false);
+
+const displayAppVersion = computed(() => appVersion.value || String(store.health?.version || "").trim());
+const displayAppGitSha = computed(() => appGitSha.value || String(store.health?.git_sha || "").trim());
+
+const startupAlert = computed(() => {
+  const h = store.health;
+  if (!h) {
+    return { active: false, state: "", title: "", badge: "", reasons: [] as string[] };
+  }
+  const startupState = String(h.startup_state || "").toUpperCase();
+  const status = String(h.status || "").toLowerCase();
+  const isDegraded = startupState === "DEGRADED" || status === "degraded";
+  const isStarting = startupState === "STARTING" || status === "starting";
+  if (!isDegraded && !isStarting) {
+    return { active: false, state: startupState, title: "", badge: "", reasons: [] as string[] };
+  }
+  const reasons = Array.isArray(h.reasons)
+    ? h.reasons.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+  return {
+    active: true,
+    state: isDegraded ? "DEGRADED" : "STARTING",
+    title: isDegraded ? "服务处于降级状态" : "服务正在启动自检",
+    badge: isDegraded ? "DEGRADED" : "STARTING",
+    reasons,
+  };
+});
 
 function formatRemaining(sec: number | null | undefined): string {
   if (sec === null || sec === undefined || Number.isNaN(sec)) return "—";
@@ -184,8 +211,11 @@ async function loadExtraStats() {
     const h = await apiRequest<{ version?: string; git_sha?: string }>("/api/health/status");
     if (h?.version) appVersion.value = String(h.version).trim();
     if (h?.git_sha) appGitSha.value = String(h.git_sha).trim();
-  } catch {
-    // Non-blocking: health endpoint may be omitted in restricted contexts.
+  } catch (err) {
+    if (err instanceof ApiError && err.payload) {
+      if (err.payload.version) appVersion.value = String(err.payload.version).trim();
+      if (err.payload.git_sha) appGitSha.value = String(err.payload.git_sha).trim();
+    }
   }
 }
 
@@ -220,12 +250,12 @@ onMounted(() => {
             <AdminRevisionPill :revision="store.revision" variant="sakamichi" />
           </span>
           <span
-            v-if="appVersion"
+            v-if="displayAppVersion"
             class="sk-ov-pill"
-            :title="appGitSha ? `运行镜像提交：${appGitSha}` : `当前运行版本：${appVersion}`"
+            :title="displayAppGitSha ? `运行镜像提交：${displayAppGitSha}` : `当前运行版本：${displayAppVersion}`"
           >
             <span class="opacity-65">运行版本</span>
-            <span>{{ appVersion }}</span>
+            <span>{{ displayAppVersion }}</span>
           </span>
         </div>
       </div>
@@ -280,6 +310,35 @@ onMounted(() => {
           <div class="stat-sub">待补偿 {{ backlogCount }} 条 · 暂停路由 {{ suspendedRouteCount }} 条</div>
         </button>
       </div>
+    </section>
+
+    <!-- Progressive-disclosure Startup Degraded/Starting Alert -->
+    <section
+      v-if="startupAlert.active"
+      class="sk-ov-card border border-amber-500/35 bg-amber-500/8"
+      aria-label="系统启动降级状态"
+    >
+      <div class="sk-ov-card-hd">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="sk-ov-card-title text-amber-700 dark:text-amber-300">{{ startupAlert.title }}</h2>
+          <span class="sk-ov-log-badge is-warn">{{ startupAlert.badge }}</span>
+        </div>
+        <button type="button" class="sk-ov-card-link" @click="openLogsTab(true)">
+          查看异常日志 →
+        </button>
+      </div>
+      <div v-if="startupAlert.reasons.length" class="flex flex-wrap gap-2 text-[12px]">
+        <span
+          v-for="reason in startupAlert.reasons"
+          :key="reason"
+          class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] bg-[var(--skin-surface)] border border-amber-500/25"
+        >
+          {{ reason }}
+        </span>
+      </div>
+      <p v-else class="text-[12px] text-[var(--skin-muted)]">
+        部分启动依赖尚未就绪，恢复在线后健康状态将自动更新。
+      </p>
     </section>
 
     <!-- Progressive-disclosure Translator Cooldown Alert (only visible when cooling) -->
