@@ -845,13 +845,27 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function fetchHealthSnapshot(path = "/api/health"): Promise<HealthSnapshot | null> {
+    try {
+      return await apiRequest<HealthSnapshot>(path);
+    } catch (err) {
+      if (err instanceof ApiError && err.payload && typeof err.payload === "object") {
+        const payload = err.payload;
+        if (typeof payload.status === "string" || typeof payload.startup_state === "string") {
+          return payload as HealthSnapshot;
+        }
+      }
+      return null;
+    }
+  }
+
   async function loadOverview(): Promise<void> {
     loading.value = true;
     error.value = null;
     void loadStorageSummary();
     try {
       const [h, st, cfg, logsRes] = await Promise.all([
-        apiRequest<HealthSnapshot>("/api/health"),
+        fetchHealthSnapshot("/api/health"),
         apiRequest<StatusSnapshot>("/api/status").catch(() => null),
         apiRequest<AdminConfigResponse>("/api/config").catch(() => null),
         fetchOverviewIssues(),

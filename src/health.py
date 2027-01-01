@@ -4,6 +4,7 @@ import re
 # ============================================================
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 import threading
@@ -93,6 +94,8 @@ class HealthTracker:
         # 但需要在管理端明确展示，避免只能从日志猜测系统当前阶段。
         self._startup_state: str = "STARTING"
         self._startup_reasons: list[str] = []
+        self._startup_degraded_reasons: list[str] = []
+        self._startup_setup_reasons: list[str] = []
         self._startup_updated_at: float = 0.0
         self._napcat_session: dict[str, object] = {
             "state": "unknown",
@@ -149,6 +152,8 @@ class HealthTracker:
             )
             self._startup_grace_seconds = max(0.0, float(startup_grace_seconds))
             self._start_time = time.monotonic()
+            self._startup_degraded_reasons = []
+            self._startup_setup_reasons = []
             self._napcat_session = {
                 "state": "unknown",
                 "api_reachable": None,
@@ -167,7 +172,14 @@ class HealthTracker:
                 "consecutive_failures": 0,
             }
 
-    def set_startup_state(self, state: str, reasons: list[str] | None = None) -> None:
+    def set_startup_state(
+        self,
+        state: str,
+        reasons: list[str] | None = None,
+        *,
+        degraded_reasons: list[str] | None = None,
+        setup_reasons: list[str] | None = None,
+    ) -> None:
         """更新启动/配置状态（``READY``、``SETUP_REQUIRED`` 或 ``DEGRADED``）。"""
         with self._lock:
             allowed = {"STARTING", "READY", "SETUP_REQUIRED", "DEGRADED"}
@@ -175,8 +187,50 @@ class HealthTracker:
             if normalized not in allowed:
                 normalized = "DEGRADED"
             self._startup_state = normalized
-            self._startup_reasons = [str(item) for item in (reasons or []) if str(item).strip()]
+            cleaned_reasons = [str(item) for item in (reasons or []) if str(item).strip()]
+            if degraded_reasons is None and setup_reasons is None:
+                if normalized == "DEGRADED":
+                    self._startup_degraded_reasons = list(cleaned_reasons)
+                    self._startup_setup_reasons = []
+                elif normalized == "SETUP_REQUIRED":
+                    self._startup_degraded_reasons = []
+                    self._startup_setup_reasons = list(cleaned_reasons)
+                else:
+                    self._startup_degraded_reasons = []
+                    self._startup_setup_reasons = []
+                self._startup_reasons = cleaned_reasons
+            else:
+                cleaned_degraded = [str(item) for item in (degraded_reasons or []) if str(item).strip()]
+                cleaned_setup = [str(item) for item in (setup_reasons or []) if str(item).strip()]
+                self._startup_degraded_reasons = cleaned_degraded
+                self._startup_setup_reasons = cleaned_setup
+                self._startup_reasons = (
+                    cleaned_reasons if reasons is not None else (cleaned_degraded + cleaned_setup)
+                )
             self._startup_updated_at = time.time()
+
+    def clear_startup_degraded_reasons(self, matcher: Callable[[str], bool]) -> str | None:
+        """按条件清除已恢复的启动降级原因，全部清除后自动离开 ``DEGRADED``。
+
+        仅当当前处于 ``DEGRADED`` 且至少移除了一个原因时更新状态；若所有降级项
+        已清除，返回新状态（``READY`` 或 ``SETUP_REQUIRED``），否则返回 ``None``。
+        """
+        with self._lock:
+            if self._startup_state != "DEGRADED":
+                return None
+            remaining_degraded = [
+                item for item in self._startup_degraded_reasons if not matcher(item)
+            ]
+            if len(remaining_degraded) == len(self._startup_degraded_reasons):
+                return None
+            self._startup_degraded_reasons = remaining_degraded
+            self._startup_reasons = remaining_degraded + list(self._startup_setup_reasons)
+            self._startup_updated_at = time.time()
+            if remaining_degraded:
+                return None
+            new_state = "SETUP_REQUIRED" if self._startup_setup_reasons else "READY"
+            self._startup_state = new_state
+            return new_state
 
     def startup_snapshot(self) -> dict:
         """返回启动状态快照，供状态页和健康摘要复用。"""
