@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch, type AsyncComponentLoader } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import SkinSlot from "@/skins/SkinSlot.vue";
 import AdminSaveBar from "@/components/shared/AdminSaveBar.vue";
+import AsyncLoadError from "@/components/shared/AsyncLoadError.vue";
+import AsyncLoadingSkeleton from "@/components/shared/AsyncLoadingSkeleton.vue";
 import { useAdminStore } from "@/core/stores/admin";
 import { useSkinStore } from "@/core/stores/skin";
 import {
@@ -16,27 +18,43 @@ import {
   type SecuritySubTab,
 } from "@/core/utils/adminNav";
 
-const SubFilterModal = defineAsyncComponent(() => import("@/components/shared/SubFilterModal.vue"));
-const AdminChannelDialog = defineAsyncComponent(() => import("@/components/shared/AdminChannelDialog.vue"));
-const AdminChannelsManager = defineAsyncComponent(() => import("@/components/shared/AdminChannelsManager.vue"));
-const AdminBotAdvancedPanel = defineAsyncComponent(() => import("@/components/shared/AdminBotAdvancedPanel.vue"));
-const AdminDeliveryDiagnosticsPanel = defineAsyncComponent(
+function lazyAdminPanel(loader: AsyncComponentLoader) {
+  return defineAsyncComponent({
+    loader,
+    delay: 120,
+    timeout: 20000,
+    loadingComponent: AsyncLoadingSkeleton,
+    errorComponent: AsyncLoadError,
+  });
+}
+
+const SubFilterModal = defineAsyncComponent({
+  loader: () => import("@/components/shared/SubFilterModal.vue"),
+  errorComponent: AsyncLoadError,
+});
+const AdminChannelDialog = defineAsyncComponent({
+  loader: () => import("@/components/shared/AdminChannelDialog.vue"),
+  errorComponent: AsyncLoadError,
+});
+const AdminChannelsManager = lazyAdminPanel(() => import("@/components/shared/AdminChannelsManager.vue"));
+const AdminBotAdvancedPanel = lazyAdminPanel(() => import("@/components/shared/AdminBotAdvancedPanel.vue"));
+const AdminDeliveryDiagnosticsPanel = lazyAdminPanel(
   () => import("@/components/shared/AdminDeliveryDiagnosticsPanel.vue"),
 );
-const AdminAccountsPanel = defineAsyncComponent(() => import("@/components/shared/AdminAccountsPanel.vue"));
-const AdminMonitorSchedulePanel = defineAsyncComponent(
+const AdminAccountsPanel = lazyAdminPanel(() => import("@/components/shared/AdminAccountsPanel.vue"));
+const AdminMonitorSchedulePanel = lazyAdminPanel(
   () => import("@/components/shared/AdminMonitorSchedulePanel.vue"),
 );
-const AdminAiPanel = defineAsyncComponent(() => import("@/components/shared/AdminAiPanel.vue"));
-const AdminArchiveTasksPanel = defineAsyncComponent(() => import("@/components/shared/AdminArchiveTasksPanel.vue"));
-const AdminStoragePanel = defineAsyncComponent(() => import("@/components/shared/AdminStoragePanel.vue"));
-const AdminArchiveIntegrityPolicyPanel = defineAsyncComponent(
+const AdminAiPanel = lazyAdminPanel(() => import("@/components/shared/AdminAiPanel.vue"));
+const AdminArchiveTasksPanel = lazyAdminPanel(() => import("@/components/shared/AdminArchiveTasksPanel.vue"));
+const AdminStoragePanel = lazyAdminPanel(() => import("@/components/shared/AdminStoragePanel.vue"));
+const AdminArchiveIntegrityPolicyPanel = lazyAdminPanel(
   () => import("@/components/shared/AdminArchiveIntegrityPolicyPanel.vue"),
 );
-const AdminSecurityPanel = defineAsyncComponent(() => import("@/components/shared/AdminSecurityPanel.vue"));
-const AdminLogsSystemPanel = defineAsyncComponent(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
-const ThemeManagerPanel = defineAsyncComponent(() => import("@/components/shared/ThemeManagerPanel.vue"));
-const AdminSystemMaintenancePanel = defineAsyncComponent(
+const AdminSecurityPanel = lazyAdminPanel(() => import("@/components/shared/AdminSecurityPanel.vue"));
+const AdminLogsSystemPanel = lazyAdminPanel(() => import("@/components/shared/AdminLogsSystemPanel.vue"));
+const ThemeManagerPanel = lazyAdminPanel(() => import("@/components/shared/ThemeManagerPanel.vue"));
+const AdminSystemMaintenancePanel = lazyAdminPanel(
   () => import("@/components/shared/AdminSystemMaintenancePanel.vue"),
 );
 

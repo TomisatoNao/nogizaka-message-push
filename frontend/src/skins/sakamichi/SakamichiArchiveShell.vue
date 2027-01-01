@@ -93,40 +93,66 @@ const showAdminImmediate = computed(() => authStore.loaded && authStore.isAdmin)
 
     <main id="appMain" class="container">
       <template v-if="initialSection === 'home'">
-        <div
-          class="sk-card-shell"
-          style="height:210px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:24px;"
-        >
-          <div style="flex:1;max-width:440px;">
-            <div class="sk-box sk-line" style="width:140px;height:12px;" />
-            <div class="sk-box sk-line" style="width:260px;height:36px;margin:12px 0;" />
+        <div class="sk-card-shell sk-hero">
+          <div class="sk-hero-left">
+            <div class="sk-box sk-line" style="width:min(60%,140px);height:12px;" />
+            <div class="sk-box sk-line" style="width:min(88%,260px);height:34px;margin:12px 0;" />
             <div class="sk-box sk-line" style="width:90%;height:14px;" />
-            <div class="sk-box" style="width:130px;height:38px;margin-top:18px;" />
+            <div class="sk-box" style="width:min(55%,130px);height:38px;margin-top:18px;" />
           </div>
-          <div class="sk-box" style="width:320px;height:140px;max-width:40%;" />
+          <div class="sk-box sk-hero-art" />
         </div>
         <div class="stats-card" style="padding:20px;">
           <div class="stats-grid" style="gap:16px;">
-            <div>
-              <div class="sk-box sk-line" style="width:80px;" />
-              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+            <div v-for="i in 4" :key="i">
+              <div class="sk-box sk-line" style="width:min(60%,80px);" />
+              <div class="sk-box sk-line" style="width:min(80%,120px);height:28px;" />
+              <div class="sk-box sk-line" style="width:min(70%,100px);height:11px;margin:0;" />
             </div>
-            <div>
-              <div class="sk-box sk-line" style="width:80px;" />
-              <div class="sk-box sk-line" style="width:120px;height:28px;" />
-            </div>
-            <div>
-              <div class="sk-box sk-line" style="width:80px;" />
-              <div class="sk-box sk-line" style="width:120px;height:28px;" />
-            </div>
-            <div>
-              <div class="sk-box sk-line" style="width:80px;" />
-              <div class="sk-box sk-line" style="width:120px;height:28px;" />
+          </div>
+        </div>
+        <div class="sk-carousel-row">
+          <div v-for="i in 5" :key="i" class="sk-carousel-card">
+            <div class="sk-box" style="aspect-ratio:3/4;border-radius:0;" />
+            <div class="photo-meta">
+              <div class="sk-box sk-line" style="width:65%;" />
+              <div class="sk-box sk-line" style="width:90%;height:11px;margin:0;" />
             </div>
           </div>
         </div>
       </template>
-      <div v-else class="loading-box" style="min-height: 220px;" />
+      <template v-else-if="initialSection === 'gallery'">
+        <div class="sk-card-shell sk-filter-bar">
+          <div class="sk-box" style="width:min(28%,80px);height:32px;" />
+          <div class="sk-box" style="width:min(28%,80px);height:32px;" />
+          <div class="sk-box" style="width:min(42%,150px);height:32px;" />
+        </div>
+        <div class="gallery-grid">
+          <div v-for="i in 8" :key="i" class="photo-card">
+            <div class="sk-box" style="aspect-ratio:3/4;border-radius:0;" />
+            <div class="photo-meta">
+              <div class="sk-box sk-line" style="width:60%;margin:0;" />
+            </div>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <div class="sk-card-shell sk-filter-bar">
+          <div class="sk-box" style="width:min(40%,140px);height:34px;" />
+          <div class="sk-box" style="width:min(30%,110px);height:34px;" />
+          <div class="sk-box" style="width:min(24%,90px);height:34px;" />
+        </div>
+        <div class="sk-list-stack">
+          <div v-for="i in 4" :key="i" class="sk-card-shell">
+            <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:12px;">
+              <div class="sk-box" style="width:min(42%,140px);height:14px;" />
+              <div class="sk-box" style="width:min(28%,90px);height:12px;" />
+            </div>
+            <div class="sk-box sk-line" style="width:92%;" />
+            <div class="sk-box sk-line" style="width:74%;margin:0;" />
+          </div>
+        </div>
+      </template>
     </main>
 
     <slot />

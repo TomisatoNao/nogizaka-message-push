@@ -352,6 +352,74 @@ html[data-skin="sakamichi"] .sk-card-shell {
   padding: 18px 20px;
   box-shadow: var(--shadow);
 }
+html[data-skin="sakamichi"] .sk-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 196px;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+html[data-skin="sakamichi"] .sk-hero-left {
+  flex: 1;
+  min-width: 0;
+  max-width: 440px;
+}
+html[data-skin="sakamichi"] .sk-hero-art {
+  width: min(300px, 38%);
+  height: 140px;
+  flex-shrink: 0;
+}
+html[data-skin="sakamichi"] .sk-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  margin-bottom: 18px;
+}
+html[data-skin="sakamichi"] .sk-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-skin="sakamichi"] .sk-carousel-row {
+  display: flex;
+  gap: 14px;
+  overflow: hidden;
+  margin-top: 18px;
+}
+html[data-skin="sakamichi"] .sk-carousel-card {
+  flex: 0 0 210px;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+html[data-skin="sakamichi"] .sk-blog-modal {
+  padding: 8px 4px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+@media (max-width: 768px) {
+  html[data-skin="sakamichi"] .sk-hero {
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 168px;
+    gap: 14px;
+  }
+  html[data-skin="sakamichi"] .sk-carousel-card {
+    flex-basis: 156px;
+  }
+}
+@media (max-width: 640px) {
+  html[data-skin="sakamichi"] .sk-hero-art {
+    display: none;
+  }
+}
 
 /* 2. Hero Banner (1:1 Target Design) */
 html[data-skin="sakamichi"] .hero-card {
@@ -1323,6 +1391,13 @@ html[data-skin="sakamichi"] .msg-photo-stage img {
 html[data-skin="sakamichi"] .msg-photo-stage img.is-loaded {
   opacity: 1;
 }
+html[data-skin="sakamichi"] .msg-photo-stage.is-loading {
+  width: min(100%, var(--msg-stage-w, 280px));
+  min-height: 180px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface) 60%, var(--surface-2)) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skShimmer 1.35s ease-in-out infinite;
+}
 html[data-skin="sakamichi"] .msg-photo-foot {
   display: flex;
   align-items: center;
@@ -1690,6 +1765,11 @@ html[data-skin="sakamichi"] .letter-count-info {
 }
 
 html[data-skin="sakamichi"] .load-more-wrap { text-align: center; margin-top: 22px; }
+html[data-skin="sakamichi"] .load-more-wrap .btn-primary.is-loading {
+  opacity: 0.72;
+  cursor: wait;
+  pointer-events: none;
+}
 html[data-skin="sakamichi"] .pager-bar {
   display: flex;
   flex-wrap: wrap;
@@ -6360,6 +6440,7 @@ html[data-skin="sakamichi"] .gs-quick-wrap {
   html[data-skin="sakamichi"] .home-clock-dot,
   html[data-skin="sakamichi"] .fav-spark-dot,
   html[data-skin="sakamichi"] .sk-box,
+  html[data-skin="sakamichi"] .msg-photo-stage.is-loading,
   html[data-skin="sakamichi"] .user-menu,
   html[data-skin="sakamichi"] .mini-turntable.is-playing .mtb-disc {
     animation: none !important;
