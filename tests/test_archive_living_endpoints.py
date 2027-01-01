@@ -61,7 +61,8 @@ def _seed_sample_data():
     # Pick a UTC timestamp that lands on `mmdd` in JST (12:00 JST = 03:00 UTC)
     past_utc = f"{past_year:04d}-{mmdd}T03:00:00Z"
     cur_utc = f"{cur_year:04d}-{mmdd}T03:00:00Z"
-    other_utc = f"{past_year:04d}-01-01T03:00:00Z"
+    other_mmdd = "01-02" if mmdd == "01-01" else "01-01"
+    other_utc = f"{past_year:04d}-{other_mmdd}T03:00:00Z"
 
     db = archive.init_db()
     assert db is not None

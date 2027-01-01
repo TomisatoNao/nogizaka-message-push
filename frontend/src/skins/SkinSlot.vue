@@ -25,6 +25,8 @@ export function preloadSkinSlots(skinId: SkinId, names: SkinSlotName[]): Promise
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from "vue";
+import AsyncLoadError from "@/components/shared/AsyncLoadError.vue";
+import AsyncLoadingSkeleton from "@/components/shared/AsyncLoadingSkeleton.vue";
 import { useSkinStore } from "@/core/stores/skin";
 
 const props = defineProps<{
@@ -43,12 +45,17 @@ const resolvedComponent = computed<Component>(() => {
   if (existingAsync) return existingAsync;
 
   const loader = skinStore.activePlugin.slots[props.name];
-  const asyncComp = defineAsyncComponent(async () => {
-    const mod = await loader();
-    if (mod?.default) {
-      resolvedSlotCache.set(cacheKey, markRaw(mod.default));
-    }
-    return mod;
+  const asyncComp = defineAsyncComponent({
+    loader: async () => {
+      const mod = await loader();
+      if (mod?.default) {
+        resolvedSlotCache.set(cacheKey, markRaw(mod.default));
+      }
+      return mod;
+    },
+    delay: 120,
+    loadingComponent: props.name === "ArchiveBody" ? undefined : AsyncLoadingSkeleton,
+    errorComponent: AsyncLoadError,
   });
   asyncSlotCache.set(cacheKey, asyncComp);
   return asyncComp;

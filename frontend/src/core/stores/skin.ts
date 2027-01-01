@@ -232,33 +232,41 @@ export const useSkinStore = defineStore("skin", () => {
     }
   }
 
+  let inflightThemes: Promise<void> | null = null;
+
   async function loadServerThemes(): Promise<void> {
-    try {
-      const data = await apiRequest<ThemesApiResponse>("/api/themes");
-      if (Array.isArray(data.themes) && data.themes.length) {
-        themes.value = data.themes;
+    if (inflightThemes) return inflightThemes;
+    inflightThemes = (async () => {
+      try {
+        const data = await apiRequest<ThemesApiResponse>("/api/themes");
+        if (Array.isArray(data.themes) && data.themes.length) {
+          themes.value = data.themes;
+        }
+        if (data.active_theme) {
+          activeThemeId.value = data.active_theme;
+        }
+        if (
+          data.blog_card_style === "editorial" ||
+          data.blog_card_style === "editorial-dark" ||
+          data.blog_card_style === "classic"
+        ) {
+          blogCardStyle.value = data.blog_card_style;
+        }
+        if (typeof data.blog_card_footer === "string") {
+          blogCardFooter.value = data.blog_card_footer;
+        }
+        if (previewThemeId.value && !themes.value.some((t) => t.id === previewThemeId.value)) {
+          previewThemeId.value = null;
+          safeSessionSet(STORAGE_KEY_PREVIEW, null);
+        }
+      } catch {
+        // Fallback to builtin sakamichi theme if API is unreachable.
+      } finally {
+        inflightThemes = null;
       }
-      if (data.active_theme) {
-        activeThemeId.value = data.active_theme;
-      }
-      if (
-        data.blog_card_style === "editorial" ||
-        data.blog_card_style === "editorial-dark" ||
-        data.blog_card_style === "classic"
-      ) {
-        blogCardStyle.value = data.blog_card_style;
-      }
-      if (typeof data.blog_card_footer === "string") {
-        blogCardFooter.value = data.blog_card_footer;
-      }
-      if (previewThemeId.value && !themes.value.some((t) => t.id === previewThemeId.value)) {
-        previewThemeId.value = null;
-        safeSessionSet(STORAGE_KEY_PREVIEW, null);
-      }
-    } catch {
-      // Fallback to builtin sakamichi theme if API is unreachable.
-    }
-    await applyDomSkin();
+      await applyDomSkin();
+    })();
+    return inflightThemes;
   }
 
   function clearUrlSkinOverride(): void {

@@ -783,7 +783,24 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <div v-else-if="loading" class="rp-card rp-empty" role="status">正在生成回顾…</div>
+      <div v-else-if="loading" class="contents" role="status" aria-busy="true" aria-label="正在生成回顾">
+        <section class="rp-summary" aria-hidden="true">
+          <div v-for="i in 8" :key="i" class="rp-card rp-stat">
+            <div class="rp-sk" style="width:52%;height:12px;margin-bottom:10px;" />
+            <div class="rp-sk" style="width:68%;height:26px;margin-bottom:8px;" />
+            <div class="rp-sk" style="width:45%;height:10px;" />
+          </div>
+        </section>
+        <section class="rp-card" aria-hidden="true">
+          <div class="rp-sk" style="width:120px;height:18px;margin-bottom:16px;" />
+          <div class="rp-sk" style="width:100%;height:180px;border-radius:10px;" />
+        </section>
+        <section class="rp-card" aria-hidden="true">
+          <div class="rp-sk" style="width:120px;height:18px;margin-bottom:14px;" />
+          <div class="rp-sk" style="width:100%;height:28px;border-radius:8px;margin-bottom:12px;" />
+          <div class="rp-sk" style="width:78%;height:14px;" />
+        </section>
+      </div>
     </main>
 
     <footer class="site-footer mt-auto">
@@ -1794,6 +1811,21 @@ onBeforeUnmount(() => {
     font-size: 20px;
   }
 }
+.rp-sk {
+  background: linear-gradient(
+    90deg,
+    var(--skin-surface-2, var(--skin-bg)) 25%,
+    color-mix(in srgb, var(--skin-surface) 60%, var(--skin-surface-2, var(--skin-bg))) 50%,
+    var(--skin-surface-2, var(--skin-bg)) 75%
+  );
+  background-size: 200% 100%;
+  animation: rpSkShimmer 1.35s ease-in-out infinite;
+  border-radius: 6px;
+}
+@keyframes rpSkShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .rp-bar-stack,
   .rp-btn,
@@ -1803,6 +1835,9 @@ onBeforeUnmount(() => {
   .rp-suggest,
   .rp-chart-tip {
     animation: none !important;
+  }
+  .rp-sk {
+    animation: none;
   }
 }
 </style>
