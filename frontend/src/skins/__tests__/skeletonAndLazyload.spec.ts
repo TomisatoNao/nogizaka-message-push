@@ -283,10 +283,53 @@ describe("Frontend skeleton & lazy-load fixes", () => {
     expect(galMoreBtn.textContent).toBe("加载更多写真");
   });
 
-  it("uses thumbnail URLs on letter cards and preserves full-res url for lightbox", () => {
-    expect(sakamichiEngineSrc).toContain("const thumbUrl = l.thumbnail_url || toThumbUrl(imgUrl);");
-    expect(sakamichiEngineSrc).toContain('<img src="${esc(thumbUrl)}" alt="" loading="lazy" decoding="async" />');
-    expect(sakamichiEngineSrc).toContain("thumb: l.thumbnail_url || toThumbUrl(u),");
+  it("prefers local letter media ?thumb=1 over expired remote thumbnail_url on cards and lightbox", async () => {
+    window.history.replaceState({}, "", "/archive?section=letters");
+    const localMedia = "/api/archive/media/冨里奈央/letters/test.jpg";
+    const expiredCloudFront = "https://djznowbmqickg.cloudfront.net/private/letters/thumbnails/expired.jpg";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/archive/members")) {
+        return jsonResponse({
+          members: [{ name: "冨里奈央", display: "冨里 奈央", group: "nogizaka", count: 1, letters_total: 1 }],
+        });
+      }
+      if (url.startsWith("/api/archive/letters")) {
+        return jsonResponse({
+          ok: true,
+          letters: [
+            {
+              id: "lt-1",
+              member_name: "冨里 奈央",
+              text: "测试信件",
+              created_at: "2026-10-20T02:33:46Z",
+              media_url: localMedia,
+              thumbnail_url: expiredCloudFront,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    unmount = mountSakamichiEngine(
+      { triSlash: "", heroCards: "" },
+      { initialAuth: { user: { username: "admin", role: "admin" } as never, auth_enabled: true, capabilities: [], isAdmin: true } },
+    );
+    await flushPromises();
+
+    const cardImg = document.querySelector(".letter-img-wrap img") as HTMLImageElement | null;
+    expect(cardImg).not.toBeNull();
+    expect(cardImg?.getAttribute("src")).toBe(`${localMedia}?thumb=1`);
+    expect(cardImg?.getAttribute("src")).not.toContain("cloudfront.net");
+
+    const wrap = document.querySelector(".letter-img-wrap") as HTMLElement | null;
+    wrap?.click();
+    await flushPromises(2);
+
+    const lbImg = document.getElementById("lbImg") as HTMLImageElement | null;
+    expect(lbImg?.getAttribute("src")).toBe(`${localMedia}?thumb=1`);
+    expect(lbImg?.getAttribute("src")).not.toContain("cloudfront.net");
   });
 
   it("deduplicates concurrent loadServerThemes calls in skin store", async () => {
