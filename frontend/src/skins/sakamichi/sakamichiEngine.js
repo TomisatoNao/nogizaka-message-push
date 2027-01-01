@@ -5029,9 +5029,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const letterLightboxItems = state.letters
       .map((l) => {
         const u = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
+        const thumb = l.media_url ? toThumbUrl(l.media_url) : (l.thumbnail_url || toThumbUrl(u));
         return u ? {
           url: u,
-          thumb: l.thumbnail_url || toThumbUrl(u),
+          thumb,
           member: String(l.member_name || l.member || activeMember).replace(/_/g, " "),
           caption: fmtTime(l.created_at || l.published_at || l.updated_at || l.date || ""),
           _allowSource: false,
@@ -5043,7 +5044,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     slot.innerHTML = state.letters.length ? `<div class="letter-grid">
         ${state.letters.map((l, idx) => {
           const imgUrl = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
-          const thumbUrl = l.thumbnail_url || toThumbUrl(imgUrl);
+          const thumbUrl = l.media_url ? toThumbUrl(l.media_url) : (l.thumbnail_url || toThumbUrl(imgUrl));
           const rawTime = fmtTime(l.created_at || l.published_at || l.updated_at || l.date || "");
           const lTime = rawTime ? rawTime.slice(0, 10) : "";
           const lGrp = l.group || l.group_key || activeLetterGroup;
