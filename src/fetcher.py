@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 import os
 import random
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -45,8 +46,12 @@ from src.platforms.napcat import build_message_chain
 _http_client: httpx.AsyncClient  = None   # type: ignore
 _semaphore:   asyncio.Semaphore  = None   # type: ignore
 
-MAX_FETCH_ATTEMPTS = 2
+MAX_FETCH_ATTEMPTS = 3
 RETRY_BASE_DELAY = 2.0   # 基础退避秒数，实际延迟 = base * 2^(attempt-1) + jitter
+
+
+_HELD_LANE_LOG_COOLDOWN = 1800.0
+_HELD_LANE_LOG_AT: dict[tuple[str, str, str], float] = {}
 
 
 @dataclass
@@ -60,6 +65,7 @@ class _DeliveryLaneContext:
     blocked_routes: set[str] = field(default_factory=set)
     unresolved: dict[str, str] = field(default_factory=dict)
     handled_count: int = 0
+    held_only_unresolved: bool = True
 
 
 _delivery_lane_context: ContextVar[_DeliveryLaneContext | None] = ContextVar(
@@ -463,11 +469,28 @@ async def _handle_message(member: dict, msg: dict,
         # 失败路由及其后续消息都留在该 lane 的队列中，不能乱序越过。
         lane_context.blocked_routes.update(failed_attempts)
         lane_context.unresolved[msg_id] = str(updated or "")
-        log_all(
-            f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 消息部分投递，"
-            f"健康路由继续，待补偿 {len(pending)} 个路由 (ID: {msg_id})",
-            is_error=True,
+        is_held_only = (
+            bool(failed_attempts)
+            and not successful
+            and all(code == "delivery_held" for code in failed_attempts.values())
         )
+        lane_msg = (
+            f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 消息部分投递，"
+            f"健康路由继续，待补偿 {len(pending)} 个路由 (ID: {msg_id})"
+        )
+        msg_log_key = (str(group_type), str(m_id), str(msg_id))
+        if is_held_only:
+            now_mono = time.monotonic()
+            last_at = _HELD_LANE_LOG_AT.get(msg_log_key)
+            if last_at is not None and now_mono - last_at < _HELD_LANE_LOG_COOLDOWN:
+                log_all(lane_msg, is_debug=True)
+            else:
+                _HELD_LANE_LOG_AT[msg_log_key] = now_mono
+                log_all(lane_msg, is_error=True)
+        else:
+            lane_context.held_only_unresolved = False
+            _HELD_LANE_LOG_AT.pop(msg_log_key, None)
+            log_all(lane_msg, is_error=True)
         await _maybe_alert_napcat_lane_failure(member, pending, failed_attempts)
     else:
         lane_context.unresolved.pop(msg_id, None)
@@ -582,6 +605,7 @@ async def _fetch_member_messages(
     id_list, id_set = load_sent_ids(group_type, m_id)
     l_time_ref = [l_time]
 
+    auth_refreshed = False
     for attempt in range(1, MAX_FETCH_ATTEMPTS + 1):
         try:
             acc_cfg = account_cfg if account_cfg is not None else get_config().monitor.accounts.get(account_id, {})
@@ -705,9 +729,9 @@ async def _fetch_member_messages(
             elif resp.status_code == 401:
                 log_response(resp.text)
                 body_snippet = resp.text[:300] if resp.text else "(空响应)"
-                if attempt >= MAX_FETCH_ATTEMPTS:
+                if auth_refreshed or attempt >= MAX_FETCH_ATTEMPTS:
                     log_all(f"🔥 [成员ID: {m_id} | 名字: {m_name}] HTTP 401 达到最大尝试次数，放弃轮询 | {body_snippet}", is_error=True)
-                    _health_tracker().record_member_fetch(m_name, False, ErrorTier.PERSISTENT, f"401 认证失败 (已重试{MAX_FETCH_ATTEMPTS}次)")
+                    _health_tracker().record_member_fetch(m_name, False, ErrorTier.PERSISTENT, f"401 认证失败 (已重试{attempt}次)")
                     return None
                 log_all(
                     f"⚠️ [成员ID: {m_id} | 名字: {m_name}] 触发 HTTP 401，尝试刷新账号 {account_id} token "
@@ -732,6 +756,7 @@ async def _fetch_member_messages(
                         tier = ErrorTier.PERSISTENT if state.get("kind") == "credential_invalid" else ErrorTier.TRANSIENT
                         _health_tracker().record_member_fetch(m_name, False, tier, "Web Token 刷新失败")
                         return None
+                auth_refreshed = True
                 continue
 
             else:
@@ -744,7 +769,8 @@ async def _fetch_member_messages(
         except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as e:
             log_all(
                 f"🔥 {m_name} 网络错误 (尝试 {attempt}/{MAX_FETCH_ATTEMPTS}): {format_httpx_error(e)}",
-                is_warning=attempt < MAX_FETCH_ATTEMPTS,
+                is_debug=attempt == 1,
+                is_warning=1 < attempt < MAX_FETCH_ATTEMPTS,
                 is_error=attempt >= MAX_FETCH_ATTEMPTS,
             )
             if attempt < MAX_FETCH_ATTEMPTS:
@@ -844,14 +870,26 @@ async def _push_member_messages(member: dict, new_msgs: list,
         await write_time_record(time_file, file_lock, l_time_ref[0])
 
     new_count = len(truly_new)
+    member_log_key = ("__member__", str(member["group_type"]), str(member["m_id"]))
     if lane_context.unresolved:
-        log_all(
+        summary_msg = (
             f"⚠️ {m_name} 已处理 {new_count} 条消息，"
-            f"待补偿 {len(lane_context.unresolved)} 条消息/路由 lane",
-            is_error=True,
+            f"待补偿 {len(lane_context.unresolved)} 条消息/路由 lane"
         )
+        if new_count == 0 and lane_context.held_only_unresolved:
+            now_mono = time.monotonic()
+            last_at = _HELD_LANE_LOG_AT.get(member_log_key)
+            if last_at is not None and now_mono - last_at < _HELD_LANE_LOG_COOLDOWN:
+                log_all(summary_msg, is_debug=True)
+            else:
+                _HELD_LANE_LOG_AT[member_log_key] = now_mono
+                log_all(summary_msg, is_error=True)
+        else:
+            _HELD_LANE_LOG_AT.pop(member_log_key, None)
+            log_all(summary_msg, is_error=True)
         _health_tracker().record_member_push(m_name, False)
         return False
+    _HELD_LANE_LOG_AT.pop(member_log_key, None)
     if new_count > 0:
         log_all(f"✅ {m_name} 推送 {new_count} 条新消息")
     _health_tracker().record_member_push(m_name, True)

@@ -323,6 +323,8 @@ def redact_sensitive(content: str) -> str:
         safe,
         flags=re.IGNORECASE,
     )
+    safe = re.sub(r'(/bot)\d+:[A-Za-z0-9_-]{10,}', r'\1***HIDDEN***', safe)
+    safe = re.sub(r'\b\d{6,12}:AA[A-Za-z0-9_-]{20,}\b', '***TG_BOT_TOKEN***', safe)
     return safe
 
 

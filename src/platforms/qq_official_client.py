@@ -11,6 +11,7 @@ import httpx
 from src.config.store import get_config
 from src.logger import log_all
 from src.delivery_receipts import durable_receipts_enabled
+from src.platforms.napcat import current_delivery_progress
 from src.platforms.qq_official_media import (
     _MEDIA_FILE_TYPES,
     _compress_image_if_needed,
@@ -31,6 +32,7 @@ _DEFAULT_COMPRESS_VIDEO = _compress_video_if_needed
 # 是一个保守的直传上限；超过它统一走官方 upload_prepare 分片链路。
 _DIRECT_FILE_DATA_MAX_BYTES = 2 * 1024 * 1024
 _MEDIA_SIZE_ERROR_CODES = frozenset({40093011, 850031})
+_PERMANENT_CONTENT_REJECTION_CODES = frozenset({40034006})
 
 
 def _is_http_url(value: str) -> bool:
@@ -78,6 +80,7 @@ class QQOfficialClient:
         self._access_token: str = ""
         self._token_expire_at: float = 0.0
         self._last_send_ts: float = 0.0
+        self._last_error_code: int | None = None
         self._token_locks: dict = {}
 
     def _get_token_lock(self) -> asyncio.Lock:
@@ -106,6 +109,10 @@ class QQOfficialClient:
                 self._client_loop = asyncio.get_running_loop()
             except RuntimeError:
                 self._client_loop = None
+
+    def last_error_is_content_violation(self) -> bool:
+        """返回最近一次请求是否命中腾讯永久内容审核拦截（如 40034006）。"""
+        return self._last_error_code in _PERMANENT_CONTENT_REJECTION_CODES
 
     def is_configured(self) -> bool:
         """凭证完整即可（target_openid 允许为空——群推送专用 Bot 不需要单聊目标）。"""
@@ -229,7 +236,10 @@ class QQOfficialClient:
         }
 
     async def _post_json(self, url: str, payload: dict, max_retries: int = 3, timeout: float | None = None) -> httpx.Response | None:
-        durable_message = durable_receipts_enabled() and urlparse(url).path.endswith("/messages")
+        self._last_error_code = None
+        is_message_post = urlparse(url).path.endswith("/messages")
+        durable_message = durable_receipts_enabled() and is_message_post
+        progress = current_delivery_progress() if is_message_post else None
         t = timeout or get_config().delivery.qq_official_timeout
         total_attempts = max(1, int(max_retries or 1))
         refreshed_on_401 = False
@@ -237,6 +247,8 @@ class QQOfficialClient:
         while attempt < total_attempts:
             await self._wait_rate_limit()
             try:
+                if progress is not None:
+                    progress.possible_submission = True
                 resp = await self._safe_post(
                     url,
                     json_body=payload,
@@ -246,12 +258,31 @@ class QQOfficialClient:
                 self._last_send_ts = time.monotonic()
 
                 if resp.status_code in {200, 201, 204}:
+                    if progress is not None:
+                        progress.confirmed_batches += 1
                     return resp
 
                 if resp.status_code == 400 and "/files" in url:
                     # 允许 /files 接口携带业务错误码 (如 850019/850031) 返回给上层做降级重试
                     return resp
 
+                err_code: int | None = None
+                try:
+                    err_body = resp.json()
+                    if isinstance(err_body, dict):
+                        raw_code = err_body.get("code", err_body.get("err_code"))
+                        if raw_code is not None:
+                            err_code = int(raw_code)
+                except (ValueError, TypeError):
+                    err_code = None
+                self._last_error_code = err_code
+                if err_code in _PERMANENT_CONTENT_REJECTION_CODES:
+                    log_all(
+                        f"⚠️ 官方 QQ Bot [{self.name}] 内容审核拒发 (code={err_code}): "
+                        f"HTTP {resp.status_code} | {resp.text[:200]}",
+                        is_warning=True,
+                    )
+                    return None
                 log_all(
                     f"⚠️ 官方 QQ Bot [{self.name}] 请求失败 ({attempt + 1}/{total_attempts}): "
                     f"HTTP {resp.status_code} | {resp.text[:200]}",

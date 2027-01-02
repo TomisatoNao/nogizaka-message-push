@@ -346,7 +346,7 @@ function save() {
   <Teleport to="body">
     <div
       v-if="store.editingChannel"
-      class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3 sm:p-4"
+      class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="订阅路由配置"
@@ -354,7 +354,7 @@ function save() {
     >
       <div
         data-testid="sub-filter-modal"
-        class="w-full max-w-2xl max-h-[92vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl text-xs"
+        class="sk-admin-modal w-full max-w-2xl max-h-[92vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl text-xs"
         style="border-radius: var(--skin-radius);"
       >
         <!-- Header -->

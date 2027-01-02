@@ -39,3 +39,37 @@ describe("blog reader mobile wrapping contracts", () => {
     expect(ARCHIVE_ENGINE_JS).toContain("body.innerHTML = renderedHtml;");
   });
 });
+
+describe("blog reader and overlay modal scroll lock contracts", () => {
+  it("contains overscroll inside modal masks and bodies and locks background scrolling", () => {
+    const maskBlock =
+      SAKAMICHI_CSS.split('html[data-skin="sakamichi"] .modal-mask, html[data-skin="sakamichi"] .lightbox-mask {')[1]?.split("}")[0] || "";
+    expect(maskBlock).toContain("overscroll-behavior: contain;");
+
+    const modalBodyBlock =
+      SAKAMICHI_CSS.split('html[data-skin="sakamichi"] .modal-body {')[1]?.split("}")[0] || "";
+    expect(modalBodyBlock).toContain("overscroll-behavior: contain;");
+    expect(modalBodyBlock).toContain("-webkit-overflow-scrolling: touch;");
+
+    const blogBodyBlock =
+      SAKAMICHI_CSS.split('html[data-skin="sakamichi"] .blog-modal-card .blog-body-shell .modal-body {')[1]?.split("}")[0] || "";
+    expect(blogBodyBlock).toContain("overscroll-behavior: contain;");
+
+    expect(SAKAMICHI_CSS).toContain('html[data-skin="sakamichi"].sakamichi-modal-open');
+    expect(SAKAMICHI_CSS).toContain("overflow: hidden;");
+    expect(SAKAMICHI_CSS).toContain("overscroll-behavior: none;");
+    expect(SAKAMICHI_CSS).toContain("padding-right: var(--sakamichi-scrollbar-comp, 0px);");
+  });
+
+  it("synchronizes modal scroll lock across overlay modals and cleans up on unmount", () => {
+    expect(ARCHIVE_ENGINE_JS).toContain(
+      'const MODAL_LOCK_IDS = ["blogModal", "calModal", "searchModal", "confirmModal", "lightbox"];',
+    );
+    expect(ARCHIVE_ENGINE_JS).toContain("function syncModalScrollLock()");
+    expect(ARCHIVE_ENGINE_JS).toContain("function setupModalScrollLock()");
+    expect(ARCHIVE_ENGINE_JS).toContain("modalLockObserver.observe(el, { attributes: true, attributeFilter: [\"class\"] });");
+    expect(ARCHIVE_ENGINE_JS).toContain('document.documentElement.classList.remove("sakamichi-modal-open");');
+    expect(ARCHIVE_ENGINE_JS).toContain('document.documentElement.style.removeProperty("--sakamichi-scrollbar-comp");');
+    expect(ARCHIVE_ENGINE_JS).toContain("modalLockObserver.disconnect();");
+  });
+});

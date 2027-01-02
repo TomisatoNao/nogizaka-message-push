@@ -1,6 +1,7 @@
 /* eslint-disable */
 // 1:1 Vue 3 Skin Engine ported verbatim from sakamichi-time-spa v1.7.12
 import { buildBlogImgMapper } from "../../core/utils/blogMedia";
+import { isMemberBirthdayToday } from "./sakamichiBirthdays.js";
 import { archiveMonthsUrl } from "@/core/api/archiveMonths";
 import { archiveSection } from "@/core/utils/archiveNavigation";
 
@@ -27,6 +28,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     home: null,
     members: [],
     homeGalleryGroup: "all",
+    onThisDay: null,
+    onThisDayExpanded: false,
+    onThisDayLoaded: false,
+    lbFlipped: false,
     // Messages
     selectedMember: "",
     months: [],
@@ -46,6 +51,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     blogGroup: "all",
     blogAuthor: "",
     blogAuthors: [],
+    blogAuthorsLoading: false,
+    membersLoading: false,
+    galleryMembersLoading: false,
     blogDate: "",
     blogQuery: "",
     blogs: [],
@@ -67,6 +75,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     msgReqVer: 0,
     dayJumpVer: 0,
     loadingMore: false,
+    loadMoreVer: 0,
+    lastLoadMoreError: false,
     monthsCache: {},
     msgCalendarCache: {},
     blogAuthorsCache: {},
@@ -97,6 +107,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   };
 
   let _toastTimer = null;
+  let lastSyncedSection = null;
+  let suppressUrlSync = false;
+  let isInitialNavSync = true;
   function showToast(text, isError = false) {
     const el = document.getElementById("appToast");
     if (!el) return;
@@ -232,6 +245,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   const ICO_STAR_SOLID = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
   const ICO_TAG = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".75" fill="currentColor"/></svg>';
   const ICO_COPY = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+  const ICO_CHECK = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+  const ICO_PLAY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  const ICO_PAUSE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
   const ICO_MORE_H = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg>';
   const ICO_DOWNLOAD = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 19h16"/></svg>';
 
@@ -310,11 +326,414 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return "/api/archive/blog_media/" + clean.split("/").map(encodeURIComponent).join("/");
   }
 
+  let tokyoClockTimer = null;
+  let petalRafId = 0;
+  let petalTimerId = null;
+  let pinnedAudioEl = null;
+  let pinnedAudioMeta = null;
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function syncNavSpringLine(immediate = false) {
+    ["topNavDesktop", "topNavMobile"].forEach((navId) => {
+      const nav = document.getElementById(navId);
+      if (!nav) return;
+      const line = nav.querySelector(".nav-spring-line");
+      const active = nav.querySelector(".nav-item.active");
+      if (!line || !active) return;
+      const navRect = nav.getBoundingClientRect();
+      const btnRect = active.getBoundingClientRect();
+      if (!navRect.width || !btnRect.width) return;
+      const left = btnRect.left - navRect.left + nav.scrollLeft;
+      if (immediate) line.style.transition = "none";
+      line.style.width = `${Math.round(btnRect.width)}px`;
+      line.style.transform = `translateX(${Math.round(left)}px)`;
+      line.classList.add("is-ready");
+      nav.classList.add("has-spring-line");
+      if (immediate) {
+        void line.offsetWidth;
+        line.style.transition = "";
+      }
+    });
+  }
+
+  function syncSpringCapsule(container, immediate = false) {
+    if (!container) return;
+    let bg = container.querySelector(".spring-pill-bg");
+    const active = container.querySelector(".pill-btn.active, .chip-btn.active");
+    if (!active) {
+      if (bg) bg.style.opacity = "0";
+      return;
+    }
+    if (!bg) {
+      bg = document.createElement("span");
+      bg.className = "spring-pill-bg";
+      bg.setAttribute("aria-hidden", "true");
+      container.insertBefore(bg, container.firstChild);
+    }
+    const cRect = container.getBoundingClientRect();
+    const aRect = active.getBoundingClientRect();
+    if (!cRect.width || !aRect.width) return;
+    const x = aRect.left - cRect.left + container.scrollLeft;
+    const y = aRect.top - cRect.top + container.scrollTop;
+    if (immediate) bg.style.transition = "none";
+    bg.style.width = `${Math.round(aRect.width)}px`;
+    bg.style.height = `${Math.round(aRect.height)}px`;
+    bg.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    bg.style.opacity = "1";
+    container.classList.add("has-spring-pill");
+    if (immediate) {
+      void bg.offsetWidth;
+      bg.style.transition = "";
+    }
+  }
+
+  function syncVisibleSpringCapsules(root = document, immediate = false) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll(".pill-group, .filter-chip-strip-3, .filter-chip-strip-4, .filter-chip-strip-5, .gal-layout-seg").forEach((el) => {
+      syncSpringCapsule(el, immediate);
+    });
+  }
+
+  function stopTokyoClock() {
+    if (tokyoClockTimer) {
+      clearInterval(tokyoClockTimer);
+      tokyoClockTimer = null;
+    }
+  }
+
+  function getTokyoClockInfo() {
+    const nowJst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    const hh = nowJst.getUTCHours();
+    const mm = String(nowJst.getUTCMinutes()).padStart(2, "0");
+    const ss = String(nowJst.getUTCSeconds()).padStart(2, "0");
+    const timeStr = `${String(hh).padStart(2, "0")}:${mm}:${ss}`;
+    let greeting = "こんばんは";
+    if (hh >= 5 && hh < 11) {
+      greeting = "おはようございます";
+    } else if (hh >= 11 && hh < 18) {
+      greeting = "こんにちは";
+    }
+    return { timeStr, greeting };
+  }
+
+  function formatRelativeAgo(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const normalized = s.includes("T") ? s : s.replace(" ", "T");
+    const dt = new Date(normalized);
+    if (Number.isNaN(dt.getTime())) return "";
+    const diffMin = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+    if (diffMin < 2) return "刚刚";
+    if (diffMin < 60) return `${diffMin} 分钟前`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} 小时前`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 30) return `${diffDay} 天前`;
+    return fmtTime(s).slice(0, 10);
+  }
+
+  function updateFooterColophon() {
+    const el = document.getElementById("footerColophon");
+    if (!el) return;
+    const sum = (state.home && state.home.summary) || {};
+    const msgs = Number(sum.total_messages || 0);
+    const blogs = Number(sum.total_blogs || 0);
+    const span = sum.first_date && sum.last_date ? `${sum.first_date}—${sum.last_date}` : "";
+    if (!msgs && !blogs) {
+      el.classList.add("hidden");
+      return;
+    }
+    const parts = [];
+    if (msgs) parts.push(`${fmtNum(msgs)} 条消息`);
+    if (blogs) parts.push(`${fmtNum(blogs)} 篇博客`);
+    if (span) parts.push(span);
+    el.textContent = `· ${parts.join(" · ")}`;
+    el.classList.remove("hidden");
+  }
+
+  function stopBirthdayPetals() {
+    if (petalRafId) {
+      try { cancelAnimationFrame(petalRafId); } catch {}
+      petalRafId = 0;
+    }
+    if (petalTimerId) {
+      clearTimeout(petalTimerId);
+      petalTimerId = null;
+    }
+    const cv = document.getElementById("birthdayPetalCanvas");
+    if (cv && cv.getContext) {
+      const ctx = cv.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
+    }
+  }
+
+  function launchBirthdayPetals(groupKey) {
+    if (prefersReducedMotion()) {
+      showToast("🎂 Happy Birthday！");
+      return;
+    }
+    const cv = document.getElementById("birthdayPetalCanvas");
+    if (!cv || !cv.getContext) return;
+    stopBirthdayPetals();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = normGroup(groupKey);
+    const palette = g === "sakurazaka"
+      ? ["#f472b6", "#f9a8d4", "#fbcfe8"]
+      : g === "hinatazaka"
+        ? ["#38bdf8", "#7dd3fc", "#bae6fd"]
+        : ["#a78bfa", "#c4b5fd", "#e9d5ff"];
+    const petals = Array.from({ length: 28 }, (_, i) => ({
+      x: Math.random() * w,
+      y: -14 - Math.random() * 80,
+      vx: -0.7 + Math.random() * 1.4,
+      vy: 2.2 + Math.random() * 2.4,
+      rot: Math.random() * Math.PI * 2,
+      vr: -0.06 + Math.random() * 0.12,
+      rx: 5 + Math.random() * 4,
+      ry: 3 + Math.random() * 2.5,
+      color: palette[i % palette.length],
+    }));
+    const startTs = performance.now();
+    const duration = 1500;
+    const tick = (now) => {
+      const elapsed = now - startTs;
+      const t = Math.min(1, elapsed / duration);
+      ctx.clearRect(0, 0, w, h);
+      const alpha = t < 0.65 ? 0.9 : Math.max(0, (1 - t) / 0.35) * 0.9;
+      ctx.globalAlpha = alpha;
+      for (const p of petals) {
+        p.x += p.vx + Math.sin((elapsed + p.y) * 0.008) * 0.5;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (t < 1) {
+        petalRafId = requestAnimationFrame(tick);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+        petalRafId = 0;
+      }
+    };
+    petalRafId = requestAnimationFrame(tick);
+    petalTimerId = setTimeout(stopBirthdayPetals, duration + 120);
+  }
+
+  function spawnFavBurst(btnEl) {
+    if (!btnEl || prefersReducedMotion()) return;
+    const host = btnEl.closest(".msg-card") || btnEl.parentElement;
+    if (!host) return;
+    const hRect = host.getBoundingClientRect();
+    const bRect = btnEl.getBoundingClientRect();
+    const cx = bRect.left - hRect.left + bRect.width / 2;
+    const cy = bRect.top - hRect.top + bRect.height / 2;
+    const burst = document.createElement("span");
+    burst.className = "fav-spark-burst";
+    burst.style.left = `${cx}px`;
+    burst.style.top = `${cy}px`;
+    burst.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 6; i++) {
+      const dot = document.createElement("i");
+      dot.className = "fav-spark-dot";
+      dot.style.setProperty("--ang", `${i * 60}deg`);
+      burst.appendChild(dot);
+    }
+    host.appendChild(burst);
+    setTimeout(() => burst.remove(), 580);
+  }
+
+  function syncMiniTurntableUi() {
+    const bar = document.getElementById("miniTurntableBar");
+    if (!bar) return;
+    if (!pinnedAudioEl || !pinnedAudioMeta) {
+      bar.classList.add("hidden");
+      bar.classList.remove("is-playing");
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.setAttribute("data-group", normGroup(pinnedAudioMeta.group) || "hinatazaka");
+    const playing = !pinnedAudioEl.paused && !pinnedAudioEl.ended;
+    bar.classList.toggle("is-playing", playing);
+    const titleEl = document.getElementById("mtbTitle");
+    const subEl = document.getElementById("mtbSub");
+    const fillEl = document.getElementById("mtbProgFill");
+    const btnEl = document.getElementById("mtbToggleBtn");
+    if (titleEl) titleEl.textContent = pinnedAudioMeta.title || "成员语音";
+    if (subEl) subEl.textContent = playing ? `跟听中 · ${groupLabel(pinnedAudioMeta.group)}` : `已暂停 · ${groupLabel(pinnedAudioMeta.group)}`;
+    if (btnEl) btnEl.textContent = playing ? "❚❚" : "▶";
+    if (fillEl) {
+      const dur = Number(pinnedAudioEl.duration || 0);
+      const cur = Number(pinnedAudioEl.currentTime || 0);
+      fillEl.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100).toFixed(1)}%` : "0%";
+    }
+  }
+
+  function teardownPinnedAudio() {
+    if (pinnedAudioEl) {
+      try { pinnedAudioEl.pause(); } catch {}
+      try { pinnedAudioEl.removeAttribute("src"); pinnedAudioEl.load(); } catch {}
+      pinnedAudioEl = null;
+    }
+    pinnedAudioMeta = null;
+    syncMiniTurntableUi();
+  }
+
+  function pinVoiceAudio(srcUrl, meta, fromAudioEl) {
+    if (!srcUrl) return;
+    const startTime = fromAudioEl ? Number(fromAudioEl.currentTime || 0) : 0;
+    if (fromAudioEl) {
+      try { fromAudioEl.pause(); } catch {}
+    }
+    teardownPinnedAudio();
+    const audio = new Audio();
+    audio.preload = "metadata";
+    audio.src = srcUrl;
+    if (startTime > 0) {
+      audio.addEventListener("loadedmetadata", () => {
+        try { audio.currentTime = startTime; } catch {}
+      }, { once: true });
+    }
+    audio.addEventListener("play", () => {
+      pauseAllActiveMedia(audio, { force: true });
+      syncMiniTurntableUi();
+    });
+    audio.addEventListener("pause", syncMiniTurntableUi);
+    audio.addEventListener("ended", syncMiniTurntableUi);
+    audio.addEventListener("timeupdate", syncMiniTurntableUi);
+    pinnedAudioEl = audio;
+    pinnedAudioMeta = meta || { title: "成员语音", group: "" };
+    audio.play().catch(() => syncMiniTurntableUi());
+    syncMiniTurntableUi();
+    showToast("已固定到底部跟听条，切页不中断");
+  }
+
+  function renderOnThisDaySlot() {
+    const slot = document.getElementById("onThisDaySlot");
+    if (!slot) return;
+    const data = state.onThisDay;
+    const items = data && Array.isArray(data.items) ? data.items : [];
+    if (!items.length) {
+      slot.innerHTML = "";
+      slot.classList.add("hidden");
+      return;
+    }
+    slot.classList.remove("hidden");
+    const expanded = Boolean(state.onThisDayExpanded);
+    const mmddLabel = String(data.mmdd || "").replace("-", "月") + "日";
+    slot.innerHTML = `
+      <section class="otd-strip ${expanded ? "is-open" : ""}">
+        <button type="button" class="otd-head" id="otdToggleBtn" aria-expanded="${expanded ? "true" : "false"}">
+          <span class="otd-title-wrap">
+            <span class="otd-badge">ON THIS DAY</span>
+            <span class="otd-title">那年今日 · ${esc(mmddLabel)}</span>
+            <span class="otd-count">${items.length} 条记忆</span>
+          </span>
+          <span class="otd-caret" aria-hidden="true">${expanded ? "收起 ▴" : "展开 ▾"}</span>
+        </button>
+        ${expanded ? `
+          <div class="otd-list">
+            ${items.map((it, idx) => {
+              const g = normGroup(it.group_key);
+              const yrAgo = Number(it.years_ago || 0);
+              const name = it.type === "blog" ? `${it.author || ""}` : cleanMemberLabel(it.member_display || it.member || "");
+              const snippet = cleanArchiveText(it.translation || it.text || it.title_zh || it.title || "[媒体记忆]");
+              return `
+                <button type="button" class="otd-card" data-group="${esc(g)}" data-otd-idx="${idx}">
+                  <div class="otd-card-top">
+                    <span class="otd-yr">${esc(String(it.year || ""))} · ${yrAgo > 0 ? `${yrAgo}年前` : "往年"}</span>
+                    <span class="otd-kind">${it.type === "blog" ? "博客" : "消息"}</span>
+                  </div>
+                  <div class="otd-author"><span class="gdot" style="background:${groupColor(g)}"></span>${esc(name)}</div>
+                  <div class="otd-text">${esc(snippet.slice(0, 64))}</div>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+      </section>
+    `;
+    slot.querySelector("#otdToggleBtn")?.addEventListener("click", () => {
+      state.onThisDayExpanded = !state.onThisDayExpanded;
+      renderOnThisDaySlot();
+    });
+    slot.querySelectorAll("[data-otd-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const it = items[Number(btn.getAttribute("data-otd-idx") || 0)];
+        if (!it) return;
+        jumpToMemoryItem(it);
+      });
+    });
+  }
+
+  async function fetchOnThisDay() {
+    if (state.onThisDayLoaded) {
+      if (state.section === "home") renderOnThisDaySlot();
+      return;
+    }
+    state.onThisDayLoaded = true;
+    try {
+      const res = await api("/api/archive/on_this_day");
+      state.onThisDay = res && res.ok ? res : { items: [] };
+      if (state.section === "home") renderOnThisDaySlot();
+    } catch {
+      state.onThisDay = { items: [] };
+    }
+  }
+
+  function jumpToMemoryItem(it) {
+    if (!it) return;
+    if (it.type === "blog") {
+      if (it.id) void openBlogById(it.id);
+      return;
+    }
+    const ts = fmtTime(it.published_at || "");
+    const resolved = resolveMemberName(it.member || it.member_display || "");
+    if (resolved) state.selectedMember = resolved;
+    state.selectedMonth = ts.length >= 7 ? ts.slice(0, 7) : "";
+    state.selectedDate = ts.length >= 10 ? ts.slice(0, 10) : "";
+    state.msgType = "";
+    state.msgQuery = "";
+    state.msgFavOnly = false;
+    state.jumpMsgId = String(it.id || "");
+    void loadMessages(true);
+  }
+
   function setActiveNav(sec) {
     state.section = sec;
     document.querySelectorAll(".topnav .nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-nav") === sec);
     });
+    if (sec !== "home") stopTokyoClock();
+    if (isInitialNavSync) {
+      isInitialNavSync = false;
+      syncNavSpringLine(true);
+    } else {
+      requestAnimationFrame(() => syncNavSpringLine());
+    }
+    if (!suppressUrlSync && sec !== lastSyncedSection) {
+      lastSyncedSection = sec;
+      options.onSectionChange?.(sec);
+    }
   }
 
   function isFilterCollapsed(pageKey) {
@@ -417,7 +836,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
   }
 
-  async function copyMessageContent(m) {
+  async function copyMessageContent(m, triggerBtn = null) {
     const memberName = String(m.member_display || m.member || state.selectedMember || "成员").replace(/_/g, " ");
     const timeStr = fmtTime(m.published_at || m.time || m.created_at || "");
     const parts = [timeStr ? `${memberName} ${timeStr}` : memberName];
@@ -442,6 +861,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         ta.select();
         document.execCommand("copy");
         ta.remove();
+      }
+      if (triggerBtn) {
+        const prevHtml = triggerBtn.dataset.origHtml || triggerBtn.innerHTML;
+        triggerBtn.dataset.origHtml = prevHtml;
+        triggerBtn.classList.add("is-copied");
+        if (triggerBtn.classList.contains("msg-copy-btn")) {
+          triggerBtn.innerHTML = ICO_CHECK;
+        }
+        clearTimeout(triggerBtn._copyTimer);
+        triggerBtn._copyTimer = setTimeout(() => {
+          triggerBtn.classList.remove("is-copied");
+          if (triggerBtn.classList.contains("msg-copy-btn")) {
+            triggerBtn.innerHTML = prevHtml;
+          }
+        }, 1400);
       }
       showToast("已复制原文与译文");
     } catch {
@@ -534,12 +968,54 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   let pageAbortCtrl = null;
+  let loadMoreAbortCtrl = null;
   function resetAbortSignal() {
     if (pageAbortCtrl) {
       try { pageAbortCtrl.abort(); } catch {}
     }
+    if (loadMoreAbortCtrl) {
+      try { loadMoreAbortCtrl.abort(); } catch {}
+      loadMoreAbortCtrl = null;
+    }
+    state.loadingMore = false;
+    state.lastLoadMoreError = false;
     pageAbortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     return pageAbortCtrl ? pageAbortCtrl.signal : undefined;
+  }
+
+  function resetLoadMoreAbortSignal() {
+    if (loadMoreAbortCtrl) {
+      try { loadMoreAbortCtrl.abort(); } catch {}
+    }
+    loadMoreAbortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    return loadMoreAbortCtrl ? loadMoreAbortCtrl.signal : undefined;
+  }
+
+  function renderSlotSkeleton(slotEl, kind) {
+    if (!slotEl) return;
+    slotEl.classList.remove("is-slot-loading");
+    if (kind === "gallery") {
+      slotEl.innerHTML = `
+        <div class="gallery-grid">
+          ${[1,2,3,4,5,6,7,8].map(() => `<div class="photo-card"><div class="sk-box" style="aspect-ratio:3/4;border-radius:0;"></div><div class="photo-meta"><div class="sk-box sk-line" style="width:60%;margin:0;"></div></div></div>`).join("")}
+        </div>
+      `;
+      return;
+    }
+    slotEl.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        ${[1,2,3,4,5].map(() => `
+          <div class="sk-card-shell">
+            <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+              <div class="sk-box" style="width:140px;height:14px;"></div>
+              <div class="sk-box" style="width:90px;height:12px;"></div>
+            </div>
+            <div class="sk-box sk-line" style="width:92%;"></div>
+            <div class="sk-box sk-line" style="width:74%;margin:0;"></div>
+          </div>
+        `).join("")}
+      </div>
+    `;
   }
 
   function renderSkeleton(kind) {
@@ -547,22 +1023,22 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (!main) return;
     if (kind === "home") {
       main.innerHTML = `
-        <div class="sk-card-shell" style="height:210px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:24px;">
-          <div style="flex:1;max-width:440px;">
-            <div class="sk-box sk-line" style="width:140px;height:12px;"></div>
-            <div class="sk-box sk-line" style="width:260px;height:36px;margin:12px 0;"></div>
+        <div class="sk-card-shell sk-hero">
+          <div class="sk-hero-left">
+            <div class="sk-box sk-line" style="width:min(60%,140px);height:12px;"></div>
+            <div class="sk-box sk-line" style="width:min(88%,260px);height:34px;margin:12px 0;"></div>
             <div class="sk-box sk-line" style="width:90%;height:14px;"></div>
-            <div class="sk-box" style="width:130px;height:38px;margin-top:18px;"></div>
+            <div class="sk-box" style="width:min(55%,130px);height:38px;margin-top:18px;"></div>
           </div>
-          <div class="sk-box" style="width:320px;height:140px;max-width:40%;"></div>
+          <div class="sk-box sk-hero-art"></div>
         </div>
         <div class="stats-card" style="padding:20px;">
           <div class="stats-grid" style="gap:16px;">
-            ${[1,2,3,4].map(() => `<div><div class="sk-box sk-line" style="width:80px;"></div><div class="sk-box sk-line" style="width:120px;height:28px;"></div><div class="sk-box sk-line" style="width:100px;height:11px;margin:0;"></div></div>`).join("")}
+            ${[1,2,3,4].map(() => `<div><div class="sk-box sk-line" style="width:min(60%,80px);"></div><div class="sk-box sk-line" style="width:min(80%,120px);height:28px;"></div><div class="sk-box sk-line" style="width:min(70%,100px);height:11px;margin:0;"></div></div>`).join("")}
           </div>
         </div>
-        <div class="photo-grid">
-          ${[1,2,3,4,5].map(() => `<div class="photo-card"><div class="sk-box" style="aspect-ratio:1/1;border-radius:0;"></div><div class="photo-meta"><div class="sk-box sk-line" style="width:65%;"></div><div class="sk-box sk-line" style="width:90%;height:11px;margin:0;"></div></div></div>`).join("")}
+        <div class="sk-carousel-row">
+          ${[1,2,3,4,5].map(() => `<div class="sk-carousel-card"><div class="sk-box" style="aspect-ratio:3/4;border-radius:0;"></div><div class="photo-meta"><div class="sk-box sk-line" style="width:65%;"></div><div class="sk-box sk-line" style="width:90%;height:11px;margin:0;"></div></div></div>`).join("")}
         </div>
       `;
       return;
@@ -709,69 +1185,108 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const heroUrlSet = new Set(issueCovers.map((p) => p.url).filter(Boolean));
     state.heroIssueIdx = Math.max(0, Math.min(state.heroIssueIdx || 0, Math.max(0, issueCovers.length - 1)));
-    const activeIssue = issueCovers[state.heroIssueIdx] || null;
-    const formatIssueYm = (p) => {
-      const t = String((p && p.published_at) || "").slice(0, 7).replace(/-/g, ".");
-      return t || "2026.12";
+    const buildHeroDeskMeta = (cov, idx) => {
+      const rawGk = normGroup(cov.group);
+      const gk = (rawGk === "nogizaka" || rawGk === "sakurazaka" || rawGk === "hinatazaka") ? rawGk : "nogizaka";
+      const tabLbl = rawGk === "nogizaka" ? "乃木" : rawGk === "sakurazaka" ? "櫻坂" : rawGk === "hinatazaka" ? "日向" : "归档";
+      const gname = groupLabel(rawGk === "other" ? gk : rawGk);
+      const srcLabel = cov.source === "blog" ? "官方博客" : "消息写真";
+      const member = cleanMemberLabel(cov.member || "") || gname;
+      const pubRaw = String(cov.published_at || "").trim();
+      const timeText = pubRaw ? pubRaw.slice(0, 16) : "";
+      const caption = cleanArchiveText(String(cov.caption || "")).trim();
+      const w = Number(cov.w || 0);
+      const h = Number(cov.h || 0);
+      const orient = (w > 0 && h > 0) ? (w / h < 0.92 ? "竖构图" : (w / h > 1.08 ? "横构图" : "方构图")) : "";
+      const specDim = (w > 0 && h > 0) ? `原图 ${w} × ${h} · ${orient}` : "高清原图 · 点击放大";
+      const normMemKey = (cov.member_dir || cov.member || "").replace(/[\s_　]+/g, "");
+      const memRec = (state.members || []).find((m) => {
+        const mk = String(m.name || m.display || "").replace(/[\s_　]+/g, "");
+        return normMemKey && mk === normMemKey;
+      });
+      const code = formatArchiveCode(rawGk === "other" ? gk : rawGk, pubRaw, cov.id || cov.blog_id || (idx + 1));
+      const specMeta = memRec && Number(memRec.count) > 0 ? `已收录 ${fmtNum(memRec.count)} 条 · ${code}` : code;
+      const yrMatch = pubRaw.match(/(\d{4})[-/](\d{2})/);
+      const stamp = yrMatch ? `VOL.${yrMatch[1].slice(2)} · ${yrMatch[2]}` : "ARCHIVE";
+      const idxText = `${String(idx + 1).padStart(2, "0")} / ${String(issueCovers.length).padStart(2, "0")}`;
+      const dynamicHtml = caption
+        ? `<p class="hfl-cap">${esc(caption)}</p>`
+        : `<div class="hfl-spec"><div class="hfl-spec-pill">${esc(specDim)}</div><div class="hfl-spec-meta">${esc(specMeta)}</div></div>`;
+      return { gk, tabLbl, gname, srcLabel, member, timeText, caption, specDim, specMeta, stamp, idxText, dynamicHtml };
     };
-    const rightIssue = issueCovers.length >= 2 ? issueCovers[(state.heroIssueIdx + 1) % issueCovers.length] : null;
-    const leftIssue = issueCovers.length >= 3 ? issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length] : null;
-    const heroArtHtml = activeIssue
+    const heroDeskMetas = issueCovers.map((cov, idx) => buildHeroDeskMeta(cov, idx));
+    const curDesk = heroDeskMetas[state.heroIssueIdx] || heroDeskMetas[0];
+    const heroArtHtml = issueCovers.length
       ? `
-        <div class="hero-art artbook-stage" id="heroArtbookStage">
-          ${leftIssue ? `<button type="button" class="artbook-fan-card fan-left" id="heroFanCardLeft" title="切换至 ${esc(groupLabel(leftIssue.group))} · ${esc(cleanMemberLabel(leftIssue.member || ""))}"><img id="heroFanImgLeft" src="${esc(leftIssue.thumb || leftIssue.url)}" alt="${esc(cleanMemberLabel(leftIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotLeft" style="background:${groupColor(normGroup(leftIssue.group))}"></span><span id="heroFanLblLeft">${esc(cleanMemberLabel(leftIssue.member || ""))}</span></span></button>` : ""}
-          <div class="artbook-center-wrap">
-            <div class="artbook-edges" aria-hidden="true">
-              <div class="artbook-edge e1"></div>
-              <div class="artbook-edge e2"></div>
-              <div class="artbook-edge e3"></div>
+        <div class="hero-art hero-sleeve-desk" id="heroArtbookStage" data-active="${state.heroIssueIdx}">
+          <div class="hero-folio-label" id="heroFolioLabel" data-group="${esc(curDesk.gk)}">
+            <div class="hfl-top">
+              <span class="hfl-grp"><span class="gdot" data-hfl-dot style="background:${groupColor(curDesk.gk)}"></span><span data-hfl="gname">${esc(curDesk.gname)}</span> · <span data-hfl="src">${esc(curDesk.srcLabel)}</span></span>
+              <span class="hfl-idx" data-hfl="code">${esc(curDesk.idxText)}</span>
             </div>
-            <div class="artbook-cover" id="heroArtbookCover" role="button" tabindex="0" title="点击打开高清画册大图">
-              <div class="artbook-cover-inner">
-                <img id="heroCoverImg" src="${esc(activeIssue.thumb || activeIssue.url)}" alt="${esc(activeIssue.member || "坂道典藏画册")}" />
-                <span class="artbook-top-tag">SELECTED · MONOGRAPH</span>
-                <div class="artbook-foot">
-                  <div class="artbook-foot-meta">
-                    <div class="artbook-issue" id="heroCoverIssue">ISSUE ${esc(formatIssueYm(activeIssue))} · ${esc(groupLabel(activeIssue.group))}</div>
-                    <div class="artbook-member" id="heroCoverMember">${esc(cleanMemberLabel(activeIssue.member || ""))}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <div class="hfl-name" data-hfl="member">${esc(curDesk.member)}</div>
+            <div class="hfl-time${curDesk.timeText ? "" : " hidden"}" data-hfl="time">${esc(curDesk.timeText)}</div>
+            <div class="hfl-dynamic" data-hfl="dynamic">${curDesk.dynamicHtml}</div>
+            <button type="button" class="hfl-cta" id="heroFolioOpenBtn">查看高清原图 ↗</button>
           </div>
-          ${rightIssue ? `<button type="button" class="artbook-fan-card fan-right" id="heroFanCardRight" title="切换至 ${esc(groupLabel(rightIssue.group))} · ${esc(cleanMemberLabel(rightIssue.member || ""))}"><img id="heroFanImgRight" src="${esc(rightIssue.thumb || rightIssue.url)}" alt="${esc(cleanMemberLabel(rightIssue.member || ""))}" /><span class="artbook-fan-cap"><span class="gdot" id="heroFanDotRight" style="background:${groupColor(normGroup(rightIssue.group))}"></span><span id="heroFanLblRight">${esc(cleanMemberLabel(rightIssue.member || ""))}</span></span></button>` : ""}
+          <div class="hero-sleeve-stage" id="heroSleeveStage">
+            ${issueCovers.map((cov, idx) => {
+              const meta = heroDeskMetas[idx];
+              const depth = (idx - state.heroIssueIdx + issueCovers.length) % issueCovers.length;
+              return `
+                <div class="hero-sleeve tab-slot-${idx}" data-depth="${depth}" data-hero-idx="${idx}" data-group="${esc(meta.gk)}">
+                  <button type="button" class="hero-sleeve-body" data-hero-idx="${idx}" title="查看高清大图 · ${esc(meta.gname)} ${esc(meta.member)}">
+                    <div class="hero-sleeve-photo">
+                      <img src="${esc(cov.thumb || cov.url)}" alt="${esc(meta.member)}" />
+                      <div class="hero-sleeve-sheen" aria-hidden="true"></div>
+                      <span class="hero-sleeve-stamp">${esc(meta.stamp)}</span>
+                      <div class="hero-sleeve-mobile-scrim">
+                        <span class="gdot" style="background:${groupColor(meta.gk)}"></span>
+                        <span class="hero-sleeve-mobile-name">${esc(meta.member)}</span>
+                      </div>
+                    </div>
+                  </button>
+                  <button type="button" class="hero-sleeve-tab g-tab-${esc(meta.gk)}" data-hero-tab="${idx}" aria-label="切换至 ${esc(meta.gname)}">
+                    <span>${esc(meta.tabLbl)}</span>
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
         </div>
       `
       : `<div class="hero-art"><img src="${assets.heroCards || ""}" alt="三坂46典藏票根" /></div>`;
 
-    const galleryPool = photos.filter((p) => !heroUrlSet.has(p.url));
-    const showPhotos = (galleryPool.length ? galleryPool : photos).slice(0, 12);
-    const buildCarouselHtml = () => {
-      if (!showPhotos.length) {
+    let activeShowPhotos = [];
+    const computeHomeGalleryPhotos = () => {
+      const filtered = allPhotos.filter((p) => {
+        if (state.homeGalleryGroup === "all") return true;
+        return normGroup(p.group) === state.homeGalleryGroup;
+      });
+      const pool = filtered.filter((p) => !heroUrlSet.has(p.url));
+      return (pool.length ? pool : filtered).slice(0, 12);
+    };
+    let showPhotos = computeHomeGalleryPhotos();
+    activeShowPhotos = showPhotos;
+    const buildCarouselHtml = (list = activeShowPhotos) => {
+      if (!list.length) {
         return '<div class="loading-box" style="width:100%">该团体暂无最新写真</div>';
       }
       return `
         <div class="carousel-track gallery-showcase-track" id="homePhotoGrid">
-          ${showPhotos.map((p, idx) => {
-            const capText = cleanArchiveText(String(p.caption || (p.published_at ? p.published_at.slice(0, 10) : ""))).trim();
-            return `
-              <article class="showcase-card carousel-card" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)}">
-                <div class="showcase-thumb">
-                  <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
-                  <span class="showcase-badge"><span class="gdot" style="background:${groupColor(p.group)}"></span>${esc(groupLabel(p.group))}</span>
-                  <span class="showcase-frame-tag">NO.${String(idx + 1).padStart(2, "0")}</span>
-                  <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
-                </div>
-                <div class="showcase-meta">
-                  <div class="showcase-meta-top">
-                    <span class="showcase-author">${esc(p.member)}</span>
-                    <span class="showcase-src">${p.source === "blog" ? "官方博客" : "消息写真"}</span>
+          ${list.map((p, idx) => `
+              <article class="showcase-card carousel-card deal-in" data-group="${esc(normGroup(p.group))}" data-pidx="${idx}" style="width:${carouselWidthStyle(p)};--deal-i:${idx}">
+                <div class="toploader-sleeve">
+                  <div class="showcase-thumb">
+                    <img src="${esc(p.thumb || p.url)}" alt="" loading="lazy" />
+                    <span class="toploader-glint" aria-hidden="true"></span>
+                    <span class="toploader-sweep" aria-hidden="true"></span>
+                    ${buildWashiStickerHtml(p)}
+                    <span class="showcase-zoom" aria-hidden="true">${ICO_EXPAND}</span>
                   </div>
-                  ${capText ? `<div class="showcase-caption">${esc(capText)}</div>` : ""}
                 </div>
               </article>
-            `;
-          }).join("")}
+            `).join("")}
         </div>
       `;
     };
@@ -807,12 +1322,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     main.innerHTML = `
       <div class="hero-vault">
-      <div class="hero-vertical-marginalia" aria-hidden="true">SAKAMICHI ARCHIVE · VOL. ${esc(dateSpan.replace(/\s+/g, ""))}</div>
       <section class="hero-card">
+        <div class="hero-vertical-marginalia" aria-hidden="true">SAKAMICHI · VOL. ${esc(dateSpan.replace(/\s+/g, ""))}</div>
         <div class="hero-left">
           <div class="hero-kicker"><img src="${assets.triSlash || ''}" alt="" /><span>SAKAMICHI ARCHIVE</span></div>
+          <div class="home-time-bar" id="homeTimeBar">
+            <span class="home-clock-dot" aria-hidden="true"></span>
+            <span class="home-jst-time" id="homeJstTime">${esc(getTokyoClockInfo().timeStr)} JST</span>
+            <span class="home-jst-greet" id="homeJstGreet">${esc(getTokyoClockInfo().greeting)}</span>
+            ${formatRelativeAgo(sum.last_updated || "") ? `<span class="home-heartbeat">最近入档 · ${esc(formatRelativeAgo(sum.last_updated || ""))}</span>` : ""}
+          </div>
           <h1 class="hero-title">坂道<span class="hl">时光</span>归档</h1>
-          <p class="hero-desc">收藏乃木坂46、櫻坂46与日向坂46的成员消息、官方博客与写真。</p>
+          <p class="hero-desc">收藏<span class="nowrap">乃木坂46</span>、<span class="nowrap">櫻坂46</span>与<span class="nowrap">日向坂46</span>的成员消息、官方博客与写真。</p>
           <div class="hero-actions">
             <button type="button" class="btn-primary" id="heroGalleryBtn">浏览写真 →</button>
             <button type="button" class="btn-link" id="heroChannelBtn">进入归档频道 ›</button>
@@ -851,6 +1372,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       </section>
       </div>
 
+      <div id="onThisDaySlot" class="otd-slot hidden"></div>
+
       <section>
         <div class="sec-head">
           <div class="sec-title-wrap">
@@ -864,19 +1387,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "sakurazaka" ? "active" : ""}" data-g="sakurazaka"><span class="gdot" style="background:#e27ba6"></span>櫻坂</button>
               <button type="button" class="pill-btn ${state.homeGalleryGroup === "hinatazaka" ? "active" : ""}" data-g="hinatazaka"><span class="gdot" style="background:#4aa8e0"></span>日向坂</button>
             </div>
-            ${showPhotos.length > 1 ? `
-              <div class="spread-nav-arrows">
-                <button type="button" class="spread-arrow" id="carPrev" aria-label="上一张">‹</button>
-                <button type="button" class="spread-arrow" id="carNext" aria-label="下一张">›</button>
-              </div>
-            ` : ""}
+            <div class="spread-nav-arrows${showPhotos.length > 1 ? "" : " hidden"}" id="homeSpreadArrows">
+              <button type="button" class="spread-arrow" id="carPrev" aria-label="上一张">‹</button>
+              <button type="button" class="spread-arrow" id="carNext" aria-label="下一张">›</button>
+            </div>
             <button type="button" class="more-link" id="homeMoreGallery">查看相册 ↗</button>
           </div>
         </div>
         <div class="carousel-wrap" id="homeCarouselWrap">
-          ${buildCarouselHtml()}
+          ${buildCarouselHtml(showPhotos)}
         </div>
-        ${showPhotos.length > 1 ? `<div class="carousel-dots" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>` : ""}
+        <div class="carousel-dots${showPhotos.length > 1 ? "" : " hidden"}" id="homeCarouselDots">${showPhotos.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>
       </section>
 
       <section id="channelSection">
@@ -960,6 +1481,38 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       </section>
     `;
 
+    updateFooterColophon();
+    renderOnThisDaySlot();
+    void fetchOnThisDay();
+    stopTokyoClock();
+    tokyoClockTimer = setInterval(() => {
+      if (state.section !== "home") { stopTokyoClock(); return; }
+      const info = getTokyoClockInfo();
+      const tEl = document.getElementById("homeJstTime");
+      const gEl = document.getElementById("homeJstGreet");
+      if (tEl) tEl.textContent = `${info.timeStr} JST`;
+      if (gEl) gEl.textContent = info.greeting;
+    }, 1000);
+    requestAnimationFrame(() => {
+      syncSpringCapsule(document.getElementById("homePhotoGroupPills"), true);
+    });
+    if (window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches && !prefersReducedMotion()) {
+      main.querySelectorAll(".channel-card").forEach((card) => {
+        card.addEventListener("pointermove", (e) => {
+          const r = card.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          const px = (((e.clientX - r.left) / r.width) - 0.5) * 10;
+          const py = (((e.clientY - r.top) / r.height) - 0.5) * 8;
+          card.style.setProperty("--ch-px", `${px.toFixed(1)}px`);
+          card.style.setProperty("--ch-py", `${py.toFixed(1)}px`);
+        });
+        card.addEventListener("pointerleave", () => {
+          card.style.removeProperty("--ch-px");
+          card.style.removeProperty("--ch-py");
+        });
+      });
+    }
+
     document.getElementById("heroGalleryBtn")?.addEventListener("click", () => loadGallery());
     document.getElementById("heroChannelBtn")?.addEventListener("click", () => {
       document.getElementById("channelSection")?.scrollIntoView({ behavior: "smooth" });
@@ -968,151 +1521,284 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     main.querySelectorAll("[data-jump]").forEach((el) => {
       el.addEventListener("click", () => navigate(el.getAttribute("data-jump")));
     });
-    main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.homeGalleryGroup = btn.getAttribute("data-g") || "all";
-        state.carouselIdx = 0;
-        renderHome();
+    const bindHomeCarousel = () => {
+      stopCarouselTimer();
+      const track = document.getElementById("homePhotoGrid");
+      const wrap = document.getElementById("homeCarouselWrap");
+      const dotsWrap = document.getElementById("homeCarouselDots");
+      const arrowsEl = document.getElementById("homeSpreadArrows");
+      const list = activeShowPhotos;
+      if (arrowsEl) arrowsEl.classList.toggle("hidden", list.length <= 1);
+      if (dotsWrap) {
+        dotsWrap.classList.toggle("hidden", list.length <= 1);
+        dotsWrap.innerHTML = list.length > 1
+          ? list.map((_, i) => `<button type="button" class="carousel-dot ${i === 0 ? "active" : ""}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join("")
+          : "";
+      }
+      const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
+      state.carouselIdx = 0;
+      const syncDots = (idx) => {
+        state.carouselIdx = idx;
+        dots.forEach((d, i) => d.classList.toggle("active", i === idx));
+      };
+      const scrollToCard = (idx) => {
+        if (!track) return;
+        const cards = track.querySelectorAll(".carousel-card");
+        const target = cards[idx];
+        if (!target) return;
+        track.scrollTo({ left: Math.max(0, target.offsetLeft), behavior: "smooth" });
+        syncDots(idx);
+      };
+      main.querySelectorAll("#homePhotoGrid .carousel-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const idx = Number(card.getAttribute("data-pidx") || 0);
+          openLightbox(list, idx, card.querySelector("img") || card);
+        });
+        const img = card.querySelector(".showcase-thumb img");
+        if (img) {
+          const syncNaturalWidth = () => {
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              card.style.width = carouselCardWidth(img.naturalWidth / img.naturalHeight);
+            }
+          };
+          if (img.complete && img.naturalWidth > 0) {
+            syncNaturalWidth();
+          } else {
+            img.addEventListener("load", syncNaturalWidth, { once: true });
+          }
+        }
       });
-    });
-    main.querySelectorAll("#homePhotoGrid .carousel-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const idx = Number(card.getAttribute("data-pidx") || 0);
-        openLightbox(showPhotos, idx);
-      });
-      const img = card.querySelector(".showcase-thumb img");
-      if (img) {
-        const syncNaturalWidth = () => {
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            card.style.width = carouselCardWidth(img.naturalWidth / img.naturalHeight);
+      if (track && list.length > 1) {
+        track.addEventListener("scroll", () => {
+          const cards = Array.from(track.querySelectorAll(".carousel-card"));
+          let best = 0;
+          let bestDist = Infinity;
+          cards.forEach((c, i) => {
+            const dist = Math.abs(c.offsetLeft - track.scrollLeft);
+            if (dist < bestDist) { bestDist = dist; best = i; }
+          });
+          syncDots(best);
+        }, { passive: true });
+        dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
+        if (wrap) {
+          wrap.onmouseenter = () => { state.carouselPaused = true; };
+          wrap.onmouseleave = () => { state.carouselPaused = false; };
+          wrap.ontouchstart = () => { state.carouselPaused = true; };
+          wrap.ontouchend = () => { state.carouselPaused = false; };
+        }
+        state.carouselTimer = setInterval(() => {
+          if (state.section !== "home" || state.carouselPaused || document.hidden) return;
+          if (!document.getElementById("lightbox").classList.contains("hidden")) return;
+          const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+          scrollToCard(atEnd ? 0 : Math.min(list.length - 1, state.carouselIdx + 1));
+        }, 4500);
+      }
+      const prevBtn = document.getElementById("carPrev");
+      const nextBtn = document.getElementById("carNext");
+      if (prevBtn) {
+        prevBtn.onclick = () => {
+          if (!track || list.length <= 1) return;
+          if (track.scrollLeft <= 4) {
+            track.scrollTo({ left: Math.max(0, track.scrollWidth - track.clientWidth), behavior: "smooth" });
+          } else {
+            scrollToCard(Math.max(0, state.carouselIdx - 1));
           }
         };
-        if (img.complete && img.naturalWidth > 0) {
-          syncNaturalWidth();
-        } else {
-          img.addEventListener("load", syncNaturalWidth, { once: true });
-        }
       }
+      if (nextBtn) {
+        nextBtn.onclick = () => {
+          if (!track || list.length <= 1) return;
+          const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+          scrollToCard(atEnd ? 0 : Math.min(list.length - 1, state.carouselIdx + 1));
+        };
+      }
+    };
+
+    const updateHomeGalleryCarousel = () => {
+      activeShowPhotos = computeHomeGalleryPhotos();
+      const wrap = document.getElementById("homeCarouselWrap");
+      if (wrap) wrap.innerHTML = buildCarouselHtml(activeShowPhotos);
+      bindHomeCarousel();
+    };
+
+    main.querySelectorAll("#homePhotoGroupPills .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextGroup = btn.getAttribute("data-g") || "all";
+        state.homeGalleryGroup = nextGroup;
+        state.carouselIdx = 0;
+        setPageAura(nextGroup === "all" ? "tri" : nextGroup);
+        const pillsEl = document.getElementById("homePhotoGroupPills");
+        if (pillsEl) {
+          pillsEl.querySelectorAll(".pill-btn").forEach((el) => el.classList.toggle("active", el === btn));
+          syncSpringCapsule(pillsEl, false);
+        }
+        updateHomeGalleryCarousel();
+      });
     });
 
-    // Hero Tri-Group Monograph interactive showcase (static 3-group trio, click side card to focus)
+    // Hero Option D1: Curator's Label + Archival Acrylic Sleeve Stack
     stopHeroIssueTimer();
-    const artbookCoverEl = document.getElementById("heroArtbookCover");
-    if (artbookCoverEl && issueCovers.length) {
-      const updateHeroCoverUi = () => {
-        const cur = issueCovers[state.heroIssueIdx];
-        if (!cur) return;
-        const imgEl = document.getElementById("heroCoverImg");
-        const issEl = document.getElementById("heroCoverIssue");
-        const memEl = document.getElementById("heroCoverMember");
-        if (imgEl) imgEl.src = cur.thumb || cur.url;
-        if (issEl) issEl.textContent = `ISSUE ${formatIssueYm(cur)} · ${groupLabel(cur.group)}`;
-        if (memEl) memEl.textContent = cleanMemberLabel(cur.member || "");
-        if (issueCovers.length >= 2) {
-          const right = issueCovers[(state.heroIssueIdx + 1) % issueCovers.length];
-          const rImg = document.getElementById("heroFanImgRight");
-          const rDot = document.getElementById("heroFanDotRight");
-          const rLbl = document.getElementById("heroFanLblRight");
-          const rBtn = document.getElementById("heroFanCardRight");
-          if (rImg && right) rImg.src = right.thumb || right.url;
-          if (rDot && right) rDot.style.background = groupColor(normGroup(right.group));
-          if (rLbl && right) rLbl.textContent = cleanMemberLabel(right.member || "");
-          if (rBtn && right) rBtn.title = `切换至 ${groupLabel(right.group)} · ${cleanMemberLabel(right.member || "")}`;
-        }
-        if (issueCovers.length >= 3) {
-          const left = issueCovers[(state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length];
-          const lImg = document.getElementById("heroFanImgLeft");
-          const lDot = document.getElementById("heroFanDotLeft");
-          const lLbl = document.getElementById("heroFanLblLeft");
-          const lBtn = document.getElementById("heroFanCardLeft");
-          if (lImg && left) lImg.src = left.thumb || left.url;
-          if (lDot && left) lDot.style.background = groupColor(normGroup(left.group));
-          if (lLbl && left) lLbl.textContent = cleanMemberLabel(left.member || "");
-          if (lBtn && left) lBtn.title = `切换至 ${groupLabel(left.group)} · ${cleanMemberLabel(left.member || "")}`;
-        }
+    const heroStage = document.getElementById("heroArtbookStage");
+    const heroLabel = document.getElementById("heroFolioLabel");
+    const heroSleeveStage = document.getElementById("heroSleeveStage");
+    let heroDrawTimer = 0;
+    let heroRecedeTimer = 0;
+    let heroLabelSwapTimer = 0;
+    const applyHeroLabelMeta = (m) => {
+      if (!heroLabel || !m) return;
+      heroLabel.dataset.group = m.gk;
+      const dotEl = heroLabel.querySelector("[data-hfl-dot]");
+      if (dotEl) dotEl.style.background = groupColor(m.gk);
+      const setTxt = (k, val) => {
+        const el = heroLabel.querySelector(`[data-hfl="${k}"]`);
+        if (el) el.textContent = val;
       };
-      document.getElementById("heroFanCardLeft")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + issueCovers.length - 1) % issueCovers.length;
-        updateHeroCoverUi();
+      setTxt("gname", m.gname);
+      setTxt("src", m.srcLabel);
+      setTxt("code", m.idxText);
+      setTxt("member", m.member);
+      const timeEl = heroLabel.querySelector('[data-hfl="time"]');
+      if (timeEl) {
+        timeEl.textContent = m.timeText;
+        timeEl.classList.toggle("hidden", !m.timeText);
+      }
+      const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
+      if (dynEl) dynEl.innerHTML = m.dynamicHtml;
+    };
+    const activateHeroSleeve = (nextIdx, animatePull = true) => {
+      if (!heroStage || !issueCovers.length) return;
+      const total = issueCovers.length;
+      const target = ((nextIdx % total) + total) % total;
+      const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const shouldAnimate = animatePull && !reduceMotion;
+      const isMobile = window.innerWidth <= 768;
+      const stepX = isMobile ? -14 : -16;
+      const stepY = isMobile ? -8 : -9;
+
+      if (heroDrawTimer) { clearTimeout(heroDrawTimer); heroDrawTimer = 0; }
+      if (heroRecedeTimer) { clearTimeout(heroRecedeTimer); heroRecedeTimer = 0; }
+      if (heroLabelSwapTimer) { clearTimeout(heroLabelSwapTimer); heroLabelSwapTimer = 0; }
+
+      const sleeves = Array.from(heroStage.querySelectorAll(".hero-sleeve"));
+      const prevDepths = new Map();
+      sleeves.forEach((slv) => {
+        prevDepths.set(slv, Number(slv.dataset.depth || 0));
+        slv.classList.remove("is-drawing", "is-receding");
       });
-      document.getElementById("heroFanCardRight")?.addEventListener("click", () => {
-        state.heroIssueIdx = (state.heroIssueIdx + 1) % issueCovers.length;
-        updateHeroCoverUi();
-      });
-      artbookCoverEl.addEventListener("click", () => openLightbox(issueCovers, state.heroIssueIdx));
-      artbookCoverEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openLightbox(issueCovers, state.heroIssueIdx);
+
+      state.heroIssueIdx = target;
+      heroStage.dataset.active = String(target);
+
+      let drawingSlv = null;
+      sleeves.forEach((slv) => {
+        const sIdx = Number(slv.getAttribute("data-hero-idx") || 0);
+        const prevDepth = prevDepths.get(slv) || 0;
+        const newDepth = (sIdx - target + total) % total;
+        slv.dataset.depth = String(newDepth);
+        if (shouldAnimate && sIdx === target && prevDepth > 0) {
+          slv.style.setProperty("--pull-from-x", `${stepX * prevDepth}px`);
+          slv.style.setProperty("--pull-from-y", `${stepY * prevDepth}px`);
+          drawingSlv = slv;
+        } else if (shouldAnimate && prevDepth === 0 && sIdx !== target) {
+          slv.classList.add("is-receding");
         }
       });
-      artbookCoverEl.addEventListener("mouseleave", () => {
-        artbookCoverEl.style.removeProperty("--tilt-x");
-        artbookCoverEl.style.removeProperty("--tilt-y");
+
+      if (drawingSlv) {
+        void drawingSlv.offsetWidth;
+        drawingSlv.classList.add("is-drawing");
+        const cleanupDraw = () => {
+          drawingSlv.classList.remove("is-drawing");
+          drawingSlv.style.removeProperty("--pull-from-x");
+          drawingSlv.style.removeProperty("--pull-from-y");
+        };
+        drawingSlv.addEventListener("animationend", (ev) => {
+          if (ev.animationName === "heroSleeveDrawIn") cleanupDraw();
+        }, { once: true });
+        heroDrawTimer = setTimeout(() => {
+          heroDrawTimer = 0;
+          cleanupDraw();
+        }, 620);
+        heroRecedeTimer = setTimeout(() => {
+          heroRecedeTimer = 0;
+          sleeves.forEach((s) => s.classList.remove("is-receding"));
+        }, 600);
+      }
+
+      const nextMeta = heroDeskMetas[target];
+      if (heroLabel && nextMeta) {
+        if (shouldAnimate) {
+          heroLabel.classList.add("is-swapping");
+          heroLabelSwapTimer = setTimeout(() => {
+            heroLabelSwapTimer = 0;
+            applyHeroLabelMeta(nextMeta);
+            requestAnimationFrame(() => heroLabel.classList.remove("is-swapping"));
+          }, 110);
+        } else {
+          heroLabel.classList.remove("is-swapping");
+          applyHeroLabelMeta(nextMeta);
+        }
+      }
+    };
+    const openActiveHeroLightbox = () => {
+      if (!issueCovers.length) return;
+      const curIdx = state.heroIssueIdx || 0;
+      const activeImg = heroStage?.querySelector(`.hero-sleeve[data-hero-idx="${curIdx}"] img`) || heroStage;
+      openLightbox(issueCovers, curIdx, activeImg);
+    };
+    main.querySelectorAll("#heroArtbookStage .hero-sleeve-tab").forEach((tab) => {
+      tab.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(tab.getAttribute("data-hero-tab") || 0);
+        if (idx !== state.heroIssueIdx) {
+          activateHeroSleeve(idx, true);
+        }
       });
-      artbookCoverEl.addEventListener("pointermove", (e) => {
-        if (e.pointerType && e.pointerType !== "mouse") return;
-        const r = artbookCoverEl.getBoundingClientRect();
-        if (!r.width || !r.height) return;
-        const rx = ((e.clientX - r.left) / r.width - 0.5) * 6;
-        const ry = -((e.clientY - r.top) / r.height - 0.5) * 6;
-        artbookCoverEl.style.setProperty("--tilt-x", `${rx.toFixed(2)}deg`);
-        artbookCoverEl.style.setProperty("--tilt-y", `${ry.toFixed(2)}deg`);
+    });
+    main.querySelectorAll("#heroArtbookStage .hero-sleeve-body").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-hero-idx") || 0);
+        if (idx === state.heroIssueIdx) {
+          openLightbox(issueCovers, idx, btn.querySelector("img") || btn);
+        } else {
+          activateHeroSleeve(idx, true);
+        }
+      });
+    });
+    const heroFolioOpenBtn = document.getElementById("heroFolioOpenBtn");
+    if (heroFolioOpenBtn) heroFolioOpenBtn.addEventListener("click", openActiveHeroLightbox);
+    if (heroSleeveStage) {
+      let swipeStartX = null;
+      heroSleeveStage.addEventListener("pointerdown", (e) => { swipeStartX = e.clientX; });
+      heroSleeveStage.addEventListener("pointerup", (e) => {
+        if (swipeStartX === null) return;
+        const dx = e.clientX - swipeStartX;
+        swipeStartX = null;
+        if (Math.abs(dx) > 38) {
+          activateHeroSleeve((state.heroIssueIdx || 0) + (dx < 0 ? 1 : -1), true);
+        }
+      });
+      heroSleeveStage.querySelectorAll("img").forEach((imgEl, idx) => {
+        const syncSpecDim = () => {
+          const cov = issueCovers[idx];
+          const meta = heroDeskMetas[idx];
+          if (!cov || !meta || (cov.w > 0 && cov.h > 0) || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+          cov.w = imgEl.naturalWidth;
+          cov.h = imgEl.naturalHeight;
+          const refreshed = buildHeroDeskMeta(cov, idx);
+          heroDeskMetas[idx] = refreshed;
+          if (idx === state.heroIssueIdx && heroLabel) {
+            const dynEl = heroLabel.querySelector('[data-hfl="dynamic"]');
+            if (dynEl) dynEl.innerHTML = refreshed.dynamicHtml;
+          }
+        };
+        if (imgEl.complete && imgEl.naturalWidth > 0) syncSpecDim();
+        else imgEl.addEventListener("load", syncSpecDim, { once: true });
       });
     }
 
     // Equal-height variable-width moving carousel wiring
-    stopCarouselTimer();
-    const track = document.getElementById("homePhotoGrid");
-    const wrap = document.getElementById("homeCarouselWrap");
-    const dots = Array.from(document.querySelectorAll("#homeCarouselDots .carousel-dot"));
-    state.carouselIdx = 0;
-    function syncDots(idx) {
-      state.carouselIdx = idx;
-      dots.forEach((d, i) => d.classList.toggle("active", i === idx));
-    }
-    function scrollToCard(idx) {
-      if (!track) return;
-      const cards = track.querySelectorAll(".carousel-card");
-      const target = cards[idx];
-      if (!target) return;
-      track.scrollTo({ left: Math.max(0, target.offsetLeft), behavior: "smooth" });
-      syncDots(idx);
-    }
-    if (track && showPhotos.length > 1) {
-      track.addEventListener("scroll", () => {
-        const cards = Array.from(track.querySelectorAll(".carousel-card"));
-        let best = 0;
-        let bestDist = Infinity;
-        cards.forEach((c, i) => {
-          const dist = Math.abs(c.offsetLeft - track.scrollLeft);
-          if (dist < bestDist) { bestDist = dist; best = i; }
-        });
-        syncDots(best);
-      }, { passive: true });
-      dots.forEach((d) => d.addEventListener("click", () => scrollToCard(Number(d.getAttribute("data-dot") || 0))));
-      document.getElementById("carPrev")?.addEventListener("click", () => {
-        if (track.scrollLeft <= 4) {
-          track.scrollTo({ left: Math.max(0, track.scrollWidth - track.clientWidth), behavior: "smooth" });
-        } else {
-          scrollToCard(Math.max(0, state.carouselIdx - 1));
-        }
-      });
-      document.getElementById("carNext")?.addEventListener("click", () => {
-        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
-        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
-      });
-      wrap?.addEventListener("mouseenter", () => { state.carouselPaused = true; });
-      wrap?.addEventListener("mouseleave", () => { state.carouselPaused = false; });
-      wrap?.addEventListener("touchstart", () => { state.carouselPaused = true; }, { passive: true });
-      wrap?.addEventListener("touchend", () => { state.carouselPaused = false; }, { passive: true });
-      state.carouselTimer = setInterval(() => {
-        if (state.section !== "home" || state.carouselPaused || document.hidden) return;
-        if (!document.getElementById("lightbox").classList.contains("hidden")) return;
-        const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
-        scrollToCard(atEnd ? 0 : Math.min(showPhotos.length - 1, state.carouselIdx + 1));
-      }, 4500);
-    }
+    bindHomeCarousel();
     main.querySelectorAll("[data-channel]").forEach((el) => {
       el.addEventListener("click", () => {
         state.blogGroup = el.getAttribute("data-channel") || "all";
@@ -1156,11 +1842,23 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       allLabel = "全部成员",
       unit = "",
       triggerText = "",
+      loading = false,
+      loadingLabel = "正在加载…",
       onChange = () => {},
     } = cfg;
 
+    const oldPop = host.querySelector("[data-gm-pop]");
+    const oldSearch = host.querySelector("[data-gm-search]");
+    const wasOpen = Boolean(oldPop && !oldPop.classList.contains("hidden"));
+    const prevQuery = oldSearch ? oldSearch.value : "";
+    if (wasOpen) closeActiveGm();
+
     const currentOpt = options.find((o) => o.value === value);
-    const displayLabel = triggerText || (currentOpt ? `${currentOpt.label}${currentOpt.count ? ` (${currentOpt.count}${unit})` : ""}` : allLabel);
+    const displayLabel = triggerText || (
+      currentOpt
+        ? `${currentOpt.label}${currentOpt.count ? ` (${currentOpt.count}${unit})` : ""}`
+        : allLabel
+    );
 
     host.innerHTML = `
       <div class="gm-wrap">
@@ -1184,6 +1882,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const collapsedGroups = {};
 
     function renderList(kw) {
+      if (loading && options.length === 0) {
+        listEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px;">${esc(loadingLabel)}</div>`;
+        return;
+      }
       const q = (kw || "").trim().toLowerCase();
       const buckets = { nogizaka: [], sakurazaka: [], hinatazaka: [], other: [] };
       options.forEach((o) => {
@@ -1240,14 +1942,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
     }
 
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = pop.classList.contains("hidden");
+    function openPopover(initialQuery) {
       closeActiveGm();
-      if (!willOpen) return;
       pop.classList.remove("hidden");
       btn.classList.add("open");
-      renderList("");
+      if (typeof initialQuery === "string") searchInput.value = initialQuery;
+      renderList(searchInput.value);
       setTimeout(() => searchInput.focus(), 20);
       const onDocClick = (ev) => {
         if (!host.contains(ev.target)) closeActiveGm();
@@ -1263,31 +1963,109 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         document.removeEventListener("click", onDocClick);
         document.removeEventListener("keydown", onKey);
       };
+    }
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = pop.classList.contains("hidden");
+      if (!willOpen) { closeActiveGm(); return; }
+      openPopover("");
     });
 
     searchInput.addEventListener("input", () => renderList(searchInput.value));
+    if (wasOpen) openPopover(prevQuery);
   }
 
   // ---------------- INFINITE SCROLL LAZY LOADER ----------------
   let scrollObserver = null;
+  let scrollObserverTarget = null;
+  function setLoadMoreButtonState(btnId, mode, defaultLabel) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    if (mode === "loading") {
+      btn.disabled = true;
+      btn.classList.add("is-loading");
+      btn.setAttribute("aria-busy", "true");
+      btn.textContent = "加载中…";
+    } else if (mode === "error") {
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.removeAttribute("aria-busy");
+      btn.textContent = "加载失败，点击重试";
+    } else {
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.removeAttribute("aria-busy");
+      btn.textContent = defaultLabel;
+    }
+  }
   function attachInfiniteScroll(sentinelId, onHit) {
     if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
+    scrollObserverTarget = null;
     const el = document.getElementById(sentinelId);
     if (!el || typeof IntersectionObserver === "undefined") return;
+    scrollObserverTarget = { sentinelId, onHit };
     scrollObserver = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting) && !state.loadingMore) {
+      if (entries.some((e) => e.isIntersecting) && !state.loadingMore && !state.lastLoadMoreError) {
         onHit();
       }
     }, { rootMargin: "320px" });
     scrollObserver.observe(el);
   }
+  function recheckInfiniteScroll() {
+    if (!scrollObserver || !scrollObserverTarget || state.loadingMore || state.lastLoadMoreError) return;
+    const sentinelId = scrollObserverTarget.sentinelId;
+    const raf = typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame.bind(window)
+      : (cb) => window.setTimeout(cb, 16);
+    raf(() => {
+      if (!scrollObserver || !scrollObserverTarget || state.loadingMore || state.lastLoadMoreError) return;
+      if (scrollObserverTarget.sentinelId !== sentinelId) return;
+      const el = document.getElementById(sentinelId);
+      if (!el) return;
+      try {
+        scrollObserver.unobserve(el);
+        scrollObserver.observe(el);
+      } catch (_) {}
+    });
+  }
 
   // ---------------- MEDIA FOCUS & VISIBILITY AUTO-PAUSE ----------------
   const MEDIA_VISIBILITY_THRESHOLD = 0.25;
   let mediaObserver = null;
+  let videoPreloadObserver = null;
   const observedMediaTargets = new Map();
   let mediaFallbackBound = false;
   let mediaFallbackFrame = 0;
+
+  function ensureVideoPreloadObserver() {
+    if (typeof IntersectionObserver !== "function") return null;
+    if (!videoPreloadObserver) {
+      videoPreloadObserver = new IntersectionObserver((entries, obs) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const video = entry.target;
+          if (video && video.tagName === "VIDEO" && video.getAttribute("data-lazy-video") === "1") {
+            try { video.preload = "metadata"; } catch (_) {}
+            video.removeAttribute("data-lazy-video");
+          }
+          try { obs.unobserve(video); } catch (_) {}
+        }
+      }, { rootMargin: "400px" });
+    }
+    return videoPreloadObserver;
+  }
+
+  function observeLazyVideo(video) {
+    if (!video || video.tagName !== "VIDEO" || video.getAttribute("data-lazy-video") !== "1") return;
+    const observer = ensureVideoPreloadObserver();
+    if (observer) {
+      observer.observe(video);
+    } else {
+      try { video.preload = "metadata"; } catch (_) {}
+      video.removeAttribute("data-lazy-video");
+    }
+  }
 
   function isMediaInFullscreenOrPiP(media) {
     if (!media) return false;
@@ -1387,6 +2165,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
     }
     observedMediaTargets.clear();
+    if (videoPreloadObserver) {
+      try { videoPreloadObserver.disconnect(); } catch (_) {}
+      videoPreloadObserver = null;
+    }
   }
 
   let msgTimelineScrollCleanup = null;
@@ -1455,7 +2237,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     Object.entries(daysMap).forEach(([isoKey, cnt]) => {
       if (!isoKey.startsWith(prefix) || Number(cnt) <= 0) return;
       const dotKey = isoKey.replace(/-/g, ".");
-      merged.set(dotKey, { key: dotKey, shortLabel: dotKey.slice(5) });
+      merged.set(dotKey, { key: dotKey, shortLabel: dotKey.slice(5), count: Number(cnt) || 0 });
     });
     (loadedAnchors || []).forEach((d) => {
       if (d && d.key && !merged.has(d.key)) merged.set(d.key, d);
@@ -1518,6 +2300,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
     const jumpVer = ++state.dayJumpVer;
     const reqVer = state.msgReqVer;
+    const lmToken = ++state.loadMoreVer;
+    const prevLen = state.messages.length;
     document.querySelectorAll("#msgTimelineRail .tl-day.is-loading").forEach((el) => {
       el.classList.remove("is-loading");
       el.removeAttribute("aria-busy");
@@ -1527,6 +2311,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       btnEl.setAttribute("aria-busy", "true");
     }
     state.loadingMore = true;
+    state.lastLoadMoreError = false;
 
     try {
       const daysMap = state.msgCalendarCache[getMsgCalendarCacheKey()];
@@ -1595,7 +2380,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
       if (jumpVer !== state.dayJumpVer || reqVer !== state.msgReqVer) return;
       const prevY = window.scrollY;
-      renderMessages();
+      if (main.querySelector(".msg-list") && state.messages.length >= prevLen) {
+        appendMessages(state.messages.slice(prevLen), prevLen);
+      } else {
+        renderMessages();
+      }
       window.scrollTo({ top: prevY, behavior: "instant" });
 
       const nextMain = document.getElementById("appMain");
@@ -1610,7 +2399,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         showToast("加载目标日期消息失败，请重试", true);
       }
     } finally {
-      if (jumpVer === state.dayJumpVer) {
+      if (jumpVer === state.dayJumpVer && lmToken === state.loadMoreVer) {
         state.loadingMore = false;
       }
       if (btnEl) {
@@ -1626,21 +2415,45 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
 
   async function loadMessages(reset = true) {
     setActiveNav("messages");
+    if (!reset && state.loadingMore) return;
     const ver = ++state.msgReqVer;
+    const lmToken = ++state.loadMoreVer;
+    const nextPage = reset ? 1 : state.msgPage + 1;
     const main = document.getElementById("appMain");
     if (reset) {
       state.dayJumpVer += 1;
       state.msgTotalPages = 1;
       timelinePinUntil = 0;
-      if (!state.messages.length) renderSkeleton("messages");
+      const slot = ensureMessagesShell();
+      if (!state.members.length) {
+        state.membersLoading = true;
+      }
+      syncMessagesFilterBar(false);
+      if (slot) {
+        if (!slot.querySelector(".msg-layout")) {
+          renderSlotSkeleton(slot, "messages");
+        } else {
+          slot.classList.add("is-slot-loading");
+        }
+      }
     } else {
       state.loadingMore = true;
+      state.lastLoadMoreError = false;
+      setLoadMoreButtonState("msgMoreBtn", "loading", "加载更多消息");
     }
-    const signal = reset ? resetAbortSignal() : undefined;
+    const signal = reset ? resetAbortSignal() : resetLoadMoreAbortSignal();
     try {
       if (!state.members.length) {
-        const m = await api("/api/archive/members").catch(() => ({ members: [] }));
-        state.members = (m.members || []).map(normMember);
+        state.membersLoading = true;
+        try {
+          const m = await api("/api/archive/members").catch(() => ({ members: [] }));
+          state.members = (m.members || []).map(normMember);
+        } finally {
+          state.membersLoading = false;
+          if (state.section === "messages") {
+            syncMessagesFilterBar(true);
+          }
+        }
       }
       if (!state.selectedMember && state.members.length) {
         const first = state.members.find((m) => (m.count || 0) > 0) || state.members[0];
@@ -1666,8 +2479,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (!state.selectedMonth || !availableKeys.includes(state.selectedMonth)) {
           state.selectedMonth = availableKeys[0] || "";
         }
+        syncMessagesFilterBar(true);
       }
       if (!state.msgQuery.trim() && !state.selectedMonth) {
+        state.msgPage = 1;
         state.messages = [];
         state.msgHasMore = false;
         renderMessages();
@@ -1677,9 +2492,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const favParam = state.msgFavOnly ? "&favorite=1" : "";
       if (state.msgQuery.trim()) {
         const tp = state.msgType ? `&type=${encodeURIComponent(state.msgType)}` : "";
-        url = `/api/archive/search?member=${encodeURIComponent(state.selectedMember)}&q=${encodeURIComponent(state.msgQuery.trim())}&page=${state.msgPage}&order=${state.msgOrder}${tp}${favParam}`;
+        url = `/api/archive/search?member=${encodeURIComponent(state.selectedMember)}&q=${encodeURIComponent(state.msgQuery.trim())}&page=${nextPage}&order=${state.msgOrder}${tp}${favParam}`;
       } else {
-        url = buildMessagesPageUrl(state.msgPage, state.selectedDate ? 120 : 30);
+        url = buildMessagesPageUrl(nextPage, state.selectedDate ? 120 : 30);
       }
       let data;
       if (reset && !state.msgQuery.trim() && !state.selectedDate) {
@@ -1692,19 +2507,38 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       if (state.selectedDate) {
         rows = rows.filter((m) => String(m.published_at || m.time || m.created_at || "").startsWith(state.selectedDate));
       }
+      const prevLen = reset ? 0 : state.messages.length;
+      state.msgPage = nextPage;
       state.messages = reset ? rows : state.messages.concat(rows);
       state.msgTotalPages = Math.max(1, Number(data.total_pages) || state.msgTotalPages || 1);
       state.msgHasMore = !state.selectedDate && Boolean((data.total_pages && data.total_pages > state.msgPage) || data.has_more);
-      if (reset && !state._restoreFocusId && !state.jumpMsgId) {
-        window.scrollTo({ top: 0, behavior: "instant" });
+      if (reset) {
+        if (!state._restoreFocusId && !state.jumpMsgId) {
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }
+        state._restoreFocusId = "";
+        renderMessages();
+      } else {
+        appendMessages(rows, prevLen);
       }
-      renderMessages();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.msgReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载消息失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      if (!reset) {
+        state.lastLoadMoreError = true;
+        setLoadMoreButtonState("msgMoreBtn", "error", "加载更多消息");
+        showToast("加载更多消息失败，请点击重试", true);
+        return;
+      }
+      const slot = document.getElementById("msgContentSlot") || main;
+      if (slot) {
+        slot.classList.remove("is-slot-loading");
+        slot.innerHTML = `<div class="loading-box">加载消息失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     } finally {
-      state.loadingMore = false;
+      if (lmToken === state.loadMoreVer) {
+        state.loadingMore = false;
+      }
     }
   }
 
@@ -1778,6 +2612,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           <text x="44" y="48" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="10.5" font-style="italic" font-weight="700">46</text>
           <circle cx="44" cy="44" r="3.2" fill="#181924" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.8"/>
         </svg>
+        <svg class="voice-tonearm" viewBox="0 0 36 68" fill="none" aria-hidden="true">
+          <circle cx="28" cy="10" r="5" fill="#d4d4d8" stroke="rgba(15,15,25,0.45)" stroke-width="1"/>
+          <circle cx="28" cy="10" r="2" fill="#52525b"/>
+          <path d="M28 10 L17 48 L12 56" stroke="#e4e4e7" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="9" y="54" width="6" height="8" rx="1.4" fill="${cLight}" transform="rotate(24 12 58)"/>
+        </svg>
         <div class="voice-sleeve" style="background:linear-gradient(135deg, ${cLight}, ${cDark});">
           <span class="voice-sleeve-kicker">ON AIR</span>
           <span class="voice-sleeve-code">${code}</span>
@@ -1786,55 +2626,278 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderMessages() {
-    pauseAllActiveMedia(null, { force: true });
-    clearMediaObservers();
-    clearTimelineScrollSpy();
+  function ensureMessagesShell() {
     const main = document.getElementById("appMain");
-    const memberOpts = state.members.map((m) =>
-      `<option value="${esc(m.name)}" ${m.name === state.selectedMember ? "selected" : ""}>${esc((m.display || m.name).replace(/_/g, " "))} (${m.count || 0})</option>`
-    ).join("");
-    const monthOpts = (state.months || []).length
-      ? (state.months || []).map((mo) => {
-          const val = monthKey(mo);
-          const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
-          if (!val) return "";
-          return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
-        }).filter(Boolean).join("")
-      : '<option value="">暂无月份</option>';
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="messages"]');
+    if (existing) return document.getElementById("msgContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="messages">
+        <section class="filter-bar" id="msgFilterBar">
+          <div class="filter-collapse-hd" id="msgCollapseHd">
+            <span class="filter-collapse-summary" id="msgCollapseSummary">消息筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="msgCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="msgFilterBody">
+            <div class="filter-row filter-row-msg-primary">
+              <div id="msgMemberMount" class="gm-host gm-host-full"></div>
+              <div class="filter-inline-pair">
+                <select class="ctrl-select" id="msgMonthSel"></select>
+                <button type="button" class="chip-btn filter-cal-btn" id="msgCalBtn">${ICO_CAL} <span id="msgCalBtnLabel">月历定位</span></button>
+                <button type="button" class="chip-btn filter-clear-btn hidden" id="msgCalClear" aria-label="清除日期">${ICO_CLOSE}</button>
+              </div>
+              <div class="filter-chip-strip filter-chip-strip-5" id="msgTypeStrip">
+                ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-mtype="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+            </div>
+            <div class="filter-row filter-row-search-pair">
+              <button type="button" class="chip-btn filter-fav-btn" id="msgFavBtn" aria-pressed="false" title="仅看收藏消息">${ICO_STAR_OUTLINE}<span>收藏</span></button>
+              <button type="button" class="chip-btn msg-bday-btn hidden" id="msgBdayBtn"></button>
+              <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">↓ 最新优先</button>
+              <input type="search" class="ctrl-input" id="msgSearchInput" placeholder="${window.innerWidth <= 640 ? "搜索消息…" : "检索当前成员消息…"}" />
+            </div>
+          </div>
+        </section>
+        <div id="msgContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("messages");
+      syncMessagesFilterBar(!isFilterCollapsed("messages"));
+    });
+    document.getElementById("msgMonthSel")?.addEventListener("change", (e) => {
+      state.selectedMonth = e.target.value;
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgCalBtn")?.addEventListener("click", () => openCalendarModal("messages"));
+    document.getElementById("msgCalClear")?.addEventListener("click", () => {
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgBdayBtn")?.addEventListener("click", () => {
+      const curMemObj = state.members.find((m) => m.name === state.selectedMember);
+      launchBirthdayPetals(curMemObj?.group || "");
+    });
+    document.getElementById("msgFavBtn")?.addEventListener("click", () => {
+      state.msgFavOnly = !state.msgFavOnly;
+      state.selectedDate = "";
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    document.getElementById("msgOrderBtn")?.addEventListener("click", () => {
+      state.msgOrder = state.msgOrder === "desc" ? "asc" : "desc";
+      savePrefs();
+      syncMessagesFilterBar(false);
+      loadMessages(true);
+    });
+    const strip = document.getElementById("msgTypeStrip");
+    strip?.querySelectorAll("[data-mtype]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextType = btn.getAttribute("data-mtype") || "";
+        strip.querySelectorAll("[data-mtype]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(strip, false);
+        state.msgType = nextType;
+        savePrefs();
+        syncMessagesFilterBar(false);
+        loadMessages(true);
+      });
+    });
+    const msgSearchEl = document.getElementById("msgSearchInput");
+    if (msgSearchEl) {
+      let composing = false;
+      msgSearchEl.addEventListener("compositionstart", () => { composing = true; });
+      msgSearchEl.addEventListener("compositionend", () => {
+        composing = false;
+        const val = msgSearchEl.value;
+        if (val !== state.msgQuery) {
+          state.msgQuery = val;
+          clearTimeout(state._msgSearchTimer);
+          state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, 280);
+        }
+      });
+      msgSearchEl.addEventListener("input", () => {
+        if (composing) return;
+        const val = msgSearchEl.value;
+        state.msgQuery = val;
+        clearTimeout(state._msgSearchTimer);
+        state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, val.trim() ? 320 : 80);
+      });
+      msgSearchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(state._msgSearchTimer);
+          state.msgQuery = msgSearchEl.value;
+          state._restoreFocusId = "msgSearchInput";
+          loadMessages(true);
+        }
+      });
+    }
+    return document.getElementById("msgContentSlot");
+  }
 
+  function syncMessagesFilterBar(immediate = false) {
+    const bar = document.getElementById("msgFilterBar");
+    if (!bar) return;
     const msgCollapsed = isFilterCollapsed("messages");
     const curMemObj = state.members.find((m) => m.name === state.selectedMember);
     setPageAura(curMemObj && curMemObj.group ? curMemObj.group : "tri");
     const msgTypeLabels = { "": "全部类型", text: "文字", picture: "图片", voice: "语音", video: "视频" };
     const msgTypeLabel = msgTypeLabels[state.msgType] || state.msgType || "全部类型";
+    const isBdayToday = Boolean(curMemObj && isMemberBirthdayToday(curMemObj.display || curMemObj.name));
     const msgSummary = [curMemObj ? curMemObj.display : state.selectedMember, state.selectedDate || state.selectedMonth || "全部时间", msgTypeLabel].filter(Boolean).join(" · ");
 
-    const msgDateAnchors = [];
-    const seenDateAnchors = new Set();
-    const msgListHtml = state.messages.length ? (() => {
-      const dayGroups = [];
-      let currentGroup = null;
-      state.messages.forEach((m, idx) => {
-        const mediaUrl = m.media_url || m.url || m.file_url || "";
-        const mtype = String(m.type || "").toLowerCase();
-        const rawMsgText = cleanArchiveText(m.text || "");
-        const zhText = cleanArchiveText(m.translated_text || m.translation || "");
-        const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
-        const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
-        const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
-        if (!currentGroup || (dateKey && dateKey !== currentGroup.key)) {
-          if (dateKey && !seenDateAnchors.has(dateKey)) {
-            seenDateAnchors.add(dateKey);
-            msgDateAnchors.push({ key: dateKey, shortLabel: dateKey.slice(5) });
-          }
-          currentGroup = { key: dateKey || "", label: dateLabel || "", cards: [] };
-          dayGroups.push(currentGroup);
+    bar.classList.toggle("is-collapsed-bar", msgCollapsed);
+    const sumEl = document.getElementById("msgCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", msgCollapsed);
+      sumEl.textContent = msgCollapsed ? msgSummary : "消息筛选条件";
+    }
+    const colBtn = document.getElementById("msgCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!msgCollapsed));
+      colBtn.textContent = msgCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("msgFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", msgCollapsed);
+
+    const memberMount = document.getElementById("msgMemberMount");
+    if (memberMount) {
+      const mKey = `${state.members.length}:${state.selectedMember}:${state.membersLoading ? 1 : 0}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("msgMemberMount", {
+          options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.count || 0 })),
+          value: state.selectedMember,
+          allowAll: false,
+          allLabel: "选择成员",
+          unit: "条",
+          loading: Boolean(state.membersLoading),
+          loadingLabel: "正在加载成员列表…",
+          onChange: (picked) => {
+            state.selectedMember = picked;
+            state.selectedMonth = "";
+            state.selectedDate = "";
+            savePrefs();
+            syncMessagesFilterBar(false);
+            loadMessages(true);
+          },
+        });
+      }
+    }
+
+    const monthSel = document.getElementById("msgMonthSel");
+    if (monthSel) {
+      const moKey = `${(state.months || []).map((mo) => `${monthKey(mo)}:${mo?.count ?? ""}`).join(",")}|${state.selectedMonth}`;
+      if (monthSel.dataset.facetKey !== moKey) {
+        monthSel.dataset.facetKey = moKey;
+        monthSel.innerHTML = (state.months || []).length
+          ? (state.months || []).map((mo) => {
+              const val = monthKey(mo);
+              const cnt = typeof mo?.count === "number" ? ` (${mo.count})` : "";
+              if (!val) return "";
+              return `<option value="${esc(val)}" ${val === state.selectedMonth ? "selected" : ""}>${esc(val)}${cnt}</option>`;
+            }).filter(Boolean).join("")
+          : '<option value="">暂无月份</option>';
+      }
+      if (monthSel.value !== state.selectedMonth && state.selectedMonth) {
+        monthSel.value = state.selectedMonth;
+      }
+    }
+
+    const calBtn = document.getElementById("msgCalBtn");
+    if (calBtn) calBtn.classList.toggle("active", Boolean(state.selectedDate));
+    const calLbl = document.getElementById("msgCalBtnLabel");
+    if (calLbl) calLbl.textContent = state.selectedDate || "月历定位";
+    document.getElementById("msgCalClear")?.classList.toggle("hidden", !state.selectedDate);
+
+    const favBtn = document.getElementById("msgFavBtn");
+    if (favBtn) {
+      favBtn.classList.toggle("active", Boolean(state.msgFavOnly));
+      favBtn.setAttribute("aria-pressed", state.msgFavOnly ? "true" : "false");
+      favBtn.innerHTML = `${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span>`;
+    }
+    const bdayBtn = document.getElementById("msgBdayBtn");
+    if (bdayBtn) {
+      bdayBtn.classList.toggle("hidden", !isBdayToday);
+      if (isBdayToday) {
+        bdayBtn.setAttribute("data-group", normGroup(curMemObj?.group || ""));
+        bdayBtn.setAttribute("title", `今天是 ${curMemObj?.display || ""} 的生日`);
+        bdayBtn.textContent = "🎂 Happy Birthday";
+      }
+    }
+    const orderBtn = document.getElementById("msgOrderBtn");
+    if (orderBtn) orderBtn.textContent = state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先";
+
+    const msgSearchEl = document.getElementById("msgSearchInput");
+    if (msgSearchEl && document.activeElement !== msgSearchEl && msgSearchEl.value !== state.msgQuery) {
+      msgSearchEl.value = state.msgQuery;
+    }
+
+    const strip = document.getElementById("msgTypeStrip");
+    if (strip) {
+      strip.querySelectorAll("[data-mtype]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-mtype") || "") === state.msgType);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(strip, immediate));
+    }
+  }
+
+  function buildMessageCardHtml(m, idx, curMemObj) {
+    const mediaUrl = m.media_url || m.url || m.file_url || "";
+    const mtype = String(m.type || "").toLowerCase();
+    const rawMsgText = cleanArchiveText(m.text || "");
+    const zhText = cleanArchiveText(m.translated_text || m.translation || "");
+    const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
+    const mGroup = normGroup(m.group || (curMemObj && curMemObj.group) || "") || "hinatazaka";
+    let mediaHtml = "";
+    if (mediaUrl) {
+      const isExplicitVoice = mtype === "voice" || mtype === "audio";
+      const isExplicitVideo = mtype === "video" || mtype === "movie";
+      if (isExplicitVoice || (!isExplicitVideo && /\.(m4a|mp3|ogg|wav|aac)(\?|$)/i.test(mediaUrl))) {
+        let hash = 2166136261;
+        const seedStr = String(mediaUrl || idx);
+        for (let i = 0; i < seedStr.length; i++) {
+          hash ^= seedStr.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
         }
-        let mediaHtml = "";
-        if (mediaUrl) {
-          if (mtype === "video" || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
-            mediaHtml = `
+        const barsHtml = Array.from({ length: 28 }, (_, i) => {
+          const x = Math.sin((hash >>> 0) * 0.0001 + i * 0.72) * 0.5 + 0.5;
+          const y = Math.cos(i * 0.37 + (hash & 15)) * 0.35 + 0.65;
+          const h = Math.round(24 + x * y * 70);
+          const delay = (i % 6) * 75;
+          return `<span class="voice-wave-bar" style="height:${h}%;animation-delay:${delay}ms"></span>`;
+        }).join("");
+        mediaHtml = `
+              <div class="msg-media">
+                <div class="msg-voice-card" data-group="${esc(mGroup)}">
+                  ${buildVinylStageHtml(mGroup, idx)}
+                  <div class="voice-deck">
+                    <div class="voice-deck-head">
+                      <span class="voice-eyebrow">
+                        <span class="voice-live-dot"></span>
+                        <span class="voice-state-text">ON AIR · 成员语音</span>
+                        <span class="voice-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                      </span>
+                      <div class="voice-head-right">
+                        <button type="button" class="voice-pin-btn" data-voice-pin="${idx}" title="固定到底部跟听条，切页不中断">📌 跟听</button>
+                        <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
+                      </div>
+                    </div>
+                    <div class="voice-wave-player">
+                      <button type="button" class="voice-wave-play" aria-label="播放语音">${ICO_PLAY}</button>
+                      <div class="voice-wave-track" role="slider" aria-label="语音播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">${barsHtml}</div>
+                      <span class="voice-wave-time">0:00</span>
+                    </div>
+                    <audio class="voice-audio-native" src="${esc(mediaUrl)}" controls preload="none"></audio>
+                  </div>
+                </div>
+              </div>`;
+      } else if (isExplicitVideo || /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl)) {
+        mediaHtml = `
               <div class="msg-media">
                 <div class="msg-video-card" data-group="${esc(mGroup)}">
                   <div class="msg-video-head">
@@ -1846,62 +2909,46 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
                     <span class="video-group-badge">${esc(groupFilmBadge(mGroup))}</span>
                   </div>
                   <div class="msg-video-screen">
-                    <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="metadata"></video>
+                    <video src="${esc(mediaUrl)}#t=0.001" controls playsinline preload="none" data-lazy-video="1"></video>
                   </div>
                 </div>
               </div>`;
-          } else if (mtype === "voice" || mtype === "audio" || /\.(m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)) {
-            mediaHtml = `
-              <div class="msg-media">
-                <div class="msg-voice-card" data-group="${esc(mGroup)}">
-                  ${buildVinylStageHtml(mGroup, idx)}
-                  <div class="voice-deck">
-                    <div class="voice-deck-head">
-                      <span class="voice-eyebrow">
-                        <span class="voice-live-dot"></span>
-                        <span class="voice-state-text">ON AIR · 成员语音</span>
-                        <span class="voice-eq" aria-hidden="true"><span></span><span></span><span></span></span>
-                      </span>
-                      <span class="voice-group-badge">${esc(groupVoiceBadge(mGroup))}</span>
-                    </div>
-                    <audio src="${esc(mediaUrl)}" controls></audio>
-                  </div>
-                </div>
-              </div>`;
-          } else {
-            mediaHtml = `
+      } else {
+        const mw = Number(m.w || 0);
+        const mh = Number(m.h || 0);
+        let stageStyleAttr = "";
+        if (mw > 0 && mh > 0) {
+          const scale = Math.min(1, 558 / mw, 460 / mh);
+          const estW = Math.max(120, Math.round(mw * scale));
+          stageStyleAttr = ` style="--msg-stage-w:${estW}px;aspect-ratio:${mw}/${mh};"`;
+        }
+        mediaHtml = `
               <div class="msg-media">
                 <figure class="msg-photo-frame" data-group="${esc(mGroup)}">
-                  <div class="msg-photo-stage">
+                  <div class="msg-photo-stage is-loading"${stageStyleAttr}>
                     <img src="${esc(mediaUrl)}" alt="" loading="lazy" data-msg-img="${idx}" />
+                    <span class="toploader-glint" aria-hidden="true"></span>
+                    <span class="toploader-sweep" aria-hidden="true"></span>
+                    <button type="button" class="msg-photo-dl-fab" data-msg-dl="${idx}" aria-label="下载原图" title="下载原图">${ICO_DOWNLOAD}</button>
                   </div>
-                  <figcaption class="msg-photo-foot">
-                    <span class="msg-photo-label">
-                      <span class="msg-photo-dot" aria-hidden="true"></span>
-                      <span>${esc(groupPhotoBadge(mGroup))}</span>
-                    </span>
-                    <span class="msg-photo-actions">
-                      <button type="button" class="msg-photo-act" data-msg-zoom="${idx}" aria-label="查看原图" title="查看原图">${ICO_EXPAND}</button>
-                      <button type="button" class="msg-photo-act" data-msg-dl="${idx}" aria-label="下载原图" title="下载原图">${ICO_DOWNLOAD}</button>
-                    </span>
-                  </figcaption>
                 </figure>
               </div>`;
-          }
-        }
-        const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
-        const isFav = Boolean(m.is_favorite ?? m.favorited);
-        const customTags = parseCustomTags(m.custom_tags);
-        const uploadInfo = buildUploadTimeInfo(m.published_at || m.time || m.created_at || "", m.upload_at);
-        const hasCopy = Boolean(rawMsgText || zhText);
-        const canTag = Boolean(state.isAdmin);
-        const shortTimeText = timeText.length >= 16 ? timeText.slice(5) : timeText;
-        const authorDisplay = String(m.member_display || m.member || state.selectedMember).replace(/_/g, " ");
-        const tagsRowHtml = customTags.length
-          ? `<div class="msg-tags-row" data-msg-tags-row="${idx}">${customTags.map((t) => `<button type="button" class="msg-tag-pill"${canTag ? ` data-msg-tag="${idx}" title="点击编辑标签"` : ""}>#${esc(t)}</button>`).join("")}</div>`
-          : "";
-        currentGroup.cards.push(`
-          <article class="msg-card ${isJumpHit ? "highlight-jump" : ""}" data-group="${esc(mGroup)}" data-msgid="${esc(m.id || "")}" data-msg-card="${idx}">
+      }
+    }
+    const isJumpHit = state.jumpMsgId && String(m.id || "") === String(state.jumpMsgId);
+    const isFav = Boolean(m.is_favorite ?? m.favorited);
+    const customTags = parseCustomTags(m.custom_tags);
+    const uploadInfo = buildUploadTimeInfo(m.published_at || m.time || m.created_at || "", m.upload_at);
+    const hasCopy = Boolean(rawMsgText || zhText);
+    const canTag = Boolean(state.isAdmin);
+    const shortTimeText = timeText.length >= 16 ? timeText.slice(5) : timeText;
+    const authorDisplay = String(m.member_display || m.member || state.selectedMember).replace(/_/g, " ");
+    const tagsRowHtml = customTags.length
+      ? `<div class="msg-tags-row" data-msg-tags-row="${idx}">${customTags.map((t) => `<button type="button" class="msg-tag-pill"${canTag ? ` data-msg-tag="${idx}" title="点击编辑标签"` : ""}>#${esc(t)}</button>`).join("")}</div>`
+      : "";
+    return `
+          <article class="msg-card deal-in ${isFav ? "is-fav-card" : ""} ${isJumpHit ? "highlight-jump" : ""} __BURST_CLS__" data-group="${esc(mGroup)}" data-msgid="${esc(m.id || "")}" data-msg-card="${idx}" style="--deal-i:${Math.min(idx, 12)}">
+            <span class="msg-fav-ribbon" aria-hidden="true"></span>
             <div class="msg-head">
               <span class="feed-author">${esc(authorDisplay)}</span>
               <div class="msg-head-right">
@@ -1937,12 +2984,540 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
             ${tagsRowHtml}
             <div class="msg-tag-editor-slot" data-msg-editor="${idx}"></div>
           </article>
-        `);
+        `;
+  }
+
+  function closeAllMsgMenus(scope) {
+    const root = scope || document.getElementById("msgContentSlot") || document;
+    root.querySelectorAll(".msg-more-menu:not(.hidden)").forEach((menu) => menu.classList.add("hidden"));
+    root.querySelectorAll(".msg-more-btn[aria-expanded='true']").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+  }
+
+  function openMsgTagEditor(main, idx) {
+    const m = state.messages[idx];
+    const slot = main.querySelector(`[data-msg-editor="${idx}"]`);
+    const card = main.querySelector(`[data-msg-card="${idx}"]`);
+    if (!m || !slot || !card) return;
+    closeAllMsgMenus(main);
+    card.classList.add("is-editing-tags");
+    slot.innerHTML = `
+        <div class="msg-tag-editor">
+          <input type="text" class="msg-tag-input" placeholder="输入标签，逗号分隔…" value="${esc(m.custom_tags || "")}" maxlength="500" />
+          <button type="button" class="msg-tag-save">保存</button>
+          <button type="button" class="msg-tag-cancel">取消</button>
+        </div>
+      `;
+    const input = slot.querySelector(".msg-tag-input");
+    const closeEditor = () => {
+      slot.innerHTML = "";
+      card.classList.remove("is-editing-tags");
+    };
+    const submitTags = async () => {
+      const nextVal = String(input?.value || "").trim();
+      const { year, month } = extractMsgYearMonth(m);
+      const saveBtn = slot.querySelector(".msg-tag-save");
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await api(`/api/archive/tags?member=${encodeURIComponent(state.selectedMember)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: m.id, custom_tags: nextVal, year, month }),
+        });
+        m.custom_tags = nextVal;
+        const tags = parseCustomTags(nextVal);
+        let rowEl = card.querySelector(`[data-msg-tags-row="${idx}"]`);
+        if (tags.length) {
+          if (!rowEl) {
+            rowEl = document.createElement("div");
+            rowEl.className = "msg-tags-row";
+            rowEl.setAttribute("data-msg-tags-row", String(idx));
+            slot.before(rowEl);
+          }
+          rowEl.innerHTML = tags.map((t) => `<button type="button" class="msg-tag-pill" data-msg-tag="${idx}" title="点击编辑标签">#${esc(t)}</button>`).join("");
+          rowEl.querySelectorAll("[data-msg-tag]").forEach((pbtn) => {
+            pbtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              openMsgTagEditor(main, idx);
+            });
+          });
+        } else if (rowEl) {
+          rowEl.remove();
+        }
+        closeEditor();
+        showToast("标签已保存");
+      } catch (err) {
+        if (saveBtn) saveBtn.disabled = false;
+        showToast(`保存标签失败：${err && err.message ? err.message : "请重试"}`, true);
+      }
+    };
+    slot.querySelector(".msg-tag-save")?.addEventListener("click", (ev) => { ev.stopPropagation(); void submitTags(); });
+    slot.querySelector(".msg-tag-cancel")?.addEventListener("click", (ev) => { ev.stopPropagation(); closeEditor(); });
+    input?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); void submitTags(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); closeEditor(); }
+    });
+    input?.focus();
+    try { input?.setSelectionRange(input.value.length, input.value.length); } catch {}
+  }
+
+  function setupTimelineScrollSpy(main) {
+    clearTimelineScrollSpy();
+    const daySections = Array.from(main.querySelectorAll(".msg-day-group[data-msg-date-anchor]"));
+    if (!daySections.length) return;
+    let scrollRaf = 0;
+    const syncActiveTimelineDay = () => {
+      scrollRaf = 0;
+      if (timelinePinKey && Date.now() < timelinePinUntil) {
+        setActiveTimelineDay(timelinePinKey);
+        return;
+      }
+      const atBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 4);
+      let activeKey = atBottom
+        ? (daySections[daySections.length - 1].getAttribute("data-msg-date-anchor") || "")
+        : (daySections[0].getAttribute("data-msg-date-anchor") || "");
+      if (!atBottom) {
+        for (const sec of daySections) {
+          const rect = sec.getBoundingClientRect();
+          if (rect.top <= 136) {
+            activeKey = sec.getAttribute("data-msg-date-anchor") || activeKey;
+          } else {
+            break;
+          }
+        }
+      }
+      setActiveTimelineDay(activeKey);
+    };
+    const onTimelineScroll = () => {
+      if (!scrollRaf) {
+        scrollRaf = window.requestAnimationFrame(syncActiveTimelineDay);
+      }
+    };
+    const clearPin = () => {
+      timelinePinUntil = 0;
+      timelinePinKey = "";
+    };
+    window.addEventListener("scroll", onTimelineScroll, { passive: true });
+    window.addEventListener("wheel", clearPin, { passive: true });
+    window.addEventListener("touchstart", clearPin, { passive: true });
+    msgTimelineScrollCleanup = () => {
+      window.removeEventListener("scroll", onTimelineScroll);
+      window.removeEventListener("wheel", clearPin);
+      window.removeEventListener("touchstart", clearPin);
+      if (scrollRaf) {
+        window.cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+    };
+    syncActiveTimelineDay();
+  }
+
+  function bindMessageCards(targets, main, curMemObj) {
+    const roots = Array.isArray(targets) ? targets : [targets];
+    const fmtVoiceTime = (sec) => {
+      if (!Number.isFinite(sec) || sec < 0) return "0:00";
+      const s = Math.floor(sec);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    };
+
+    main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
+      if (media.dataset.mediaBound === "1") return;
+      media.dataset.mediaBound = "1";
+      observeMessageMedia(media);
+      if (media.tagName === "VIDEO" && media.getAttribute("data-lazy-video") === "1") {
+        observeLazyVideo(media);
+      }
+      const isAudio = media.tagName === "AUDIO";
+      const card = isAudio ? media.closest(".msg-voice-card") : media.closest(".msg-video-card");
+      const labelEl = card?.querySelector(isAudio ? ".voice-state-text" : ".video-state-text");
+      const playingText = isAudio ? "ON AIR · 播放中" : "NOW PLAYING · 正在放映";
+      const idleText = isAudio ? "ON AIR · 成员语音" : "FILM · 成员影像";
+      const playBtn = isAudio ? card?.querySelector(".voice-wave-play") : null;
+      const trackEl = isAudio ? card?.querySelector(".voice-wave-track") : null;
+      const timeEl = isAudio ? card?.querySelector(".voice-wave-time") : null;
+      const bars = trackEl ? Array.from(trackEl.querySelectorAll(".voice-wave-bar")) : [];
+
+      const syncWave = () => {
+        if (!isAudio || !bars.length) return;
+        const dur = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0;
+        const ratio = dur ? Math.min(1, Math.max(0, media.currentTime / dur)) : 0;
+        const passedCount = Math.round(ratio * bars.length);
+        bars.forEach((b, i) => b.classList.toggle("is-passed", i < passedCount));
+        if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+        if (timeEl) {
+          timeEl.textContent = dur
+            ? `${fmtVoiceTime(media.currentTime)} / ${fmtVoiceTime(dur)}`
+            : fmtVoiceTime(media.currentTime);
+        }
+      };
+
+      media.addEventListener("play", () => {
+        pauseAllActiveMedia(media, { force: true });
+        if (card) card.classList.add("is-playing");
+        if (labelEl) labelEl.textContent = playingText;
+        if (playBtn) {
+          playBtn.innerHTML = ICO_PAUSE;
+          playBtn.setAttribute("aria-label", "暂停语音");
+        }
+      });
+      const stop = () => {
+        card?.classList.remove("is-playing");
+        if (labelEl) labelEl.textContent = idleText;
+        if (playBtn) {
+          playBtn.innerHTML = ICO_PLAY;
+          playBtn.setAttribute("aria-label", "播放语音");
+        }
+      };
+      media.addEventListener("pause", stop);
+      media.addEventListener("ended", () => {
+        stop();
+        syncWave();
+      });
+      if (isAudio) {
+        media.addEventListener("loadedmetadata", syncWave);
+        media.addEventListener("timeupdate", syncWave);
+        media.addEventListener("error", () => {
+          card?.classList.add("has-audio-error");
+        });
+        playBtn?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (media.paused) {
+            media.play().catch(() => {});
+          } else {
+            media.pause();
+          }
+        });
+        if (trackEl) {
+          const seekFromEvent = (ev) => {
+            const rect = trackEl.getBoundingClientRect();
+            if (!rect.width) return;
+            const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+            if (Number.isFinite(media.duration) && media.duration > 0) {
+              media.currentTime = ratio * media.duration;
+              syncWave();
+            }
+          };
+          let scrubbing = false;
+          trackEl.addEventListener("pointerdown", (ev) => {
+            scrubbing = true;
+            trackEl.setPointerCapture?.(ev.pointerId);
+            seekFromEvent(ev);
+          });
+          trackEl.addEventListener("pointermove", (ev) => {
+            if (scrubbing) seekFromEvent(ev);
+          });
+          trackEl.addEventListener("pointerup", () => { scrubbing = false; });
+          trackEl.addEventListener("pointercancel", () => { scrubbing = false; });
+          trackEl.addEventListener("keydown", (ev) => {
+            if (!Number.isFinite(media.duration) || media.duration <= 0) return;
+            if (ev.key === "ArrowRight") {
+              ev.preventDefault();
+              media.currentTime = Math.min(media.duration, media.currentTime + 5);
+              syncWave();
+            } else if (ev.key === "ArrowLeft") {
+              ev.preventDefault();
+              media.currentTime = Math.max(0, media.currentTime - 5);
+              syncWave();
+            }
+          });
+        }
+      }
+    });
+
+    const openMsgLightboxAt = (idx) => {
+      const m = state.messages[Number(idx)];
+      if (!m) return;
+      const originEl = main.querySelector(`[data-msg-img="${idx}"]`) || null;
+      openLightbox([{
+        url: m.media_url || m.url || m.file_url,
+        member: m.member_display || m.member || (curMemObj && curMemObj.display) || state.selectedMember,
+        group: m.group || (curMemObj && curMemObj.group) || "",
+        caption: m.text || "",
+        translation: m.translated_text || m.translation || "",
+        published_at: m.published_at || m.time || m.created_at || "",
+        custom_tags: m.custom_tags || "",
+        id: m.id || "",
+        _allowSource: false,
+      }], 0, originEl);
+    };
+
+    roots.forEach((root) => {
+      if (!root) return;
+      root.querySelectorAll("[data-voice-pin]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.getAttribute("data-voice-pin"));
+          const m = state.messages[idx];
+          const card = btn.closest(".msg-voice-card");
+          const audioEl = card?.querySelector("audio");
+          const url = (m && (m.media_url || m.url || m.file_url)) || (audioEl && audioEl.currentSrc) || "";
+          pinVoiceAudio(url, {
+            title: `${String((m && (m.member_display || m.member)) || state.selectedMember).replace(/_/g, " ")} · 语音`,
+            group: (m && m.group) || (curMemObj && curMemObj.group) || "",
+          }, audioEl);
+        });
+      });
+
+      root.querySelectorAll("[data-msg-fav]").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.getAttribute("data-msg-fav"));
+          const m = state.messages[idx];
+          if (!m) return;
+          const prev = Boolean(m.is_favorite ?? m.favorited);
+          const next = !prev;
+          m.is_favorite = next;
+          m.favorited = next;
+          btn.classList.toggle("is-starred", next);
+          btn.innerHTML = next ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
+          btn.setAttribute("aria-label", next ? "取消收藏" : "收藏消息");
+          btn.setAttribute("title", next ? "取消收藏" : "收藏消息");
+          btn.closest(".msg-actions")?.classList.toggle("has-starred", next);
+          btn.closest(".msg-card")?.classList.toggle("is-fav-card", next);
+          if (next) spawnFavBurst(btn);
+          try {
+            await api("/api/archive/message/interaction", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ member: state.selectedMember, message_id: m.id, action: "favorite", value: next }),
+            });
+            delete state.monthsCache[`${state.selectedMember}::fav`];
+            invalidateFavCalendarCache(state.selectedMember);
+            showToast(next ? "已收藏消息" : "已取消收藏");
+            if (state.msgFavOnly && !next) {
+              loadMessages(true);
+            }
+          } catch {
+            m.is_favorite = prev;
+            m.favorited = prev;
+            btn.classList.toggle("is-starred", prev);
+            btn.innerHTML = prev ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
+            btn.setAttribute("aria-label", prev ? "取消收藏" : "收藏消息");
+            btn.setAttribute("title", prev ? "取消收藏" : "收藏消息");
+            btn.closest(".msg-actions")?.classList.toggle("has-starred", prev);
+            btn.closest(".msg-card")?.classList.toggle("is-fav-card", prev);
+            showToast("收藏操作失败（需登录账号）", true);
+          }
+        });
+      });
+
+      root.querySelectorAll("[data-msg-copy]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeAllMsgMenus(main);
+          const m = state.messages[Number(btn.getAttribute("data-msg-copy"))];
+          if (m) void copyMessageContent(m, btn);
+        });
+      });
+
+      root.querySelectorAll("[data-msg-more]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const idx = btn.getAttribute("data-msg-more");
+          const menu = main.querySelector(`[data-msg-menu="${idx}"]`);
+          const willOpen = Boolean(menu && menu.classList.contains("hidden"));
+          closeAllMsgMenus(main);
+          if (menu && willOpen) {
+            menu.classList.remove("hidden");
+            btn.setAttribute("aria-expanded", "true");
+          }
+        });
+      });
+
+      root.querySelectorAll("[data-msg-time]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const idx = btn.getAttribute("data-msg-time");
+          if (window.innerWidth <= 640) {
+            const strip = main.querySelector(`[data-msg-time-strip="${idx}"]`);
+            if (strip) strip.classList.toggle("hidden");
+          } else {
+            const wrap = btn.closest(".msg-time-wrap");
+            const wasPinned = Boolean(wrap && wrap.classList.contains("is-time-pinned"));
+            main.querySelectorAll(".msg-time-wrap.is-time-pinned").forEach((el) => el.classList.remove("is-time-pinned"));
+            if (wrap && !wasPinned) wrap.classList.add("is-time-pinned");
+          }
+        });
+      });
+
+      root.querySelectorAll("[data-msg-tag]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMsgTagEditor(main, Number(btn.getAttribute("data-msg-tag")));
+        });
+      });
+
+      root.querySelectorAll("[data-msg-img]").forEach((img) => {
+        const markLoaded = () => {
+          img.classList.add("is-loaded");
+          const stage = img.closest(".msg-photo-stage");
+          if (stage) {
+            stage.classList.remove("is-loading");
+            stage.style.removeProperty("aspect-ratio");
+          }
+        };
+        if (img.complete && img.naturalWidth > 0) {
+          markLoaded();
+        } else {
+          img.addEventListener("load", markLoaded, { once: true });
+          img.addEventListener("error", markLoaded, { once: true });
+        }
+        img.addEventListener("click", () => openMsgLightboxAt(img.getAttribute("data-msg-img")));
+      });
+
+      root.querySelectorAll("[data-msg-zoom]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMsgLightboxAt(btn.getAttribute("data-msg-zoom"));
+        });
+      });
+
+      root.querySelectorAll("[data-msg-dl]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const m = state.messages[Number(btn.getAttribute("data-msg-dl"))];
+          const rawUrl = m ? (m.media_url || m.url || m.file_url || "") : "";
+          if (!rawUrl) return;
+          const cleanPath = rawUrl.split("?")[0];
+          const baseName = decodeURIComponent(cleanPath.slice(cleanPath.lastIndexOf("/") + 1) || "");
+          const fallbackName = `${(m.member || state.selectedMember || "photo").replace(/\s+/g, "_")}-${m.id || "image"}.jpg`;
+          triggerFileDownload(rawUrl, baseName || fallbackName);
+        });
+      });
+    });
+  }
+
+  function ensureMsgMoreButton(streamCol) {
+    if (!state.msgHasMore) {
+      if (scrollObserver && scrollObserverTarget?.sentinelId === "msgMoreBtn") {
+        scrollObserver.disconnect();
+        scrollObserver = null;
+        scrollObserverTarget = null;
+      }
+      document.getElementById("msgMoreWrap")?.remove();
+      return;
+    }
+    let moreWrap = document.getElementById("msgMoreWrap");
+    if (!moreWrap && streamCol) {
+      moreWrap = document.createElement("div");
+      moreWrap.className = "load-more-wrap";
+      moreWrap.id = "msgMoreWrap";
+      moreWrap.innerHTML = '<button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button>';
+      streamCol.appendChild(moreWrap);
+      document.getElementById("msgMoreBtn")?.addEventListener("click", () => {
+        if (state.loadingMore) return;
+        state.lastLoadMoreError = false;
+        loadMessages(false);
+      });
+      attachInfiniteScroll("msgMoreBtn", () => {
+        loadMessages(false);
+      });
+    } else {
+      setLoadMoreButtonState("msgMoreBtn", "idle", "加载更多消息");
+      if (!scrollObserver || scrollObserverTarget?.sentinelId !== "msgMoreBtn") {
+        attachInfiniteScroll("msgMoreBtn", () => {
+          loadMessages(false);
+        });
+      } else {
+        recheckInfiniteScroll();
+      }
+    }
+  }
+
+  function appendMessages(newRows, startIdx) {
+    const slot = document.getElementById("msgContentSlot");
+    const listEl = slot?.querySelector(".msg-list");
+    if (!slot || !listEl) { renderMessages(); return; }
+    const curMemObj = state.members.find((m) => m.name === state.selectedMember);
+    if (newRows.length) {
+      const appendedCards = [];
+      let lastGroup = listEl.querySelector(".msg-day-group:last-of-type");
+      newRows.forEach((m, offset) => {
+        const idx = startIdx + offset;
+        const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
+        const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
+        if (!lastGroup || (dateKey && lastGroup.getAttribute("data-msg-date-anchor") !== dateKey)) {
+          const sec = document.createElement("section");
+          sec.className = "msg-day-group";
+          if (dateKey) sec.setAttribute("data-msg-date-anchor", dateKey);
+          if (dateLabel) {
+            sec.innerHTML = `<div class="msg-date-divider"><span class="msg-date-pill">${esc(dateLabel)}</span></div>`;
+          }
+          listEl.appendChild(sec);
+          lastGroup = sec;
+        }
+        const tmp = document.createElement("div");
+        tmp.innerHTML = buildMessageCardHtml(m, idx, curMemObj).replace("__BURST_CLS__", "").trim();
+        const card = tmp.firstElementChild;
+        if (card) {
+          lastGroup.appendChild(card);
+          appendedCards.push(card);
+        }
+      });
+      bindMessageCards(appendedCards, slot, curMemObj);
+      setupTimelineScrollSpy(slot);
+    }
+    ensureMsgMoreButton(slot.querySelector(".msg-stream-col"));
+  }
+
+  function renderMessagesContent() {
+    pauseAllActiveMedia(null, { force: true });
+    clearMediaObservers();
+    clearTimelineScrollSpy();
+    const slot = document.getElementById("msgContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
+    const curMemObj = state.members.find((m) => m.name === state.selectedMember);
+
+    const msgDateAnchors = [];
+    const seenDateAnchors = new Set();
+    const msgListHtml = state.messages.length ? (() => {
+      const dayGroups = [];
+      let currentGroup = null;
+      state.messages.forEach((m, idx) => {
+        const mediaUrl = m.media_url || m.url || m.file_url || "";
+        const mtype = String(m.type || "").toLowerCase();
+        const timeText = fmtTime(m.published_at || m.time || m.created_at || "");
+        const { key: dateKey, label: dateLabel } = formatMsgDateDivider(m.published_at || m.time || m.created_at || timeText);
+        if (!currentGroup || (dateKey && dateKey !== currentGroup.key)) {
+          if (dateKey && !seenDateAnchors.has(dateKey)) {
+            seenDateAnchors.add(dateKey);
+            msgDateAnchors.push({ key: dateKey, shortLabel: dateKey.slice(5), count: 0 });
+          }
+          currentGroup = { key: dateKey || "", label: dateLabel || "", cards: [], entries: [] };
+          dayGroups.push(currentGroup);
+        }
+        const _curAnchor = msgDateAnchors.find((a) => a.key === dateKey);
+        if (_curAnchor) _curAnchor.count += 1;
+        const authorDisplay = String(m.member_display || m.member || state.selectedMember).replace(/_/g, " ");
+        const _rawPub = String(m.published_at || m.time || m.created_at || "");
+        const _pubTs = Date.parse(_rawPub.includes("T") ? _rawPub : _rawPub.replace(" ", "T"));
+        const _isAv = Boolean(mediaUrl && (mtype === "video" || mtype === "voice" || mtype === "audio" || /\.(mp4|mov|webm|m4a|mp3|ogg|wav)(\?|$)/i.test(mediaUrl)));
+        const _burstMeta = { author: authorDisplay, ts: Number.isNaN(_pubTs) ? 0 : _pubTs, canBurst: !_isAv && Boolean(authorDisplay) };
+        const _prevEntry = currentGroup.entries[currentGroup.entries.length - 1];
+        const _isBurstFollow = Boolean(
+          _prevEntry && _prevEntry.canBurst && _burstMeta.canBurst &&
+          _prevEntry.author === _burstMeta.author &&
+          _prevEntry.ts > 0 && _burstMeta.ts > 0 &&
+          Math.abs(_burstMeta.ts - _prevEntry.ts) <= 180000
+        );
+        if (_isBurstFollow) {
+          if (!_prevEntry.burstPos) _prevEntry.burstPos = "head";
+          else if (_prevEntry.burstPos === "tail") _prevEntry.burstPos = "mid";
+          _burstMeta.burstPos = "tail";
+        } else {
+          _burstMeta.burstPos = "";
+        }
+        currentGroup.entries.push(_burstMeta);
+        currentGroup.cards.push(buildMessageCardHtml(m, idx, curMemObj));
       });
       return dayGroups.map((g) => `
         <section class="msg-day-group" ${g.key ? `data-msg-date-anchor="${esc(g.key)}"` : ""}>
           ${g.label ? `<div class="msg-date-divider"><span class="msg-date-pill">${esc(g.label)}</span></div>` : ""}
-          ${g.cards.join("")}
+          ${g.cards.map((html, i) => {
+            const bp = (g.entries[i] && g.entries[i].burstPos) || "";
+            const cls = bp === "head" ? "is-burst-head" : bp === "mid" ? "is-burst-follow" : bp === "tail" ? "is-burst-follow is-burst-tail" : "";
+            return html.replace("__BURST_CLS__", cls);
+          }).join("")}
         </section>
       `).join("");
     })() : buildEmptyStateHtml(state.msgFavOnly ? "当前条件下暂无已收藏消息" : "暂无匹配成员消息");
@@ -1976,7 +3551,11 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         const cnt = typeof mo === "object" && mo && mo.count != null ? mo.count : "";
         const isAct = val === state.selectedMonth;
         const daysHtml = isAct && railDays.length
-          ? `<div class="tl-days">${railDays.map((d, i) => `<button type="button" class="tl-day ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}">${esc(d.shortLabel)}</button>`).join("")}</div>`
+          ? `<div class="tl-days">${railDays.map((d, i) => {
+              const cnt = Number(d.count || 0);
+              const tierCls = cnt >= 7 ? "tl-tier-high" : cnt >= 3 ? "tl-tier-mid" : "tl-tier-low";
+              return `<button type="button" class="tl-day ${tierCls} ${i === 0 ? "active" : ""}" data-tl-day="${esc(d.key)}" title="${esc(d.key)}${cnt ? ` · ${cnt} 条` : ""}">${esc(d.shortLabel)}</button>`;
+            }).join("")}</div>`
           : "";
         return `<button type="button" class="tl-month ${isAct ? "active" : ""}" data-tl-month="${esc(val)}"><span>${esc(monLabel)}</span>${cnt !== "" ? `<span>${esc(String(cnt))}</span>` : ""}</button>${daysHtml}`;
       }).join("");
@@ -1984,7 +3563,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         <div class="tl-year-group ${isOpen ? "" : "is-collapsed"}" data-tl-year-group="${esc(yr)}">
           <button type="button" class="tl-year-btn" data-tl-year="${esc(yr)}" aria-expanded="${isOpen ? "true" : "false"}">
             <span class="tl-year-lbl">${esc(yr)}</span>
-            <span class="tl-year-meta">${grp.items.length}月 <span class="tl-year-caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span></span>
+            <span class="tl-year-meta">${grp.items.length}个月 <span class="tl-year-caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span></span>
           </button>
           <div class="tl-year-months">${monthsHtml}</div>
         </div>
@@ -1992,41 +3571,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }).filter(Boolean).join("");
     const hasRail = Boolean(railItemsHtml);
 
-    main.innerHTML = `
-      <section class="filter-bar ${msgCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="msgCollapseHd">
-          <span class="filter-collapse-summary ${msgCollapsed ? "is-summary" : ""}">${esc(msgCollapsed ? msgSummary : "消息筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="msgCollapseBtn" aria-expanded="${!msgCollapsed}">${msgCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${msgCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-msg-primary">
-            <div id="msgMemberMount" class="gm-host gm-host-full"></div>
-            <div class="filter-inline-pair">
-              <select class="ctrl-select" id="msgMonthSel">${monthOpts}</select>
-              <button type="button" class="chip-btn filter-cal-btn ${state.selectedDate ? "active" : ""}" id="msgCalBtn">${ICO_CAL} <span>${esc(state.selectedDate || "月历定位")}</span></button>
-              ${state.selectedDate ? `<button type="button" class="chip-btn filter-clear-btn" id="msgCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
-            </div>
-            <div class="filter-chip-strip filter-chip-strip-5">
-              ${[["", "全部"], ["text", "文字"], ["picture", "图片"], ["voice", "语音"], ["video", "视频"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.msgType === k ? "active" : ""}" data-mtype="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-          </div>
-          <div class="filter-row filter-row-search-pair">
-            <button type="button" class="chip-btn filter-fav-btn ${state.msgFavOnly ? "active" : ""}" id="msgFavBtn" aria-pressed="${state.msgFavOnly ? "true" : "false"}" title="仅看收藏消息">${state.msgFavOnly ? ICO_STAR_SOLID : ICO_STAR_OUTLINE}<span>收藏</span></button>
-            <button type="button" class="chip-btn filter-order-btn" id="msgOrderBtn">${state.msgOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <input type="search" class="ctrl-input" id="msgSearchInput" value="${esc(state.msgQuery)}" placeholder="检索当前成员消息…" />
-          </div>
-        </div>
-      </section>
+    slot.innerHTML = `
       <div class="msg-layout ${hasRail ? "" : "no-rail"}">
         <div class="msg-stream-col">
           <div class="msg-list">${msgListHtml}</div>
-          ${state.msgHasMore ? '<div class="load-more-wrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
+          ${state.msgHasMore ? '<div class="load-more-wrap" id="msgMoreWrap"><button type="button" class="btn-primary" id="msgMoreBtn">加载更多消息</button></div>' : ""}
         </div>
         ${hasRail ? `<aside class="timeline-rail" id="msgTimelineRail" aria-label="时间标尺">${railItemsHtml}</aside>` : ""}
       </div>
     `;
+    const main = slot;
 
     main.querySelectorAll("#msgTimelineRail [data-tl-year]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2066,354 +3620,19 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       });
     });
 
-    const daySections = Array.from(main.querySelectorAll(".msg-day-group[data-msg-date-anchor]"));
-    if (daySections.length) {
-      let scrollRaf = 0;
-      const syncActiveTimelineDay = () => {
-        scrollRaf = 0;
-        if (timelinePinKey && Date.now() < timelinePinUntil) {
-          setActiveTimelineDay(timelinePinKey);
-          return;
-        }
-        const atBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 4);
-        let activeKey = atBottom
-          ? (daySections[daySections.length - 1].getAttribute("data-msg-date-anchor") || "")
-          : (daySections[0].getAttribute("data-msg-date-anchor") || "");
-        if (!atBottom) {
-          for (const sec of daySections) {
-            const rect = sec.getBoundingClientRect();
-            if (rect.top <= 136) {
-              activeKey = sec.getAttribute("data-msg-date-anchor") || activeKey;
-            } else {
-              break;
-            }
-          }
-        }
-        setActiveTimelineDay(activeKey);
-      };
-      const onTimelineScroll = () => {
-        if (!scrollRaf) {
-          scrollRaf = window.requestAnimationFrame(syncActiveTimelineDay);
-        }
-      };
-      const clearPin = () => {
-        timelinePinUntil = 0;
-        timelinePinKey = "";
-      };
-      window.addEventListener("scroll", onTimelineScroll, { passive: true });
-      window.addEventListener("wheel", clearPin, { passive: true });
-      window.addEventListener("touchstart", clearPin, { passive: true });
-      msgTimelineScrollCleanup = () => {
-        window.removeEventListener("scroll", onTimelineScroll);
-        window.removeEventListener("wheel", clearPin);
-        window.removeEventListener("touchstart", clearPin);
-        if (scrollRaf) {
-          window.cancelAnimationFrame(scrollRaf);
-          scrollRaf = 0;
-        }
-      };
-      syncActiveTimelineDay();
-    }
+    setupTimelineScrollSpy(main);
+    bindMessageCards(main.querySelector(".msg-list") || main, main, curMemObj);
 
-    main.querySelectorAll(".msg-list video, .msg-list audio").forEach((media) => {
-      observeMessageMedia(media);
-      const isAudio = media.tagName === "AUDIO";
-      const card = isAudio ? media.closest(".msg-voice-card") : media.closest(".msg-video-card");
-      const labelEl = card?.querySelector(isAudio ? ".voice-state-text" : ".video-state-text");
-      const playingText = isAudio ? "ON AIR · 播放中" : "NOW PLAYING · 正在放映";
-      const idleText = isAudio ? "ON AIR · 成员语音" : "FILM · 成员影像";
-      media.addEventListener("play", () => {
-        pauseAllActiveMedia(media, { force: true });
-        if (card) card.classList.add("is-playing");
-        if (labelEl) labelEl.textContent = playingText;
-      });
-      const stop = () => {
-        card?.classList.remove("is-playing");
-        if (labelEl) labelEl.textContent = idleText;
-      };
-      media.addEventListener("pause", stop);
-      media.addEventListener("ended", stop);
-    });
-    document.getElementById("msgCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("messages");
-      renderMessages();
-    });
-    mountGroupedSelect("msgMemberMount", {
-      options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.count || 0 })),
-      value: state.selectedMember,
-      allowAll: false,
-      allLabel: "选择成员",
-      unit: "条",
-      onChange: (picked) => {
-        state.selectedMember = picked;
-        state.selectedMonth = "";
-        state.selectedDate = "";
-        savePrefs();
-        loadMessages(true);
-      },
-    });
-    document.getElementById("msgMonthSel")?.addEventListener("change", (e) => {
-      state.selectedMonth = e.target.value;
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgCalBtn")?.addEventListener("click", () => openCalendarModal("messages"));
-    document.getElementById("msgCalClear")?.addEventListener("click", () => {
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgFavBtn")?.addEventListener("click", () => {
-      state.msgFavOnly = !state.msgFavOnly;
-      state.selectedDate = "";
-      loadMessages(true);
-    });
-    document.getElementById("msgOrderBtn")?.addEventListener("click", () => {
-      state.msgOrder = state.msgOrder === "desc" ? "asc" : "desc";
-      savePrefs();
-      loadMessages(true);
-    });
-    main.querySelectorAll("[data-mtype]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.msgType = btn.getAttribute("data-mtype") || "";
-        savePrefs();
-        loadMessages(true);
-      });
-    });
-
-    const closeAllMsgMenus = () => {
-      main.querySelectorAll(".msg-more-menu:not(.hidden)").forEach((menu) => menu.classList.add("hidden"));
-      main.querySelectorAll(".msg-more-btn[aria-expanded='true']").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
-    };
-
-    main.querySelectorAll("[data-msg-fav]").forEach((btn) => {
-      btn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        const idx = Number(btn.getAttribute("data-msg-fav"));
-        const m = state.messages[idx];
-        if (!m) return;
-        const prev = Boolean(m.is_favorite ?? m.favorited);
-        const next = !prev;
-        m.is_favorite = next;
-        m.favorited = next;
-        btn.classList.toggle("is-starred", next);
-        btn.innerHTML = next ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
-        btn.setAttribute("aria-label", next ? "取消收藏" : "收藏消息");
-        btn.setAttribute("title", next ? "取消收藏" : "收藏消息");
-        btn.closest(".msg-actions")?.classList.toggle("has-starred", next);
-        try {
-          await api("/api/archive/message/interaction", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ member: state.selectedMember, message_id: m.id, action: "favorite", value: next }),
-          });
-          delete state.monthsCache[`${state.selectedMember}::fav`];
-          invalidateFavCalendarCache(state.selectedMember);
-          showToast(next ? "已收藏消息" : "已取消收藏");
-          if (state.msgFavOnly && !next) {
-            loadMessages(true);
-          }
-        } catch {
-          m.is_favorite = prev;
-          m.favorited = prev;
-          btn.classList.toggle("is-starred", prev);
-          btn.innerHTML = prev ? ICO_STAR_SOLID : ICO_STAR_OUTLINE;
-          btn.setAttribute("aria-label", prev ? "取消收藏" : "收藏消息");
-          btn.setAttribute("title", prev ? "取消收藏" : "收藏消息");
-          btn.closest(".msg-actions")?.classList.toggle("has-starred", prev);
-          showToast("收藏操作失败（需登录账号）", true);
-        }
-      });
-    });
-
-    main.querySelectorAll("[data-msg-copy]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        closeAllMsgMenus();
-        const m = state.messages[Number(btn.getAttribute("data-msg-copy"))];
-        if (m) void copyMessageContent(m);
-      });
-    });
-
-    main.querySelectorAll("[data-msg-more]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const idx = btn.getAttribute("data-msg-more");
-        const menu = main.querySelector(`[data-msg-menu="${idx}"]`);
-        const willOpen = Boolean(menu && menu.classList.contains("hidden"));
-        closeAllMsgMenus();
-        if (menu && willOpen) {
-          menu.classList.remove("hidden");
-          btn.setAttribute("aria-expanded", "true");
-        }
-      });
-    });
-
-    main.querySelectorAll("[data-msg-time]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const idx = btn.getAttribute("data-msg-time");
-        if (window.innerWidth <= 640) {
-          const strip = main.querySelector(`[data-msg-time-strip="${idx}"]`);
-          if (strip) strip.classList.toggle("hidden");
-        } else {
-          const wrap = btn.closest(".msg-time-wrap");
-          const wasPinned = Boolean(wrap && wrap.classList.contains("is-time-pinned"));
-          main.querySelectorAll(".msg-time-wrap.is-time-pinned").forEach((el) => el.classList.remove("is-time-pinned"));
-          if (wrap && !wasPinned) wrap.classList.add("is-time-pinned");
-        }
-      });
-    });
-
-    const openMsgTagEditor = (idx) => {
-      const m = state.messages[idx];
-      const slot = main.querySelector(`[data-msg-editor="${idx}"]`);
-      const card = main.querySelector(`[data-msg-card="${idx}"]`);
-      if (!m || !slot || !card) return;
-      closeAllMsgMenus();
-      card.classList.add("is-editing-tags");
-      slot.innerHTML = `
-        <div class="msg-tag-editor">
-          <input type="text" class="msg-tag-input" placeholder="输入标签，逗号分隔…" value="${esc(m.custom_tags || "")}" maxlength="500" />
-          <button type="button" class="msg-tag-save">保存</button>
-          <button type="button" class="msg-tag-cancel">取消</button>
-        </div>
-      `;
-      const input = slot.querySelector(".msg-tag-input");
-      const closeEditor = () => {
-        slot.innerHTML = "";
-        card.classList.remove("is-editing-tags");
-      };
-      const submitTags = async () => {
-        const nextVal = String(input?.value || "").trim();
-        const { year, month } = extractMsgYearMonth(m);
-        const saveBtn = slot.querySelector(".msg-tag-save");
-        if (saveBtn) saveBtn.disabled = true;
-        try {
-          await api(`/api/archive/tags?member=${encodeURIComponent(state.selectedMember)}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: m.id, custom_tags: nextVal, year, month }),
-          });
-          m.custom_tags = nextVal;
-          const tags = parseCustomTags(nextVal);
-          let rowEl = card.querySelector(`[data-msg-tags-row="${idx}"]`);
-          if (tags.length) {
-            if (!rowEl) {
-              rowEl = document.createElement("div");
-              rowEl.className = "msg-tags-row";
-              rowEl.setAttribute("data-msg-tags-row", String(idx));
-              slot.before(rowEl);
-            }
-            rowEl.innerHTML = tags.map((t) => `<button type="button" class="msg-tag-pill" data-msg-tag="${idx}" title="点击编辑标签">#${esc(t)}</button>`).join("");
-            rowEl.querySelectorAll("[data-msg-tag]").forEach((pbtn) => {
-              pbtn.addEventListener("click", (ev) => {
-                ev.stopPropagation();
-                openMsgTagEditor(idx);
-              });
-            });
-          } else if (rowEl) {
-            rowEl.remove();
-          }
-          closeEditor();
-          showToast("标签已保存");
-        } catch (err) {
-          if (saveBtn) saveBtn.disabled = false;
-          showToast(`保存标签失败：${err && err.message ? err.message : "请重试"}`, true);
-        }
-      };
-      slot.querySelector(".msg-tag-save")?.addEventListener("click", (ev) => { ev.stopPropagation(); void submitTags(); });
-      slot.querySelector(".msg-tag-cancel")?.addEventListener("click", (ev) => { ev.stopPropagation(); closeEditor(); });
-      input?.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") { ev.preventDefault(); void submitTags(); }
-        else if (ev.key === "Escape") { ev.preventDefault(); closeEditor(); }
-      });
-      input?.focus();
-      try { input?.setSelectionRange(input.value.length, input.value.length); } catch {}
-    };
-
-    main.querySelectorAll("[data-msg-tag]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openMsgTagEditor(Number(btn.getAttribute("data-msg-tag")));
-      });
-    });
-    const msgSearchEl = document.getElementById("msgSearchInput");
-    if (msgSearchEl) {
-      let composing = false;
-      msgSearchEl.addEventListener("compositionstart", () => { composing = true; });
-      msgSearchEl.addEventListener("compositionend", () => {
-        composing = false;
-        const val = msgSearchEl.value;
-        if (val !== state.msgQuery) {
-          state.msgQuery = val;
-          clearTimeout(state._msgSearchTimer);
-          state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, 280);
-        }
-      });
-      msgSearchEl.addEventListener("input", () => {
-        if (composing) return;
-        const val = msgSearchEl.value;
-        state.msgQuery = val;
-        clearTimeout(state._msgSearchTimer);
-        state._msgSearchTimer = setTimeout(() => { state._restoreFocusId = "msgSearchInput"; loadMessages(true); }, val.trim() ? 320 : 80);
-      });
-      msgSearchEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          clearTimeout(state._msgSearchTimer);
-          state.msgQuery = msgSearchEl.value;
-          state._restoreFocusId = "msgSearchInput";
-          loadMessages(true);
-        }
-      });
-      if (state._restoreFocusId === "msgSearchInput") {
-        state._restoreFocusId = "";
-        msgSearchEl.focus();
-        try { msgSearchEl.setSelectionRange(msgSearchEl.value.length, msgSearchEl.value.length); } catch (_) {}
-      }
-    }
     document.getElementById("msgMoreBtn")?.addEventListener("click", () => {
       if (state.loadingMore) return;
-      state.msgPage += 1;
+      state.lastLoadMoreError = false;
       loadMessages(false);
     });
     if (state.msgHasMore) {
       attachInfiniteScroll("msgMoreBtn", () => {
-        state.msgPage += 1;
         loadMessages(false);
       });
     }
-    const openMsgLightboxAt = (idx) => {
-      const m = state.messages[Number(idx)];
-      if (m) openLightbox([{ url: m.media_url || m.url || m.file_url, member: m.member, caption: m.text, _allowSource: false }], 0);
-    };
-    main.querySelectorAll("[data-msg-img]").forEach((img) => {
-      const markLoaded = () => img.classList.add("is-loaded");
-      if (img.complete && img.naturalWidth > 0) {
-        markLoaded();
-      } else {
-        img.addEventListener("load", markLoaded, { once: true });
-        img.addEventListener("error", markLoaded, { once: true });
-      }
-      img.addEventListener("click", () => openMsgLightboxAt(img.getAttribute("data-msg-img")));
-    });
-    main.querySelectorAll("[data-msg-zoom]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openMsgLightboxAt(btn.getAttribute("data-msg-zoom"));
-      });
-    });
-    main.querySelectorAll("[data-msg-dl]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const m = state.messages[Number(btn.getAttribute("data-msg-dl"))];
-        const rawUrl = m ? (m.media_url || m.url || m.file_url || "") : "";
-        if (!rawUrl) return;
-        const cleanPath = rawUrl.split("?")[0];
-        const baseName = decodeURIComponent(cleanPath.slice(cleanPath.lastIndexOf("/") + 1) || "");
-        const fallbackName = `${(m.member || state.selectedMember || "photo").replace(/\s+/g, "_")}-${m.id || "image"}.jpg`;
-        triggerFileDownload(rawUrl, baseName || fallbackName);
-      });
-    });
 
     // If jumped from Global Search, scroll smoothly to the exact target message
     if (state.jumpMsgId) {
@@ -2423,6 +3642,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
       state.jumpMsgId = "";
     }
+  }
+
+  function renderMessages() {
+    ensureMessagesShell();
+    syncMessagesFilterBar(true);
+    renderMessagesContent();
   }
 
   // ---------------- BLOGS ----------------
@@ -2436,9 +3661,26 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const signal = resetAbortSignal();
     state.blogPage = targetPage;
     state.blogs = [];
-    renderSkeleton("blogs");
+    const slot = ensureBlogsShell();
+    const authorCacheKey = state.blogGroup;
+    if (state.blogAuthorsCache[authorCacheKey]) {
+      state.blogAuthors = state.blogAuthorsCache[authorCacheKey];
+      state.blogAuthorsLoading = false;
+    } else if (isReset) {
+      state.blogAuthors = [];
+      state.blogAuthorsLoading = true;
+    }
+    syncBlogsFilterBar(false);
+    if (slot) {
+      if (!slot.querySelector(".blog-list")) {
+        renderSlotSkeleton(slot, "blogs");
+      } else {
+        slot.classList.add("is-slot-loading");
+      }
+    }
     if (isReset && state.blogAuthorsCache[state.blogGroup]) {
       state.blogAuthors = state.blogAuthorsCache[state.blogGroup];
+      state.blogAuthorsLoading = false;
     }
     try {
       const ap = state.blogAuthor ? `&author=${encodeURIComponent(state.blogAuthor)}` : "";
@@ -2473,6 +3715,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       state.blogs = batch;
       state.blogTotalPages = state.blogDate ? 1 : Math.max(state.blogPage, maxPages);
       state.blogHasMore = !state.blogDate && state.blogPage < state.blogTotalPages;
+      state._restoreFocusId = "";
       renderBlogs();
       if (typeof pageOrReset === "number") {
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2481,44 +3724,49 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       // Defer author list until AFTER first-page blogs are painted (never compete for browser connections!)
       const cacheKey = state.blogGroup;
       if (!state.blogAuthorsCache[cacheKey]) {
-        Promise.all(
-          groups.map((g) => api(`/api/archive/blog_authors?group=${encodeURIComponent(g)}`).then((r) => ({ g, authors: r.authors || [] })).catch(() => ({ g, authors: [] })))
-        ).then((authorResults) => {
-          const mergedAuthors = [];
-          const seenA = new Set();
-          authorResults.forEach(({ g, authors }) => {
-            authors.forEach((a) => {
+        state.blogAuthorsLoading = true;
+        syncBlogsFilterBar(true);
+        api(`/api/archive/blog_authors?group=${encodeURIComponent(cacheKey)}`)
+          .then((r) => {
+            const fetchOk = Boolean(r && r.ok !== false && Array.isArray(r.authors));
+            const rawAuthors = fetchOk ? r.authors : [];
+            const mergedAuthors = [];
+            const seenA = new Set();
+            rawAuthors.forEach((a) => {
               const name = typeof a === "string" ? a : (a.name || a.author || "");
               if (name && !seenA.has(name)) {
                 seenA.add(name);
                 mergedAuthors.push({
                   name,
-                  group: (typeof a === "object" && (a.group || a.group_key)) || g,
+                  group: (typeof a === "object" && (a.group || a.group_key)) || (cacheKey === "all" ? "" : cacheKey),
                   total: typeof a === "object" ? (a.total || a.count || 0) : 0,
                 });
               }
             });
+            if (fetchOk) {
+              state.blogAuthorsCache[cacheKey] = mergedAuthors;
+            }
+            if (state.blogGroup === cacheKey && state.section === "blogs") {
+              state.blogAuthorsLoading = false;
+              state.blogAuthors = mergedAuthors;
+              syncBlogsFilterBar(true);
+            }
+          })
+          .catch(() => {
+            if (state.blogGroup === cacheKey && state.section === "blogs") {
+              state.blogAuthorsLoading = false;
+              syncBlogsFilterBar(true);
+            }
           });
-          state.blogAuthorsCache[cacheKey] = mergedAuthors;
-          if (state.blogGroup === cacheKey && state.section === "blogs") {
-            state.blogAuthors = mergedAuthors;
-            mountGroupedSelect("blogAuthorMount", {
-              options: mergedAuthors.map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
-              value: state.blogAuthor,
-              allowAll: true,
-              allLabel: `全部作者 (${mergedAuthors.length})`,
-              unit: "篇",
-              onChange: (picked) => { state.blogAuthor = picked; state.blogDate = ""; loadBlogs(true); },
-            });
-          }
-        });
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.blogReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载博客失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
-    } finally {
-      state.loadingMore = false;
+      const errSlot = document.getElementById("blogContentSlot") || main;
+      if (errSlot) {
+        errSlot.classList.remove("is-slot-loading");
+        errSlot.innerHTML = `<div class="loading-box">加载博客失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     }
   }
 
@@ -2556,35 +3804,161 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderBlogs() {
-    setPageAura(state.blogGroup === "all" ? "tri" : state.blogGroup);
+  function ensureBlogsShell() {
     const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="blogs"]');
+    if (existing) return document.getElementById("blogContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="blogs">
+        <section class="filter-bar" id="blogFilterBar">
+          <div class="filter-collapse-hd" id="blogCollapseHd">
+            <span class="filter-collapse-summary" id="blogCollapseSummary">博客筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="blogCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="blogFilterBody">
+            <div class="filter-row filter-row-blog-primary">
+              <div class="filter-chip-strip filter-chip-strip-4" id="blogGroupStrip">
+                ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-bgroup="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+              <div class="filter-inline-pair">
+                <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
+                <button type="button" class="chip-btn filter-cal-btn" id="blogCalBtn">${ICO_CAL} <span id="blogCalBtnLabel">博客月历</span></button>
+                <button type="button" class="chip-btn filter-clear-btn hidden" id="blogCalClear" aria-label="清除日期">${ICO_CLOSE}</button>
+              </div>
+            </div>
+            <div class="filter-row">
+              <input type="search" class="ctrl-input" id="blogSearchInput" placeholder="检索博客标题或正文…" />
+            </div>
+          </div>
+        </section>
+        <div id="blogContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("blogCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("blogs");
+      syncBlogsFilterBar(!isFilterCollapsed("blogs"));
+    });
+    const strip = document.getElementById("blogGroupStrip");
+    strip?.querySelectorAll("[data-bgroup]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        strip.querySelectorAll("[data-bgroup]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(strip, false);
+        state.blogGroup = btn.getAttribute("data-bgroup") || "all";
+        state.blogAuthor = "";
+        state.blogDate = "";
+        savePrefs();
+        syncBlogsFilterBar(false);
+        loadBlogs(true);
+      });
+    });
+    document.getElementById("blogCalBtn")?.addEventListener("click", () => openCalendarModal("blogs"));
+    document.getElementById("blogCalClear")?.addEventListener("click", () => {
+      state.blogDate = "";
+      syncBlogsFilterBar(false);
+      loadBlogs(true);
+    });
+    const blogSearchEl = document.getElementById("blogSearchInput");
+    if (blogSearchEl) {
+      let composing = false;
+      blogSearchEl.addEventListener("compositionstart", () => { composing = true; });
+      blogSearchEl.addEventListener("compositionend", () => {
+        composing = false;
+        const val = blogSearchEl.value;
+        if (val !== state.blogQuery) {
+          state.blogQuery = val;
+          clearTimeout(state._blogSearchTimer);
+          state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, 280);
+        }
+      });
+      blogSearchEl.addEventListener("input", () => {
+        if (composing) return;
+        const val = blogSearchEl.value;
+        state.blogQuery = val;
+        clearTimeout(state._blogSearchTimer);
+        state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, val.trim() ? 320 : 80);
+      });
+      blogSearchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(state._blogSearchTimer);
+          state.blogQuery = blogSearchEl.value;
+          state._restoreFocusId = "blogSearchInput";
+          loadBlogs(true);
+        }
+      });
+    }
+    return document.getElementById("blogContentSlot");
+  }
+
+  function syncBlogsFilterBar(immediate = false) {
+    const bar = document.getElementById("blogFilterBar");
+    if (!bar) return;
+    setPageAura(state.blogGroup === "all" ? "tri" : state.blogGroup);
     const blogCollapsed = isFilterCollapsed("blogs");
     const blogSummary = [state.blogGroup === "all" ? "全部团体" : groupLabel(state.blogGroup), state.blogAuthor || "全部作者", state.blogDate || "全部日期"].join(" · ");
-    main.innerHTML = `
-      <section class="filter-bar ${blogCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="blogCollapseHd">
-          <span class="filter-collapse-summary ${blogCollapsed ? "is-summary" : ""}">${esc(blogCollapsed ? blogSummary : "博客筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="blogCollapseBtn" aria-expanded="${!blogCollapsed}">${blogCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${blogCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-blog-primary">
-            <div class="filter-chip-strip filter-chip-strip-4">
-              ${[["all", "全部团体"], ["nogizaka", "乃木坂46"], ["sakurazaka", "櫻坂46"], ["hinatazaka", "日向坂46"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.blogGroup === k ? "active" : ""}" data-bgroup="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-            <div class="filter-inline-pair">
-              <div id="blogAuthorMount" class="gm-host gm-host-grow"></div>
-              <button type="button" class="chip-btn filter-cal-btn ${state.blogDate ? "active" : ""}" id="blogCalBtn">${ICO_CAL} <span>${esc(state.blogDate || "博客月历")}</span></button>
-              ${state.blogDate ? `<button type="button" class="chip-btn filter-clear-btn" id="blogCalClear" aria-label="清除日期">${ICO_CLOSE}</button>` : ""}
-            </div>
-          </div>
-          <div class="filter-row">
-            <input type="search" class="ctrl-input" id="blogSearchInput" value="${esc(state.blogQuery)}" placeholder="检索博客标题或正文…" />
-          </div>
-        </div>
-      </section>
+    bar.classList.toggle("is-collapsed-bar", blogCollapsed);
+    const sumEl = document.getElementById("blogCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", blogCollapsed);
+      sumEl.textContent = blogCollapsed ? blogSummary : "博客筛选条件";
+    }
+    const colBtn = document.getElementById("blogCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!blogCollapsed));
+      colBtn.textContent = blogCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("blogFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", blogCollapsed);
+
+    const strip = document.getElementById("blogGroupStrip");
+    if (strip) {
+      strip.querySelectorAll("[data-bgroup]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-bgroup") || "all") === state.blogGroup);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(strip, immediate));
+    }
+    const authorMount = document.getElementById("blogAuthorMount");
+    if (authorMount) {
+      const aKey = `${state.blogGroup}:${(state.blogAuthors || []).length}:${state.blogAuthor}:${state.blogAuthorsLoading ? 1 : 0}`;
+      if (authorMount.dataset.facetKey !== aKey) {
+        authorMount.dataset.facetKey = aKey;
+        mountGroupedSelect("blogAuthorMount", {
+          options: (state.blogAuthors || []).map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
+          value: state.blogAuthor,
+          allowAll: true,
+          allLabel: (state.blogAuthors || []).length ? `全部作者 (${state.blogAuthors.length})` : "全部作者",
+          unit: "篇",
+          loading: Boolean(state.blogAuthorsLoading),
+          loadingLabel: "正在加载作者列表…",
+          onChange: (picked) => {
+            state.blogAuthor = picked;
+            state.blogDate = "";
+            savePrefs();
+            syncBlogsFilterBar(false);
+            loadBlogs(true);
+          },
+        });
+      }
+    }
+    const calBtn = document.getElementById("blogCalBtn");
+    if (calBtn) calBtn.classList.toggle("active", Boolean(state.blogDate));
+    const calLbl = document.getElementById("blogCalBtnLabel");
+    if (calLbl) calLbl.textContent = state.blogDate || "博客月历";
+    document.getElementById("blogCalClear")?.classList.toggle("hidden", !state.blogDate);
+
+    const blogSearchEl = document.getElementById("blogSearchInput");
+    if (blogSearchEl && document.activeElement !== blogSearchEl && blogSearchEl.value !== state.blogQuery) {
+      blogSearchEl.value = state.blogQuery;
+    }
+  }
+
+  function renderBlogsContent() {
+    const slot = document.getElementById("blogContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
+    slot.innerHTML = `
       <div class="blog-list">
         ${state.blogs.length ? (() => {
           return state.blogs.map((b) => {
@@ -2621,72 +3995,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       ${buildBlogPagerHtml()}
     `;
 
-    document.getElementById("blogCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("blogs");
-      renderBlogs();
-    });
-    main.querySelectorAll("[data-bgroup]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.blogGroup = btn.getAttribute("data-bgroup") || "all";
-        state.blogAuthor = "";
-        state.blogDate = "";
-        savePrefs();
-        loadBlogs(true);
-      });
-    });
-    mountGroupedSelect("blogAuthorMount", {
-      options: (state.blogAuthors || []).map((a) => ({ value: a.name, label: a.name, group: a.group || "", count: a.total || 0 })),
-      value: state.blogAuthor,
-      allowAll: true,
-      allLabel: (state.blogAuthors || []).length ? `全部作者 (${state.blogAuthors.length})` : "全部作者",
-      unit: "篇",
-      onChange: (picked) => {
-        state.blogAuthor = picked;
-        state.blogDate = "";
-        savePrefs();
-        loadBlogs(true);
-      },
-    });
-    document.getElementById("blogCalBtn")?.addEventListener("click", () => openCalendarModal("blogs"));
-    document.getElementById("blogCalClear")?.addEventListener("click", () => {
-      state.blogDate = "";
-      loadBlogs(true);
-    });
-    const blogSearchEl = document.getElementById("blogSearchInput");
-    if (blogSearchEl) {
-      let composing = false;
-      blogSearchEl.addEventListener("compositionstart", () => { composing = true; });
-      blogSearchEl.addEventListener("compositionend", () => {
-        composing = false;
-        const val = blogSearchEl.value;
-        if (val !== state.blogQuery) {
-          state.blogQuery = val;
-          clearTimeout(state._blogSearchTimer);
-          state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, 280);
-        }
-      });
-      blogSearchEl.addEventListener("input", () => {
-        if (composing) return;
-        const val = blogSearchEl.value;
-        state.blogQuery = val;
-        clearTimeout(state._blogSearchTimer);
-        state._blogSearchTimer = setTimeout(() => { state._restoreFocusId = "blogSearchInput"; loadBlogs(true); }, val.trim() ? 320 : 80);
-      });
-      blogSearchEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          clearTimeout(state._blogSearchTimer);
-          state.blogQuery = blogSearchEl.value;
-          state._restoreFocusId = "blogSearchInput";
-          loadBlogs(true);
-        }
-      });
-      if (state._restoreFocusId === "blogSearchInput") {
-        state._restoreFocusId = "";
-        blogSearchEl.focus();
-        try { blogSearchEl.setSelectionRange(blogSearchEl.value.length, blogSearchEl.value.length); } catch (_) {}
-      }
-    }
-    main.querySelectorAll("[data-bpage]").forEach((btn) => {
+    slot.querySelectorAll("[data-bpage]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = Number(btn.getAttribute("data-bpage") || 1);
         if (p >= 1 && p <= (state.blogTotalPages || 1) && p !== state.blogPage) {
@@ -2701,9 +4010,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const clamped = Math.min(state.blogTotalPages || 1, raw);
       loadBlogs(clamped);
     });
-    main.querySelectorAll("[data-open-blog]").forEach((el) => {
+    slot.querySelectorAll("[data-open-blog]").forEach((el) => {
       el.addEventListener("click", () => openBlogById(el.getAttribute("data-open-blog")));
     });
+  }
+
+  function renderBlogs() {
+    ensureBlogsShell();
+    syncBlogsFilterBar(true);
+    renderBlogsContent();
   }
 
   function updateBlogReadProgress() {
@@ -2711,8 +4026,43 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const fillEl = document.getElementById("bmReadProgressFill");
     if (!bodyEl || !fillEl) return;
     const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
-    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (bodyEl.scrollTop / maxScroll) * 100)) : 0;
-    fillEl.style.width = `${pct.toFixed(1)}%`;
+    const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, bodyEl.scrollTop / maxScroll)) : 0;
+    fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }
+
+  const MODAL_LOCK_IDS = ["blogModal", "calModal", "searchModal", "confirmModal", "lightbox"];
+  let modalLockObserver = null;
+
+  function syncModalScrollLock() {
+    const hasOpenModal = MODAL_LOCK_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains("hidden"));
+    });
+    const root = document.documentElement;
+    const isLocked = root.classList.contains("sakamichi-modal-open");
+    if (hasOpenModal && !isLocked) {
+      const sbWidth = Math.max(0, window.innerWidth - root.clientWidth);
+      root.style.setProperty("--sakamichi-scrollbar-comp", `${sbWidth}px`);
+      root.classList.add("sakamichi-modal-open");
+    } else if (!hasOpenModal && isLocked) {
+      root.classList.remove("sakamichi-modal-open");
+      root.style.removeProperty("--sakamichi-scrollbar-comp");
+    }
+  }
+
+  function setupModalScrollLock() {
+    if (typeof MutationObserver === "undefined") return;
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+    }
+    modalLockObserver = new MutationObserver(() => syncModalScrollLock());
+    for (const id of MODAL_LOCK_IDS) {
+      const el = document.getElementById(id);
+      if (el) {
+        modalLockObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+      }
+    }
+    syncModalScrollLock();
   }
 
   async function openBlogById(id) {
@@ -2723,10 +4073,28 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const progEl = document.getElementById("bmReadProgress");
     const fillEl = document.getElementById("bmReadProgressFill");
     if (progEl) progEl.setAttribute("data-group", "");
-    if (fillEl) fillEl.style.width = "0%";
+    if (fillEl) fillEl.style.transform = "scaleX(0)";
     body.scrollTop = 0;
+    const metaEl = document.getElementById("bmMeta");
+    const titleEl = document.getElementById("bmTitle");
+    const titleJpEl = document.getElementById("bmTitleJp");
+    if (metaEl) metaEl.textContent = "";
+    if (titleEl) titleEl.textContent = "";
+    if (titleJpEl) { titleJpEl.textContent = ""; titleJpEl.classList.add("hidden"); }
     modal.classList.remove("hidden");
-    body.innerHTML = '<div class="loading-box">正在加载博客正文…</div>';
+    syncModalScrollLock();
+    body.innerHTML = `
+      <div class="sk-blog-modal" role="status" aria-label="正在加载博客正文">
+        <div class="sk-box sk-line" style="width:min(45%,180px);height:12px;"></div>
+        <div class="sk-box sk-line" style="width:min(80%,360px);height:26px;margin-bottom:6px;"></div>
+        <div class="sk-box sk-line" style="width:96%;"></div>
+        <div class="sk-box sk-line" style="width:92%;"></div>
+        <div class="sk-box sk-line" style="width:84%;"></div>
+        <div class="sk-box" style="width:min(100%,420px);height:200px;margin:6px 0;"></div>
+        <div class="sk-box sk-line" style="width:90%;"></div>
+        <div class="sk-box sk-line" style="width:72%;"></div>
+      </div>
+    `;
     try {
       state.furiganaOn = false;
       state.furiganaHtml = "";
@@ -3003,20 +4371,34 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   // ---------------- GALLERY ----------------
   async function loadGallery(reset = true) {
     setActiveNav("gallery");
+    if (!reset && state.loadingMore) return;
     const ver = ++state.galleryReqVer;
+    const lmToken = ++state.loadMoreVer;
+    const nextPage = reset ? 1 : state.galleryPage + 1;
     const main = document.getElementById("appMain");
-    const signal = reset ? resetAbortSignal() : undefined;
+    const signal = reset ? resetAbortSignal() : resetLoadMoreAbortSignal();
     if (reset) {
       state.galleryPage = 1;
       state.galleryItems = [];
-      renderSkeleton("gallery");
+      const slot = ensureGalleryShell();
+      syncGalleryFilterBar(false);
+      refreshGalleryFilterFacets();
+      if (slot) {
+        if (!slot.querySelector("#galGrid")) {
+          renderSlotSkeleton(slot, "gallery");
+        } else {
+          slot.classList.add("is-slot-loading");
+        }
+      }
     } else {
       state.loadingMore = true;
+      state.lastLoadMoreError = false;
+      setLoadMoreButtonState("galMoreBtn", "loading", "加载更多写真");
     }
     try {
       const p = new URLSearchParams({
         source: state.gallerySource,
-        page: String(state.galleryPage),
+        page: String(nextPage),
         per_page: "18",
         order: state.galleryOrder,
       });
@@ -3047,6 +4429,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         };
       });
       const prevLen = reset ? 0 : state.galleryItems.length;
+      state.galleryPage = nextPage;
       state.galleryItems = reset ? rows : state.galleryItems.concat(rows);
       state.galleryHasMore = Boolean(data.has_more);
       if (reset) {
@@ -3057,9 +4440,21 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (ver !== state.galleryReqVer) return;
-      main.innerHTML = `<div class="loading-box">加载相册失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      if (!reset) {
+        state.lastLoadMoreError = true;
+        setLoadMoreButtonState("galMoreBtn", "error", "加载更多写真");
+        showToast("加载更多写真失败，请点击重试", true);
+        return;
+      }
+      const errSlot = document.getElementById("galContentSlot") || main;
+      if (errSlot) {
+        errSlot.classList.remove("is-slot-loading");
+        errSlot.innerHTML = `<div class="loading-box">加载相册失败：${esc(err && err.message ? err.message : "网络错误")}</div>`;
+      }
     } finally {
-      state.loadingMore = false;
+      if (lmToken === state.loadMoreVer) {
+        state.loadingMore = false;
+      }
     }
   }
 
@@ -3069,10 +4464,17 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const needMembers = !state.galleryMembers.length;
     const src = state.gallerySource;
     const mem = state.galleryMember;
+    if (needMembers) {
+      state.galleryMembersLoading = true;
+      refreshGalleryFilterFacets();
+    }
     return Promise.all([
       needMembers ? api("/api/archive/gallery_members").catch(() => null) : Promise.resolve(null),
       api(`/api/archive/gallery_years?source=${encodeURIComponent(src)}${mem ? `&member=${encodeURIComponent(mem)}` : ""}`).catch(() => null),
     ]).then(([gm, gy]) => {
+      if (needMembers) {
+        state.galleryMembersLoading = false;
+      }
       if (gm && Array.isArray(gm.members) && gm.members.length) {
         state.galleryMembers = gm.members;
       }
@@ -3081,6 +4483,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }
       if (state.section === "gallery") {
         refreshGalleryFilterFacets();
+      }
+    }).catch(() => {
+      if (needMembers) {
+        state.galleryMembersLoading = false;
+        if (state.section === "gallery") {
+          refreshGalleryFilterFacets();
+        }
       }
     });
   }
@@ -3103,9 +4512,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
   }
 
-  function buildGalleryCardHtml(p, idx, isMasonry) {
+  function buildWashiStickerHtml(p) {
     const isBlog = p.source === "blog" || Boolean(p.blog_id);
-    const srcTagHtml = `<span class="photo-src-tag ${isBlog ? "blog" : "msg"}">${isBlog ? "博客" : "Message"}</span>`;
+    const fullDate = String(p.published_at || "").slice(0, 10);
+    const curYear = String(new Date().getFullYear());
+    const shortDate = fullDate ? (fullDate.startsWith(curYear) ? fullDate.slice(5, 10) : fullDate.slice(2, 10)) : "";
+    const srcLbl = isBlog ? "博客" : "消息";
+    const gk = resolveItemGroupKey(p) || p.group || "";
+    const titleText = [p.member, fullDate, srcLbl].filter(Boolean).join(" · ");
+    return `<span class="toploader-washi-sticker" title="${esc(titleText)}"><span class="gdot" style="background:${groupColor(gk)}"></span><span class="washi-name">${esc(p.member)}</span>${shortDate ? `<span class="washi-date"><span class="washi-sep">·</span>${esc(shortDate)}</span>` : ""}</span>`;
+  }
+
+  function buildGalleryCardHtml(p, idx, isMasonry) {
     const loadAttr = idx < 8 ? 'loading="eager"' : 'loading="lazy"';
     const prioAttr = idx < 4 ? ' fetchpriority="high"' : "";
     if (isMasonry) {
@@ -3114,14 +4532,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       const clsAttr = hasDim ? "" : ' class="is-loading"';
       return `
         <article class="masonry-card" data-gidx="${idx}">
-          <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
-          <div class="photo-meta">
-            <div class="photo-meta-top">
-              <span class="photo-author-wrap">
-                <span class="photo-author">${esc(p.member)}</span>
-                ${srcTagHtml}
-              </span>
-              <span class="photo-src">${esc((p.published_at || "").slice(0, 10))}</span>
+          <div class="toploader-sleeve">
+            <div class="photo-thumb-wrap">
+              <img src="${esc(p.thumb || p.url)}" alt=""${clsAttr} ${loadAttr}${prioAttr} decoding="async"${arStyle} />
+              <span class="toploader-glint" aria-hidden="true"></span>
+              <span class="toploader-sweep" aria-hidden="true"></span>
+              ${buildWashiStickerHtml(p)}
             </div>
           </div>
         </article>
@@ -3129,17 +4545,13 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     return `
       <article class="photo-card" data-gidx="${idx}">
-        <div class="photo-thumb-wrap">
-          <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
-          <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
-        </div>
-        <div class="photo-meta">
-          <div class="photo-meta-top">
-            <span class="photo-author-wrap">
-              <span class="photo-author">${esc(p.member)}</span>
-              ${srcTagHtml}
-            </span>
-            <span class="photo-src">${esc((p.published_at || "").slice(0, 10))}</span>
+        <div class="toploader-sleeve">
+          <div class="photo-thumb-wrap">
+            <img src="${esc(p.thumb || p.url)}" alt="" ${loadAttr}${prioAttr} decoding="async" />
+            <span class="toploader-glint" aria-hidden="true"></span>
+            <span class="toploader-sweep" aria-hidden="true"></span>
+            ${buildWashiStickerHtml(p)}
+            <span class="photo-zoom" aria-hidden="true">${ICO_EXPAND}</span>
           </div>
         </div>
       </article>
@@ -3147,40 +4559,68 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function refreshGalleryFilterFacets() {
-    mountGroupedSelect("galMemberMount", {
-      options: (state.galleryMembers || []).map((m) => ({
-        value: m.name,
-        label: cleanMemberLabel(m.display || m.name),
-        group: m.group || "",
-        count: m.total_photos || m.count || 0,
-      })),
-      value: state.galleryMember,
-      allowAll: true,
-      allLabel: (state.galleryMembers || []).length ? `全部成员 (${state.galleryMembers.length})` : "全部成员",
-      unit: "张",
-      onChange: (picked) => {
-        state.galleryMember = picked;
-        state.galleryYear = "";
-        savePrefs();
-        loadGallery(true);
-      },
-    });
+    const memberMount = document.getElementById("galMemberMount");
+    if (memberMount) {
+      const mKey = `${(state.galleryMembers || []).length}:${state.galleryMember}:${state.galleryMembersLoading ? 1 : 0}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("galMemberMount", {
+          options: (state.galleryMembers || []).map((m) => ({
+            value: m.name,
+            label: cleanMemberLabel(m.display || m.name),
+            group: m.group || "",
+            count: m.total_photos || m.count || 0,
+          })),
+          value: state.galleryMember,
+          allowAll: true,
+          allLabel: (state.galleryMembers || []).length ? `全部成员 (${state.galleryMembers.length})` : "全部成员",
+          unit: "张",
+          loading: Boolean(state.galleryMembersLoading),
+          loadingLabel: "正在加载成员列表…",
+          onChange: (picked) => {
+            state.galleryMember = picked;
+            state.galleryYear = "";
+            savePrefs();
+            syncGalleryFilterBar(false);
+            loadGallery(true);
+          },
+        });
+      }
+    }
     const yearsRow = document.getElementById("galYearsRow");
     if (yearsRow) {
-      const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
+      const prevScrollLeft = yearsRow.scrollLeft;
+      const yListKey = (state.galleryYears || []).slice(0, 12).map((y) => {
         const yv = String(typeof y === "object" ? y.year : y);
-        const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
-        return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
-      }).join("");
-      yearsRow.innerHTML = yearBtns;
-      yearsRow.style.display = yearBtns ? "" : "none";
-      yearsRow.querySelectorAll("[data-gyear]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const y = btn.getAttribute("data-gyear") || "";
-          state.galleryYear = state.galleryYear === y ? "" : y;
-          loadGallery(true);
+        const cnt = typeof y === "object" && y.count ? y.count : "";
+        return `${yv}:${cnt}`;
+      }).join(",");
+      if (yearsRow.dataset.facetKey !== yListKey) {
+        yearsRow.dataset.facetKey = yListKey;
+        const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
+          const yv = String(typeof y === "object" ? y.year : y);
+          const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
+          return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
+        }).join("");
+        yearsRow.innerHTML = yearBtns;
+        yearsRow.style.display = yearBtns ? "" : "none";
+        yearsRow.querySelectorAll("[data-gyear]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const y = btn.getAttribute("data-gyear") || "";
+            state.galleryYear = state.galleryYear === y ? "" : y;
+            yearsRow.querySelectorAll("[data-gyear]").forEach((el) => {
+              el.classList.toggle("active", (el.getAttribute("data-gyear") || "") === state.galleryYear);
+            });
+            syncGalleryFilterBar(false);
+            loadGallery(true);
+          });
         });
-      });
+        yearsRow.scrollLeft = prevScrollLeft;
+      } else {
+        yearsRow.querySelectorAll("[data-gyear]").forEach((el) => {
+          el.classList.toggle("active", (el.getAttribute("data-gyear") || "") === state.galleryYear);
+        });
+      }
     }
   }
 
@@ -3231,21 +4671,134 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     const moreWrap = document.getElementById("galMoreWrap");
     if (!state.galleryHasMore) {
-      if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
+      if (scrollObserver && scrollObserverTarget?.sentinelId === "galMoreBtn") {
+        scrollObserver.disconnect();
+        scrollObserver = null;
+        scrollObserverTarget = null;
+      }
       if (moreWrap) moreWrap.remove();
+    } else {
+      setLoadMoreButtonState("galMoreBtn", "idle", "加载更多写真");
+      recheckInfiniteScroll();
     }
   }
 
-  function renderGallery() {
+  function ensureGalleryShell() {
+    const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="gallery"]');
+    if (existing) return document.getElementById("galContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="gallery">
+        <section class="filter-bar" id="galFilterBar">
+          <div class="filter-collapse-hd" id="galCollapseHd">
+            <span class="filter-collapse-summary" id="galCollapseSummary">相册筛选条件</span>
+            <button type="button" class="filter-collapse-btn" id="galCollapseBtn" aria-expanded="true">收起 ▴</button>
+          </div>
+          <div class="filter-body" id="galFilterBody">
+            <div class="filter-row filter-row-gal-primary">
+              <div class="filter-chip-strip filter-chip-strip-3" id="galSourceStrip">
+                ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
+                  `<button type="button" class="chip-btn" data-gsrc="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+              <div id="galMemberMount" class="gm-host gm-host-full"></div>
+            </div>
+            <div class="filter-row filter-row-gal-tools">
+              <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">↓ 最新优先</button>
+              <div class="gal-layout-seg" id="galLayoutSeg" role="group" aria-label="相册布局">
+                <button type="button" class="chip-btn" data-glayout="masonry">瀑布流</button>
+                <button type="button" class="chip-btn" data-glayout="grid">网格</button>
+              </div>
+            </div>
+            <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;display:none;"></div>
+          </div>
+        </section>
+        <div id="galContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("galCollapseHd")?.addEventListener("click", () => {
+      toggleFilterCollapsed("gallery");
+      syncGalleryFilterBar(!isFilterCollapsed("gallery"));
+    });
+    const srcStrip = document.getElementById("galSourceStrip");
+    srcStrip?.querySelectorAll("[data-gsrc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        srcStrip.querySelectorAll("[data-gsrc]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(srcStrip, false);
+        state.gallerySource = btn.getAttribute("data-gsrc") || "all";
+        state.galleryYear = "";
+        savePrefs();
+        syncGalleryFilterBar(false);
+        loadGallery(true);
+      });
+    });
+    document.getElementById("galOrderBtn")?.addEventListener("click", () => {
+      state.galleryOrder = state.galleryOrder === "desc" ? "asc" : "desc";
+      savePrefs();
+      syncGalleryFilterBar(false);
+      loadGallery(true);
+    });
+    const layoutSeg = document.getElementById("galLayoutSeg");
+    layoutSeg?.querySelectorAll("[data-glayout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextLayout = btn.getAttribute("data-glayout") || "masonry";
+        if (state.galleryLayout === nextLayout) return;
+        state.galleryLayout = nextLayout;
+        savePrefs();
+        layoutSeg.querySelectorAll("[data-glayout]").forEach((el) => el.classList.toggle("active", el === btn));
+        syncSpringCapsule(layoutSeg, false);
+        renderGalleryContent();
+      });
+    });
+    return document.getElementById("galContentSlot");
+  }
+
+  function syncGalleryFilterBar(immediate = false) {
+    const bar = document.getElementById("galFilterBar");
+    if (!bar) return;
     const curGalMem = (state.galleryMembers || []).find((m) => (typeof m === "object" ? (m.name === state.galleryMember || m.display === state.galleryMember) : false));
     setPageAura((curGalMem && curGalMem.group) ? curGalMem.group : "tri");
-    const main = document.getElementById("appMain");
-    const yearBtns = (state.galleryYears || []).slice(0, 12).map((y) => {
-      const yv = String(typeof y === "object" ? y.year : y);
-      const cnt = typeof y === "object" && y.count ? ` (${y.count})` : "";
-      return `<button type="button" class="chip-btn ${state.galleryYear === yv ? "active" : ""}" data-gyear="${esc(yv)}">${esc(yv)}${cnt}</button>`;
-    }).join("");
+    const galCollapsed = isFilterCollapsed("gallery");
+    const galSummary = [state.gallerySource === "all" ? "全部图片" : state.gallerySource === "blog" ? "博客配图" : "消息配图", state.galleryMember ? cleanMemberLabel(state.galleryMember) : "全部成员", state.galleryYear || "全部年份"].join(" · ");
 
+    bar.classList.toggle("is-collapsed-bar", galCollapsed);
+    const sumEl = document.getElementById("galCollapseSummary");
+    if (sumEl) {
+      sumEl.classList.toggle("is-summary", galCollapsed);
+      sumEl.textContent = galCollapsed ? galSummary : "相册筛选条件";
+    }
+    const colBtn = document.getElementById("galCollapseBtn");
+    if (colBtn) {
+      colBtn.setAttribute("aria-expanded", String(!galCollapsed));
+      colBtn.textContent = galCollapsed ? "筛选 ▾" : "收起 ▴";
+    }
+    const bodyEl = document.getElementById("galFilterBody");
+    if (bodyEl) bodyEl.classList.toggle("is-collapsed", galCollapsed);
+
+    const srcStrip = document.getElementById("galSourceStrip");
+    if (srcStrip) {
+      srcStrip.querySelectorAll("[data-gsrc]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-gsrc") || "all") === state.gallerySource);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(srcStrip, immediate));
+    }
+    const orderBtn = document.getElementById("galOrderBtn");
+    if (orderBtn) orderBtn.textContent = state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先";
+
+    const layoutSeg = document.getElementById("galLayoutSeg");
+    if (layoutSeg) {
+      layoutSeg.querySelectorAll("[data-glayout]").forEach((el) => {
+        el.classList.toggle("active", (el.getAttribute("data-glayout") || "masonry") === state.galleryLayout);
+      });
+      requestAnimationFrame(() => syncSpringCapsule(layoutSeg, immediate));
+    }
+  }
+
+  function renderGalleryContent() {
+    const slot = document.getElementById("galContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
     const colCount = window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2;
     let galleryBodyHtml = buildEmptyStateHtml("暂无匹配写真照片");
     if (state.galleryItems.length) {
@@ -3277,91 +4830,68 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         `;
       }
     }
-
-    const galCollapsed = isFilterCollapsed("gallery");
-    const galSummary = [state.gallerySource === "all" ? "全部图片" : state.gallerySource === "blog" ? "博客配图" : "消息配图", state.galleryMember ? cleanMemberLabel(state.galleryMember) : "全部成员", state.galleryYear || "全部年份"].join(" · ");
-
-    main.innerHTML = `
-      <section class="filter-bar ${galCollapsed ? "is-collapsed-bar" : ""}">
-        <div class="filter-collapse-hd" id="galCollapseHd">
-          <span class="filter-collapse-summary ${galCollapsed ? "is-summary" : ""}">${esc(galCollapsed ? galSummary : "相册筛选条件")}</span>
-          <button type="button" class="filter-collapse-btn" id="galCollapseBtn" aria-expanded="${!galCollapsed}">${galCollapsed ? "筛选 ▾" : "收起 ▴"}</button>
-        </div>
-        <div class="filter-body ${galCollapsed ? "is-collapsed" : ""}">
-          <div class="filter-row filter-row-gal-primary">
-            <div class="filter-chip-strip filter-chip-strip-3">
-              ${[["all", "全部图片"], ["message", "消息配图"], ["blog", "博客配图"]].map(([k, lbl]) =>
-                `<button type="button" class="chip-btn ${state.gallerySource === k ? "active" : ""}" data-gsrc="${k}">${lbl}</button>`
-              ).join("")}
-            </div>
-            <div id="galMemberMount" class="gm-host gm-host-full"></div>
-          </div>
-          <div class="filter-row filter-row-gal-tools">
-            <button type="button" class="chip-btn filter-order-btn" id="galOrderBtn">${state.galleryOrder === "desc" ? "↓ 最新优先" : "↑ 最早优先"}</button>
-            <button type="button" class="chip-btn ${state.galleryLayout === "masonry" ? "active" : ""}" data-glayout="masonry">瀑布流</button>
-            <button type="button" class="chip-btn ${state.galleryLayout === "grid" ? "active" : ""}" data-glayout="grid">网格</button>
-          </div>
-          <div class="filter-row filter-years-row" id="galYearsRow" style="width:100%;${yearBtns ? "" : "display:none;"}">${yearBtns}</div>
-        </div>
-      </section>
+    slot.innerHTML = `
       ${galleryBodyHtml}
       ${state.galleryHasMore ? '<div class="load-more-wrap" id="galMoreWrap"><button type="button" class="btn-primary" id="galMoreBtn">加载更多写真</button></div>' : ""}
     `;
-
-    document.getElementById("galCollapseHd")?.addEventListener("click", () => {
-      toggleFilterCollapsed("gallery");
-      renderGallery();
-    });
-    main.querySelectorAll("[data-gsrc]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.gallerySource = btn.getAttribute("data-gsrc") || "all";
-        state.galleryYear = "";
-        savePrefs();
-        loadGallery(true);
-      });
-    });
-    refreshGalleryFilterFacets();
-    document.getElementById("galOrderBtn")?.addEventListener("click", () => {
-      state.galleryOrder = state.galleryOrder === "desc" ? "asc" : "desc";
-      savePrefs();
-      loadGallery(true);
-    });
-    main.querySelectorAll("[data-glayout]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.galleryLayout = btn.getAttribute("data-glayout") || "masonry";
-        savePrefs();
-        renderGallery();
-      });
-    });
+    if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; scrollObserverTarget = null; }
     document.getElementById("galMoreBtn")?.addEventListener("click", () => {
       if (state.loadingMore) return;
-      state.galleryPage += 1;
+      state.lastLoadMoreError = false;
       loadGallery(false);
     });
     if (state.galleryHasMore) {
       attachInfiniteScroll("galMoreBtn", () => {
-        state.galleryPage += 1;
         loadGallery(false);
       });
     }
     if (state.galleryLayout === "masonry") {
       bindMasonryImgLoad(document.getElementById("galGrid"));
     }
-    main.querySelectorAll("[data-gidx]").forEach((c) => {
+    slot.querySelectorAll("[data-gidx]").forEach((c) => {
       c.addEventListener("click", () => openLightbox(state.galleryItems, Number(c.getAttribute("data-gidx") || 0)));
     });
+  }
+
+  function renderGallery() {
+    ensureGalleryShell();
+    syncGalleryFilterBar(true);
+    refreshGalleryFilterFacets();
+    renderGalleryContent();
   }
 
   // ---------------- LETTERS ----------------
   async function loadLetters(autoPickFirst = false) {
     setActiveNav("letters");
-    renderSkeleton("letters");
+    const slot = ensureLettersShell();
+    if (!state.members.length) {
+      state.membersLoading = true;
+    }
+    syncLettersFilterBar();
+    if (slot) {
+      if (!slot.querySelector(".letter-grid")) {
+        renderSlotSkeleton(slot, "letters");
+      } else {
+        slot.classList.add("is-slot-loading");
+      }
+    }
     const signal = resetAbortSignal();
     if (!state.lettersMembersLoaded || !state.members.length) {
-      const m = await api("/api/archive/members").catch(() => null);
-      if (m && Array.isArray(m.members) && m.members.length) {
-        state.members = m.members.map(normMember);
-        state.lettersMembersLoaded = true;
+      if (!state.members.length) {
+        state.membersLoading = true;
+        syncLettersFilterBar();
+      }
+      try {
+        const m = await api("/api/archive/members").catch(() => null);
+        if (m && Array.isArray(m.members) && m.members.length) {
+          state.members = m.members.map(normMember);
+          state.lettersMembersLoaded = true;
+        }
+      } finally {
+        state.membersLoading = false;
+        if (state.section === "letters") {
+          syncLettersFilterBar();
+        }
       }
     }
     const curObj = state.members.find((m) => m.name === state.letterMember);
@@ -3420,20 +4950,89 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     `;
   }
 
-  function renderLetters() {
+  function ensureLettersShell() {
+    const main = document.getElementById("appMain");
+    if (!main) return null;
+    const existing = main.querySelector('[data-page-shell="letters"]');
+    if (existing) return document.getElementById("letContentSlot");
+    main.innerHTML = `
+      <div data-page-shell="letters">
+        <section class="filter-bar filter-bar-letters" id="letFilterBar">
+          <div class="filter-row filter-inline-pair">
+            <div id="letMemberMount" class="gm-host gm-host-grow"></div>
+            <button type="button" class="btn-primary let-sync-btn" id="letSyncBtn">同步信件</button>
+          </div>
+          <span class="letter-count-info" id="letCountInfo">共 0 封信件</span>
+        </section>
+        <div id="letContentSlot"></div>
+      </div>
+    `;
+    document.getElementById("letSyncBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const activeMember = state.letterMember || state.selectedMember;
+      btn.disabled = true;
+      btn.textContent = "同步中…";
+      try {
+        await api(`/api/archive/letters_sync?member=${encodeURIComponent(activeMember)}`, { method: "POST" });
+        state.lettersMembersLoaded = false;
+        showToast("信件同步完成", "ok");
+        await loadLetters(false);
+      } catch (err) {
+        showToast(`信件同步失败：${err.message || err}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "同步信件";
+      }
+    });
+    return document.getElementById("letContentSlot");
+  }
+
+  function syncLettersFilterBar() {
+    const activeMember = state.letterMember || state.selectedMember;
+    const curMem = state.members.find((m) => m.name === activeMember);
+    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
+    const countEl = document.getElementById("letCountInfo");
+    if (countEl) countEl.textContent = `共 ${state.letters.length} 封信件`;
+    const memberMount = document.getElementById("letMemberMount");
+    if (memberMount) {
+      const mKey = `${state.members.length}:${activeMember}:${state.letters.length}:${state.membersLoading ? 1 : 0}`;
+      if (memberMount.dataset.facetKey !== mKey) {
+        memberMount.dataset.facetKey = mKey;
+        mountGroupedSelect("letMemberMount", {
+          options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.letters_total || 0 })),
+          value: activeMember,
+          allowAll: false,
+          allLabel: "选择成员",
+          unit: "封",
+          loading: Boolean(state.membersLoading),
+          loadingLabel: "正在加载成员列表…",
+          triggerText: curLabel,
+          onChange: (picked) => {
+            state.letterMember = picked;
+            savePrefs();
+            loadLetters(false);
+          },
+        });
+      }
+    }
+  }
+
+  function renderLettersContent() {
     setPageAura("tri");
     ensureWebFontStylesheet("sakamichi-letter-fonts", "https://fontsapi.zeoseven.com/292/main/result.css");
-    const main = document.getElementById("appMain");
+    const slot = document.getElementById("letContentSlot");
+    if (!slot) return;
+    slot.classList.remove("is-slot-loading");
     const activeMember = state.letterMember || state.selectedMember;
     const curMem = state.members.find((m) => m.name === activeMember);
     const activeLetterGroup = (curMem && curMem.group) || "";
-    const curLabel = `${curMem ? curMem.display : (activeMember || "选择成员")} (${state.letters.length})`;
     const letterLightboxItems = state.letters
       .map((l) => {
         const u = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
+        const thumb = l.media_url ? toThumbUrl(l.media_url) : (l.thumbnail_url || toThumbUrl(u));
         return u ? {
           url: u,
-          thumb: l.thumbnail_url || u,
+          thumb,
           member: String(l.member_name || l.member || activeMember).replace(/_/g, " "),
           caption: fmtTime(l.created_at || l.published_at || l.updated_at || l.date || ""),
           _allowSource: false,
@@ -3442,17 +5041,10 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       })
       .filter(Boolean);
 
-    main.innerHTML = `
-      <section class="filter-bar filter-bar-letters">
-        <div class="filter-row filter-inline-pair">
-          <div id="letMemberMount" class="gm-host gm-host-grow"></div>
-          <button type="button" class="btn-primary let-sync-btn" id="letSyncBtn">同步信件</button>
-        </div>
-        <span class="letter-count-info">共 ${state.letters.length} 封信件</span>
-      </section>
-      ${state.letters.length ? `<div class="letter-grid">
+    slot.innerHTML = state.letters.length ? `<div class="letter-grid">
         ${state.letters.map((l, idx) => {
           const imgUrl = l.media_url || l.file_url || l.url || l.thumbnail_url || (Array.isArray(l.images) && l.images[0]) || "";
+          const thumbUrl = l.media_url ? toThumbUrl(l.media_url) : (l.thumbnail_url || toThumbUrl(imgUrl));
           const rawTime = fmtTime(l.created_at || l.published_at || l.updated_at || l.date || "");
           const lTime = rawTime ? rawTime.slice(0, 10) : "";
           const lGrp = l.group || l.group_key || activeLetterGroup;
@@ -3466,7 +5058,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           <article class="letter-card">
             ${imgUrl ? `
               <div class="letter-img-wrap" data-limg="${idx}">
-                <img src="${esc(imgUrl)}" alt="" loading="lazy" decoding="async" />
+                <img src="${esc(thumbUrl)}" alt="" loading="lazy" decoding="async" />
                 <span class="letter-zoom-pill"><span class="letter-zoom-dot"></span>查看大图</span>
               </div>
             ` : ""}
@@ -3484,47 +5076,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
           </article>
         `;
         }).join("")}
-      </div>` : buildEmptyStateHtml("暂无归档信件")}
-    `;
-    mountGroupedSelect("letMemberMount", {
-      options: state.members.map((m) => ({ value: m.name, label: m.display || m.name, group: m.group, count: m.letters_total || 0 })),
-      value: activeMember,
-      allowAll: false,
-      allLabel: "选择成员",
-      unit: "封",
-      triggerText: curLabel,
-      onChange: (picked) => {
-        state.letterMember = picked;
-        savePrefs();
-        loadLetters(false);
-      },
-    });
-    document.getElementById("letSyncBtn")?.addEventListener("click", async (e) => {
-      const btn = e.target;
-      btn.disabled = true;
-      btn.textContent = "同步中…";
-      try {
-        await api(`/api/archive/letters_sync?member=${encodeURIComponent(activeMember)}`, { method: "POST" });
-        state.lettersMembersLoaded = false;
-        showToast("信件同步完成", "ok");
-        await loadLetters(false);
-      } catch (err) {
-        showToast(`信件同步失败：${err.message || err}`, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "同步信件";
-      }
-    });
-    main.querySelectorAll("[data-lexpand]").forEach((btn) => {
+      </div>` : buildEmptyStateHtml("暂无归档信件");
+
+    slot.querySelectorAll("[data-lexpand]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const idx = btn.getAttribute("data-lexpand");
-        const box = main.querySelector(`[data-ltxt="${idx}"]`);
+        const box = slot.querySelector(`[data-ltxt="${idx}"]`);
         if (!box) return;
         const clamped = box.classList.toggle("is-clamped");
         btn.textContent = clamped ? "展开全文 ⌄" : "收起 ⌃";
       });
     });
-    main.querySelectorAll("[data-limg]").forEach((el) => {
+    slot.querySelectorAll("[data-limg]").forEach((el) => {
       el.addEventListener("click", () => {
         const l = state.letters[Number(el.getAttribute("data-limg"))];
         if (!l) return;
@@ -3532,7 +5095,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         openLightbox(letterLightboxItems, lbIdx >= 0 ? lbIdx : 0);
       });
     });
-    main.querySelectorAll("[data-lfav]").forEach((btn) => {
+    slot.querySelectorAll("[data-lfav]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-lfav"));
         const l = state.letters[idx];
@@ -3560,6 +5123,12 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         }
       });
     });
+  }
+
+  function renderLetters() {
+    ensureLettersShell();
+    syncLettersFilterBar();
+    renderLettersContent();
   }
 
   // ---------------- CALENDAR MODAL ----------------
@@ -3988,13 +5557,123 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
     return "";
   }
-  function openLightbox(items, idx) {
+  let lbFlipCleanupTimer = null;
+
+  function resolveItemGroupKey(it) {
+    if (!it) return "";
+    const direct = normGroup(it.group || it.group_key || "");
+    if (direct === "nogizaka" || direct === "sakurazaka" || direct === "hinatazaka") return direct;
+    const rawMem = String(it.member_dir || it.member || it.author || "").replace(/[\s　_]+/g, "").toLowerCase();
+    if (rawMem) {
+      const pools = [
+        ...(Array.isArray(state.members) ? state.members : []),
+        ...(Array.isArray(state.galleryMembers) ? state.galleryMembers : []),
+      ];
+      const hit = pools.find((m) => {
+        const mn = String(m.name || "").replace(/[\s　_]+/g, "").toLowerCase();
+        const md = String(m.display || "").replace(/[\s　_]+/g, "").toLowerCase();
+        return (mn && mn === rawMem) || (md && md === rawMem);
+      });
+      if (hit) {
+        const g = normGroup(hit.group);
+        if (g === "nogizaka" || g === "sakurazaka" || g === "hinatazaka") return g;
+      }
+    }
+    return "";
+  }
+
+  function syncLightboxCardSize(itemHint = null, opts = null) {
+    const inner = document.getElementById("lbFlipInner");
+    const imgEl = document.getElementById("lbImg");
+    if (!inner || !imgEl) return;
+    const useMetaOnly = Boolean(opts && opts.useMetaOnly);
+    const it = itemHint && typeof itemHint === "object" ? itemHint : (state.lbItems[state.lbIndex] || null);
+    const natW = useMetaOnly ? Number((it && it.w) || 0) : Number(imgEl.naturalWidth || (it && it.w) || 0);
+    const natH = useMetaOnly ? Number((it && it.h) || 0) : Number(imgEl.naturalHeight || (it && it.h) || 0);
+    if (natW <= 0 || natH <= 0) return;
+    const sleevePad = 12; // 5px padding * 2 + 1px border * 2 (box-sizing: border-box)
+    const isMobile = window.innerWidth <= 640;
+    const maxW = Math.min(window.innerWidth * (isMobile ? 0.92 : 0.88), 980);
+    const maxH = isMobile ? Math.max(200, window.innerHeight - 210) : Math.max(220, window.innerHeight * 0.86 - 140);
+    const maxImgW = Math.max(120, maxW - sleevePad);
+    const maxImgH = Math.max(120, maxH - sleevePad);
+    const ratio = natW / natH;
+    let h = Math.min(maxImgH, natH);
+    let w = h * ratio;
+    if (w > maxImgW) {
+      w = maxImgW;
+      h = w / ratio;
+    }
+    if (w < 220) {
+      w = Math.min(maxImgW, 220);
+      h = Math.min(maxImgH, Math.round(w / ratio));
+    }
+    inner.style.setProperty("--lb-w", `${Math.round(w) + sleevePad}px`);
+    inner.style.setProperty("--lb-h", `${Math.round(h) + sleevePad}px`);
+  }
+
+  function setLightboxFlipped(next) {
+    const shouldFlip = Boolean(next);
+    if (shouldFlip) {
+      syncLightboxCardSize();
+    }
+    state.lbFlipped = shouldFlip;
+    const scene = document.getElementById("lbFlipScene");
+    const inner = document.getElementById("lbFlipInner");
+    const btn = document.getElementById("lbFlipBtn");
+    if (scene) {
+      scene.style.transform = "";
+      scene.style.transition = "";
+      scene.style.opacity = "";
+      scene.style.transformOrigin = "";
+      if (inner) void inner.offsetWidth;
+      scene.classList.toggle("is-flipped", state.lbFlipped);
+    }
+    if (btn) btn.textContent = state.lbFlipped ? "↺ 正面" : "↻ 背面";
+  }
+
+  function openLightbox(items, idx, originEl = null) {
     if (!items || !items.length) return;
     pauseAllActiveMedia(null, { force: true });
     state.lbItems = items;
     state.lbIndex = Math.max(0, Math.min(idx, items.length - 1));
+    if (lbFlipCleanupTimer) {
+      clearTimeout(lbFlipCleanupTimer);
+      lbFlipCleanupTimer = null;
+    }
+    setLightboxFlipped(false);
     renderLightbox();
-    document.getElementById("lightbox").classList.remove("hidden");
+    const lb = document.getElementById("lightbox");
+    lb.classList.remove("hidden");
+    const scene = document.getElementById("lbFlipScene");
+    if (scene && originEl && typeof originEl.getBoundingClientRect === "function" && !prefersReducedMotion()) {
+      const o = originEl.getBoundingClientRect();
+      if (o.width > 12 && o.height > 12) {
+        requestAnimationFrame(() => {
+          const t = scene.getBoundingClientRect();
+          if (!t.width || !t.height) return;
+          const dx = (o.left + o.width / 2) - (t.left + t.width / 2);
+          const dy = (o.top + o.height / 2) - (t.top + t.height / 2);
+          const sx = Math.max(0.18, Math.min(1.5, o.width / t.width));
+          const sy = Math.max(0.18, Math.min(1.5, o.height / t.height));
+          scene.style.transition = "none";
+          scene.style.transformOrigin = "center center";
+          scene.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+          scene.style.opacity = "0.75";
+          void scene.offsetWidth;
+          scene.style.transition = "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease";
+          scene.style.transform = "";
+          scene.style.opacity = "";
+          lbFlipCleanupTimer = setTimeout(() => {
+            scene.style.transition = "";
+            scene.style.transform = "";
+            scene.style.opacity = "";
+            scene.style.transformOrigin = "";
+            lbFlipCleanupTimer = null;
+          }, 380);
+        });
+      }
+    }
   }
   function setLightboxGlowRgb(rgbStr) {
     const glowEl = document.getElementById("lbAmbientGlow");
@@ -4085,6 +5764,8 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     }
   }
 
+  let lbSlideDir = 0;
+
   function renderLightbox() {
     const it = state.lbItems[state.lbIndex];
     if (!it) return;
@@ -4093,6 +5774,22 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     const myVer = ++lbLoadVer;
     const imgEl = document.getElementById("lbImg");
     const badgeEl = document.getElementById("lbHdBadge");
+    const innerEl = document.getElementById("lbFlipInner");
+    if (innerEl) {
+      if (it.w && it.h) {
+        syncLightboxCardSize(it, { useMetaOnly: true });
+      } else {
+        innerEl.style.removeProperty("--lb-w");
+        innerEl.style.removeProperty("--lb-h");
+      }
+    }
+    if (imgEl && lbSlideDir !== 0) {
+      const cls = lbSlideDir > 0 ? "is-slide-next" : "is-slide-prev";
+      imgEl.classList.remove("is-slide-next", "is-slide-prev");
+      void imgEl.offsetWidth;
+      imgEl.classList.add(cls);
+      lbSlideDir = 0;
+    }
     const fullUrl = it.url || it.thumb || "";
     const thumbUrl = it.thumb || "";
 
@@ -4108,6 +5805,7 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         imgEl.src = fullUrl;
         badgeEl?.classList.add("hidden");
         updateLightboxAmbientGlow(imgEl, it.group);
+        requestAnimationFrame(() => syncLightboxCardSize(it));
       };
       loader.onerror = () => {
         if (myVer !== lbLoadVer) return;
@@ -4119,12 +5817,18 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       imgEl.src = fullUrl;
       badgeEl?.classList.add("hidden");
     }
-    updateLightboxAmbientGlow(imgEl, it.group);
+    if (imgEl.complete && imgEl.naturalWidth > 0) requestAnimationFrame(() => syncLightboxCardSize(it));
+    else imgEl.addEventListener("load", () => { if (myVer === lbLoadVer) requestAnimationFrame(() => syncLightboxCardSize(it)); }, { once: true });
+    updateLightboxAmbientGlow(imgEl, resolveItemGroupKey(it) || it.group);
     renderLightboxFilmstrip();
 
+    const hasMany = state.lbItems.length > 1;
+    const pagerEl = document.getElementById("lbPager");
     const countEl = document.getElementById("lbCount");
+    const prevBtnEl = document.getElementById("lbPrev");
+    const nextBtnEl = document.getElementById("lbNext");
     if (countEl) {
-      if (state.lbItems.length > 1) {
+      if (hasMany) {
         countEl.textContent = `${state.lbIndex + 1} / ${state.lbItems.length}`;
         countEl.classList.remove("hidden");
       } else {
@@ -4132,13 +5836,59 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         countEl.classList.add("hidden");
       }
     }
+    pagerEl?.classList.toggle("hidden", !hasMany);
+    prevBtnEl?.classList.toggle("hidden", !hasMany);
+    nextBtnEl?.classList.toggle("hidden", !hasMany);
 
+    const code = formatArchiveCode(it.group || it.group_key, it.published_at || it.caption || "", it.id || it.blog_id || (state.lbIndex + 1));
     const codeEl = document.getElementById("lbArchiveId");
     if (codeEl) {
-      const code = formatArchiveCode(it.group || it.group_key, it.published_at || it.caption || "", it.id || it.blog_id || (state.lbIndex + 1));
       codeEl.textContent = code;
       codeEl.classList.remove("hidden");
     }
+    const bGrpKey = resolveItemGroupKey(it);
+    const bGrpName = bGrpKey ? groupLabel(bGrpKey) : "SAKAMICHI ARCHIVE";
+    const bStampColor = bGrpKey ? groupColor(bGrpKey) : "#63438f";
+    const bDateStr = fmtTime(it.published_at || "");
+    const bYr = bDateStr.length >= 4 ? bDateStr.slice(0, 4) : "ARCHIVE";
+    const bMd = bDateStr.length >= 10 ? bDateStr.slice(5, 10).replace("-", ".") : "—";
+    const bBackEl = document.querySelector(".lb-face-back");
+    if (bBackEl) bBackEl.style.setProperty("--stamp-color", bStampColor);
+    const bgEl = document.getElementById("lbBackGroup");
+    if (bgEl) bgEl.textContent = bGrpName;
+    const yrEl = document.getElementById("lbBackStampYr");
+    if (yrEl) yrEl.textContent = bYr;
+    const mdEl = document.getElementById("lbBackStampMd");
+    if (mdEl) mdEl.textContent = bMd;
+    const bmEl = document.getElementById("lbBackMember");
+    if (bmEl) bmEl.textContent = cleanMemberLabel(it.member || it.author || "坂道归档");
+    const btEl = document.getElementById("lbBackTime");
+    if (btEl) btEl.textContent = bDateStr || "归档日期未知";
+    const jpTxt = cleanArchiveText(String(it.caption || it.title || it.text || "")).trim();
+    const zhTxt = cleanArchiveText(String(it.translation || it.translated_text || "")).trim();
+    const bJpEl = document.getElementById("lbBackJp");
+    if (bJpEl) {
+      bJpEl.textContent = jpTxt;
+      bJpEl.classList.toggle("hidden", !jpTxt);
+    }
+    const bZhEl = document.getElementById("lbBackZh");
+    if (bZhEl) {
+      bZhEl.textContent = zhTxt;
+      bZhEl.classList.toggle("hidden", !zhTxt || zhTxt === jpTxt);
+    }
+    const bTagsEl = document.getElementById("lbBackTags");
+    if (bTagsEl) {
+      const tags = parseCustomTags(it.custom_tags);
+      if (tags.length) {
+        bTagsEl.innerHTML = tags.map((t) => `<span class="lb-back-tag">#${esc(t)}</span>`).join("");
+        bTagsEl.classList.remove("hidden");
+      } else {
+        bTagsEl.innerHTML = "";
+        bTagsEl.classList.add("hidden");
+      }
+    }
+    const bMetaEl = document.getElementById("lbBackMeta");
+    if (bMetaEl) bMetaEl.textContent = `${code} · L-PRINT ARCHIVE`;
 
     const cap = [it.member || it.author || "", cleanArchiveText(String(it.caption || it.title || "")).trim()]
       .filter(Boolean).join(" · ");
@@ -4185,12 +5935,15 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
   }
 
   function navigate(sec) {
-    pauseAllActiveMedia(null, { force: true });
+    pauseAllActiveMedia(pinnedAudioEl, { force: true });
     clearMediaObservers();
     clearTimelineScrollSpy();
     stopHeroIssueTimer();
     stopCarouselTimer();
-    if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
+    if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; scrollObserverTarget = null; }
+    if (loadMoreAbortCtrl) { try { loadMoreAbortCtrl.abort(); } catch {} loadMoreAbortCtrl = null; }
+    state.loadingMore = false;
+    state.lastLoadMoreError = false;
     window.scrollTo({ top: 0, behavior: "instant" });
     if (sec === "messages") {
       if (state.messages.length) { setActiveNav("messages"); renderMessages(); return; }
@@ -4237,11 +5990,16 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     // User account dropdown & change-password modal are managed by the shared Vue <AuthUserMenu /> component.
 
     // Wire modals
+    setupModalScrollLock();
     document.getElementById("bmClose")?.addEventListener("click", () => {
       document.getElementById("blogModal").classList.add("hidden");
+      syncModalScrollLock();
     });
     document.getElementById("blogModal")?.addEventListener("click", (e) => {
-      if (e.target.id === "blogModal") e.target.classList.add("hidden");
+      if (e.target.id === "blogModal") {
+        e.target.classList.add("hidden");
+        syncModalScrollLock();
+      }
     });
     document.querySelectorAll("#bmModeGroup .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4526,9 +6284,92 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
 
     // Global Search modal wiring
+    const renderSearchEmptyCommands = () => {
+      const box = document.getElementById("globalSearchResults");
+      if (!box) return;
+      box.innerHTML = `
+        <div class="gs-sec-head">快捷操作</div>
+        <button type="button" class="feed-row gs-item gs-cmd-item active" data-gs-cmd="random">
+          <div class="feed-top"><span class="feed-author">✦ 随机漫游一条记忆</span><span class="feed-time">RANDOM</span></div>
+          <div class="gs-snippet">从历史消息与官方博客中随机抽取一条打开</div>
+        </button>
+        <button type="button" class="feed-row gs-item gs-cmd-item" data-gs-cmd="favorites">
+          <div class="feed-top"><span class="feed-author">★ 查看我的收藏消息</span><span class="feed-time">FAVORITES</span></div>
+          <div class="gs-snippet">跳转至消息页并筛选已收藏内容</div>
+        </button>
+        <div class="loading-box" style="padding:18px 12px 10px;font-size:12px;">输入关键词实时检索 · 支持直接输入成员名或月份 (如 2025-08)</div>
+      `;
+      box.querySelector('[data-gs-cmd="random"]')?.addEventListener("click", async () => {
+        document.getElementById("searchModal")?.classList.add("hidden");
+        try {
+          const res = await api("/api/archive/random");
+          if (res && res.item) jumpToMemoryItem(res.item);
+          else showToast("归档中暂时没有可漫游的记忆");
+        } catch {
+          showToast("随机漫游失败，请稍后重试", true);
+        }
+      });
+      box.querySelector('[data-gs-cmd="favorites"]')?.addEventListener("click", () => {
+        document.getElementById("searchModal")?.classList.add("hidden");
+        state.msgFavOnly = true;
+        state.selectedDate = "";
+        state.msgQuery = "";
+        void loadMessages(true);
+      });
+    };
+    const renderSearchQuickMatches = (rawQ) => {
+      const box = document.getElementById("globalSearchResults");
+      if (!box) return;
+      const q = String(rawQ || "").trim();
+      const qNorm = q.replace(/[\s　_]+/g, "").toLowerCase();
+      const quick = [];
+      const ymMatch = q.match(/^(\d{4})[-/.]?(0[1-9]|1[0-2])$/);
+      if (ymMatch) {
+        const ym = `${ymMatch[1]}-${ymMatch[2]}`;
+        quick.push({ type: "month", ym, label: `跳转到 ${ym} 月份消息`, sub: "快速定位至该月归档" });
+      }
+      if (qNorm.length >= 1) {
+        const hits = (state.members || []).filter((m) => {
+          const dn = String(m.display || m.name || "").replace(/[\s　_]+/g, "").toLowerCase();
+          return dn.includes(qNorm);
+        }).slice(0, 3);
+        hits.forEach((m) => quick.push({ type: "member", member: m, label: `前往成员：${cleanMemberLabel(m.display || m.name)}`, sub: `${groupLabel(m.group)} · ${m.count || 0} 条消息` }));
+      }
+      if (!quick.length) return;
+      const existing = box.querySelector(".gs-quick-wrap");
+      if (existing) existing.remove();
+      const wrap = document.createElement("div");
+      wrap.className = "gs-quick-wrap";
+      wrap.innerHTML = `<div class="gs-sec-head">直达</div>` + quick.map((item, i) => `
+        <button type="button" class="feed-row gs-item gs-cmd-item" data-gs-qidx="${i}">
+          <div class="feed-top"><span class="feed-author">${esc(item.label)}</span><span class="feed-time">JUMP</span></div>
+          <div class="gs-snippet">${esc(item.sub)}</div>
+        </button>
+      `).join("");
+      wrap.querySelectorAll("[data-gs-qidx]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const item = quick[Number(el.getAttribute("data-gs-qidx") || 0)];
+          document.getElementById("searchModal")?.classList.add("hidden");
+          if (!item) return;
+          if (item.type === "month") {
+            state.selectedMonth = item.ym;
+            state.selectedDate = "";
+            void loadMessages(true);
+          } else if (item.type === "member") {
+            state.selectedMember = item.member.name;
+            state.selectedMonth = "";
+            state.selectedDate = "";
+            void loadMessages(true);
+          }
+        });
+      });
+      box.insertBefore(wrap, box.firstChild);
+    };
     const openSearch = () => {
       document.getElementById("searchModal").classList.remove("hidden");
-      setTimeout(() => document.getElementById("globalSearchInput")?.focus(), 40);
+      const inp = document.getElementById("globalSearchInput");
+      if (inp && !(inp.value || "").trim()) renderSearchEmptyCommands();
+      setTimeout(() => inp?.focus(), 40);
     };
     document.getElementById("searchFab")?.addEventListener("click", openSearch);
     document.getElementById("searchClose")?.addEventListener("click", () => document.getElementById("searchModal").classList.add("hidden"));
@@ -4550,11 +6391,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
         if (_gsTimer) clearTimeout(_gsTimer);
         const val = (gsInputEl.value || "").trim();
         if (!val) {
-          const box = document.getElementById("globalSearchResults");
-          if (box) box.innerHTML = '<div class="loading-box" style="padding:32px 12px;">输入关键词即可实时检索全站归档（快捷键 Ctrl+K · ↑↓ 选择）</div>';
+          renderSearchEmptyCommands();
           return;
         }
-        _gsTimer = setTimeout(() => { void runGlobalSearch(); }, 300);
+        _gsTimer = setTimeout(() => {
+          void runGlobalSearch().then(() => {
+            if ((gsInputEl.value || "").trim() === val) renderSearchQuickMatches(val);
+          });
+        }, 300);
       });
       gsInputEl.addEventListener("keydown", (e) => {
         const items = Array.from(document.querySelectorAll("#globalSearchResults .gs-item"));
@@ -4599,33 +6443,104 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     });
 
     document.getElementById("lbImg")?.addEventListener("dblclick", (e) => { e.stopPropagation(); state.lbZoom = state.lbZoom > 1.05 ? 1 : 1.75; applyLightboxZoom(); });
-    document.getElementById("lbClose")?.addEventListener("click", () => { state.lbZoom = 1; applyLightboxZoom(); document.getElementById("lightbox").classList.add("hidden"); });
+    document.getElementById("mtbToggleBtn")?.addEventListener("click", () => {
+      if (!pinnedAudioEl) return;
+      if (pinnedAudioEl.paused) pinnedAudioEl.play().catch(() => {});
+      else pinnedAudioEl.pause();
+    });
+    document.getElementById("mtbCloseBtn")?.addEventListener("click", teardownPinnedAudio);
+    document.getElementById("lbFlipBtn")?.addEventListener("click", (e) => { e.stopPropagation(); setLightboxFlipped(!state.lbFlipped); });
+    document.getElementById("lbFlipBackBtn")?.addEventListener("click", (e) => { e.stopPropagation(); setLightboxFlipped(false); });
+    trackWin("resize", () => syncNavSpringLine(true), { passive: true });
+    document.fonts?.ready?.then(() => { if (!lifecycleAC.signal.aborted) syncNavSpringLine(true); });
+    document.getElementById("lbClose")?.addEventListener("click", () => { state.lbZoom = 1; setLightboxFlipped(false); applyLightboxZoom(); document.getElementById("lightbox").classList.add("hidden"); });
     document.getElementById("lbSourceBtn")?.addEventListener("click", () => { void goToLightboxSource(); });
     document.getElementById("lightbox")?.addEventListener("click", (e) => {
       if (e.target.id === "lightbox") e.target.classList.add("hidden");
     });
-    document.getElementById("lbPrev")?.addEventListener("click", () => {
-      state.lbIndex = (state.lbIndex - 1 + state.lbItems.length) % state.lbItems.length;
+    const stepLightbox = (delta) => {
+      if (!state.lbItems.length) return;
+      lbSlideDir = delta;
+      setLightboxFlipped(false);
+      state.lbIndex = (state.lbIndex + delta + state.lbItems.length) % state.lbItems.length;
       renderLightbox();
-    });
-    document.getElementById("lbNext")?.addEventListener("click", () => {
-      state.lbIndex = (state.lbIndex + 1) % state.lbItems.length;
-      renderLightbox();
-    });
+    };
+    document.getElementById("lbPrev")?.addEventListener("click", () => stepLightbox(-1));
+    document.getElementById("lbNext")?.addEventListener("click", () => stepLightbox(1));
+    document.getElementById("lbBarPrev")?.addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(-1); });
+    document.getElementById("lbBarNext")?.addEventListener("click", (e) => { e.stopPropagation(); stepLightbox(1); });
     trackWin("keydown", (e) => {
       const lb = document.getElementById("lightbox");
       const bm = document.getElementById("blogModal");
       if (!lb.classList.contains("hidden")) {
-        if (e.key === "Escape") lb.classList.add("hidden");
-        if (e.key === "ArrowLeft") document.getElementById("lbPrev").click();
-        if (e.key === "ArrowRight") document.getElementById("lbNext").click();
+        if (e.key === "Escape") { setLightboxFlipped(false); lb.classList.add("hidden"); }
+        if (e.key === "ArrowLeft") { setLightboxFlipped(false); document.getElementById("lbPrev").click(); }
+        if (e.key === "ArrowRight") { setLightboxFlipped(false); document.getElementById("lbNext").click(); }
+        if (e.key.toLowerCase() === "i" && !e.ctrlKey && !e.metaKey) setLightboxFlipped(!state.lbFlipped);
       } else if (!bm.classList.contains("hidden") && e.key === "Escape") {
         bm.classList.add("hidden");
+        syncModalScrollLock();
       }
     });
 
-    const initial = archiveSection(new URLSearchParams(window.location.search).get("section"));
-    const initialJob = initial === "letters" ? null : initial === "home" ? loadHome() : navigate(initial);
+    const initParams = new URLSearchParams(window.location.search);
+    const initial = archiveSection(initParams.get("section"));
+    lastSyncedSection = initial;
+    options.registerNavigate?.((sec) => {
+      const target = archiveSection(sec);
+      if (target === state.section && target === lastSyncedSection) return;
+      suppressUrlSync = true;
+      lastSyncedSection = target;
+      try {
+        void navigate(target);
+      } finally {
+        suppressUrlSync = false;
+      }
+    });
+    const initMember = (initParams.get("member") || "").trim();
+    const initGroup = (initParams.get("group") || "").trim();
+    const initQuery = (initParams.get("q") || "").trim();
+    const initDate = (initParams.get("date") || "").trim();
+    if (initial === "messages") {
+      if (initMember) state.selectedMember = initMember;
+      if (initQuery) state.msgQuery = initQuery;
+      if (initDate) state.selectedDate = initDate;
+    } else if (initial === "blogs") {
+      if (initGroup) state.blogGroup = initGroup;
+      if (initQuery) state.blogQuery = initQuery;
+      if (initDate) state.blogDate = initDate;
+    } else if (initial === "gallery") {
+      if (initMember) state.galleryMember = initMember;
+    }
+    const hadInitialAuth = Boolean(options.initialAuth);
+    if (hadInitialAuth) {
+      const ia = options.initialAuth;
+      const u = ia.user || null;
+      state.user = u;
+      state.isAdmin = Boolean(ia.isAdmin) || Boolean(u && u.role === "admin") || ia.auth_enabled === false;
+      state.canTranslateBlog = Boolean(
+        state.isAdmin ||
+        (Array.isArray(ia.capabilities) && ia.capabilities.includes("archive.blog.translate")) ||
+        (u && Array.isArray(u.capabilities) && u.capabilities.includes("archive.blog.translate"))
+      );
+      if (state.isAdmin) {
+        document.getElementById("adminBtn")?.classList.remove("hidden");
+        document.getElementById("navRecapDesktop")?.classList.remove("hidden");
+        document.getElementById("navRecapMobile")?.classList.remove("hidden");
+        document.getElementById("navLettersDesktop")?.classList.remove("hidden");
+        document.getElementById("navLettersMobile")?.classList.remove("hidden");
+      } else if (!u) {
+        document.getElementById("loginBtn")?.classList.remove("hidden");
+      }
+      syncNavSpringLine(true);
+    }
+
+    const initialJob =
+      initial === "letters"
+        ? (state.isAdmin ? navigate("letters") : null)
+        : initial === "home"
+          ? loadHome()
+          : navigate(initial);
 
     // Load auth user in parallel without blocking first paint
     const authJob = api("/api/auth/me").then((me) => {
@@ -4639,15 +6554,24 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       );
       if (state.isAdmin) {
         document.getElementById("adminBtn")?.classList.remove("hidden");
+        document.getElementById("navRecapDesktop")?.classList.remove("hidden");
+        document.getElementById("navRecapMobile")?.classList.remove("hidden");
         document.getElementById("navLettersDesktop")?.classList.remove("hidden");
         document.getElementById("navLettersMobile")?.classList.remove("hidden");
-        if (state.section === "messages") renderMessages();
+        requestAnimationFrame(() => syncNavSpringLine(true));
+        if (state.section === "messages" && !hadInitialAuth) renderMessages();
       } else if (!u) {
         document.getElementById("loginBtn")?.classList.remove("hidden");
       }
     }).catch(() => {
       document.getElementById("adminBtn").classList.remove("hidden");
     });
+
+    trackWin("resize", () => requestAnimationFrame(() => {
+      syncNavSpringLine(true);
+      syncVisibleSpringCapsules(document.getElementById("appMain") || document, true);
+    }), { passive: true });
+    requestAnimationFrame(() => syncNavSpringLine(true));
 
     trackDoc("click", (e) => {
       if (!e.target?.closest?.(".msg-more-wrap")) {
@@ -4694,13 +6618,24 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
       }, { passive: true });
     }
 
-    // Touch swipe for lightbox on mobile
+    // Touch swipe (horizontal prev/next + vertical swipe-down close) for lightbox on mobile
     let lbTouchX = 0;
+    let lbTouchY = 0;
     const lbMask = document.getElementById("lightbox");
-    lbMask?.addEventListener("touchstart", (e) => { lbTouchX = e.changedTouches[0].clientX; }, { passive: true });
+    lbMask?.addEventListener("touchstart", (e) => {
+      lbTouchX = e.changedTouches[0].clientX;
+      lbTouchY = e.changedTouches[0].clientY;
+    }, { passive: true });
     lbMask?.addEventListener("touchend", (e) => {
       const dx = e.changedTouches[0].clientX - lbTouchX;
-      if (Math.abs(dx) > 45) {
+      const dy = e.changedTouches[0].clientY - lbTouchY;
+      if (dy > 90 && Math.abs(dx) < 60 && state.lbZoom <= 1.05) {
+        setLightboxFlipped(false);
+        lbMask.classList.add("hidden");
+        return;
+      }
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+        setLightboxFlipped(false);
         document.getElementById(dx > 0 ? "lbPrev" : "lbNext")?.click();
       }
     }, { passive: true });
@@ -4725,6 +6660,9 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     clearTimelineScrollSpy();
     stopHeroIssueTimer();
     stopCarouselTimer();
+    stopTokyoClock();
+    stopBirthdayPetals();
+    teardownPinnedAudio();
     if (mediaObserver) {
       try { mediaObserver.disconnect(); } catch (_) {}
       mediaObserver = null;
@@ -4732,7 +6670,14 @@ export function mountSakamichiEngine(assets = {}, options = {}) {
     if (scrollObserver) {
       try { scrollObserver.disconnect(); } catch (_) {}
       scrollObserver = null;
+      scrollObserverTarget = null;
     }
+    if (modalLockObserver) {
+      try { modalLockObserver.disconnect(); } catch (_) {}
+      modalLockObserver = null;
+    }
+    document.documentElement.classList.remove("sakamichi-modal-open");
+    document.documentElement.style.removeProperty("--sakamichi-scrollbar-comp");
     lifecycleAC.abort();
     try { resetAbortSignal(); } catch (_) {}
     _trackedListeners.forEach(([target, type, fn, opts]) => {

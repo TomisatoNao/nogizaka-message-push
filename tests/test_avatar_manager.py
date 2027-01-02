@@ -75,3 +75,70 @@ def test_html_scrapers_mocked():
     assert len(items) == 1
     name_el = items[0].find("div", class_="c-member__name")
     assert name_el.get_text(strip=True) == "金村 美玖"
+
+
+def test_avatar_path_traversal_blocked(temp_avatar_env, tmp_path):
+    """P0 regression: arbitrary absolute/relative group keys must not escape AVATAR_DIR."""
+    secret_dir = tmp_path / "secret"
+    secret_dir.mkdir(parents=True, exist_ok=True)
+    secret_img = secret_dir / "private.jpg"
+    secret_img.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 1024)
+
+    assert avatar_manager.get_member_avatar_path("private", str(secret_dir)) is None
+    assert avatar_manager.get_member_avatar_path("private", "../secret") is None
+    assert avatar_manager.get_member_avatar_path("private", "nogizaka/../secret") is None
+
+    # DB rows with escaping local_file must also be rejected
+    avatar_manager.save_member_avatar_record(
+        group_key="nogizaka",
+        name="escape",
+        display_name="escape",
+        avatar_url="https://example.com/escape.jpg",
+        local_file="../secret/private.jpg",
+    )
+    assert avatar_manager.get_member_avatar_path("escape", "nogizaka") is None
+
+    # HTTP handler defense-in-depth returns 404
+    from src.webui_modules.archive.messages import handle_messages
+
+    responses: list[tuple[int, dict]] = []
+
+    class _DummyHandler:
+        path = f"/avatar/test?group={secret_dir}&name=private&raw=1"
+        command = "GET"
+        headers: dict = {}
+        _pending_headers: list = []
+        _pending_set_cookies: list = []
+
+        def _send_json(self, payload, code=200):
+            responses.append((code, payload))
+
+    assert handle_messages(_DummyHandler(), "avatar", lambda **_: True, lambda: {}) is True
+    assert responses and responses[-1][0] == 404
+
+
+def test_avatar_map_caches_and_invalidates_on_save(temp_avatar_env):
+    """Ensure get_member_avatar_map() uses TTL cache and invalidates when records update."""
+    avatar_manager.clear_avatar_map_cache()
+    avatar_manager.save_member_avatar_record(
+        group_key="nogizaka",
+        name="贺喜遥香",
+        display_name="賀喜 遥香",
+        avatar_url="https://example.com/kaki.jpg",
+    )
+    m1 = avatar_manager.get_member_avatar_map()
+    assert "nogizaka:贺喜遥香" in m1
+    # Mutating returned copy must not pollute cached dict
+    m1["fake"] = "x"
+    m2 = avatar_manager.get_member_avatar_map()
+    assert "fake" not in m2
+
+    # Saving a new record invalidates cache immediately
+    avatar_manager.save_member_avatar_record(
+        group_key="sakurazaka",
+        name="松田里奈",
+        display_name="松田 里奈",
+        avatar_url="https://example.com/matsuda.jpg",
+    )
+    m3 = avatar_manager.get_member_avatar_map()
+    assert "sakurazaka:松田里奈" in m3

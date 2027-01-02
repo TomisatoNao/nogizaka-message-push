@@ -64,6 +64,11 @@ def track_delivery_progress(
         _delivery_progress.reset(token)
 
 
+def current_delivery_progress() -> NapCatDeliveryProgress | None:
+    """Return the active route-local progress tracker if bound."""
+    return _delivery_progress.get()
+
+
 def current_delivery_error() -> str:
     """Return the detailed result retained for the current legacy send call."""
 
@@ -1202,6 +1207,7 @@ __all__ = [
     "NapCatSendOutcome",
     "build_message_chain",
     "current_delivery_error",
+    "current_delivery_progress",
     "get_send_gate_snapshot",
     "initialize",
     "record_send_timeout",

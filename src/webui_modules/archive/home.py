@@ -4,13 +4,15 @@ src/webui_modules/archive/home.py — 首页聚合、统计指标与缓存服务
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import random
+import re
 import sqlite3
 import threading
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 
 from src import archive as _archive
 from src.config.store import get_config
@@ -48,6 +50,38 @@ _home_cache_condition = threading.Condition()
 _home_cache_building = False
 
 
+
+
+def _diversify_latest_pics(pool: list[dict[str, Any]], target_count: int) -> list[dict[str, Any]]:
+    """按最新优先 + 成员轮询打散，避免同一成员连续发图霸占首页写真画廊。"""
+    if not pool or target_count <= 0:
+        return []
+    seen_urls: set[str] = set()
+    by_member: dict[str, list[dict[str, Any]]] = {}
+    ordered = sorted(pool, key=lambda x: x.get("published_at", ""), reverse=True)
+    for item in ordered:
+        url = item.get("url") or ""
+        if url:
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+        raw_key = item.get("member") or item.get("member_display") or ""
+        mem_key = re.sub(r"[\s_\u3000]+", "", str(raw_key)) or url
+        by_member.setdefault(mem_key, []).append(item)
+
+    result: list[dict[str, Any]] = []
+    round_idx = 0
+    while len(result) < target_count:
+        round_items = [items[round_idx] for items in by_member.values() if round_idx < len(items)]
+        if not round_items:
+            break
+        round_items.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+        for item in round_items:
+            result.append(item)
+            if len(result) >= target_count:
+                break
+        round_idx += 1
+    return result
 
 
 def _message_media_totals(members: list[dict]) -> dict[str, int]:
@@ -357,6 +391,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
     total_blog_authors = 0
     recent_blogs = []
     blog_pics = []
+    probe_paths: dict[str, Path] = {}
     today_blog_cnt = 0
     blog_this_week = 0
 
@@ -394,31 +429,31 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                         "latest_post": latest_post,
                     })
 
-            for r in blog_db.execute(f"SELECT id, group_key, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 6").fetchall():
+            for r in blog_db.execute(f"SELECT id, group_key, author, title, {title_zh_col}, date, image_paths_json FROM blog_posts ORDER BY date DESC LIMIT 24").fetchall():
                 bp = dict(r)
                 imgs = json.loads(bp.get("image_paths_json") or "[]")
                 first_img = imgs[0].replace("\\", "/") if imgs and imgs[0] else ""
                 cover = _encode_blog_media_url(first_img) if first_img else ""
                 gname = GROUP_INFO.get(bp["group_key"], {}).get("name", bp["group_key"])
                 gicon = GROUP_INFO.get(bp["group_key"], {}).get("icon", "📝")
-                recent_blogs.append({
-                    "type": "blog", "id": bp["id"], "group_key": bp["group_key"],
-                    "group_name": gname, "group_icon": gicon, "author": bp["author"],
-                    "title": bp["title"], "title_zh": bp.get("title_zh") or "", "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
-                })
+                if len(recent_blogs) < 6:
+                    recent_blogs.append({
+                        "type": "blog", "id": bp["id"], "group_key": bp["group_key"],
+                        "group_name": gname, "group_icon": gicon, "author": bp["author"],
+                        "title": bp["title"], "title_zh": bp.get("title_zh") or "", "date": bp["date"], "cover": cover, "has_images": len(imgs) > 0,
+                    })
                 if cover:
                     thumb_url = f"{cover}?thumb=1" if "?" not in cover else f"{cover}&thumb=1"
                     clean_first = first_img.lstrip("/")
                     if clean_first.lower().startswith("data/blog_images/"):
                         clean_first = clean_first[len("data/blog_images/"):].lstrip("/")
-                    blog_img_path = Path(_archive_common.BLOG_IMAGE_DIR) / clean_first
-                    b_size = _probe_image_size(blog_img_path)
+                    probe_paths[cover] = Path(_archive_common.BLOG_IMAGE_DIR) / clean_first
                     blog_pics.append({
                         "type": "blog", "id": bp["id"], "group_key": bp["group_key"], "member": bp["author"],
                         "member_display": f"{gicon} {gname} · {bp['author']}", "text": bp["title"], "url": cover,
                         "thumb_url": thumb_url,
-                        "w": b_size[0] if b_size else None,
-                        "h": b_size[1] if b_size else None,
+                        "w": None,
+                        "h": None,
                         "published_at": bp["date"],
                         "year": int(bp["date"][:4]) if len(bp["date"]) >= 4 and bp["date"][:4].isdigit() else 2026,
                         "month": int(bp["date"][5:7]) if len(bp["date"]) >= 7 and bp["date"][5:7].isdigit() else 8,
@@ -441,10 +476,20 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except (ValueError, IndexError):
             return (2026, 1)
 
+    def _fill_pic_size(item: dict[str, Any]) -> None:
+        if item.get("w") and item.get("h"):
+            return
+        fp = probe_paths.get(item.get("url") or "")
+        if not fp:
+            return
+        sz = _probe_image_size(fp)
+        if sz:
+            item["w"], item["h"] = sz
+
     msg_pics = []
     if db:
         try:
-            for row in db.execute("SELECT id, member_name, text, local_file, published_at, updated_at, raw_json FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' ORDER BY published_at DESC LIMIT 12").fetchall():
+            for row in db.execute("SELECT id, member_name, text, local_file, published_at, updated_at, raw_json FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' ORDER BY published_at DESC LIMIT 160").fetchall():
                 rj = json.loads(row[6]) if row[6] else {}
                 pub = row[4] or row[5] or ""
                 norm_m = row[1].replace(" ", "").replace("　", "").replace("_", "")
@@ -454,10 +499,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                 mw = rj.get("thumbnail_width")
                 mh = rj.get("thumbnail_height")
                 if not (mw and mh):
-                    local_media = _archive.archive_root() / canonical_m / row[3]
-                    m_size = _probe_image_size(local_media)
-                    if m_size:
-                        mw, mh = m_size
+                    probe_paths[msg_url] = _archive.archive_root() / canonical_m / row[3]
                 msg_pics.append({
                     "type": "msg", "member": canonical_m, "member_display": disp,
                     "id": row[0], "text": row[2] or "",
@@ -469,7 +511,10 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except Exception:
             pass
 
-    agg_pics = sorted(msg_pics + blog_pics[:6], key=lambda x: x.get("published_at", ""), reverse=True)
+    raw_gallery_pool = msg_pics + blog_pics[:24]
+    agg_pics = _diversify_latest_pics(raw_gallery_pool, target_count=30)
+    for _pic in agg_pics:
+        _fill_pic_size(_pic)
 
     # Curate up to 4 Hero Artbook covers disjoint from recent_pics[:12] when deeper archive photos exist.
     member_group_by_name: dict[str, str] = {}
@@ -492,7 +537,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
                     f"SELECT id, group_key, author, title, {hero_title_zh_col}, date, image_paths_json "
                     "FROM blog_posts WHERE group_key=? AND image_paths_json IS NOT NULL "
                     "AND image_paths_json != '' AND image_paths_json != '[]' "
-                    "ORDER BY date DESC LIMIT 8",
+                    "ORDER BY date DESC LIMIT 16",
                     (gkey,),
                 ).fetchall()
                 for r in rows:
@@ -531,7 +576,7 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
             older_rows = db.execute(
                 "SELECT id, member_name, text, local_file, published_at, updated_at, raw_json "
                 "FROM messages WHERE type IN ('picture','image') AND local_file IS NOT NULL AND local_file != '' "
-                "ORDER BY published_at DESC LIMIT 24 OFFSET 12"
+                "ORDER BY published_at DESC LIMIT 60 OFFSET 160"
             ).fetchall()
             for row in older_rows:
                 canonical_m = _archive.member_dir_name(row[1])
@@ -569,21 +614,37 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
         except Exception:
             pass
 
-    for extra_pic in agg_pics[12:]:
+    for extra_pic in agg_pics[12:] + raw_gallery_pool:
         u = extra_pic.get("url")
         if u and u not in top_gallery_urls and u not in seen_candidate_urls:
             seen_candidate_urls.add(u)
             copied = dict(extra_pic)
+            _fill_pic_size(copied)
             if not copied.get("group_key"):
                 copied["group_key"] = member_group_by_name.get(copied.get("member", ""), "")
             hero_candidates.append(copied)
+
+    def _is_card_ratio(item: dict[str, Any]) -> bool:
+        w = item.get("w") or 0
+        h = item.get("h") or 0
+        if w > 0 and h > 0:
+            ratio = w / h
+            return 0.55 <= ratio <= 0.88
+        return False
 
     def _portrait_rank(item: dict[str, Any]) -> int:
         w = item.get("w") or 0
         h = item.get("h") or 0
         if w > 0 and h > 0:
-            return 0 if h > w else (1 if h == w else 2)
-        return 1
+            ratio = w / h
+            if 0.55 <= ratio <= 0.88:
+                return 0
+            if h > w:
+                return 1
+            if h == w:
+                return 2
+            return 3
+        return 2
 
     buckets: dict[str, list[dict[str, Any]]] = {
         "nogizaka": [],
@@ -603,27 +664,30 @@ def handle_home(handler, sub: str, guard_fn, read_body_json_fn) -> None:
     picked_members: set[str] = set()
     bucket_order = ("nogizaka", "sakurazaka", "hinatazaka", "other")
 
-    for allow_repeat_member in (False, True):
-        while len(hero_pics) < 4:
-            progressed = False
-            for gk in bucket_order:
-                if len(hero_pics) >= 4:
+    for require_card_ratio in (True, False):
+        for allow_repeat_member in (False, True):
+            while len(hero_pics) < 4:
+                progressed = False
+                for gk in bucket_order:
+                    if len(hero_pics) >= 4:
+                        break
+                    for cand in buckets[gk]:
+                        u = cand.get("url") or ""
+                        if not u or u in picked_hero_urls:
+                            continue
+                        if require_card_ratio and not _is_card_ratio(cand):
+                            continue
+                        mem_key = (cand.get("member") or cand.get("member_display") or "").strip()
+                        if not allow_repeat_member and mem_key and mem_key in picked_members:
+                            continue
+                        hero_pics.append(cand)
+                        picked_hero_urls.add(u)
+                        if mem_key:
+                            picked_members.add(mem_key)
+                        progressed = True
+                        break
+                if not progressed:
                     break
-                for cand in buckets[gk]:
-                    u = cand.get("url") or ""
-                    mem_key = (cand.get("member") or cand.get("member_display") or "").strip()
-                    if not u or u in picked_hero_urls:
-                        continue
-                    if not allow_repeat_member and mem_key and mem_key in picked_members:
-                        continue
-                    hero_pics.append(cand)
-                    picked_hero_urls.add(u)
-                    if mem_key:
-                        picked_members.add(mem_key)
-                    progressed = True
-                    break
-            if not progressed:
-                break
 
     if len(hero_pics) < 4:
         for fallback_pic in agg_pics[12:]:
@@ -729,3 +793,282 @@ def warm_home_cache(handle_archive_fn=None) -> bool:
         from src.logger import log_all
         log_all(f"⚠️ 首页缓存预热跳过: {type(exc).__name__}: {exc}", is_debug=True)
         return False
+
+
+_JST = timezone(timedelta(hours=9))
+_MMDD_RE = re.compile(r"^\d{2}-\d{2}$")
+_GROUP_NAMES = {
+    "nogizaka": "乃木坂46",
+    "sakurazaka": "櫻坂46",
+    "hinatazaka": "日向坂46",
+}
+
+
+def _jst_now() -> datetime:
+    return datetime.now(_JST)
+
+
+def _resolve_target_mmdd(handler) -> tuple[str, int]:
+    now_jst = _jst_now()
+    current_year = now_jst.year
+    default_mmdd = now_jst.strftime("%m-%d")
+    raw_path = str(getattr(handler, "path", "") or "")
+    qs = parse_qs(urlparse(raw_path).query)
+    raw_mmdd = (qs.get("mmdd") or [""])[0].strip()
+    if raw_mmdd and _MMDD_RE.match(raw_mmdd):
+        mm, dd = int(raw_mmdd[:2]), int(raw_mmdd[3:5])
+        if 1 <= mm <= 12 and 1 <= dd <= 31:
+            return raw_mmdd, current_year
+    return default_mmdd, current_year
+
+
+def _monitor_display_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for m in get_config().monitor.monitor_list:
+            m_name = str(m.get("m_name", "") or "")
+            norm = m_name.replace(" ", "").replace("　", "").replace("_", "")
+            if norm:
+                out[norm] = m_name
+    except Exception:
+        pass
+    return out
+
+
+def _safe_ym(date_str: str) -> tuple[int, int]:
+    s = str(date_str or "")
+    try:
+        if "T" in s and s.endswith("Z"):
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(_JST)
+            return dt.year, dt.month
+        if len(s) >= 7 and s[:4].isdigit() and s[5:7].isdigit():
+            return int(s[:4]), int(s[5:7])
+    except Exception:
+        pass
+    now_jst = _jst_now()
+    return now_jst.year, now_jst.month
+
+
+def _build_msg_memory_item(row: tuple, monitor_names: dict[str, str], current_year: int) -> dict[str, Any]:
+    msg_id, member_name, msg_type, local_file, text, translation, pub_at, upd_at = row
+    pub = str(pub_at or upd_at or "")
+    yr, mo = _safe_ym(pub)
+    norm_m = str(member_name or "").replace(" ", "").replace("　", "").replace("_", "")
+    disp = monitor_names.get(norm_m) or str(member_name or "").replace("_", " ")
+    canonical_m = _archive.member_dir_name(str(member_name or ""))
+    group_key = _archive.infer_member_group(str(member_name or ""))
+    mt = str(msg_type or "text")
+    media_url = f"/api/archive/media/{quote(canonical_m)}/{quote(str(local_file))}" if local_file else ""
+    thumb_url = f"{media_url}?thumb=1" if media_url and mt in ("picture", "image") else ""
+    return {
+        "type": "msg",
+        "id": msg_id,
+        "member": canonical_m,
+        "member_display": disp,
+        "group_key": group_key,
+        "msg_type": mt,
+        "text": str(text or ""),
+        "translation": str(translation or ""),
+        "url": media_url,
+        "thumb_url": thumb_url,
+        "published_at": pub,
+        "year": yr,
+        "month": mo,
+        "years_ago": max(0, current_year - yr),
+    }
+
+
+def _build_blog_memory_item(row: tuple, has_title_zh: bool, current_year: int) -> dict[str, Any]:
+    if has_title_zh:
+        bid, gkey, author, title, title_zh, date_str, image_paths_raw = row
+    else:
+        bid, gkey, author, title, date_str, image_paths_raw = row
+        title_zh = ""
+    cover = ""
+    try:
+        imgs = json.loads(image_paths_raw or "[]")
+        if isinstance(imgs, list) and imgs:
+            first_img = str(imgs[0] or "").strip()
+            if first_img:
+                cover = _archive_common._blog_media_url(first_img)
+    except Exception:
+        cover = ""
+    yr, mo = _safe_ym(str(date_str or ""))
+    gk = str(gkey or "")
+    t_orig = str(title or "")
+    t_zh = str(title_zh or "")
+    return {
+        "type": "blog",
+        "id": bid,
+        "group_key": gk,
+        "group_name": _GROUP_NAMES.get(gk, gk),
+        "author": str(author or ""),
+        "title": t_orig,
+        "title_zh": t_zh,
+        "text": t_zh or t_orig,
+        "cover": cover,
+        "url": cover,
+        "thumb_url": f"{cover}?thumb=1" if cover else "",
+        "published_at": str(date_str or ""),
+        "year": yr,
+        "month": mo,
+        "years_ago": max(0, current_year - yr),
+    }
+
+
+def handle_on_this_day(handler) -> None:
+    """返回往年今日（JST MM-DD）的消息与博客记忆，最多 10 条。"""
+    mmdd, current_year = _resolve_target_mmdd(handler)
+    monitor_names = _monitor_display_map()
+    items: list[dict[str, Any]] = []
+
+    db = _archive.init_db()
+    if db:
+        try:
+            rows = db.execute(
+                """
+                SELECT id, member_name, type, local_file, text, translation, published_at, updated_at
+                FROM messages
+                WHERE substr(datetime(COALESCE(published_at, updated_at), '+9 hours'), 6, 5) = ?
+                  AND CAST(substr(datetime(COALESCE(published_at, updated_at), '+9 hours'), 1, 4) AS INTEGER) < ?
+                  AND (
+                    (text IS NOT NULL AND trim(text) != '')
+                    OR (local_file IS NOT NULL AND trim(local_file) != '')
+                  )
+                ORDER BY COALESCE(published_at, updated_at) DESC
+                LIMIT 12
+                """,
+                (mmdd, current_year),
+            ).fetchall()
+            for row in rows:
+                items.append(_build_msg_memory_item(row, monitor_names, current_year))
+        except Exception:
+            pass
+
+    blog_db = get_blog_db()
+    if blog_db:
+        try:
+            cols = _archive_common._blog_table_columns(blog_db)
+            has_title_zh = "title_zh" in cols
+            select_cols = (
+                "id, group_key, author, title, title_zh, date, image_paths_json"
+                if has_title_zh
+                else "id, group_key, author, title, date, image_paths_json"
+            )
+            b_rows = blog_db.execute(
+                f"""
+                SELECT {select_cols}
+                FROM blog_posts
+                WHERE date IS NOT NULL AND date != ''
+                  AND CASE
+                    WHEN date LIKE '%T%' THEN substr(datetime(date, '+9 hours'), 6, 5)
+                    ELSE substr(date, 6, 5)
+                  END = ?
+                  AND CAST(CASE
+                    WHEN date LIKE '%T%' THEN substr(datetime(date, '+9 hours'), 1, 4)
+                    ELSE substr(date, 1, 4)
+                  END AS INTEGER) < ?
+                ORDER BY date DESC
+                LIMIT 8
+                """,
+                (mmdd, current_year),
+            ).fetchall()
+            for row in b_rows:
+                items.append(_build_blog_memory_item(row, has_title_zh, current_year))
+        except Exception:
+            pass
+
+    items.sort(key=lambda x: (int(x.get("year") or 0), str(x.get("published_at") or "")), reverse=True)
+    items = items[:10]
+    _send_json_resp(handler, {"ok": True, "mmdd": mmdd, "items": items, "total": len(items)})
+
+
+def handle_random_memory(handler) -> None:
+    """随机返回一条归档记忆（约 70% 消息 / 30% 博客，任一为空自动回退）。"""
+    current_year = _jst_now().year
+    monitor_names = _monitor_display_map()
+
+    msg_count = 0
+    db = _archive.init_db()
+    if db:
+        try:
+            r = db.execute(
+                """
+                SELECT COUNT(*) FROM messages
+                WHERE (text IS NOT NULL AND trim(text) != '')
+                   OR (local_file IS NOT NULL AND trim(local_file) != '')
+                """
+            ).fetchone()
+            msg_count = int(r[0] or 0) if r else 0
+        except Exception:
+            msg_count = 0
+
+    blog_count = 0
+    blog_db = get_blog_db()
+    if blog_db:
+        try:
+            r = blog_db.execute("SELECT COUNT(*) FROM blog_posts").fetchone()
+            blog_count = int(r[0] or 0) if r else 0
+        except Exception:
+            blog_count = 0
+
+    if msg_count == 0 and blog_count == 0:
+        _send_json_resp(handler, {"ok": True, "item": None})
+        return
+
+    pick_msg = False
+    if msg_count > 0 and blog_count > 0:
+        pick_msg = random.random() < 0.7
+    elif msg_count > 0:
+        pick_msg = True
+
+    item: dict[str, Any] | None = None
+    if pick_msg and db and msg_count > 0:
+        try:
+            offset = random.randrange(msg_count)
+            row = db.execute(
+                """
+                SELECT id, member_name, type, local_file, text, translation, published_at, updated_at
+                FROM messages
+                WHERE (text IS NOT NULL AND trim(text) != '')
+                   OR (local_file IS NOT NULL AND trim(local_file) != '')
+                LIMIT 1 OFFSET ?
+                """,
+                (offset,),
+            ).fetchone()
+            if row:
+                item = _build_msg_memory_item(row, monitor_names, current_year)
+        except Exception:
+            item = None
+
+    if item is None and blog_db and blog_count > 0:
+        try:
+            cols = _archive_common._blog_table_columns(blog_db)
+            has_title_zh = "title_zh" in cols
+            select_cols = (
+                "id, group_key, author, title, title_zh, date, image_paths_json"
+                if has_title_zh
+                else "id, group_key, author, title, date, image_paths_json"
+            )
+            offset = random.randrange(blog_count)
+            row = blog_db.execute(
+                f"SELECT {select_cols} FROM blog_posts LIMIT 1 OFFSET ?",
+                (offset,),
+            ).fetchone()
+            if row:
+                item = _build_blog_memory_item(row, has_title_zh, current_year)
+        except Exception:
+            item = None
+
+    _send_json_resp(handler, {"ok": True, "item": item})
+
+
+def handle_home_extras(handler, sub: str) -> bool:
+    """派发首页增强子路由（那年今日、随机漫游）。"""
+    if sub == "on_this_day":
+        handle_on_this_day(handler)
+        return True
+    if sub == "random":
+        handle_random_memory(handler)
+        return True
+    return False

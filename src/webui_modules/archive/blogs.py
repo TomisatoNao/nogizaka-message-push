@@ -429,18 +429,46 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             from src import avatar_manager
             from src.sakamichi_roster import get_author_sort_tuple
             avatar_map = avatar_manager.get_member_avatar_map()
-            raw_authors = db.execute("""
-                SELECT author, COUNT(*)
-                FROM blog_posts WHERE group_key=? AND author != '' AND author IS NOT NULL
-                GROUP BY author
-            """, (group,)).fetchall()
-            for r in raw_authors:
-                if r[0] and str(r[0]).strip():
-                    a_name = str(r[0]).strip()
-                    norm_a = a_name.replace(" ", "").replace("　", "").replace("_", "")
-                    avatar = avatar_map.get(f"{group}:{norm_a}") or avatar_map.get(norm_a) or ""
-                    sort_key = get_author_sort_tuple(group, a_name)
-                    authors.append({"name": a_name, "total": r[1], "avatar": avatar, "_sort": sort_key})
+            if group == "all":
+                group_rank = {"nogizaka": 0, "sakurazaka": 1, "hinatazaka": 2}
+                raw_authors = db.execute("""
+                    SELECT group_key, author, COUNT(*)
+                    FROM blog_posts WHERE author != '' AND author IS NOT NULL
+                    GROUP BY group_key, author
+                """).fetchall()
+                for r in raw_authors:
+                    g_key = str(r[0] or "").strip()
+                    if r[1] and str(r[1]).strip():
+                        a_name = str(r[1]).strip()
+                        norm_a = a_name.replace(" ", "").replace("　", "").replace("_", "")
+                        avatar = avatar_map.get(f"{g_key}:{norm_a}") or avatar_map.get(norm_a) or ""
+                        sort_key = (group_rank.get(g_key, 99), get_author_sort_tuple(g_key, a_name))
+                        authors.append({
+                            "name": a_name,
+                            "group": g_key,
+                            "total": r[2],
+                            "avatar": avatar,
+                            "_sort": sort_key,
+                        })
+            else:
+                raw_authors = db.execute("""
+                    SELECT author, COUNT(*)
+                    FROM blog_posts WHERE group_key=? AND author != '' AND author IS NOT NULL
+                    GROUP BY author
+                """, (group,)).fetchall()
+                for r in raw_authors:
+                    if r[0] and str(r[0]).strip():
+                        a_name = str(r[0]).strip()
+                        norm_a = a_name.replace(" ", "").replace("　", "").replace("_", "")
+                        avatar = avatar_map.get(f"{group}:{norm_a}") or avatar_map.get(norm_a) or ""
+                        sort_key = get_author_sort_tuple(group, a_name)
+                        authors.append({
+                            "name": a_name,
+                            "group": group,
+                            "total": r[1],
+                            "avatar": avatar,
+                            "_sort": sort_key,
+                        })
             authors.sort(key=lambda x: x["_sort"])
             for a_item in authors:
                 a_item.pop("_sort", None)

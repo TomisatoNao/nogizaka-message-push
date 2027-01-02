@@ -4,10 +4,14 @@ import {
   extractMonitoredSocialAccounts,
   extractMonitorMembers,
   formatProtocolShortLabel,
+  generateChannelBotName,
+  isProtocolEnabled,
   matchChannelsForBlog,
   matchChannelsForMessage,
   matchChannelsForSocial,
   normalizeBlogCardMode,
+  qqOfficialSecretEnvKey,
+  tgTokenEnvKey,
 } from "@/core/utils/channelRouting";
 import type { ChannelSummary } from "@/core/stores/admin";
 
@@ -223,5 +227,29 @@ describe("channelRouting helpers", () => {
       "X / SHOWROOM（仅 @sakura_demo）",
     ]);
     expect(preview.inactiveLabels).toEqual(["Instagram", "TikTok", "TikTok Live", "系统告警"]);
+  });
+
+  it("derives env keys consistently with backend and prioritizes channels.tg over legacy channels.telegram", () => {
+    expect(qqOfficialSecretEnvKey("personal_bot")).toBe("PERSONAL_BOT_CLIENT_SECRET");
+    expect(qqOfficialSecretEnvKey("123_bot")).toBe("");
+    expect(qqOfficialSecretEnvKey("中文")).toBe("");
+
+    expect(tgTokenEnvKey("tg_main")).toBe("TG_MAIN_TOKEN");
+    expect(tgTokenEnvKey("tg-bot 1")).toBe("TG_BOT_1_TOKEN");
+    expect(tgTokenEnvKey("123")).toBe("TG_BOT_123_TOKEN");
+    expect(tgTokenEnvKey("tg_bot")).toBe("TG_BOT_INSTANCE_TOKEN");
+
+    expect(generateChannelBotName("qq", ["qq_bot_1", "QQ_BOT_2"])).toBe("qq_bot_3");
+    expect(generateChannelBotName("tg", [])).toBe("tg_bot_1");
+
+    expect(
+      isProtocolEnabled({ channels: { tg: false, telegram: true } }, "tg_bots"),
+    ).toBe(false);
+    expect(
+      isProtocolEnabled({ channels: { tg: true, telegram: false } }, "tg_bots"),
+    ).toBe(true);
+    expect(
+      isProtocolEnabled({ channels: { telegram: true } }, "tg_bots"),
+    ).toBe(true);
   });
 });

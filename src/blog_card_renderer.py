@@ -4,11 +4,13 @@
 支持乃木坂46、櫻坂46、日向坂46三大团体官方主题色自适应、中日双语精读对照、高清原图原位无损嵌入与无黑边视网膜级出图。
 """
 
+import os
 import re
 import json
 import gc
 import base64
 import html as html_lib
+import uuid
 from pathlib import Path
 from typing import Optional
 from PIL import Image
@@ -869,15 +871,23 @@ def _save_png_as_bounded_jpg(tmp_png: Path, final_jpg: Path) -> bool:
     if not tmp_png.exists():
         return False
 
+    tmp_jpg = final_jpg.with_name(f".{final_jpg.name}.{uuid.uuid4().hex[:8]}.tmp")
     with Image.open(tmp_png) as raw_img:
         img = raw_img.convert("RGB") if raw_img.mode != "RGB" else raw_img
         try:
-            img.save(final_jpg, "JPEG", quality=85, optimize=True)
-            if final_jpg.stat().st_size > int(2.6 * 1024 * 1024):
-                img.save(final_jpg, "JPEG", quality=78, optimize=True)
-            if final_jpg.stat().st_size > int(2.8 * 1024 * 1024):
-                img.save(final_jpg, "JPEG", quality=70, optimize=True)
+            img.save(tmp_jpg, "JPEG", quality=85, optimize=True)
+            if tmp_jpg.stat().st_size > int(2.6 * 1024 * 1024):
+                img.save(tmp_jpg, "JPEG", quality=78, optimize=True)
+            if tmp_jpg.stat().st_size > int(2.8 * 1024 * 1024):
+                img.save(tmp_jpg, "JPEG", quality=70, optimize=True)
+            os.replace(tmp_jpg, final_jpg)
             return True
+        except Exception:
+            try:
+                tmp_jpg.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         finally:
             if img is not raw_img:
                 img.close()
@@ -1000,10 +1010,10 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
         except Exception:
             resolved_style = "editorial"
 
-    import uuid as _uuid
-    _has_translation = bool(str(post.get("translation") or "").strip() or str(post.get("content_json") or "").strip())
-    _mode_tag = "bi" if _has_translation else "orig"
-    base_name = f"{group_key}_{safe_author}_{safe_title}_{safe_ts}_{resolved_style}_{_mode_tag}_{_uuid.uuid4().hex[:8]}"
+    variant = str(post.get("_card_variant") or "").strip().lower()
+    variant_suffix = "_orig" if variant == "orig" else ""
+    base_name = f"{group_key}_{safe_author}_{safe_title}_{safe_ts}_{resolved_style}{variant_suffix}"
+    run_nonce = uuid.uuid4().hex[:8]
     try:
         if _generate_html is not _DEFAULT_GENERATE_HTML:
             html_pages = [_generate_html(post, image_b64_list)]
@@ -1025,7 +1035,7 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
         broken = False
         try:
             for page_idx, html_content in enumerate(html_pages, 1):
-                tmp_html = cache_dir / f"{base_name}_p{page_idx}.html"
+                tmp_html = cache_dir / f"{base_name}_{run_nonce}_p{page_idx}.html"
                 temp_files.append(tmp_html)
                 with open(tmp_html, "w", encoding="utf-8") as f:
                     f.write(html_content)
@@ -1057,7 +1067,7 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
                         while y_offset < end_y - 1.0:
                             slice_h = min(float(MAX_SLICE_HEIGHT_PX), end_y - y_offset)
                             card_seq += 1
-                            tmp_png = cache_dir / f"{base_name}_part{card_seq}.png"
+                            tmp_png = cache_dir / f"{base_name}_{run_nonce}_part{card_seq}.png"
                             final_jpg = cache_dir / f"{base_name}_part{card_seq}.jpg"
                             temp_files.append(tmp_png)
                             await page.screenshot(
@@ -1080,7 +1090,7 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
                     else:
                         card_seq += 1
                         suffix = "" if (len(html_pages) == 1 and card_seq == 1) else f"_part{card_seq}"
-                        tmp_png = cache_dir / f"{base_name}{suffix}.png"
+                        tmp_png = cache_dir / f"{base_name}_{run_nonce}{suffix}.png"
                         final_jpg = cache_dir / f"{base_name}{suffix}.jpg"
                         temp_files.append(tmp_png)
                         if card_el:

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import NumberFlow from "@number-flow/vue";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +18,7 @@ import {
   Trash2,
   Unlock,
   Users,
+  X,
 } from "lucide-vue-next";
 import { ApiError, apiRequest } from "@/core/api/client";
 import type { components as ApiComponents } from "@/core/api/openapi.generated";
@@ -43,9 +46,11 @@ const DEFAULT_RANK_LIMIT = 8;
 const props = withDefaults(
   defineProps<{
     activeSubTab?: SecuritySubTab;
+    hideInternalSubTabs?: boolean;
   }>(),
   {
     activeSubTab: undefined,
+    hideInternalSubTabs: false,
   },
 );
 
@@ -152,6 +157,11 @@ const isSakamichiSkin = computed(() => skinStore.activeSkinId === "sakamichi");
 
 const subTab = ref<SecuritySubTab>(props.activeSubTab ?? "overview");
 const actionFeedback = ref<{ type: "ok" | "err"; text: string } | null>(null);
+const secSubTabsRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: secSubTabStyle, indicatorReady: secSubTabReady } = useSlidingIndicator(
+  secSubTabsRef,
+  () => `${isSakamichiSkin.value}:${subTab.value}`,
+);
 
 watch(
   () => props.activeSubTab,
@@ -169,6 +179,11 @@ function selectSubTab(next: SecuritySubTab) {
 
 // ── Shared Noise Filters & Session Context ──
 const selectedScope = ref<SecurityScope>("exclude_admin");
+const scopeSegRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: scopePillStyle, indicatorReady: scopePillReady } = useSlidingIndicator(
+  scopeSegRef,
+  () => `${subTab.value}:${selectedScope.value}`,
+);
 const excludePrivate = ref(true);
 const sessionContext = ref<{ resolved_ip: string; peer_ip: string }>({
   resolved_ip: "",
@@ -1346,14 +1361,21 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full min-w-0 space-y-5 text-xs" data-testid="security-panel">
-    <!-- Sub-tab Navigation -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <!-- Sub-tab Navigation (hidden when hosted under unified AdminView bar) -->
+    <div v-if="!props.hideInternalSubTabs" class="flex flex-wrap items-center justify-between gap-3">
       <div
         v-if="isSakamichiSkin"
-        class="sk-admin-subtabs max-w-full overflow-x-auto no-scrollbar"
+        ref="secSubTabsRef"
+        class="sk-admin-subtabs has-slider max-w-full overflow-x-auto no-scrollbar"
         role="tablist"
         aria-label="安全与访客子导航"
       >
+        <span
+          class="sk-admin-subtab-slider"
+          :class="{ 'is-ready': secSubTabReady }"
+          :style="secSubTabStyle"
+          aria-hidden="true"
+        />
         <button
           v-for="t in SUB_TABS"
           :key="t.id"
@@ -1443,21 +1465,29 @@ onUnmounted(() => {
 
           <!-- Scope segmented buttons -->
           <div
-            class="inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5"
+            ref="scopeSegRef"
+            class="relative inline-flex items-center border border-[var(--skin-border)] bg-[var(--skin-surface)] p-0.5 gap-0.5"
             style="border-radius: var(--skin-radius-sm);"
             role="group"
             aria-label="统计口径"
           >
+            <span
+              class="sk-pill-indicator"
+              :class="{ 'is-ready': scopePillReady }"
+              :style="scopePillStyle"
+              style="border-radius: calc(var(--skin-radius-sm) - 2px);"
+              aria-hidden="true"
+            />
             <button
               v-for="sc in SCOPE_OPTIONS"
               :key="sc.value"
               type="button"
               :data-scope="sc.value"
-              class="min-h-[30px] sm:min-h-0 px-2.5 py-1 text-[11px] transition"
+              class="relative z-10 min-h-[30px] sm:min-h-0 px-2.5 py-1 text-[11px] transition-colors duration-200"
               style="border-radius: calc(var(--skin-radius-sm) - 2px);"
               :class="
                 selectedScope === sc.value
-                  ? 'bg-[var(--skin-accent)] text-white font-medium'
+                  ? 'active text-white font-medium bg-transparent'
                   : 'text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
               "
               @click="setScopeFilter(sc.value)"
@@ -1533,7 +1563,11 @@ onUnmounted(() => {
             <Activity class="w-3.5 h-3.5 text-[var(--skin-accent)]" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.pv) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.pv ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.pv) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             响应流量 {{ formatBytes(overview?.summary?.bytes_sent) }}
@@ -1549,7 +1583,11 @@ onUnmounted(() => {
             <Users class="w-3.5 h-3.5 text-sky-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.uv) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.uv ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.uv) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             覆盖地区 {{ formatNumber(overview?.summary?.unique_regions) }} 个
@@ -1565,7 +1603,11 @@ onUnmounted(() => {
             <ShieldAlert class="w-3.5 h-3.5 text-rose-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400">
-            {{ formatNumber(overview?.summary?.blocked_count) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.blocked_count ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.blocked_count) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             限流 {{ formatNumber(overview?.summary?.rate_limited_count) }} · 4xx {{ formatNumber(overview?.summary?.error_4xx) }}
@@ -1581,7 +1623,11 @@ onUnmounted(() => {
             <Ban class="w-3.5 h-3.5 text-amber-500" />
           </div>
           <div class="text-xl font-semibold font-mono tabular-nums">
-            {{ formatNumber(overview?.summary?.active_bans) }}
+            <template v-if="overview?.summary">
+              <NumberFlow :value="Number(overview.summary.active_bans ?? 0)" />
+              <span class="sr-only">{{ formatNumber(overview.summary.active_bans) }}</span>
+            </template>
+            <template v-else>—</template>
           </div>
           <div class="text-[11px] text-[var(--skin-muted)]">
             黑白名单规则 {{ formatNumber(overview?.summary?.active_rules) }} 条
@@ -1789,8 +1835,8 @@ onUnmounted(() => {
           <div
             v-if="hoveredChartPoint"
             data-testid="security-trend-tooltip"
-            class="pointer-events-none absolute z-10 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)]/95 shadow-md text-[11px] space-y-0.5 min-w-[148px]"
-            style="border-radius: var(--skin-radius-sm);"
+            class="pointer-events-none absolute z-10 px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface)]/92 text-[11px] space-y-0.5 min-w-[148px]"
+            style="border-radius: var(--skin-radius-sm); box-shadow: var(--shadow-elevated); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: left 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), right 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), top 0.14s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));"
             :style="hoveredTooltipStyle"
           >
             <div class="font-mono font-semibold">{{ hoveredChartPoint.fullLabel }}</div>
@@ -2299,7 +2345,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-2">
           <input
             v-model="filterIp"
             data-test="visitors-filter-ip"
@@ -2338,7 +2384,7 @@ onUnmounted(() => {
             <option value="4xx">4xx 客户端异常</option>
             <option value="5xx">5xx 服务端异常</option>
           </select>
-          <label class="inline-flex items-center gap-2 px-2 py-1.5 cursor-pointer select-none">
+          <label class="col-span-2 lg:col-span-1 inline-flex items-center gap-2 px-2 py-1.5 cursor-pointer select-none">
             <input v-model="filterBlockedOnly" type="checkbox" class="accent-[var(--skin-accent)]" />
             <span>仅看已拦截请求</span>
           </label>
@@ -3375,37 +3421,38 @@ onUnmounted(() => {
     </div>
 
     <!-- Quick Rule Confirmation Modal -->
-    <div
-      v-if="quickRuleModal.open"
-      data-testid="quick-rule-confirm-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label="IP 名单操作确认"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]"
-      @click.self="closeQuickRuleModal"
-    >
+    <Teleport to="body">
       <div
-        class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] shadow-xl p-5 space-y-4 text-xs"
-        style="border-radius: var(--skin-radius);"
+        v-if="quickRuleModal.open"
+        data-testid="quick-rule-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="IP 名单操作确认"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        @click.self="closeQuickRuleModal"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-sm font-semibold">
-              {{ quickRuleModal.action === "block" ? "确认封禁 IP" : "确认加入白名单" }}
-            </h3>
-            <p class="text-[11px] text-[var(--skin-muted)] mt-0.5">
-              {{ quickRuleModal.action === "block" ? "请选择封禁时长与备注后提交" : "放行白名单将跳过限流、WAF 与地区封禁" }}
-            </p>
+        <div
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl p-5 space-y-4 text-xs"
+          style="border-radius: var(--skin-radius);"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold">
+                {{ quickRuleModal.action === "block" ? "确认封禁 IP" : "确认加入白名单" }}
+              </h3>
+              <p class="text-[11px] text-[var(--skin-muted)] mt-0.5">
+                {{ quickRuleModal.action === "block" ? "请选择封禁时长与备注后提交" : "放行白名单将跳过限流、WAF 与地区封禁" }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+              aria-label="关闭弹窗"
+              @click="closeQuickRuleModal"
+            >
+              <X :size="15" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="px-2 py-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
-            aria-label="关闭弹窗"
-            @click="closeQuickRuleModal"
-          >
-            ✕
-          </button>
-        </div>
 
         <div class="p-3 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] space-y-1.5" style="border-radius: var(--skin-radius-sm);">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -3513,9 +3560,10 @@ onUnmounted(() => {
           <button
             type="button"
             data-test="quick-rule-confirm-submit"
-            class="px-4 py-1.5 text-white font-medium disabled:opacity-45 disabled:cursor-not-allowed"
+            class="px-4 py-1.5 font-medium disabled:opacity-45 disabled:cursor-not-allowed"
             :style="{
               background: quickRuleModal.action === 'block' ? '#e11d48' : 'var(--skin-accent)',
+              color: quickRuleModal.action === 'block' ? '#ffffff' : 'var(--skin-accent-fg, #fff)',
               borderRadius: 'var(--skin-radius-sm)',
             }"
             :disabled="
@@ -3535,5 +3583,6 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>

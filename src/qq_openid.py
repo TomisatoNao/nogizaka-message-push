@@ -31,6 +31,13 @@ _RECONNECT_MAX_SECONDS = 1560  # 26 分钟
 _seen_msg_ids: dict[str, float] = {}  # 消息 ID 去重缓存 (msg_id -> monotonic_time)
 
 
+def _should_log_listener_disconnect(consecutive_failures: int) -> bool:
+    """连续断连日志阶梯节流：第 1、3、6 次及之后每 12 次输出 ERROR。"""
+    return consecutive_failures in (1, 3, 6) or (
+        consecutive_failures > 6 and consecutive_failures % 12 == 0
+    )
+
+
 def _next_reconnect_delay() -> float:
     """在 23~26 分钟区间内随机错峰主动重连，避免多 Bot 同时请求 access_token。"""
     return random.uniform(_RECONNECT_MIN_SECONDS, _RECONNECT_MAX_SECONDS)
@@ -45,8 +52,11 @@ class OpenIdSession:
         self.sender = ""           # 附带的用户昵称（若事件里有）
         self.error = ""
         self.mode = "user"         # "user" | "group"
+        self.app_id = ""
+        self.via_existing_listener = False
         self.started_at = 0.0
         self.task: asyncio.Task | None = None
+        self._capture_event: asyncio.Event | None = None
 
     def snapshot(self) -> dict:
         remaining = 0
@@ -59,10 +69,36 @@ class OpenIdSession:
             "error": self.error,
             "seconds_left": remaining,
             "mode": self.mode,
+            "via_existing_listener": self.via_existing_listener,
         }
 
 
 _session = OpenIdSession()
+_active_listeners: dict[str, int] = {}
+
+
+def is_listener_active(app_id: str) -> bool:
+    """返回指定 AppID 当前是否有在线的 listen_forever 指令监听连接。"""
+    return bool(app_id and _active_listeners.get(app_id, 0) > 0)
+
+
+def _try_capture_from_listener(app_id: str, event: dict) -> bool:
+    """若当前有等待同一 AppID 的 OpenID 捕获会话，旁路复用在线连接事件。"""
+    if _session.state not in ("connecting", "waiting") or _session.app_id != app_id:
+        return False
+    matched = _match_openid_event(event, _session.mode)
+    if not matched:
+        return False
+    from src.logger import log_all
+
+    _session.openid = matched["openid"]
+    _session.sender = matched.get("sender", "")
+    _session.state = "captured"
+    if _session._capture_event is not None:
+        _session._capture_event.set()
+    label = "群 openid" if _session.mode == "group" else "目标 openid"
+    log_all(f"🎯 已捕获 QQ 官方 Bot {label}（复用在线监听，来自 {_session.sender or '未知用户'}）")
+    return True
 
 
 def get_state() -> dict:
@@ -150,7 +186,7 @@ async def _heartbeat(ws, interval_ms: int, seq_ref: dict, ack_state: dict | None
 
 async def listen_once(app_id: str, client_secret: str,
                       on_event=None, timeout: float = SESSION_TIMEOUT,
-                      mode: str = "user") -> dict:
+                      mode: str = "user", on_ready=None) -> dict:
     """连接网关并等待匹配的事件。
     mode='user': 监听 C2C_MESSAGE_CREATE → 返回 user openid
     mode='group': 监听 GROUP_AT_MESSAGE_CREATE → 返回 group_openid
@@ -165,6 +201,7 @@ async def listen_once(app_id: str, client_secret: str,
         gateway = await get_gateway_url(client, token)
 
     seq_ref: dict = {"seq": None}
+    ready_notified = False
     async with websockets.connect(gateway) as ws:
         hello = json.loads(await ws.recv())
         interval_ms = hello.get("d", {}).get("heartbeat_interval", 45000)
@@ -192,6 +229,10 @@ async def listen_once(app_id: str, client_secret: str,
                     seq_ref["seq"] = event["s"]
                 if event.get("op") == 11:          # 心跳 ACK
                     continue
+                if event.get("t") == "READY" and not ready_notified:
+                    ready_notified = True
+                    if callable(on_ready):
+                        on_ready()
                 if on_event:
                     on_event(event)
                 matched = _match_openid_event(event, mode)
@@ -221,6 +262,7 @@ async def listen_forever(
 
     label = f"[{bot_name}] " if bot_name else f"[{app_id[:6]}...] " if app_id else ""
     backoff = 5
+    consecutive_failures = 0
     first_connect = True
     connection_reported = False
     seq_ref: dict = {"seq": None}
@@ -231,6 +273,7 @@ async def listen_forever(
                 token = await get_access_token(client, app_id, client_secret)
                 gateway = await get_gateway_url(client, token)
 
+            registered_listener = False
             async with websockets.connect(gateway) as ws:
                 hello = json.loads(await asyncio.wait_for(ws.recv(), timeout=15.0))
                 ack_state: dict = {"awaiting_ack": False}
@@ -263,6 +306,7 @@ async def listen_forever(
                     else:
                         log_all(f"🤖 官方 Bot {label}指令监听已平滑重连")
                     backoff = 5
+                    consecutive_failures = 0
                     # QQ WebSocket 网关约 30 分钟强制踢人（4009 Session timed out），
                     # 被动等掉线再重连会有几秒~几十秒断口。主动在 23~26 分钟时
                     # 错峰平滑断开重连，保证指令监听始终在线并避免多 Bot 并发拿 token。
@@ -296,6 +340,9 @@ async def listen_forever(
                             ready_sid = (event.get("d") or {}).get("session_id")
                             if isinstance(ready_sid, str) and ready_sid:
                                 session_id = ready_sid
+                            if not registered_listener:
+                                _active_listeners[app_id] = _active_listeners.get(app_id, 0) + 1
+                                registered_listener = True
                             if not connection_reported:
                                 connection_reported = True
                                 if on_connected is not None:
@@ -314,6 +361,7 @@ async def listen_forever(
                             if time.monotonic() >= reconnect_at:
                                 break
                             continue
+                        _try_capture_from_listener(app_id, event)
                         data = event.get("d") or {}
 
                         # 消息 ID 级幂等去重（防御腾讯网关重复推送相同事件）
@@ -378,13 +426,24 @@ async def listen_forever(
                         if time.monotonic() >= reconnect_at:
                             break
                 finally:
+                    if registered_listener:
+                        remaining = _active_listeners.get(app_id, 0) - 1
+                        if remaining <= 0:
+                            _active_listeners.pop(app_id, None)
+                        else:
+                            _active_listeners[app_id] = remaining
                     hb.cancel()
                     await asyncio.gather(hb, return_exceptions=True)
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log_all(f"⚠️ 官方 Bot {label}指令监听断开（{type(e).__name__}: {e}），{backoff}s 后重连",
-                    is_error=True)
+            consecutive_failures += 1
+            suffix = f"（连续失败 {consecutive_failures} 次）" if consecutive_failures > 1 else ""
+            msg = f"⚠️ 官方 Bot {label}指令监听断开{suffix}（{type(e).__name__}: {e}），{backoff}s 后重连"
+            if _should_log_listener_disconnect(consecutive_failures):
+                log_all(msg, is_error=True)
+            else:
+                log_all(msg, is_debug=True)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 300)
 
@@ -416,11 +475,33 @@ async def _reply(data: dict, target_id: str, text: str,
         log_all(f"⚠️ Bot 指令回复异常: {type(e).__name__}: {e}", is_error=True)
 
 
+def _mark_waiting() -> None:
+    if _session.state == "connecting":
+        _session.state = "waiting"
+
+
+async def _run_passive_session(app_id: str, mode: str = "user", timeout: float = SESSION_TIMEOUT) -> None:
+    event = _session._capture_event
+    if event is None:
+        return
+    try:
+        await asyncio.wait_for(event.wait(), timeout=timeout)
+    except asyncio.CancelledError:
+        if _session.state in ("connecting", "waiting"):
+            _session.state = "stopped"
+        raise
+    except asyncio.TimeoutError:
+        if _session.state in ("connecting", "waiting"):
+            kind = "群聊 @ 消息" if mode == "group" else "私聊消息"
+            _session.state = "error"
+            _session.error = f"等待超时：期间没有收到任何{kind}"
+
+
 async def _run_session(app_id: str, client_secret: str, mode: str = "user") -> None:
     from src.logger import log_all
     try:
         _session.state = "connecting"
-        result = await listen_once(app_id, client_secret, mode=mode)
+        result = await listen_once(app_id, client_secret, mode=mode, on_ready=_mark_waiting)
         _session.openid = result["openid"]
         _session.sender = result.get("sender", "")
         _session.state = "captured"
@@ -444,19 +525,25 @@ def start_session(app_id: str, client_secret: str, mode: str = "user") -> tuple[
         return False, "已有监听在进行中，请先停止"
     _session.__init__()          # 重置状态
     _session.mode = mode
-    _session.state = "connecting"
+    _session.app_id = app_id
     _session.started_at = time.time()
-    _session.task = asyncio.create_task(_run_session(app_id, client_secret, mode))
-
-    def _mark_waiting(_task=None):
-        if _session.state == "connecting":
-            _session.state = "waiting"
-    asyncio.get_running_loop().call_later(2, _mark_waiting)
     hint = "请把 Bot 拉进目标群，然后 @机器人 发一条消息" if mode == "group" else "请让目标用户现在给 Bot 发一条私聊消息"
+    if is_listener_active(app_id):
+        _session.via_existing_listener = True
+        _session.state = "waiting"
+        _session._capture_event = asyncio.Event()
+        _session.task = asyncio.create_task(_run_passive_session(app_id, mode))
+        return True, "已复用在线监听连接等待消息，" + hint
+
+    _session.via_existing_listener = False
+    _session.state = "connecting"
+    _session.task = asyncio.create_task(_run_session(app_id, client_secret, mode))
+    asyncio.get_running_loop().call_later(4, _mark_waiting)
     return True, "已开始监听，" + hint
 
 
 def stop_session() -> None:
     if _session.task and not _session.task.done():
         _session.task.cancel()
+    _session._capture_event = None
     _session.state = "stopped" if _session.state in ("connecting", "waiting") else _session.state

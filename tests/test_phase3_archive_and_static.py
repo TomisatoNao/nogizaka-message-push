@@ -127,3 +127,43 @@ def test_phase3_letters_sync_uses_native_async_without_asyncio_run(monkeypatch):
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True and body["member"] == "冨里奈央" and body["new"] == 1
+
+
+def test_phase3_recap_and_report_require_admin_when_auth_enabled(monkeypatch):
+    """启用鉴权后，/recap、/report 及其 API 路由均仅允许管理员访问。"""
+    from src.webui_modules import auth_handlers
+
+    monkeypatch.setattr(webui, "_enforce_host_check", True)
+    monkeypatch.setattr(webui, "_on_poll_cb", None)
+    monkeypatch.setattr(cfg, "AUTH_ENABLED", True)
+    monkeypatch.setattr(cfg, "AUTH_ARCHIVE_PUBLIC", True)
+    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.setattr(auth_handlers._auth, "has_users", lambda: True)
+
+    current = {"user": None}
+    monkeypatch.setattr(auth_handlers, "current_user", lambda _h: current["user"])
+
+    app = asgi_app.create_fastapi_app()
+    client = TestClient(app, base_url="http://127.0.0.1:46046")
+
+    # Anonymous guest (even when archive is public)
+    assert client.get("/recap", follow_redirects=False).status_code == 302
+    assert client.get("/report?period=week", follow_redirects=False).status_code == 302
+    assert client.get("/api/archive/recap").status_code == 401
+    assert client.get("/api/archive/report").status_code == 401
+
+    # Logged-in viewer
+    current["user"] = {"username": "viewer1", "role": "viewer"}
+    assert client.get("/recap", follow_redirects=False).status_code == 403
+    assert client.get("/report", follow_redirects=False).status_code == 403
+    assert client.get("/api/archive/recap").status_code == 403
+    assert client.get("/api/archive/report").status_code == 403
+
+    # Logged-in admin
+    current["user"] = {"username": "admin1", "role": "admin"}
+    assert client.get("/recap", follow_redirects=False).status_code == 200
+    r_rep = client.get("/report?period=week", follow_redirects=False)
+    assert r_rep.status_code == 302
+    assert r_rep.headers.get("location") == "/recap?period=week"
+    assert client.get("/api/archive/recap").status_code == 200
+    assert client.get("/api/archive/report").status_code == 200

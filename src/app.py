@@ -10,6 +10,7 @@ import os
 import signal
 import sys
 from typing import Any
+import weakref
 import httpx
 
 from src.config.models import thaw_value
@@ -128,6 +129,23 @@ async def _handle_inbound_bot_offline(event: object) -> None:
     alert_event = _get_napcat_alert_tracker().update("offline")
     if alert_event:
         await _send_napcat_session_alert(alert_event, reason)
+
+
+def _is_napcat_startup_degraded_reason(reason: str) -> bool:
+    """判断启动降级原因是否仅由 NapCat 会话未就绪引起。"""
+    return str(reason).strip().startswith("NapCat")
+
+
+def _reconcile_napcat_startup_recovery(session_state: str) -> str | None:
+    """当 NapCat 会话恢复 online 时，自动清除启动阶段的 NapCat 降级项。"""
+    if str(session_state or "").strip().lower() != "online":
+        return None
+    recovered = health.get_tracker().clear_startup_degraded_reasons(
+        _is_napcat_startup_degraded_reason
+    )
+    if recovered:
+        log_all(f"🚦 启动状态已自动恢复：{recovered}（NapCat 会话已上线）")
+    return recovered
 
 
 # ──────────────────────────────────────────────
@@ -472,7 +490,12 @@ async def _health_check(qq_client: httpx.AsyncClient) -> bool:
     else:
         startup_state = "READY"
         startup_reasons = []
-    health.get_tracker().set_startup_state(startup_state, startup_reasons)
+    health.get_tracker().set_startup_state(
+        startup_state,
+        startup_reasons,
+        degraded_reasons=degraded_reasons,
+        setup_reasons=setup_reasons,
+    )
     log_all(
         f"🚦 启动状态：{startup_state}"
         + (f"（{'；'.join(startup_reasons)}）" if startup_reasons else ""),
@@ -747,46 +770,61 @@ def _sync_command_listeners_impl(reload_id: str | None = None) -> None:
             _command_listener_waiters.setdefault(app_id, set()).add(reload_id)
 
 
+_napcat_inbound_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_napcat_inbound_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _napcat_inbound_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _napcat_inbound_locks[loop] = lock
+    return lock
+
+
 async def _sync_napcat_inbound_listener(reload_id: str | None = None) -> bool:
     """按当前配置启停 NapCat 入站社媒链接监听。"""
 
     global _napcat_inbound_listener
-    if _napcat_inbound_listener is None:
-        _napcat_inbound_listener = NapCatInboundListener(
-            config_provider=lambda: thaw_value(get_config().to_flat_dict()),
-            service_provider=get_social_service,
-            on_bot_offline=_handle_inbound_bot_offline,
-            logger=log_all,
-        )
-    try:
-        _napcat_inbound_listener.set_bot_offline_callback(_handle_inbound_bot_offline)
-        settings = _napcat_inbound_listener._settings()
-        desired = bool(settings.get("enabled", False)) and _napcat_inbound_listener._napcat_enabled()
-        token_configured = (
-            bool(os.getenv("NAPCAT_EVENT_TOKEN", "").strip())
-            if _napcat_inbound_listener._event_token_from_env
-            else bool(_napcat_inbound_listener._event_token)
-        )
-        if not desired:
-            await _napcat_inbound_listener.reconcile()
-            _record_reload_component(reload_id, "napcat_inbound_listener", "not_required", reason_code="listener_disabled")
+    async with _get_napcat_inbound_lock():
+        if _napcat_inbound_listener is None:
+            _napcat_inbound_listener = NapCatInboundListener(
+                config_provider=lambda: thaw_value(get_config().to_flat_dict()),
+                service_provider=get_social_service,
+                on_bot_offline=_handle_inbound_bot_offline,
+                logger=log_all,
+            )
+        try:
+            _napcat_inbound_listener.set_bot_offline_callback(_handle_inbound_bot_offline)
+            settings = _napcat_inbound_listener._settings()
+            desired = bool(settings.get("enabled", False)) and _napcat_inbound_listener._napcat_enabled()
+            token_configured = (
+                bool(os.getenv("NAPCAT_EVENT_TOKEN", "").strip())
+                if _napcat_inbound_listener._event_token_from_env
+                else bool(_napcat_inbound_listener._event_token)
+            )
+            if not desired:
+                await _napcat_inbound_listener.reconcile()
+                _record_reload_component(reload_id, "napcat_inbound_listener", "not_required", reason_code="listener_disabled")
+                return False
+            if not token_configured:
+                await _napcat_inbound_listener.reconcile()
+                _record_reload_component(reload_id, "napcat_inbound_listener", "failed", reason_code="missing_event_token")
+                return False
+            applied = await _napcat_inbound_listener.reconcile()
+            _record_reload_component(
+                reload_id,
+                "napcat_inbound_listener",
+                "completed" if applied else "failed",
+                reason_code=None if applied else "listener_start_failed",
+            )
+            return applied
+        except Exception as exc:
+            _record_reload_component(reload_id, "napcat_inbound_listener", "failed", reason_code="component_exception")
+            log_all(f"⚠️ NapCat 入站监听同步失败: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
             return False
-        if not token_configured:
-            await _napcat_inbound_listener.reconcile()
-            _record_reload_component(reload_id, "napcat_inbound_listener", "failed", reason_code="missing_event_token")
-            return False
-        applied = await _napcat_inbound_listener.reconcile()
-        _record_reload_component(
-            reload_id,
-            "napcat_inbound_listener",
-            "completed" if applied else "failed",
-            reason_code=None if applied else "listener_start_failed",
-        )
-        return applied
-    except Exception as exc:
-        _record_reload_component(reload_id, "napcat_inbound_listener", "failed", reason_code="component_exception")
-        log_all(f"⚠️ NapCat 入站监听同步失败: {type(exc).__name__}: {exc}", is_error=True, exc=exc)
-        return False
 
 
 def _schedule_napcat_inbound_listener(reload_id: str | None = None) -> None:
@@ -1054,6 +1092,7 @@ async def main() -> None:
     webui_server = None
     summary_task: asyncio.Task | None = None
     blog_task: asyncio.Task | None = None
+    startup_bg_tasks: set[asyncio.Task] = set()
     napcat_monitor: NapCatSessionMonitor | None = None
     general_rebind_callback = None
     auth_rebind_callback = None
@@ -1207,11 +1246,13 @@ async def main() -> None:
         if _message_monitor_enabled() and _valid_monitors():
             try:
                 from src.member_directory import sync_all_accounts_subscriptions
-                asyncio.create_task(
+                sub_sync_task = asyncio.create_task(
                     sync_all_accounts_subscriptions(
                         http_client, account_ids=_required_account_ids(),
                     )
                 )
+                startup_bg_tasks.add(sub_sync_task)
+                sub_sync_task.add_done_callback(startup_bg_tasks.discard)
             except Exception as e:
                 log_all(f"⚠️ 初始同步账号订阅状态异常: {e}", is_warning=True)
         else:
@@ -1236,17 +1277,7 @@ async def main() -> None:
                     consecutive_failures=snapshot.consecutive_failures,
                 )
                 napcat.set_session_state(snapshot.state)
-                if snapshot.state == "online":
-                    cur_state = getattr(tracker, "_startup_state", "")
-                    cur_reasons = list(getattr(tracker, "_startup_reasons", ()) or ())
-                    remaining_reasons = [
-                        r for r in cur_reasons if "napcat" not in str(r).lower()
-                    ]
-                    if cur_state == "DEGRADED" and not remaining_reasons:
-                        tracker.set_startup_state("READY", [])
-                        log_all("🚦 NapCat 会话已恢复在线，启动状态更新为 READY")
-                    elif cur_state == "DEGRADED" and len(remaining_reasons) != len(cur_reasons):
-                        tracker.set_startup_state("DEGRADED", remaining_reasons)
+                _reconcile_napcat_startup_recovery(snapshot.state)
                 alert_event = napcat_alert_tracker.update(snapshot.state)
                 if alert_event:
                     await _send_napcat_session_alert(alert_event, snapshot.reason)
@@ -1352,7 +1383,9 @@ async def main() -> None:
             except Exception:  # nosec B110
                 pass
 
-        asyncio.create_task(_bg_avatar_warmup())
+        avatar_warmup_task = asyncio.create_task(_bg_avatar_warmup())
+        startup_bg_tasks.add(avatar_warmup_task)
+        avatar_warmup_task.add_done_callback(startup_bg_tasks.discard)
 
         # 官方 Bot 指令监听（私聊 Bot 查状态 / 归档）
         _main_loop = loop
@@ -1436,6 +1469,12 @@ async def main() -> None:
             await close_shared_browser()
         except Exception:  # nosec B110
             pass
+        if startup_bg_tasks:
+            pending_bg = list(startup_bg_tasks)
+            for task in pending_bg:
+                task.cancel()
+            await asyncio.gather(*pending_bg, return_exceptions=True)
+            startup_bg_tasks.clear()
         try:
             await tgbot.shutdown()
         except Exception:  # nosec B110
@@ -1453,6 +1492,14 @@ async def main() -> None:
                 await asyncio.gather(*(c.aclose() for c in clients_to_close), return_exceptions=True)
             except Exception:  # nosec B110
                 pass
+        try:
+            from src.translation.http_client import close_loop_clients
+            from src.translation.protocols import close_proxy_loop_clients
+
+            await close_proxy_loop_clients(asyncio.get_running_loop())
+            await close_loop_clients(asyncio.get_running_loop())
+        except Exception:  # nosec B110
+            pass
         # 凭证模块的锁/续期闸门按事件循环创建；所有后台任务和客户端
         # 都收尾后再清理，避免热重载或测试新 loop 误复用旧对象。
         try:
@@ -1490,6 +1537,7 @@ __all__ = [
     "_health_check",
     "_alert_group_for_account",
     "_send_napcat_session_alert",
+    "_reconcile_napcat_startup_recovery",
     "_install_stop_handlers",
     "_init_accounts",
     "_sync_command_listeners",

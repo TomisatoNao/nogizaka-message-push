@@ -367,6 +367,7 @@ def init_blog_db() -> sqlite3.Connection:
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_group_date ON blog_posts(group_key, date DESC);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_group_author ON blog_posts(group_key, author);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_date ON blog_posts(date DESC);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_url ON blog_posts(url);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blog_author ON blog_posts(author);")

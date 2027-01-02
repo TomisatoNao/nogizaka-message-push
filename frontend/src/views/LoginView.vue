@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { Loader2, Moon, Sun } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
@@ -16,6 +17,7 @@ const password = ref("");
 const showPassword = ref(false);
 const busy = ref(false);
 const errorMsg = ref("");
+const errorSeq = ref(0);
 
 onMounted(() => {
   skinStore.applyDomSkin();
@@ -27,6 +29,7 @@ onMounted(() => {
 async function handleLogin() {
   if (!username.value.trim() || !password.value) {
     errorMsg.value = "请输入用户名和密码";
+    errorSeq.value += 1;
     return;
   }
   busy.value = true;
@@ -54,6 +57,7 @@ async function handleLogin() {
     router.replace(nextPath);
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
+    errorSeq.value += 1;
   } finally {
     busy.value = false;
   }
@@ -66,15 +70,17 @@ async function handleLogin() {
       type="button"
       class="sk-auth-theme-btn"
       title="切换浅色 / 深色模式"
-      aria-label="切换深浅色"
+      :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
       @click="skinStore.toggleColorScheme()"
     >
-      ◐
+      <Sun v-if="skinStore.colorScheme === 'dark'" :size="16" />
+      <Moon v-else :size="16" />
     </button>
 
-    <form class="sk-auth-card" @submit.prevent="handleLogin">
-      <div class="sk-auth-accent-bar" aria-hidden="true" />
-
+    <form
+      class="sk-auth-card"
+      @submit.prevent="handleLogin"
+    >
       <div class="sk-auth-brand">
         <img :src="triSlashUrl" alt="" class="sk-auth-logo" />
         <span class="sk-auth-kicker">SAKAMICHI ARCHIVE</span>
@@ -121,12 +127,26 @@ async function handleLogin() {
         </div>
       </div>
 
-      <div v-if="errorMsg" class="sk-auth-error" role="alert">
+      <div v-if="errorMsg" :key="errorSeq" class="sk-auth-error" role="alert">
         {{ errorMsg }}
       </div>
 
       <button type="submit" class="sk-auth-submit" :disabled="busy">
-        {{ busy ? "正在登录…" : "登录" }}
+        <span
+          class="sk-auth-submit-layer"
+          :class="busy ? 'is-visible' : 'is-hidden'"
+          :aria-hidden="!busy"
+        >
+          <Loader2 class="w-4 h-4 animate-spin" />
+          <span>正在登录…</span>
+        </span>
+        <span
+          class="sk-auth-submit-layer"
+          :class="busy ? 'is-hidden' : 'is-visible'"
+          :aria-hidden="busy"
+        >
+          登录
+        </span>
       </button>
 
       <div class="sk-auth-footer">
@@ -145,59 +165,49 @@ async function handleLogin() {
 
 <style scoped>
 .sk-auth-page {
-  --sk-bg: #f6f6fb;
-  --sk-card: rgba(255, 255, 255, 0.86);
-  --sk-input-bg: rgba(247, 247, 252, 0.9);
-  --sk-border: rgba(15, 23, 42, 0.09);
-  --sk-text: #141824;
-  --sk-muted: #64748b;
-  --sk-accent: #7c49a6;
-  --sk-accent-hover: #6a3c91;
-  --sk-shadow: 0 20px 50px rgba(20, 24, 36, 0.08), 0 2px 10px rgba(20, 24, 36, 0.04);
+  --sk-bg: var(--skin-bg, #f6f6f8);
+  --sk-card: var(--skin-surface, #ffffff);
+  --sk-input-bg: var(--skin-surface-2, #f2f2f6);
+  --sk-border: var(--skin-border, rgba(36, 31, 46, 0.09));
+  --sk-text: var(--skin-text, #1c1926);
+  --sk-muted: var(--skin-muted, #767085);
+  --sk-accent: var(--skin-accent, #63438f);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #1c1926);
+  --sk-shadow: 0 2px 12px rgba(24, 20, 32, 0.05), 0 12px 32px -18px rgba(24, 20, 32, 0.09);
 
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
   color: var(--sk-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: var(--sk-bg);
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.13), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.10), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(91, 180, 229, 0.14), transparent 58%);
 }
 
 .sk-auth-page.is-dark {
-  --sk-bg: #0b0e17;
-  --sk-card: rgba(19, 24, 38, 0.84);
-  --sk-input-bg: rgba(11, 14, 23, 0.72);
-  --sk-border: rgba(255, 255, 255, 0.09);
-  --sk-text: #f1f5f9;
-  --sk-muted: #94a3b8;
-  --sk-accent: #9d6bd0;
-  --sk-accent-hover: #ad7ce0;
-  --sk-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 2px 12px rgba(0, 0, 0, 0.25);
-
-  background-image:
-    radial-gradient(640px circle at 14% 16%, rgba(124, 73, 166, 0.22), transparent 60%),
-    radial-gradient(560px circle at 52% 84%, rgba(235, 114, 159, 0.14), transparent 62%),
-    radial-gradient(620px circle at 88% 22%, rgba(56, 189, 248, 0.16), transparent 58%);
+  --sk-bg: var(--skin-bg, #131116);
+  --sk-card: var(--skin-surface, #1b1820);
+  --sk-input-bg: var(--skin-surface-2, #24202b);
+  --sk-border: var(--skin-border, rgba(244, 238, 228, 0.09));
+  --sk-text: var(--skin-text, #f2efe9);
+  --sk-muted: var(--skin-muted, #8e8794);
+  --sk-accent: var(--skin-accent, #a685dc);
+  --sk-accent-hover: color-mix(in srgb, var(--sk-accent) 88%, #ffffff);
+  --sk-shadow: inset 0 1px 0 rgba(255, 250, 240, 0.06), 0 18px 40px -18px rgba(0, 0, 0, 0.65);
 }
 
 .sk-auth-theme-btn {
   position: fixed;
   top: 18px;
   right: 20px;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: var(--sk-text);
   font-size: 16px;
   display: inline-flex;
@@ -222,18 +232,7 @@ async function handleLogin() {
   border-radius: 22px;
   border: 1px solid var(--sk-border);
   background: var(--sk-card);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: var(--sk-shadow);
-}
-
-.sk-auth-accent-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #7c49a6 0%, #eb729f 50%, #5bb4e5 100%);
 }
 
 .sk-auth-brand {
@@ -265,10 +264,7 @@ async function handleLogin() {
 }
 
 .sk-auth-title-accent {
-  background: linear-gradient(135deg, #7c49a6, #eb729f 58%, #5bb4e5);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--sk-accent);
 }
 
 .sk-auth-sub {
@@ -313,7 +309,7 @@ async function handleLogin() {
 
 .sk-auth-input:focus {
   border-color: var(--sk-accent);
-  box-shadow: 0 0 0 3px rgba(124, 73, 166, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sk-accent) 18%, transparent);
 }
 
 .sk-auth-pw-wrap {
@@ -345,6 +341,12 @@ async function handleLogin() {
   background: rgba(148, 163, 184, 0.14);
 }
 
+@keyframes skAuthShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
 .sk-auth-error {
   margin-top: 16px;
   padding: 10px 12px;
@@ -354,6 +356,7 @@ async function handleLogin() {
   color: #e11d48;
   font-size: 12.5px;
   line-height: 1.45;
+  animation: skAuthShake 0.34s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .sk-auth-page.is-dark .sk-auth-error {
@@ -367,18 +370,61 @@ async function handleLogin() {
   border: none;
   border-radius: 12px;
   background: var(--sk-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(124, 73, 166, 0.26);
-  transition: background-color 0.15s, transform 0.15s, opacity 0.15s;
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 0.15s, transform 0.2s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.15s;
+}
+
+.sk-auth-submit-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 0.2s ease, transform 0.22s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.sk-auth-submit-layer.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.sk-auth-submit-layer.is-hidden {
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
 }
 
 .sk-auth-submit:hover:not(:disabled) {
   background: var(--sk-accent-hover);
   transform: translateY(-1px);
+}
+
+.sk-auth-submit:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sk-auth-card {
+    transition: border-color 0.2s ease, box-shadow 0.24s ease;
+  }
+  .sk-auth-card:hover {
+    border-color: color-mix(in srgb, var(--sk-accent) 34%, var(--sk-border));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-auth-error,
+  .sk-auth-submit,
+  .sk-auth-submit-layer,
+  .sk-auth-card {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 .sk-auth-submit:disabled {

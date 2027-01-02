@@ -107,3 +107,17 @@ def test_web_secret_validation_rejects_legacy_global_tg_token() -> None:
     errors = config_service.validate_secret_values({"TG_BOT_TOKEN": "legacy"})
     assert any("不允许通过网页写入" in error for error in errors)
     assert config_service.validate_secret_values({"TG_BOT1_TOKEN": "dedicated"}) == []
+
+
+def test_redact_sensitive_masks_telegram_bot_tokens() -> None:
+    from src.logger import redact_sensitive
+
+    fake_tok = "123456789:AAFakeSecretTokenValueForUnitTest12345"
+    url_msg = f"POST https://api.telegram.org/bot{fake_tok}/getMe failed"
+    redacted = redact_sensitive(url_msg)
+    assert fake_tok not in redacted
+    assert "/bot***HIDDEN***/getMe" in redacted
+
+    bare = redact_sensitive(f"token leak {fake_tok}")
+    assert fake_tok not in bare
+    assert tgbot._scrub_token(f"err: {fake_tok}", fake_tok) == "err: ***HIDDEN***"

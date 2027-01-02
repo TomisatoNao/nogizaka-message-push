@@ -134,7 +134,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="integrityError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500">
+      <div v-if="integrityError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400">
         {{ integrityError }}
       </div>
 
@@ -146,7 +146,7 @@ onMounted(() => {
           style="border-radius: var(--skin-radius-sm);"
         >
           <div class="font-medium truncate">{{ chk.name }}</div>
-          <div class="font-mono text-[11px]" :class="chk.invalid > 0 ? 'text-amber-500' : 'text-emerald-500'">
+          <div class="font-mono text-[11px]" :class="chk.invalid > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'">
             已检 {{ chk.checked }} · 异常 {{ chk.invalid }}
           </div>
         </div>

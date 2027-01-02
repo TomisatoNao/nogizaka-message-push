@@ -9,16 +9,14 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 
 from src.logger import log_all
 
-
-import threading
-import weakref
-
-_schema_ready_conns: "weakref.WeakSet[sqlite3.Connection]" = weakref.WeakSet()
-_schema_lock = threading.Lock()
+_SCHEMA_LOCK = threading.Lock()
+_INITIALIZED_DB_KEYS: set[tuple[str, int]] = set()
+_MAX_INITIALIZED_DB_KEYS = 64
 
 
 class DeliveryStateError(RuntimeError):
@@ -26,89 +24,92 @@ class DeliveryStateError(RuntimeError):
 
 
 def _conn() -> sqlite3.Connection | None:
-    from src.archive import init_db
-    conn = init_db()
+    from src import archive as _archive
+
+    conn = _archive.init_db()
     if conn is None:
         return None
-    if conn in _schema_ready_conns:
-        return conn
-    with _schema_lock:
-        if conn in _schema_ready_conns:
-            return conn
-        return _init_delivery_schema(conn)
-
-
-def _init_delivery_schema(conn: sqlite3.Connection) -> sqlite3.Connection | None:
-    try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS delivered_routes (
-                group_type TEXT NOT NULL,
-                member_id TEXT NOT NULL,
-                message_id TEXT NOT NULL,
-                route_id TEXT NOT NULL,
-                delivered_at REAL NOT NULL,
-                PRIMARY KEY (group_type, member_id, message_id, route_id)
-            )
-        """)
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_delivered_routes_message
-            ON delivered_routes(group_type, member_id, message_id)
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS delivery_pending_routes (
-                group_type TEXT NOT NULL,
-                member_id TEXT NOT NULL,
-                message_id TEXT NOT NULL,
-                route_id TEXT NOT NULL,
-                message_time TEXT NOT NULL,
-                last_error TEXT,
-                attempts INTEGER NOT NULL DEFAULT 0,
-                first_seen_at REAL NOT NULL,
-                updated_at REAL NOT NULL,
-                route_state TEXT NOT NULL DEFAULT 'pending',
-                PRIMARY KEY (group_type, member_id, message_id, route_id)
-            )
-        """)
-        # 兼容阶段 4 首版已经创建的待投递表：SQLite 不支持 IF NOT
-        # EXISTS 的 ADD COLUMN，因此先检查列再做一次性迁移。
-        pending_columns = {
-            str(row[1])
-            for row in conn.execute("PRAGMA table_info(delivery_pending_routes)").fetchall()
-        }
-        if "route_state" not in pending_columns:
-            conn.execute(
-                "ALTER TABLE delivery_pending_routes "
-                "ADD COLUMN route_state TEXT NOT NULL DEFAULT 'pending'"
-            )
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_delivery_pending_member
-            ON delivery_pending_routes(group_type, member_id, message_time, route_id)
-        """)
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_delivery_pending_state
-            ON delivery_pending_routes(group_type, member_id, route_state, message_time, route_id)
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS delivery_lane_state (
-                group_type TEXT NOT NULL,
-                member_id TEXT NOT NULL,
-                route_id TEXT NOT NULL,
-                last_success_message_id TEXT,
-                last_success_time TEXT,
-                blocked_message_id TEXT,
-                blocked_message_time TEXT,
-                last_error TEXT,
-                consecutive_failures INTEGER NOT NULL DEFAULT 0,
-                updated_at REAL NOT NULL,
-                PRIMARY KEY (group_type, member_id, route_id)
-            )
-        """)
-        conn.commit()
+    is_managed = conn is getattr(_archive._local_storage, "conn", None)
+    db_key: tuple[str, int] | None = None
+    if is_managed:
         try:
-            _schema_ready_conns.add(conn)
-        except TypeError:
-            # 某些 sqlite3.Connection（或单测 FakeConn）不支持弱引用时安全跳过缓存
-            pass
+            db_key = (str(_archive.get_db_path().resolve()), int(getattr(_archive, "_db_epoch", 0)))
+        except OSError:
+            db_key = (str(_archive.get_db_path()), int(getattr(_archive, "_db_epoch", 0)))
+        if db_key in _INITIALIZED_DB_KEYS:
+            return conn
+    try:
+        with _SCHEMA_LOCK:
+            if is_managed and db_key is not None and db_key in _INITIALIZED_DB_KEYS:
+                return conn
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS delivered_routes (
+                    group_type TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    message_id TEXT NOT NULL,
+                    route_id TEXT NOT NULL,
+                    delivered_at REAL NOT NULL,
+                    PRIMARY KEY (group_type, member_id, message_id, route_id)
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_delivered_routes_message
+                ON delivered_routes(group_type, member_id, message_id)
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS delivery_pending_routes (
+                    group_type TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    message_id TEXT NOT NULL,
+                    route_id TEXT NOT NULL,
+                    message_time TEXT NOT NULL,
+                    last_error TEXT,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    first_seen_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    route_state TEXT NOT NULL DEFAULT 'pending',
+                    PRIMARY KEY (group_type, member_id, message_id, route_id)
+                )
+            """)
+            # 兼容阶段 4 首版已经创建的待投递表：SQLite 不支持 IF NOT
+            # EXISTS 的 ADD COLUMN，因此先检查列再做一次性迁移。
+            pending_columns = {
+                str(row[1])
+                for row in conn.execute("PRAGMA table_info(delivery_pending_routes)").fetchall()
+            }
+            if "route_state" not in pending_columns:
+                conn.execute(
+                    "ALTER TABLE delivery_pending_routes "
+                    "ADD COLUMN route_state TEXT NOT NULL DEFAULT 'pending'"
+                )
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_delivery_pending_member
+                ON delivery_pending_routes(group_type, member_id, message_time, route_id)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_delivery_pending_state
+                ON delivery_pending_routes(group_type, member_id, route_state, message_time, route_id)
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS delivery_lane_state (
+                    group_type TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    route_id TEXT NOT NULL,
+                    last_success_message_id TEXT,
+                    last_success_time TEXT,
+                    blocked_message_id TEXT,
+                    blocked_message_time TEXT,
+                    last_error TEXT,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (group_type, member_id, route_id)
+                )
+            """)
+            conn.commit()
+            if is_managed and db_key is not None:
+                if len(_INITIALIZED_DB_KEYS) >= _MAX_INITIALIZED_DB_KEYS:
+                    _INITIALIZED_DB_KEYS.clear()
+                _INITIALIZED_DB_KEYS.add(db_key)
         return conn
     except sqlite3.Error as exc:
         log_all(f"⚠️ 初始化路由投递状态失败: {type(exc).__name__}", is_error=True)

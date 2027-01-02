@@ -694,10 +694,10 @@ const igCooldownMinutesLeft = computed(() => {
               <label class="block text-[11px] text-[var(--skin-muted)] mb-1">录像保存目录</label>
               <input
                 type="text"
-                :value="String(activePlatformObj.output_dir || 'recordings/showroom')"
+                :value="String(activePlatformObj.output_dir || 'data/recordings/showroom')"
                 class="w-full px-2.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-mono"
                 style="border-radius: var(--skin-radius-sm);"
-                @change="setPlatformField('showroom', 'output_dir', ($event.target as HTMLInputElement).value.trim() || 'recordings/showroom')"
+                @change="setPlatformField('showroom', 'output_dir', ($event.target as HTMLInputElement).value.trim() || 'data/recordings/showroom')"
               />
             </div>
           </div>
@@ -744,11 +744,13 @@ const igCooldownMinutesLeft = computed(() => {
     <Teleport to="body">
       <div
         v-if="igClearConfirmOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="igClearConfirmOpen = false"
       >
         <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">

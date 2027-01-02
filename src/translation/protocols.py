@@ -356,6 +356,25 @@ def _get_or_create_proxy_client(proxy_url: str | None, timeout: float) -> tuple[
     return _make_proxy_client(proxy_url, timeout), True
 
 
+async def close_proxy_loop_clients(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Close and evict all per-provider proxy AsyncClients cached for ``loop``."""
+    target_loop = loop
+    if target_loop is None:
+        try:
+            target_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+    per_proxy = _PROXY_LOOP_CLIENTS.pop(target_loop, None)
+    if not per_proxy:
+        return
+    for client in list(per_proxy.values()):
+        if client is not None and not client.is_closed:
+            try:
+                await client.aclose()
+            except Exception:  # nosec B110
+                pass
+
+
 async def _post_multipart(
     url: str,
     files: dict[str, Any],

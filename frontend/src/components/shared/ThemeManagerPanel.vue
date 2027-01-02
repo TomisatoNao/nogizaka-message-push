@@ -93,6 +93,9 @@ async function resetSettings() {
   const ok = await skinStore.saveThemeSettings(editingTheme.value.id, {}, true);
   if (ok) closeSettingsModal();
 }
+
+function onThemeCardPointerMove(_e: PointerEvent) {}
+function onThemeCardPointerLeave(_e: PointerEvent) {}
 </script>
 
 <template>
@@ -126,8 +129,8 @@ async function resetSettings() {
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-white font-medium hover:opacity-90 transition disabled:opacity-60"
-          style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-medium hover:opacity-90 transition disabled:opacity-60"
+          style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
           :disabled="skinStore.busy"
           @click="triggerUpload"
         >
@@ -142,7 +145,7 @@ async function resetSettings() {
       v-if="skinStore.message"
       class="px-3.5 py-2.5 text-xs border"
       style="border-radius: var(--skin-radius-sm);"
-      :class="skinStore.message.type === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' : 'border-red-500/40 bg-red-500/10 text-red-500'"
+      :class="skinStore.message.type === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400'"
     >
       {{ skinStore.message.text }}
     </div>
@@ -159,11 +162,11 @@ async function resetSettings() {
             控制新博客自动推送到各聊天通道时生成的长图卡片视觉风格，切换后即刻生效无需重启容器。
           </p>
         </div>
-        <div class="inline-flex flex-wrap border border-[var(--skin-border)] overflow-hidden shrink-0" style="border-radius: var(--skin-radius-sm);">
+        <div class="inline-flex flex-wrap max-w-full border border-[var(--skin-border)] overflow-hidden" style="border-radius: var(--skin-radius-sm);">
           <button
             type="button"
             class="px-3 py-1.5 transition disabled:opacity-60"
-            :class="skinStore.blogCardStyle === 'editorial' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :class="skinStore.blogCardStyle === 'editorial' ? 'bg-[var(--skin-accent)] text-[var(--skin-accent-fg)] font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial'"
             @click="skinStore.setBlogCardStyle('editorial')"
           >
@@ -172,7 +175,7 @@ async function resetSettings() {
           <button
             type="button"
             class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
-            :class="skinStore.blogCardStyle === 'editorial-dark' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :class="skinStore.blogCardStyle === 'editorial-dark' ? 'bg-[var(--skin-accent)] text-[var(--skin-accent-fg)] font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             :disabled="skinStore.busy || skinStore.blogCardStyle === 'editorial-dark'"
             @click="skinStore.setBlogCardStyle('editorial-dark')"
           >
@@ -181,7 +184,7 @@ async function resetSettings() {
           <button
             type="button"
             class="px-3 py-1.5 transition border-l border-[var(--skin-border)] disabled:opacity-60"
-            :class="skinStore.blogCardStyle === 'classic' ? 'bg-[var(--skin-accent)] text-white font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
+            :class="skinStore.blogCardStyle === 'classic' ? 'bg-[var(--skin-accent)] text-[var(--skin-accent-fg)] font-medium' : 'bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'"
             :disabled="skinStore.busy || skinStore.blogCardStyle === 'classic'"
             @click="skinStore.setBlogCardStyle('classic')"
           >
@@ -211,8 +214,8 @@ async function resetSettings() {
           />
           <button
             type="submit"
-            class="px-3.5 py-1.5 text-white font-medium hover:opacity-90 transition shrink-0 disabled:opacity-60"
-            style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+            class="px-3.5 py-1.5 font-medium hover:opacity-90 transition shrink-0 disabled:opacity-60"
+            style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
             :disabled="skinStore.busy"
           >
             保存
@@ -226,9 +229,11 @@ async function resetSettings() {
       <article
         v-for="t in skinStore.themes"
         :key="t.id"
-        class="sk-card overflow-hidden border transition flex flex-col bg-[var(--skin-surface)]"
+        class="sk-card sk-theme-card overflow-hidden border transition flex flex-col bg-[var(--skin-surface)]"
         style="border-radius: var(--skin-radius);"
         :class="t.id === skinStore.effectiveThemeId ? 'border-[var(--skin-accent)] ring-1 ring-[var(--skin-accent)]' : 'border-[var(--skin-border)] hover:border-[var(--skin-muted)]'"
+        @pointermove="onThemeCardPointerMove"
+        @pointerleave="onThemeCardPointerLeave"
       >
         <!-- Cover Preview -->
         <div
@@ -279,8 +284,8 @@ async function resetSettings() {
                 type="button"
                 class="inline-flex items-center gap-1 px-3 py-1.5 font-medium transition disabled:opacity-60"
                 style="border-radius: var(--skin-radius-sm);"
-                :class="t.id === skinStore.activeThemeId ? 'bg-emerald-500/15 text-emerald-500 cursor-default' : 'text-white hover:opacity-90'"
-                :style="t.id === skinStore.activeThemeId ? {} : { background: 'var(--skin-accent)' }"
+                :class="t.id === skinStore.activeThemeId ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 cursor-default' : 'hover:opacity-90'"
+                :style="t.id === skinStore.activeThemeId ? {} : { background: 'var(--skin-accent)', color: 'var(--skin-accent-fg, #fff)' }"
                 :disabled="skinStore.busy || t.id === skinStore.activeThemeId"
                 @click="skinStore.activateTheme(t.id)"
               >
@@ -316,7 +321,7 @@ async function resetSettings() {
               <button
                 v-if="!t.builtin"
                 type="button"
-                class="p-1.5 text-[var(--skin-muted)] hover:text-red-500 transition"
+                class="p-1.5 text-[var(--skin-muted)] hover:text-red-700 dark:hover:text-red-400 transition"
                 title="卸载自定义主题"
                 :disabled="skinStore.busy"
                 @click="skinStore.deleteTheme(t.id)"
@@ -333,13 +338,13 @@ async function resetSettings() {
     <Teleport to="body">
       <div
         v-if="editingTheme"
-        class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         @click.self="closeSettingsModal"
       >
         <div
-          class="sk-modal w-full max-w-md max-h-[85vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
+          class="sk-modal sk-admin-modal w-full max-w-md max-h-[85vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="flex items-center justify-between border-b border-[var(--skin-border)] pb-3">
@@ -423,8 +428,8 @@ async function resetSettings() {
               </button>
               <button
                 type="button"
-                class="px-3.5 py-1.5 text-white font-medium hover:opacity-90 transition disabled:opacity-50"
-                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                class="px-3.5 py-1.5 font-medium hover:opacity-90 transition disabled:opacity-50"
+                style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
                 :disabled="skinStore.busy"
                 @click="submitSettings"
               >
@@ -440,13 +445,13 @@ async function resetSettings() {
     <Teleport to="body">
       <div
         v-if="showSpec"
-        class="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         @click.self="showSpec = false"
       >
         <div
-          class="sk-modal w-full max-w-2xl max-h-[86vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
+          class="sk-modal sk-admin-modal w-full max-w-2xl max-h-[86vh] overflow-y-auto border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] p-5 space-y-4 shadow-2xl text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="flex items-center justify-between gap-3 border-b border-[var(--skin-border)] pb-3">
@@ -456,7 +461,7 @@ async function resetSettings() {
                 零构建热换肤引擎 · 自动继承全部官方功能与移动端适配
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-2">
               <a
                 href="/api/themes/spa-guide.md"
                 download="sakamichi-spa-theme-guidelines.md"
@@ -469,8 +474,8 @@ async function resetSettings() {
               <a
                 href="/api/themes/starter.zip"
                 download="sakamichi-theme-starter.zip"
-                class="inline-flex items-center gap-1 px-2.5 py-1.5 text-white font-medium hover:opacity-90 transition"
-                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium hover:opacity-90 transition"
+                style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
               >
                 <Download class="w-3.5 h-3.5" />
                 <span>下载 Starter 模板</span>

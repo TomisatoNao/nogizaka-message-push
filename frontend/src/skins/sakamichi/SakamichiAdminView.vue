@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { apiRequest } from "@/core/api/client";
+import NumberFlow from "@number-flow/vue";
+import { ArrowRight, RefreshCw, Zap } from "lucide-vue-next";
+import { ApiError, apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { resolveAccountDisplayName } from "@/core/utils/accounts";
 import AdminRevisionPill from "@/components/shared/AdminRevisionPill.vue";
@@ -16,8 +18,37 @@ interface DiagSummary {
 }
 const diagSummary = ref<DiagSummary | null>(null);
 const storageHuman = ref<string>("—");
+const appVersion = ref<string>("");
+const appGitSha = ref<string>("");
 const refreshing = ref(false);
 const polling = ref(false);
+
+const displayAppVersion = computed(() => appVersion.value || String(store.health?.version || "").trim());
+const displayAppGitSha = computed(() => appGitSha.value || String(store.health?.git_sha || "").trim());
+
+const startupAlert = computed(() => {
+  const h = store.health;
+  if (!h) {
+    return { active: false, state: "", title: "", badge: "", reasons: [] as string[] };
+  }
+  const startupState = String(h.startup_state || "").toUpperCase();
+  const status = String(h.status || "").toLowerCase();
+  const isDegraded = startupState === "DEGRADED" || status === "degraded";
+  const isStarting = startupState === "STARTING" || status === "starting";
+  if (!isDegraded && !isStarting) {
+    return { active: false, state: startupState, title: "", badge: "", reasons: [] as string[] };
+  }
+  const reasons = Array.isArray(h.reasons)
+    ? h.reasons.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+  return {
+    active: true,
+    state: isDegraded ? "DEGRADED" : "STARTING",
+    title: isDegraded ? "服务处于降级状态" : "服务正在启动自检",
+    badge: isDegraded ? "DEGRADED" : "STARTING",
+    reasons,
+  };
+});
 
 function formatRemaining(sec: number | null | undefined): string {
   if (sec === null || sec === undefined || Number.isNaN(sec)) return "—";
@@ -175,6 +206,17 @@ async function loadExtraStats() {
   } else if (!store.storageLoading) {
     void store.loadStorageSummary(false);
   }
+
+  try {
+    const h = await apiRequest<{ version?: string; git_sha?: string }>("/api/health/status");
+    if (h?.version) appVersion.value = String(h.version).trim();
+    if (h?.git_sha) appGitSha.value = String(h.git_sha).trim();
+  } catch (err) {
+    if (err instanceof ApiError && err.payload) {
+      if (err.payload.version) appVersion.value = String(err.payload.version).trim();
+      if (err.payload.git_sha) appGitSha.value = String(err.payload.git_sha).trim();
+    }
+  }
 }
 
 async function handleRefresh() {
@@ -195,28 +237,41 @@ onMounted(() => {
   <div class="space-y-5">
     <!-- Hero Status Banner (100% aligned with Archive Home Hero) -->
     <section class="sk-ov-hero">
-      <div>
+      <div class="min-w-0 flex-1">
         <div class="sk-ov-kicker">
           <img :src="triSlashUrl" alt="" />
           <span>SAKAMICHI ADMIN</span>
         </div>
         <h1 class="sk-ov-title">运行状态总览</h1>
-        <div class="sk-ov-sub">
-          <span>统一监控坂道三团账号凭证、推送通道、归档存储与路由健康</span>
-          <AdminRevisionPill :revision="store.revision" variant="sakamichi" />
+        <p class="sk-ov-sub">统一监控坂道三团账号凭证、推送通道、归档存储与路由健康</p>
+        <div class="sk-ov-meta-row">
+          <span class="sk-ov-meta-group">
+            <span class="sk-ov-meta-label">配置快照</span>
+            <AdminRevisionPill :revision="store.revision" variant="sakamichi" />
+          </span>
+          <span
+            v-if="displayAppVersion"
+            class="sk-ov-pill"
+            :title="displayAppGitSha ? `运行镜像提交：${displayAppGitSha}` : `当前运行版本：${displayAppVersion}`"
+          >
+            <span class="opacity-65">运行版本</span>
+            <span>{{ displayAppVersion }}</span>
+          </span>
         </div>
       </div>
 
       <div class="sk-ov-actions">
         <button type="button" class="sk-ov-btn-primary" :disabled="refreshing" @click="handleRefresh">
-          {{ refreshing ? "刷新中…" : "↻ 刷新状态" }}
+          <RefreshCw :size="14" :class="{ 'animate-spin': refreshing }" aria-hidden="true" />
+          <span>{{ refreshing ? "刷新中…" : "刷新状态" }}</span>
         </button>
-        <button type="button" class="sk-ov-btn-ghost inline-flex items-center gap-1.5" :disabled="polling" @click="handleQuickPoll">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+        <button type="button" class="sk-ov-btn-ghost" :disabled="polling" @click="handleQuickPoll">
+          <Zap :size="14" aria-hidden="true" />
           <span>{{ polling ? "巡查中…" : "立即巡查" }}</span>
         </button>
         <button type="button" class="sk-ov-btn-ghost" @click="openLogsTab(false)">
-          查看日志 →
+          <span>查看日志</span>
+          <ArrowRight :size="14" aria-hidden="true" />
         </button>
       </div>
     </section>
@@ -225,35 +280,65 @@ onMounted(() => {
     <section class="stats-card">
       <div class="stats-grid">
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels' } })">
-          <div class="stat-label"><span class="dot" style="background:#7c4da8;" />推送通道</div>
-          <div class="stat-val">{{ enabledChannelCount }}<span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
+          <div class="stat-label"><span class="stat-dot" style="background:#7c4da8;" />推送通道</div>
+          <div class="stat-val"><NumberFlow :value="enabledChannelCount" /><span class="stat-unit"> / {{ store.channels.length }} 启用</span></div>
           <div class="stat-sub">QQ / NapCat / Telegram 推送路由</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'monitor' } })">
-          <div class="stat-label"><span class="dot" style="background:#d96b98;" />账号与监控</div>
+          <div class="stat-label"><span class="stat-dot" style="background:#d96b98;" />账号与监控</div>
           <div class="stat-val">
-            {{ tokenChecking ? "…" : healthyTokenCount }}<span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
+            <template v-if="tokenChecking">…</template>
+            <NumberFlow v-else :value="healthyTokenCount" /><span class="stat-unit"> / {{ tokenRows.length }} 正常</span>
           </div>
           <div class="stat-sub">IG：{{ igMonitorStatus.text }} · X：{{ xMonitorStatus.text }}</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'archive', sub: 'storage' } })">
-          <div class="stat-label"><span class="dot" style="background:#3b99d4;" />归档存储</div>
+          <div class="stat-label"><span class="stat-dot" style="background:#3b99d4;" />归档存储</div>
           <div class="stat-val">{{ store.storageHuman || storageHuman }}</div>
           <div class="stat-sub">消息、博客数据库与高清媒体</div>
         </button>
 
         <button type="button" class="stat-cell text-left bg-transparent w-full text-[var(--skin-text)]" @click="router.replace({ query: { tab: 'channels', sub: 'diagnostics' } })">
-          <div class="stat-label"><span class="dot" :style="{ background: diagSummary && diagSummary.issues > 0 ? '#d97706' : 'var(--skin-muted)' }" />路由与积压</div>
+          <div class="stat-label"><span class="stat-dot" :style="{ background: diagSummary && diagSummary.issues > 0 ? '#d97706' : 'var(--skin-muted)' }" />路由与积压</div>
           <div class="stat-val">
             <template v-if="!diagSummary">—</template>
             <template v-else-if="diagSummary.issues === 0">全部正常</template>
-            <template v-else>{{ diagSummary.issues }}<span class="stat-unit"> 项待关注</span></template>
+            <template v-else><NumberFlow :value="diagSummary.issues" /><span class="stat-unit"> 项待关注</span></template>
           </div>
           <div class="stat-sub">待补偿 {{ backlogCount }} 条 · 暂停路由 {{ suspendedRouteCount }} 条</div>
         </button>
       </div>
+    </section>
+
+    <!-- Progressive-disclosure Startup Degraded/Starting Alert -->
+    <section
+      v-if="startupAlert.active"
+      class="sk-ov-card border border-amber-500/35 bg-amber-500/8"
+      aria-label="系统启动降级状态"
+    >
+      <div class="sk-ov-card-hd">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="sk-ov-card-title text-amber-700 dark:text-amber-300">{{ startupAlert.title }}</h2>
+          <span class="sk-ov-log-badge is-warn">{{ startupAlert.badge }}</span>
+        </div>
+        <button type="button" class="sk-ov-card-link" @click="openLogsTab(true)">
+          查看异常日志 →
+        </button>
+      </div>
+      <div v-if="startupAlert.reasons.length" class="flex flex-wrap gap-2 text-[12px]">
+        <span
+          v-for="reason in startupAlert.reasons"
+          :key="reason"
+          class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] bg-[var(--skin-surface)] border border-amber-500/25"
+        >
+          {{ reason }}
+        </span>
+      </div>
+      <p v-else class="text-[12px] text-[var(--skin-muted)]">
+        部分启动依赖尚未就绪，恢复在线后健康状态将自动更新。
+      </p>
     </section>
 
     <!-- Progressive-disclosure Translator Cooldown Alert (only visible when cooling) -->

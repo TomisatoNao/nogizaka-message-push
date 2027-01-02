@@ -27,6 +27,7 @@ _UA = (
 )
 
 TWEET_RESULT_URL = "https://cdn.syndication.twimg.com/tweet-result"
+FXTWITTER_API_BASE = "https://api.fxtwitter.com"
 
 
 class InstagramAuthRequired(RuntimeError):
@@ -127,6 +128,19 @@ class SocialUrlParser:
             follow_redirects=True,
         )
 
+    def close(self) -> None:
+        """Close the underlying synchronous HTTP client."""
+        try:
+            self.session.close()
+        except Exception:  # nosec B110
+            pass
+
+    def __enter__(self) -> "SocialUrlParser":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
     def parse(self, url: str) -> Post:
         url = (url or "").strip()
         if not url:
@@ -138,7 +152,7 @@ class SocialUrlParser:
             raise ValueError("不支持的平台链接或存在安全风险，仅支持 X (Twitter)、Instagram 或 TikTok 官方域名")
 
         # 1. 判定 X / Twitter
-        if "twitter.com" in url or "x.com" in url or "vxtwitter.com" in url or "fixupx.com" in url:
+        if any(host in url for host in ("twitter.com", "x.com", "vxtwitter.com", "fixupx.com", "fxtwitter.com")):
             post = self._parse_x(url)
         # 2. 判定 Instagram
         elif "instagram.com" in url:
@@ -152,13 +166,111 @@ class SocialUrlParser:
         post.extra["source_url"] = url
         return post
 
+    def _parse_x_fxtwitter(self, tweet_id: str, screen_name_hint: str = "") -> Post | None:
+        """通过 FxTwitter API 解析单条 X 推文（支持图文、GIF 与视频）。"""
+        user_segment = (
+            screen_name_hint
+            if re.fullmatch(r"[A-Za-z0-9_]{1,32}", screen_name_hint)
+            else "i"
+        )
+        api_url = f"{FXTWITTER_API_BASE}/{user_segment}/status/{tweet_id}"
+        try:
+            resp = self.session.get(
+                api_url,
+                timeout=15,
+                headers={"Accept": "application/json"},
+            )
+            if resp.status_code != 200:
+                log.warning(
+                    "[single_fetcher] X FxTwitter 返回 HTTP %s (%s)",
+                    resp.status_code,
+                    tweet_id,
+                )
+                return None
+
+            data = resp.json()
+            tweet = data.get("tweet") if isinstance(data, dict) else None
+            if not isinstance(tweet, dict):
+                log.warning("[single_fetcher] X FxTwitter 响应缺少 tweet 字段 (%s)", tweet_id)
+                return None
+
+            text = tweet.get("text") or ""
+            author_obj = tweet.get("author") if isinstance(tweet.get("author"), dict) else {}
+            screen_name = author_obj.get("screen_name") or screen_name_hint or ""
+            author = author_obj.get("name") or screen_name or "X 用户"
+            created_at = tweet.get("created_at") or ""
+            avatar_url = author_obj.get("avatar_url") or ""
+
+            media = tweet.get("media") if isinstance(tweet.get("media"), dict) else {}
+            all_media = media.get("all")
+            if isinstance(all_media, list) and all_media:
+                candidates = [(item, "") for item in all_media]
+            else:
+                photos = media.get("photos") if isinstance(media.get("photos"), list) else []
+                videos = media.get("videos") if isinstance(media.get("videos"), list) else []
+                candidates = [(item, "photo") for item in photos] + [(item, "video") for item in videos]
+
+            media_items: list[MediaItem] = []
+            for item, default_type in candidates:
+                if not isinstance(item, dict):
+                    continue
+                mtype = (item.get("type") or default_type).lower()
+                if mtype == "photo":
+                    pic_url = item.get("url") or ""
+                    alt = item.get("altText") or item.get("alt_text") or ""
+                    if pic_url:
+                        media_items.append(MediaItem(type="image", url=_orig_image(pic_url), alt_text=alt))
+                elif mtype in ("video", "gif", "animated_gif"):
+                    video_url = item.get("url") or ""
+                    if not video_url:
+                        variants = item.get("variants") if isinstance(item.get("variants"), list) else []
+                        mp4s = [
+                            v for v in variants
+                            if isinstance(v, dict) and v.get("content_type") == "video/mp4"
+                        ]
+                        if mp4s:
+                            mp4s.sort(key=lambda x: int(x.get("bitrate") or 0), reverse=True)
+                            video_url = mp4s[0].get("url") or ""
+                    if video_url:
+                        media_items.append(MediaItem(type="video", url=video_url))
+                    elif item.get("thumbnail_url"):
+                        media_items.append(MediaItem(type="image", url=_orig_image(item["thumbnail_url"])))
+
+            return Post(
+                platform="x",
+                post_id=tweet_id,
+                author=author,
+                text=text,
+                media=media_items,
+                timestamp=created_at,
+                extra={
+                    "screen_name": screen_name,
+                    "url": f"https://x.com/{screen_name or '_'}/status/{tweet_id}",
+                    "avatar_url": avatar_url,
+                },
+            )
+        except Exception as ex:
+            log.warning(
+                "[single_fetcher] X FxTwitter 解析失败 %s: %s",
+                tweet_id,
+                redact_sensitive(str(ex)),
+            )
+            return None
+
     def _parse_x(self, url: str) -> Post:
         m = re.search(r"status/(\d+)", url)
         if not m:
             raise ValueError(f"无法从链接提取 Tweet ID: {url}")
         tweet_id = m.group(1)
+        m_user = re.search(
+            r"(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com)/([^/?#]+)/status/\d+",
+            url,
+            re.I,
+        )
+        screen_name_hint = m_user.group(1) if m_user else ""
 
-        # 尝试通过免登录 syndication tweet-result 获取
+        # 1. 尝试通过免登录 syndication tweet-result 获取
+        syndication_err = ""
         try:
             token = _syndication_token(tweet_id)
             resp = self.session.get(
@@ -209,10 +321,36 @@ class SocialUrlParser:
                         "avatar_url": user.get("profile_image_url_https", ""),
                     },
                 )
+            syndication_err = f"HTTP {resp.status_code}"
+            log.debug(
+                "[single_fetcher] X syndication 返回 %s (%s)，尝试 FxTwitter 回退",
+                syndication_err,
+                tweet_id,
+            )
         except Exception as ex:
-            log.warning("[single_fetcher] X syndication 解析失败 %s: %s", tweet_id, redact_sensitive(str(ex)))
+            syndication_err = redact_sensitive(str(ex))
+            log.debug(
+                "[single_fetcher] X syndication 返回 %s (%s)，尝试 FxTwitter 回退",
+                syndication_err,
+                tweet_id,
+            )
 
-        # 回退 yt-dlp 抓取单推
+        # 2. 回退 FxTwitter API（支持纯文字、纯图、多图、GIF 与视频）
+        fx_post = self._parse_x_fxtwitter(tweet_id, screen_name_hint=screen_name_hint)
+        if fx_post is not None:
+            log.info(
+                "[single_fetcher] X syndication 未命中 (%s)，已通过 FxTwitter 成功解析 %s",
+                syndication_err or "empty",
+                tweet_id,
+            )
+            return fx_post
+
+        # 3. 最终兜底 yt-dlp 抓取单推
+        log.warning(
+            "[single_fetcher] X syndication (%s) 与 FxTwitter 均失败 (%s)，回退 yt-dlp",
+            syndication_err or "empty",
+            tweet_id,
+        )
         return self._extract_with_ytdlp(url, platform="x", post_id=tweet_id)
 
     def _parse_instagram(self, url: str) -> Post:
@@ -401,53 +539,13 @@ class SocialUrlParser:
         avatar_url = ""
         taken_at = 0
 
-        # 若为 Story Highlight
-        if highlight_id:
-            reel_id = f"highlight:{highlight_id}"
-            r_reel = session.get(
-                "https://i.instagram.com/api/v1/feed/reels_media/",
-                params={"reel_ids": reel_id},
-                timeout=15,
-            )
-            if r_reel.status_code in (401, 403):
-                raise InstagramAuthRequired(
-                    f"Instagram Story 接口 HTTP {r_reel.status_code}（登录态被拒）"
-                )
-            if r_reel.status_code == 200:
-                reel_data = r_reel.json()
-                reels = reel_data.get("reels") or {}
-                reel = reels.get(reel_id) or (list(reels.values())[0] if reels else {})
-                items = reel.get("items") or []
-                u = reel.get("user") or {}
-                author = u.get("full_name") or u.get("username") or author
-                avatar_url = u.get("profile_pic_url") or ""
-        elif username:
-            # 1. 尝试直接获取 reels_media (通过 username 解析 uid)
-            uid = ""
-            try:
-                r_user = session.get(
-                    f"https://i.instagram.com/api/v1/feed/user/{username}/username/",
-                    timeout=15,
-                )
-                if r_user.status_code in (401, 403):
-                    raise InstagramAuthRequired(
-                        f"Instagram Story 用户接口 HTTP {r_user.status_code}（登录态被拒）"
-                    )
-                if r_user.status_code == 200:
-                    u_data = r_user.json()
-                    u_obj = u_data.get("user") or {}
-                    uid = str(u_obj.get("pk") or u_obj.get("id") or "")
-                    author = u_obj.get("full_name") or u_obj.get("username") or username
-                    avatar_url = u_obj.get("profile_pic_url") or ""
-            except InstagramAuthRequired:
-                raise
-            except Exception as e:
-                log.debug("[single_fetcher] Story 用户 UID 解析异常: %s", e)
-
-            if uid:
+        try:
+            # 若为 Story Highlight
+            if highlight_id:
+                reel_id = f"highlight:{highlight_id}"
                 r_reel = session.get(
                     "https://i.instagram.com/api/v1/feed/reels_media/",
-                    params={"reel_ids": uid},
+                    params={"reel_ids": reel_id},
                     timeout=15,
                 )
                 if r_reel.status_code in (401, 403):
@@ -457,26 +555,69 @@ class SocialUrlParser:
                 if r_reel.status_code == 200:
                     reel_data = r_reel.json()
                     reels = reel_data.get("reels") or {}
-                    reel = reels.get(uid) or (list(reels.values())[0] if reels else {})
+                    reel = reels.get(reel_id) or (list(reels.values())[0] if reels else {})
                     items = reel.get("items") or []
-
-            # 如果 reels_media 没拿到但有 story_id，尝试 media/{story_id}/info/
-            if not items and story_id:
+                    u = reel.get("user") or {}
+                    author = u.get("full_name") or u.get("username") or author
+                    avatar_url = u.get("profile_pic_url") or ""
+            elif username:
+                # 1. 尝试直接获取 reels_media (通过 username 解析 uid)
+                uid = ""
                 try:
-                    resp = session.get(
-                        f"https://i.instagram.com/api/v1/media/{story_id}/info/",
+                    r_user = session.get(
+                        f"https://i.instagram.com/api/v1/feed/user/{username}/username/",
                         timeout=15,
                     )
-                    if resp.status_code in (401, 403):
+                    if r_user.status_code in (401, 403):
                         raise InstagramAuthRequired(
-                            f"Instagram Story media/info HTTP {resp.status_code}（登录态被拒）"
+                            f"Instagram Story 用户接口 HTTP {r_user.status_code}（登录态被拒）"
                         )
-                    if resp.status_code == 200:
-                        items = resp.json().get("items") or []
+                    if r_user.status_code == 200:
+                        u_data = r_user.json()
+                        u_obj = u_data.get("user") or {}
+                        uid = str(u_obj.get("pk") or u_obj.get("id") or "")
+                        author = u_obj.get("full_name") or u_obj.get("username") or username
+                        avatar_url = u_obj.get("profile_pic_url") or ""
                 except InstagramAuthRequired:
                     raise
                 except Exception as e:
-                    log.debug("[single_fetcher] media/%s/info 尝试失败: %s", story_id, e)
+                    log.debug("[single_fetcher] Story 用户 UID 解析异常: %s", e)
+
+                if uid:
+                    r_reel = session.get(
+                        "https://i.instagram.com/api/v1/feed/reels_media/",
+                        params={"reel_ids": uid},
+                        timeout=15,
+                    )
+                    if r_reel.status_code in (401, 403):
+                        raise InstagramAuthRequired(
+                            f"Instagram Story 接口 HTTP {r_reel.status_code}（登录态被拒）"
+                        )
+                    if r_reel.status_code == 200:
+                        reel_data = r_reel.json()
+                        reels = reel_data.get("reels") or {}
+                        reel = reels.get(uid) or (list(reels.values())[0] if reels else {})
+                        items = reel.get("items") or []
+
+                # 如果 reels_media 没拿到但有 story_id，尝试 media/{story_id}/info/
+                if not items and story_id:
+                    try:
+                        resp = session.get(
+                            f"https://i.instagram.com/api/v1/media/{story_id}/info/",
+                            timeout=15,
+                        )
+                        if resp.status_code in (401, 403):
+                            raise InstagramAuthRequired(
+                                f"Instagram Story media/info HTTP {resp.status_code}（登录态被拒）"
+                            )
+                        if resp.status_code == 200:
+                            items = resp.json().get("items") or []
+                    except InstagramAuthRequired:
+                        raise
+                    except Exception as e:
+                        log.debug("[single_fetcher] media/%s/info 尝试失败: %s", story_id, e)
+        finally:
+            session.close()
 
         if not items:
             raise RuntimeError("未能从 Instagram Story 接口获取到媒体内容（可能已超过 24 小时过期或需要登录）")

@@ -426,6 +426,121 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function commitChannelChange(
+    sectionKey: ChannelSectionKey,
+    targetId: string | null,
+    payload: Record<string, unknown>,
+    opts: {
+      secretUpdates?: Record<string, string>;
+      secretRenames?: Array<{ from: string; to: string }>;
+      secretCopies?: Array<{ from: string; to: string }>;
+    } = {},
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!config.value) return { ok: false, error: "配置尚未加载" };
+    saving.value = true;
+    saveFeedback.value = null;
+    try {
+      const base = (
+        savedSnapshotJson.value
+          ? JSON.parse(savedSnapshotJson.value)
+          : JSON.parse(JSON.stringify(config.value))
+      ) as Record<string, unknown>;
+      if (!Array.isArray(base[sectionKey])) {
+        base[sectionKey] = [];
+      }
+      const baseList = base[sectionKey] as Record<string, unknown>[];
+      const existingChannel = targetId
+        ? channels.value.find((c) => c.id === targetId && c.sectionKey === sectionKey) ?? null
+        : null;
+
+      let committedItem: Record<string, unknown>;
+      if (targetId) {
+        if (!existingChannel) {
+          return { ok: false, error: "未找到待编辑的通道记录" };
+        }
+        let baseIdx = -1;
+        if (sectionKey === "qq_official_bots" || sectionKey === "tg_bots") {
+          const origName = String(existingChannel.raw.name ?? "");
+          baseIdx = baseList.findIndex((item) => String(item?.name ?? "") === origName);
+        } else {
+          const origGid = String(existingChannel.raw.group_id ?? "");
+          baseIdx = baseList.findIndex((item) => String(item?.group_id ?? "") === origGid);
+        }
+        if (baseIdx < 0 && existingChannel.index >= 0 && existingChannel.index < baseList.length) {
+          baseIdx = existingChannel.index;
+        }
+        if (baseIdx < 0) {
+          committedItem = { ...existingChannel.raw, ...payload };
+          baseList.push(committedItem);
+        } else {
+          committedItem = { ...baseList[baseIdx], ...payload };
+          baseList[baseIdx] = committedItem;
+        }
+      } else {
+        committedItem = { ...payload };
+        baseList.push(committedItem);
+      }
+
+      const body: Record<string, unknown> = {
+        config: base,
+        expected_revision: revision.value || undefined,
+      };
+      if (opts.secretUpdates && Object.keys(opts.secretUpdates).length > 0) {
+        body.secret_updates = opts.secretUpdates;
+      }
+      if (opts.secretRenames && opts.secretRenames.length > 0) {
+        body.secret_renames = opts.secretRenames;
+      }
+      if (opts.secretCopies && opts.secretCopies.length > 0) {
+        body.secret_copies = opts.secretCopies;
+      }
+
+      const res = await apiRequest<{
+        ok: boolean;
+        revision?: string;
+        cred_status?: Record<string, unknown>;
+        qq_bot_status?: Record<string, unknown> | Record<string, unknown>[];
+        env_status?: Record<string, unknown>;
+      }>("/api/config/commit", {
+        method: "PUT",
+        body,
+      });
+      if (res.revision) revision.value = res.revision;
+      if (res.cred_status) credStatus.value = res.cred_status;
+      if (res.qq_bot_status) qqBotStatus.value = res.qq_bot_status;
+      if (res.env_status) envStatus.value = res.env_status;
+      savedSnapshotJson.value = JSON.stringify(base);
+
+      if (!Array.isArray(config.value[sectionKey])) {
+        config.value[sectionKey] = [];
+      }
+      const liveList = config.value[sectionKey] as Record<string, unknown>[];
+      if (existingChannel && existingChannel.index >= 0 && existingChannel.index < liveList.length) {
+        liveList[existingChannel.index] = { ...liveList[existingChannel.index], ...committedItem };
+      } else {
+        liveList.push({ ...committedItem });
+      }
+
+      saveFeedback.value = { type: "ok", text: "通道配置已保存并触发热重载" };
+      showToast("通道配置已保存并热重载");
+      return { ok: true };
+    } catch (err) {
+      const text =
+        err instanceof ApiError && err.status === 409
+          ? "检测到并发修改冲突（HTTP 409），请先刷新获取最新修订号后再保存。"
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      saveFeedback.value = {
+        type: err instanceof ApiError && err.status === 409 ? "conflict" : "err",
+        text,
+      };
+      return { ok: false, error: text };
+    } finally {
+      saving.value = false;
+    }
+  }
+
   async function commitAccountWithSecrets(
     accountId: string,
     accountConfig: Record<string, unknown>,
@@ -730,13 +845,27 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function fetchHealthSnapshot(path = "/api/health"): Promise<HealthSnapshot | null> {
+    try {
+      return await apiRequest<HealthSnapshot>(path);
+    } catch (err) {
+      if (err instanceof ApiError && err.payload && typeof err.payload === "object") {
+        const payload = err.payload;
+        if (typeof payload.status === "string" || typeof payload.startup_state === "string") {
+          return payload as HealthSnapshot;
+        }
+      }
+      return null;
+    }
+  }
+
   async function loadOverview(): Promise<void> {
     loading.value = true;
     error.value = null;
     void loadStorageSummary();
     try {
       const [h, st, cfg, logsRes] = await Promise.all([
-        apiRequest<HealthSnapshot>("/api/health"),
+        fetchHealthSnapshot("/api/health"),
         apiRequest<StatusSnapshot>("/api/status").catch(() => null),
         apiRequest<AdminConfigResponse>("/api/config").catch(() => null),
         fetchOverviewIssues(),
@@ -826,6 +955,7 @@ export const useAdminStore = defineStore("admin", () => {
     upsertChannelDraft,
     deleteChannelDraft,
     commitConfigWithSecrets,
+    commitChannelChange,
     commitAccountWithSecrets,
     refreshRuntimeStatus,
     fetchAiPresets,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import NumberFlow from "@number-flow/vue";
 import { ListChecks, RotateCw, Play, MessageSquare, BookOpen, X } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
@@ -27,6 +28,17 @@ const selectedTask = ref<{ task: ArchiveTask; items: Array<Record<string, unknow
 const taskMsg = ref("");
 const tasksError = ref("");
 const busy = ref(false);
+
+function taskProgressPct(t: ArchiveTask): number {
+  if (t.total > 0) return Math.min(100, Math.max(0, Math.round((t.done / t.total) * 100)));
+  return t.status === "completed" ? 100 : 0;
+}
+
+function taskProgressBarClass(t: ArchiveTask): string {
+  if (t.status === "failed") return "bg-rose-500";
+  if (t.status === "completed") return t.failure_count > 0 ? "bg-amber-500" : "bg-emerald-500";
+  return "bg-[var(--skin-accent)]";
+}
 
 // Message Backfill Modal
 const msgBackfillOpen = ref(false);
@@ -240,7 +252,7 @@ onMounted(() => {
         <div class="text-[11px] text-[var(--skin-muted)]">
           支持按监控成员多选与三种模式（断点续传 / 智能全量扫描 / 指定起始日期）补档消息，或按三坂团体 / 单成员主页 URL 回填历史博客。
         </div>
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-2">
           <button
             type="button"
             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)] hover:border-[var(--skin-accent)] hover:text-[var(--skin-accent)] font-medium transition disabled:opacity-50"
@@ -277,7 +289,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="tasksError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+      <div v-if="tasksError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-between gap-2">
         <span>{{ tasksError }}</span>
         <button type="button" class="underline shrink-0" @click="loadTasks">重试</button>
       </div>
@@ -290,7 +302,7 @@ onMounted(() => {
           class="p-2.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-wrap items-center justify-between gap-2"
           style="border-radius: var(--skin-radius-sm);"
         >
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1 space-y-1.5">
             <div class="font-semibold">
               {{ taskKindLabel(t.kind) }} · <span class="text-[var(--skin-accent)] font-mono">{{ t.status }}</span>
               <span class="text-[var(--skin-muted)] font-mono ml-1">({{ t.done }}/{{ t.total }}, 失败 {{ t.failure_count }})</span>
@@ -298,10 +310,29 @@ onMounted(() => {
             <div class="text-[11px] text-[var(--skin-muted)] break-words sm:truncate">
               编号 {{ t.id }} {{ t.phase ? `· ${t.phase}` : "" }} {{ t.error ? `· ${t.error}` : "" }}
             </div>
+            <div
+              v-if="t.total > 0 || t.status === 'running' || t.status === 'completed'"
+              class="flex items-center gap-2 max-w-md"
+              data-testid="archive-task-progress"
+            >
+              <div class="flex-1 h-1.5 rounded-full bg-[var(--skin-surface)] border border-[var(--skin-border)] overflow-hidden">
+                <div
+                  class="h-full rounded-full origin-left transition-transform duration-300"
+                  :class="taskProgressBarClass(t)"
+                  :style="{
+                    transform: `scaleX(${(taskProgressPct(t) / 100).toFixed(3)})`,
+                    transitionTimingFunction: 'var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1))',
+                  }"
+                />
+              </div>
+              <span class="text-[10.5px] font-mono tabular-nums text-[var(--skin-muted)] w-9 text-right shrink-0">
+                <NumberFlow :value="taskProgressPct(t)" suffix="%" />
+              </span>
+            </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]" @click="inspectTask(t.id)">详情</button>
-            <button v-if="t.failure_count > 0" type="button" class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-amber-500/40 text-amber-500 bg-[var(--skin-surface)]" :disabled="busy" @click="retryTask(t.id)">
+            <button v-if="t.failure_count > 0" type="button" class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-amber-500/40 text-amber-700 dark:text-amber-400 bg-[var(--skin-surface)]" :disabled="busy" @click="retryTask(t.id)">
               <RotateCw class="w-3 h-3" />
               <span>仅重试失败项</span>
             </button>
@@ -317,7 +348,7 @@ onMounted(() => {
           <button type="button" class="px-2 py-0.5 border border-[var(--skin-border)]" @click="selectedTask = null">关闭</button>
         </div>
         <div v-if="selectedTask.items.length" class="max-h-36 overflow-y-auto space-y-1 font-mono text-[11px]">
-          <div v-for="(it, idx) in selectedTask.items" :key="idx" class="text-rose-500 break-all">
+          <div v-for="(it, idx) in selectedTask.items" :key="idx" class="text-rose-700 dark:text-rose-400 break-all">
             {{ it.item_key }} — {{ it.error_message || it.status }}
           </div>
         </div>
@@ -329,11 +360,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="msgBackfillOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!busy && (msgBackfillOpen = false)"
       >
         <div
-          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -450,7 +483,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-if="msgBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ msgBackfillErr }}</div>
+            <div v-if="msgBackfillErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ msgBackfillErr }}</div>
           </div>
 
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
@@ -482,11 +515,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="blogBackfillOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!busy && (blogBackfillOpen = false)"
       >
         <div
-          class="w-full max-w-lg border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-lg border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -580,7 +615,7 @@ onMounted(() => {
               </div>
             </details>
 
-            <div v-if="blogBackfillErr" class="text-rose-500 font-mono text-[11px]">{{ blogBackfillErr }}</div>
+            <div v-if="blogBackfillErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ blogBackfillErr }}</div>
           </div>
 
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end">

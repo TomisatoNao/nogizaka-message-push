@@ -176,7 +176,7 @@ class LiveRecorder(threading.Thread):
     # ── 目录 ─────────────────────────────────────────────
 
     def _make_session_dir(self) -> str:
-        root = self._platform_cfg.get("output_dir") or f"recordings/{self._platform}"
+        root = self._platform_cfg.get("output_dir") or f"data/recordings/{self._platform}"
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(self._started_at))
         rid = safe_name(self._room_id) if self._room_id else "room"
         d = os.path.join(root, safe_name(self._account), f"{stamp}_{rid}")

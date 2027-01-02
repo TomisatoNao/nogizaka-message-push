@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { Moon, Search, Sun } from "lucide-vue-next";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import { useSkinStore } from "@/core/stores/skin";
 import { ADMIN_TABS, buildAdminNavQuery, resolveAdminNav, type AdminTabId } from "@/core/utils/adminNav";
@@ -11,6 +12,62 @@ const router = useRouter();
 const skinStore = useSkinStore();
 
 const activeTab = computed<AdminTabId>(() => resolveAdminNav(route.query.tab, route.query.sub).tab);
+const desktopNavRef = ref<HTMLElement | null>(null);
+const desktopLineRef = ref<HTMLElement | null>(null);
+const mobileNavRef = ref<HTMLElement | null>(null);
+const mobileLineRef = ref<HTMLElement | null>(null);
+
+function syncNavSpringLine(immediate = false) {
+  const pairs: Array<[HTMLElement | null, HTMLElement | null]> = [
+    [desktopNavRef.value, desktopLineRef.value],
+    [mobileNavRef.value, mobileLineRef.value],
+  ];
+  for (const [nav, line] of pairs) {
+    if (!nav || !line) continue;
+    const active = nav.querySelector(".nav-item.active") as HTMLElement | null;
+    if (!active) continue;
+    const navRect = nav.getBoundingClientRect();
+    const btnRect = active.getBoundingClientRect();
+    if (!navRect.width || !btnRect.width) continue;
+    const left = btnRect.left - navRect.left + nav.scrollLeft;
+    if (immediate) line.style.transition = "none";
+    line.style.width = `${Math.round(btnRect.width)}px`;
+    line.style.transform = `translateX(${Math.round(left)}px)`;
+    line.classList.add("is-ready");
+    nav.classList.add("has-spring-line");
+    if (immediate) {
+      void line.offsetWidth;
+      line.style.transition = "";
+    }
+  }
+}
+
+let rafId = 0;
+function scheduleSync(immediate = false) {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    syncNavSpringLine(immediate);
+  });
+}
+
+function handleResize() {
+  syncNavSpringLine(true);
+}
+
+onMounted(() => {
+  scheduleSync(true);
+  window.addEventListener("resize", handleResize, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  if (rafId) cancelAnimationFrame(rafId);
+  window.removeEventListener("resize", handleResize);
+});
+
+watch(activeTab, () => {
+  nextTick(() => scheduleSync(false));
+});
 
 function goTab(id: AdminTabId) {
   router.replace({ query: buildAdminNavQuery(id) });
@@ -18,6 +75,10 @@ function goTab(id: AdminTabId) {
 
 function goArchive() {
   router.push({ path: "/archive" });
+}
+
+function openCommandPalette() {
+  window.dispatchEvent(new CustomEvent("sk:open-command-palette"));
 }
 </script>
 
@@ -31,13 +92,15 @@ function goArchive() {
             <span class="brand-name">坂道后台</span>
           </a>
 
-          <nav class="topnav topnav-desktop" aria-label="管理后台导航">
+          <nav ref="desktopNavRef" class="topnav topnav-desktop" aria-label="管理后台导航">
+            <span ref="desktopLineRef" class="nav-spring-line" aria-hidden="true" />
             <button
               v-for="tab in ADMIN_TABS"
               :key="tab.id"
               type="button"
               class="nav-item"
               :class="{ active: activeTab === tab.id }"
+              :aria-current="activeTab === tab.id ? 'page' : undefined"
               @click="goTab(tab.id)"
             >
               {{ tab.label }}
@@ -48,23 +111,21 @@ function goArchive() {
             <button
               type="button"
               class="icon-btn"
+              title="快速跳转与命令 (Ctrl+K)"
+              aria-label="打开命令面板"
+              @click="openCommandPalette"
+            >
+              <Search :size="15" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
               title="切换浅色 / 深色模式"
-              aria-label="切换深浅色"
+              :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
               @click="skinStore.toggleColorScheme()"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
+              <Sun v-if="skinStore.colorScheme === 'dark'" :size="15" />
+              <Moon v-else :size="15" />
             </button>
             <AuthUserMenu />
             <button type="button" class="btn-admin" @click="goArchive">
@@ -73,13 +134,15 @@ function goArchive() {
           </div>
         </div>
 
-        <nav class="topnav topnav-mobile" aria-label="移动端管理后台导航">
+        <nav ref="mobileNavRef" class="topnav topnav-mobile" aria-label="移动端管理后台导航">
+          <span ref="mobileLineRef" class="nav-spring-line" aria-hidden="true" />
           <button
             v-for="tab in ADMIN_TABS"
             :key="tab.id"
             type="button"
             class="nav-item"
             :class="{ active: activeTab === tab.id }"
+            :aria-current="activeTab === tab.id ? 'page' : undefined"
             @click="goTab(tab.id)"
           >
             {{ tab.label }}

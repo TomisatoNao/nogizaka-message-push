@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { KeyRound, Sparkles, ShieldCheck, Plus, Trash2, CheckCircle2, Users, Pencil, Eye, EyeOff, RefreshCw, X } from "lucide-vue-next";
+import { KeyRound, Sparkles, ShieldCheck, Plus, Trash2, CheckCircle2, Users, Pencil, Eye, EyeOff, RefreshCw, X, ChevronDown } from "lucide-vue-next";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { buildMonitorMemberEntry, isMonitorMemberPresent } from "@/core/utils/monitorMembers";
@@ -767,12 +767,12 @@ function memberSubBadge(item: Record<string, unknown> | string): { text: string;
   if (isActive) {
     const endLabel = endDt ? ` · 至 ${endDt.getMonth() + 1}/${endDt.getDate()}` : "";
     if (isCancelled || hit.auto_renewing === false) {
-      return { text: `✓ 已订阅(不续订)${endLabel}`, cls: "text-amber-500" };
+      return { text: `✓ 已订阅(不续订)${endLabel}`, cls: "text-amber-700 dark:text-amber-400" };
     }
-    return { text: `✓ 已订阅${endLabel}`, cls: "text-emerald-500" };
+    return { text: `✓ 已订阅${endLabel}`, cls: "text-emerald-700 dark:text-emerald-400" };
   }
   if (isExpired || (isCancelled && endDt && now >= endDt)) {
-    return { text: "曾订阅 (离线)", cls: "text-amber-500" };
+    return { text: "曾订阅 (离线)", cls: "text-amber-700 dark:text-amber-400" };
   }
   if (st === "closed") {
     return { text: "已毕业/关闭", cls: "text-[var(--skin-muted)]" };
@@ -992,7 +992,7 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-rose-500/30 text-rose-500 bg-[var(--skin-surface)] hover:bg-rose-500/10"
+              class="inline-flex items-center gap-0.5 px-2 py-0.5 border border-rose-500/30 text-rose-700 dark:text-rose-400 bg-[var(--skin-surface)] hover:bg-rose-500/10"
               style="border-radius: var(--skin-radius-sm);"
               @click="requestDeleteAccount(acc)"
             >
@@ -1071,7 +1071,7 @@ onMounted(() => {
               </button>
               <button
                 type="button"
-                class="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1.5 border border-rose-500/30 bg-[var(--skin-surface)] text-[11px] text-rose-500 hover:bg-rose-500/10"
+                class="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1.5 border border-rose-500/30 bg-[var(--skin-surface)] text-[11px] text-rose-700 dark:text-rose-400 hover:bg-rose-500/10"
                 style="border-radius: var(--skin-radius-sm);"
                 @click="removeMonitorMember(idx)"
               >
@@ -1109,7 +1109,7 @@ onMounted(() => {
                   >
                     社媒绑定
                   </button>
-                  <button type="button" class="text-[11px] text-rose-500 hover:underline" @click="removeMonitorMember(idx)">
+                  <button type="button" class="text-[11px] text-rose-700 dark:text-rose-400 hover:underline" @click="removeMonitorMember(idx)">
                     删除
                   </button>
                 </td>
@@ -1141,14 +1141,14 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="createModalOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
         role="dialog"
         aria-modal="true"
         aria-label="新增监控账号"
         @click.self="closeCreateAccountModal"
       >
         <div
-          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] flex items-center justify-between gap-3 bg-[var(--skin-surface-2)]">
@@ -1163,7 +1163,8 @@ onMounted(() => {
             </div>
             <button
               type="button"
-              class="p-1 text-[var(--skin-muted)] hover:text-[var(--skin-text)]"
+              class="shrink-0 inline-flex items-center justify-center min-h-[34px] min-w-[34px] rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-muted)] hover:text-[var(--skin-text)] hover:border-[var(--skin-accent)] transition"
+              aria-label="关闭弹窗"
               :disabled="createSaveBusy"
               @click="closeCreateAccountModal"
             >
@@ -1173,9 +1174,9 @@ onMounted(() => {
 
           <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
             <!-- Account Basic Info -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div class="space-y-1.5">
-                <label class="font-medium block">账号名称 <span class="text-rose-500">*</span></label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="font-medium block">账号名称 <span class="text-rose-700 dark:text-rose-400">*</span></label>
                 <input
                   v-model="createAccName"
                   type="text"
@@ -1220,7 +1221,10 @@ onMounted(() => {
                 @click="createAccAdvancedOpen = !createAccAdvancedOpen"
               >
                 <span>高级选项：自定义唯一 ID（可选）</span>
-                <span>{{ createAccAdvancedOpen ? "收起 ▲" : "展开 ▼" }}</span>
+                <span class="inline-flex items-center gap-1">
+                  <span>{{ createAccAdvancedOpen ? "收起" : "展开" }}</span>
+                  <ChevronDown class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-180': createAccAdvancedOpen }" />
+                </span>
               </button>
               <div v-if="createAccAdvancedOpen" class="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--skin-border)] space-y-1.5">
                 <input
@@ -1236,10 +1240,10 @@ onMounted(() => {
                 </div>
               </div>
             </div>
-            <div v-if="createNameValidationError" class="text-[11px] font-mono text-rose-500">
+            <div v-if="createNameValidationError" class="text-[11px] font-mono text-rose-700 dark:text-rose-400">
               {{ createNameValidationError }}
             </div>
-            <div v-if="createIdValidationError" class="text-[11px] font-mono text-rose-500">
+            <div v-if="createIdValidationError" class="text-[11px] font-mono text-rose-700 dark:text-rose-400">
               {{ createIdValidationError }}
             </div>
 
@@ -1254,7 +1258,10 @@ onMounted(() => {
                   <Sparkles class="w-3.5 h-3.5 text-[var(--skin-accent)]" />
                   <span>抓包智能解析（粘贴 signin cURL / HTTP Header 自动提取）</span>
                 </span>
-                <span class="text-[11px] text-[var(--skin-muted)]">{{ createSmartOpen ? "收起 ▲" : "展开 ▼" }}</span>
+                <span class="inline-flex items-center gap-1 text-[11px] text-[var(--skin-muted)]">
+                  <span>{{ createSmartOpen ? "收起" : "展开" }}</span>
+                  <ChevronDown class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-180': createSmartOpen }" />
+                </span>
               </button>
               <div v-if="createSmartOpen" class="px-3.5 pb-3.5 space-y-2 border-t border-[var(--skin-border)] pt-2.5">
                 <textarea
@@ -1268,8 +1275,8 @@ onMounted(() => {
                   <span class="text-[11px] text-[var(--skin-muted)]">{{ createSmartMsg }}</span>
                   <button
                     type="button"
-                    class="px-3 py-1 text-white shrink-0 disabled:opacity-50"
-                    style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                    class="px-3 py-1 font-medium shrink-0 disabled:opacity-50"
+                    style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
                     :disabled="createSmartBusy"
                     @click="runCreateSmartParse"
                   >
@@ -1400,8 +1407,8 @@ onMounted(() => {
               </button>
               <button
                 type="button"
-                class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
-                style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+                class="px-4 py-1.5 font-medium disabled:opacity-50"
+                style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
                 :disabled="createSaveBusy"
                 @click="submitCreateAccount(true)"
               >
@@ -1411,8 +1418,8 @@ onMounted(() => {
             <button
               v-else
               type="button"
-              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
-              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
+              class="px-4 py-1.5 font-medium disabled:opacity-50"
+              style="background: var(--skin-accent); color: var(--skin-accent-fg, #fff); border-radius: var(--skin-radius-sm);"
               :disabled="createSaveBusy"
               @click="submitCreateAccount(false)"
             >
@@ -1427,11 +1434,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="credModalAcc"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="closeCredModal"
       >
         <div
-          class="w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-xl border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] flex items-center justify-between gap-3 bg-[var(--skin-surface-2)]">
@@ -1466,7 +1475,10 @@ onMounted(() => {
                   <Sparkles class="w-3.5 h-3.5 text-[var(--skin-accent)]" />
                   <span>抓包智能解析（粘贴 signin cURL / HTTP Header 自动提取）</span>
                 </span>
-                <span class="text-[11px] text-[var(--skin-muted)]">{{ credSmartOpen ? "收起 ▲" : "展开 ▼" }}</span>
+                <span class="inline-flex items-center gap-1 text-[11px] text-[var(--skin-muted)]">
+                  <span>{{ credSmartOpen ? "收起" : "展开" }}</span>
+                  <ChevronDown class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-180': credSmartOpen }" />
+                </span>
               </button>
               <div v-if="credSmartOpen" class="px-3.5 pb-3.5 space-y-2 border-t border-[var(--skin-border)] pt-2.5">
                 <textarea
@@ -1495,7 +1507,7 @@ onMounted(() => {
             <template v-if="credModalAcc.auth === 'mobile'">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <label class="font-medium">Refresh Token <span class="text-rose-500">*</span></label>
+                  <label class="font-medium">Refresh Token <span class="text-rose-700 dark:text-rose-400">*</span></label>
                   <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]">
                     .env · {{ credModalAcc.refreshTokenEnv }}
                   </span>
@@ -1627,11 +1639,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="renameTargetId"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="renameTargetId = null"
       >
         <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -1652,7 +1666,7 @@ onMounted(() => {
               style="border-radius: var(--skin-radius-sm);"
               @keyup.enter="confirmRenameAccount"
             />
-            <div v-if="renameErr" class="text-rose-500 font-mono text-[11px]">{{ renameErr }}</div>
+            <div v-if="renameErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ renameErr }}</div>
           </div>
           <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
             <button
@@ -1680,11 +1694,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="memberPickerOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="memberPickerOpen = false"
       >
         <div
-          class="w-full max-w-2xl max-h-[82vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-2xl max-h-[82vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
@@ -1730,7 +1746,7 @@ onMounted(() => {
                 </button>
               </div>
             </div>
-            <div v-if="pickerErr" class="text-rose-500 font-mono text-[11px]">{{ pickerErr }}</div>
+            <div v-if="pickerErr" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ pickerErr }}</div>
           </div>
 
           <div class="p-4 overflow-y-auto flex-1">
@@ -1747,12 +1763,12 @@ onMounted(() => {
                   <div class="font-medium truncate">{{ m.name }}</div>
                   <div class="text-[10px] font-mono text-[var(--skin-muted)]">
                     ID: {{ m.id }} ·
-                    <span :class="m.is_subscribed ? 'text-emerald-500' : m.is_past_subscribed ? 'text-amber-500' : ''">
+                    <span :class="m.is_subscribed ? 'text-emerald-700 dark:text-emerald-400' : m.is_past_subscribed ? 'text-amber-700 dark:text-amber-400' : ''">
                       {{ m.is_subscribed ? "✓ 当前订阅" : m.is_past_subscribed ? "曾订阅(可离线归档)" : "未订阅" }}
                     </span>
                   </div>
                 </div>
-                <span v-if="isMemberMonitored(m.name, m.id, m.account)" class="text-[11px] text-emerald-500 shrink-0 font-medium">
+                <span v-if="isMemberMonitored(m.name, m.id, m.account)" class="text-[11px] text-emerald-700 dark:text-emerald-400 shrink-0 font-medium">
                   ✓ 已监控
                 </span>
                 <button
@@ -1787,14 +1803,14 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="editingSocialIdx !== null && monitorList[editingSocialIdx]"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
         role="dialog"
         aria-modal="true"
         :aria-label="`社媒绑定 · ${memberEntryName(monitorList[editingSocialIdx])}`"
         @click.self="editingSocialIdx = null"
       >
         <div
-          class="w-full max-w-md max-h-[85dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-md max-h-[85dvh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="shrink-0 px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2">
@@ -1894,11 +1910,13 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="confirmDialog"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="confirmDialog = null"
       >
         <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">

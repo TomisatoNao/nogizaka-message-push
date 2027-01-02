@@ -163,7 +163,7 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
 
     <div
       v-if="open"
-      class="absolute left-0 top-full mt-1.5 z-50 w-full md:w-80 max-w-[calc(100vw-32px)] border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden"
+      class="absolute left-0 top-full mt-1.5 z-40 w-full md:w-80 max-w-[calc(100vw-32px)] border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden"
       style="border-radius: var(--skin-radius);"
     >
       <!-- Search & Expand All Header -->

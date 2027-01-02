@@ -1,35 +1,50 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+import { computed } from "vue";
+import { RouterLink, useRoute } from "vue-router";
+import { Moon, Search, Sun } from "lucide-vue-next";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
-import { archiveTabs } from "@/core/utils/archiveNavigation";
-import triSlashUrl from "./assets/tri-slash.svg";
+import { useAuthStore } from "@/core/stores/auth";
+import { useSkinStore } from "@/core/stores/skin";
+import { archiveSection, archiveTabs } from "@/core/utils/archiveNavigation";
+
+const route = useRoute();
+const authStore = useAuthStore();
+const skinStore = useSkinStore();
+const initialSection = archiveSection(route.query.section);
+const showAdminImmediate = computed(() => authStore.loaded && authStore.isAdmin);
 </script>
 
 <template>
   <div class="sakamichi-skin-root">
     <div class="paper-grain-layer" aria-hidden="true" />
+    <canvas id="birthdayPetalCanvas" class="birthday-petal-canvas" aria-hidden="true" />
     <!-- Topbar: Single-Row on Desktop; Two-Row (Brand+Tools / Scrollable Tabs) on Mobile -->
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row1">
           <a class="brand" href="#home" data-nav="home">
-            <img :src="triSlashUrl" alt="" class="brand-logo" />
+            <svg class="brand-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+              <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+              <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+              <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+            </svg>
             <span class="brand-name">坂道归档</span>
           </a>
 
           <nav id="topNavDesktop" class="topnav topnav-desktop">
+            <span class="nav-spring-line" aria-hidden="true" />
             <button
               v-for="tab in archiveTabs"
               :key="tab.id"
               type="button"
               class="nav-item"
               :id="tab.id === 'letters' ? 'navLettersDesktop' : undefined"
-              :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+              :class="{ active: tab.id === initialSection, hidden: tab.id === 'letters' && !showAdminImmediate }"
               :data-nav="tab.id"
             >
               {{ tab.label }}
             </button>
-            <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
+            <RouterLink id="navRecapDesktop" class="nav-item hidden" to="/recap">回顾</RouterLink>
           </nav>
 
           <div class="topbar-right">
@@ -40,98 +55,104 @@ import triSlashUrl from "./assets/tri-slash.svg";
               title="全局全文搜索 (Ctrl+K)"
               aria-label="全局全文搜索"
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
+              <Search :size="15" />
             </button>
             <button
               id="themeToggle"
               type="button"
               class="icon-btn"
               title="切换浅色 / 深色模式"
-              aria-label="切换深浅色"
+              :aria-label="skinStore.colorScheme === 'dark' ? '切换为浅色' : '切换为深色'"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
+              <Sun v-if="skinStore.colorScheme === 'dark'" :size="15" />
+              <Moon v-else :size="15" />
             </button>
             <AuthUserMenu />
-            <a id="adminBtn" class="btn-admin hidden" href="/admin">管理后台</a>
-            <a id="loginBtn" class="btn-admin hidden" href="/login">登录</a>
+            <RouterLink id="adminBtn" class="btn-admin" :class="{ hidden: !showAdminImmediate }" to="/admin">管理后台</RouterLink>
+            <RouterLink id="loginBtn" class="btn-admin hidden" to="/login">登录</RouterLink>
           </div>
         </div>
 
         <nav id="topNavMobile" class="topnav topnav-mobile">
+          <span class="nav-spring-line" aria-hidden="true" />
           <button
             v-for="tab in archiveTabs"
             :key="tab.id"
             type="button"
             class="nav-item"
             :id="tab.id === 'letters' ? 'navLettersMobile' : undefined"
-            :class="{ active: tab.id === 'home', hidden: tab.id === 'letters' }"
+            :class="{ active: tab.id === initialSection, hidden: tab.id === 'letters' && !showAdminImmediate }"
             :data-nav="tab.id"
           >
             {{ tab.label }}
           </button>
-          <RouterLink class="nav-item" to="/recap">回顾</RouterLink>
+          <RouterLink id="navRecapMobile" class="nav-item hidden" to="/recap">回顾</RouterLink>
         </nav>
       </div>
     </header>
 
     <main id="appMain" class="container">
-      <div
-        class="sk-card-shell"
-        style="height:210px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:24px;"
-      >
-        <div style="flex:1;max-width:440px;">
-          <div class="sk-box sk-line" style="width:140px;height:12px;" />
-          <div class="sk-box sk-line" style="width:260px;height:36px;margin:12px 0;" />
-          <div class="sk-box sk-line" style="width:90%;height:14px;" />
-          <div class="sk-box" style="width:130px;height:38px;margin-top:18px;" />
+      <template v-if="initialSection === 'home'">
+        <div class="sk-card-shell sk-hero">
+          <div class="sk-hero-left">
+            <div class="sk-box sk-line" style="width:min(60%,140px);height:12px;" />
+            <div class="sk-box sk-line" style="width:min(88%,260px);height:34px;margin:12px 0;" />
+            <div class="sk-box sk-line" style="width:90%;height:14px;" />
+            <div class="sk-box" style="width:min(55%,130px);height:38px;margin-top:18px;" />
+          </div>
+          <div class="sk-box sk-hero-art" />
         </div>
-        <div class="sk-box" style="width:320px;height:140px;max-width:40%;" />
-      </div>
-      <div class="stats-card" style="padding:20px;">
-        <div class="stats-grid" style="gap:16px;">
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
-          </div>
-          <div>
-            <div class="sk-box sk-line" style="width:80px;" />
-            <div class="sk-box sk-line" style="width:120px;height:28px;" />
+        <div class="stats-card" style="padding:20px;">
+          <div class="stats-grid" style="gap:16px;">
+            <div v-for="i in 4" :key="i">
+              <div class="sk-box sk-line" style="width:min(60%,80px);" />
+              <div class="sk-box sk-line" style="width:min(80%,120px);height:28px;" />
+              <div class="sk-box sk-line" style="width:min(70%,100px);height:11px;margin:0;" />
+            </div>
           </div>
         </div>
-      </div>
+        <div class="sk-carousel-row">
+          <div v-for="i in 5" :key="i" class="sk-carousel-card">
+            <div class="sk-box" style="aspect-ratio:3/4;border-radius:0;" />
+            <div class="photo-meta">
+              <div class="sk-box sk-line" style="width:65%;" />
+              <div class="sk-box sk-line" style="width:90%;height:11px;margin:0;" />
+            </div>
+          </div>
+        </div>
+      </template>
+      <template v-else-if="initialSection === 'gallery'">
+        <div class="sk-card-shell sk-filter-bar">
+          <div class="sk-box" style="width:min(28%,80px);height:32px;" />
+          <div class="sk-box" style="width:min(28%,80px);height:32px;" />
+          <div class="sk-box" style="width:min(42%,150px);height:32px;" />
+        </div>
+        <div class="gallery-grid">
+          <div v-for="i in 8" :key="i" class="photo-card">
+            <div class="sk-box" style="aspect-ratio:3/4;border-radius:0;" />
+            <div class="photo-meta">
+              <div class="sk-box sk-line" style="width:60%;margin:0;" />
+            </div>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <div class="sk-card-shell sk-filter-bar">
+          <div class="sk-box" style="width:min(40%,140px);height:34px;" />
+          <div class="sk-box" style="width:min(30%,110px);height:34px;" />
+          <div class="sk-box" style="width:min(24%,90px);height:34px;" />
+        </div>
+        <div class="sk-list-stack">
+          <div v-for="i in 4" :key="i" class="sk-card-shell">
+            <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:12px;">
+              <div class="sk-box" style="width:min(42%,140px);height:14px;" />
+              <div class="sk-box" style="width:min(28%,90px);height:12px;" />
+            </div>
+            <div class="sk-box sk-line" style="width:92%;" />
+            <div class="sk-box sk-line" style="width:74%;margin:0;" />
+          </div>
+        </div>
+      </template>
     </main>
 
     <slot />
@@ -139,8 +160,13 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="footer-left">
-          <img :src="triSlashUrl" alt="" class="footer-logo" />
+          <svg class="footer-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+            <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+            <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+            <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+          </svg>
           <span>坂道归档</span>
+          <span id="footerColophon" class="footer-colophon hidden" />
         </div>
         <div class="footer-right">SAKAMICHI ARCHIVE</div>
       </div>
@@ -255,6 +281,20 @@ import triSlashUrl from "./assets/tri-slash.svg";
       </div>
     </div>
 
+    <!-- Persistent Mini Turntable Floating Player (User opt-in via 📌 跟听) -->
+    <div id="miniTurntableBar" class="mini-turntable hidden" role="region" aria-label="后台跟听播放器">
+      <span class="mtb-disc" aria-hidden="true" />
+      <div class="mtb-meta">
+        <div id="mtbTitle" class="mtb-title">成员语音</div>
+        <div id="mtbSub" class="mtb-sub">跟听中</div>
+      </div>
+      <div class="mtb-prog-wrap">
+        <div id="mtbProgFill" class="mtb-prog-fill" />
+      </div>
+      <button id="mtbToggleBtn" type="button" class="mtb-btn" aria-label="播放或暂停">❚❚</button>
+      <button id="mtbCloseBtn" type="button" class="mtb-btn mtb-close" aria-label="关闭跟听">✕</button>
+    </div>
+
     <!-- Floating Back-to-Top Button -->
     <button id="backTopFab" type="button" class="back-top-fab" title="回到顶部" aria-label="回到顶部">
       ↑ <span class="back-top-lbl">TOP</span>
@@ -264,7 +304,7 @@ import triSlashUrl from "./assets/tri-slash.svg";
     <div
       id="confirmModal"
       class="modal-mask hidden"
-      style="z-index:95;"
+      style="z-index:90;"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirmTitle"
@@ -297,14 +337,51 @@ import triSlashUrl from "./assets/tri-slash.svg";
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
       </button>
       <div class="lb-stage">
-        <div class="lb-img-wrap">
-          <img id="lbImg" src="" alt="" />
-          <span id="lbHdBadge" class="lb-hd-badge hidden">原图加载中…</span>
+        <div id="lbFlipScene" class="lb-flip-scene">
+          <div id="lbFlipInner" class="lb-flip-inner">
+            <div class="lb-face lb-face-front">
+              <div class="lb-img-wrap">
+                <img id="lbImg" src="" alt="" />
+                <span id="lbHdBadge" class="lb-hd-badge hidden">原图加载中…</span>
+              </div>
+            </div>
+            <div class="lb-face lb-face-back" aria-label="相片背面档案卡">
+              <div class="lb-back-card">
+                <div class="lb-back-head">
+                  <span id="lbBackGroup" class="lb-back-group">SAKAMICHI ARCHIVE</span>
+                  <div class="lb-back-stamp">
+                    <span id="lbBackStampYr" class="lb-stamp-yr">2026</span>
+                    <span id="lbBackStampMd" class="lb-stamp-md">12.22</span>
+                  </div>
+                </div>
+                <div class="lb-back-body">
+                  <div id="lbBackMember" class="lb-back-member">—</div>
+                  <div id="lbBackTime" class="lb-back-time">—</div>
+                  <p id="lbBackJp" class="lb-back-jp hidden" />
+                  <p id="lbBackZh" class="lb-back-zh hidden" />
+                  <div id="lbBackTags" class="lb-back-tags hidden" />
+                </div>
+                <div class="lb-back-foot">
+                  <span id="lbBackMeta" class="lb-back-meta">FUJIFILM-STYLE PRINT · ARCHIVE</span>
+                  <button id="lbFlipBackBtn" type="button" class="lb-back-btn">↺ 翻回正面</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="lb-bar">
-          <span id="lbCount" class="lb-count-pill hidden" />
+          <div id="lbPager" class="lb-pager hidden">
+            <button id="lbBarPrev" type="button" class="lb-bar-nav" aria-label="上一张">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <span id="lbCount" class="lb-count-pill hidden" />
+            <button id="lbBarNext" type="button" class="lb-bar-nav" aria-label="下一张">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+          </div>
           <span id="lbArchiveId" class="lb-code-pill hidden" />
           <div id="lbCaption" class="lb-caption" />
+          <button id="lbFlipBtn" type="button" class="lb-source-btn lb-flip-btn" title="翻转查看相片背面 (I)">↻ 背面</button>
           <button id="lbSourceBtn" type="button" class="lb-source-btn hidden">↗ 前往原文</button>
         </div>
         <div id="lbFilmstrip" class="lb-filmstrip hidden" />

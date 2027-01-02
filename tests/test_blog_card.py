@@ -292,5 +292,132 @@ def main():
     print("  ✓ test_blog_card 全部通过")
 
 
+@_async_test
+async def test_concurrent_orig_cards_render_once_and_use_distinct_variant(tmp_path):
+    """P1 regression: _strip_blog_post_translation marks _card_variant=orig and concurrent orig renders share one pass."""
+    from src.notifier import _strip_blog_post_translation, send_blog_post
+
+    post = {
+        "group_key": "nogizaka",
+        "group_name": "乃木坂46",
+        "author": "冨里 奈央",
+        "title": "テスト",
+        "title_zh": "测试",
+        "date": "2026-12-31 12:00",
+        "url": "https://example.com/blog/concurrent-orig",
+        "images": [],
+        "translation": "<p>中文</p>",
+    }
+    stripped = _strip_blog_post_translation(post)
+    assert stripped["_card_variant"] == "orig"
+
+    bi_card = tmp_path / "card_bi.jpg"
+    orig_card = tmp_path / "card_orig.jpg"
+    bi_card.write_bytes(b"bi")
+    orig_card.write_bytes(b"orig")
+
+    orig_calls = 0
+
+    async def fake_render_cards(target_post):
+        nonlocal orig_calls
+        if target_post.get("_card_variant") == "orig":
+            orig_calls += 1
+            await asyncio.sleep(0.02)
+            return [orig_card]
+        return [bi_card]
+
+    sent_cards = []
+
+    class _FakeTGBot:
+        def __init__(self, name):
+            self.name = name
+            self.target_chat = f"chat-{name}"
+            self.push_blog = True
+            self.blog_filter = []
+            self.blog_card_mode = "card_only"
+            self.translation_mode = "original_only"
+
+        async def _post_message(self, _chat, _txt):
+            return True
+
+        async def send_photo_file(self, cp):
+            sent_cards.append((self.name, Path(cp).name))
+            return True
+
+        async def send_translation_tg(self, _pairs):
+            return True
+
+        async def send_media_group_photos(self, _urls, caption=""):
+            return True
+
+    with patch("config.config.ENABLE_QQ_OFFICIAL_BOT", False), \
+         patch("config.config.ENABLE_NAPCAT_QQ", False), \
+         patch("config.config.ENABLE_TG_BOT", True), \
+         patch("config.config.BLOG_CARD_MODE", "card_only"), \
+         patch("src.platforms.tgbot.get_configured_bots", return_value=[_FakeTGBot("b1"), _FakeTGBot("b2")]), \
+         patch("src.blog_card_renderer.render_blog_cards", side_effect=fake_render_cards), \
+         patch("src.delivery_receipts.durable_receipts_enabled", return_value=False), \
+         patch("src.notifier._extract_bilingual_pairs", return_value=[("原文", "")]):
+        assert await send_blog_post(post) is True
+
+    assert orig_calls == 1
+    assert sorted(sent_cards) == [("b1", "card_orig.jpg"), ("b2", "card_orig.jpg")]
+
+
+def test_blog_group_author_covering_index_and_group_all(tmp_path, monkeypatch):
+    """Ensure blog_posts has (group_key, author) covering index and blog_authors supports group=all."""
+    from pathlib import Path
+    from src import blog_fetcher
+    from src.webui_modules.archive import blogs as archive_blogs
+
+    db_path = tmp_path / "blogs.db"
+    monkeypatch.setattr(blog_fetcher, "BLOG_DB_PATH", Path(db_path))
+    blog_fetcher.close_blog_db()
+    db = blog_fetcher.init_blog_db()
+    assert db is not None
+    try:
+        db.execute(
+            "INSERT INTO blog_posts (id, group_key, author, title, url, date, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("1", "nogizaka", "冨里 奈央", "t1", "https://example.com/1", "2026-12-30", "{}"),
+        )
+        db.execute(
+            "INSERT INTO blog_posts (id, group_key, author, title, url, date, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("2", "sakurazaka", "松田 里奈", "t2", "https://example.com/2", "2026-12-31", "{}"),
+        )
+        db.commit()
+
+        plan_rows = db.execute(
+            "EXPLAIN QUERY PLAN SELECT author, COUNT(*) FROM blog_posts "
+            "WHERE group_key=? AND author != '' AND author IS NOT NULL GROUP BY author",
+            ("sakurazaka",),
+        ).fetchall()
+        plan_text = " ".join(str(r[3]) for r in plan_rows)
+        assert "idx_blog_group_author" in plan_text
+        assert "COVERING INDEX" in plan_text
+
+        responses = []
+
+        class _DummyHandler:
+            path = "/api/archive/blog_authors?group=all"
+            command = "GET"
+            headers = {}
+            _pending_headers = []
+            _pending_set_cookies = []
+
+            def _send_json(self, payload, code=200):
+                responses.append((code, payload))
+
+        monkeypatch.setattr(archive_blogs, "_get_db", lambda: db)
+        assert archive_blogs.handle_blogs(_DummyHandler(), "blog_authors", lambda **_: True, lambda: {}) is True
+        code, payload = responses[-1]
+        assert code == 200
+        assert payload["group"] == "all"
+        pairs = {(a["group"], a["name"], a["total"]) for a in payload["authors"]}
+        assert ("nogizaka", "冨里 奈央", 1) in pairs
+        assert ("sakurazaka", "松田 里奈", 1) in pairs
+    finally:
+        blog_fetcher.close_blog_db()
+
+
 if __name__ == "__main__":
     main()

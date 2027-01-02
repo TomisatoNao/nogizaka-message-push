@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { ChevronLeft, ChevronRight, Moon, RefreshCw, Search, Sun, X } from "lucide-vue-next";
+import NumberFlow from "@number-flow/vue";
+import { Calendar, ChevronLeft, ChevronRight, Moon, RefreshCw, Search, Sun, X } from "lucide-vue-next";
 import { ApiError } from "@/core/api/client";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
 import AuthUserMenu from "@/components/shared/AuthUserMenu.vue";
 import RecapMentionsDialog from "@/components/shared/RecapMentionsDialog.vue";
 import RecapDetailsDialog from "@/components/shared/RecapDetailsDialog.vue";
@@ -20,6 +22,7 @@ import {
 } from "@/core/api/recap";
 import { useAuthStore } from "@/core/stores/auth";
 import { useSkinStore } from "@/core/stores/skin";
+import { preloadSkinSlots } from "@/skins/SkinSlot.vue";
 import { archiveHref, archiveTabs } from "@/core/utils/archiveNavigation";
 import triSlashUrl from "@/skins/sakamichi/assets/tri-slash.svg";
 
@@ -66,6 +69,10 @@ const wordSource = ref<RecapWordSource>(
 );
 
 const data = ref<RecapResponse | null>(null);
+const groupOptions = computed(() => [
+  { key: "all", name: "全部团体" },
+  ...(data.value?.available_groups ?? []),
+]);
 const loading = ref(false);
 const errorMsg = ref("");
 const suggestOpen = ref(false);
@@ -75,6 +82,21 @@ let controller: AbortController | null = null;
 
 const chartFrame = ref<HTMLElement | null>(null);
 const preview = ref<{ bucket: RecapBucket; offset: number; left: boolean } | null>(null);
+const periodSegRef = ref<HTMLElement | null>(null);
+const groupSegRef = ref<HTMLElement | null>(null);
+const wordSourceSegRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: periodPillStyle, indicatorReady: periodPillReady } = useSlidingIndicator(
+  periodSegRef,
+  () => period.value,
+);
+const { indicatorStyle: groupPillStyle, indicatorReady: groupPillReady } = useSlidingIndicator(
+  groupSegRef,
+  () => [group.value, groupOptions.value.length],
+);
+const { indicatorStyle: wordSourcePillStyle, indicatorReady: wordSourcePillReady } = useSlidingIndicator(
+  wordSourceSegRef,
+  () => wordSource.value,
+);
 
 async function load() {
   detail.value = null;
@@ -149,11 +171,6 @@ function selectGroup(key: string) {
     member.value = "";
   }
 }
-
-const groupOptions = computed(() => [
-  { key: "all", name: "全部团体" },
-  ...(data.value?.available_groups ?? []),
-]);
 
 const rankingRows = computed(() => filterRecapMembers(data.value?.members ?? [], appliedQ.value));
 
@@ -244,10 +261,32 @@ function onDocClick(e: MouseEvent) {
   if (!target?.closest(".rp-search")) suggestOpen.value = false;
 }
 
+function openCommandPalette() {
+  window.dispatchEvent(new CustomEvent("sk:open-command-palette"));
+}
+
+const archiveDrilldownHref = computed(() => {
+  if (data.value?.member?.key) {
+    return `/archive?section=messages&member=${encodeURIComponent(data.value.member.key)}`;
+  }
+  if (group.value && group.value !== "all") {
+    return `/archive?section=blogs&group=${encodeURIComponent(group.value)}`;
+  }
+  return "/archive?section=messages";
+});
+
 onMounted(async () => {
   document.addEventListener("click", onDocClick);
+  void preloadSkinSlots(skinStore.activeSkinId, [
+    "ArchiveShell",
+    "ArchiveBody",
+    "AdminShell",
+    "AdminBody",
+  ]);
+  void import("@/views/ArchiveView.vue");
   await skinStore.setSurface("archive");
-  if (!authStore.loaded) void authStore.fetchMe();
+  if (!authStore.loaded) await authStore.fetchMe();
+  if (!authStore.isAdmin) return;
   void load();
 });
 
@@ -258,13 +297,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="sakamichi-skin-root rp-root min-h-screen w-full overflow-x-clip bg-[var(--skin-bg)] text-[var(--skin-text)]">
+  <div class="sakamichi-skin-root rp-root min-h-screen w-full flex flex-col overflow-x-clip bg-[var(--skin-bg)] text-[var(--skin-text)]">
     <div class="paper-grain-layer" aria-hidden="true" />
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row1">
           <RouterLink class="brand" :to="archiveHref('home')">
-            <img :src="triSlashUrl" alt="" class="brand-logo" />
+            <svg class="brand-logo tri-slash-svg" viewBox="0 0 28 16" aria-hidden="true">
+              <polygon class="ts-bar ts-bar-1" points="4,15 9,1 13,1 8,15" fill="#7c4da8" />
+              <polygon class="ts-bar ts-bar-2" points="11,15 16,1 20,1 15,15" fill="#e27ba6" />
+              <polygon class="ts-bar ts-bar-3" points="18,15 23,1 27,1 22,15" fill="#5bb4e5" />
+            </svg>
             <span class="brand-name">坂道归档</span>
           </RouterLink>
 
@@ -276,6 +319,15 @@ onBeforeUnmount(() => {
           </nav>
 
           <div class="topbar-right">
+            <button
+              type="button"
+              class="icon-btn"
+              title="快速跳转与命令 (Ctrl+K)"
+              aria-label="打开命令面板"
+              @click="openCommandPalette"
+            >
+              <Search :size="15" />
+            </button>
             <button
               type="button"
               class="icon-btn"
@@ -312,7 +364,13 @@ onBeforeUnmount(() => {
       <!-- 筛选条 -->
       <section class="rp-card rp-filters" aria-label="回顾筛选">
         <div class="rp-filter-row">
-          <div class="rp-seg" role="group" aria-label="时间粒度">
+          <div ref="periodSegRef" class="rp-seg has-slider" role="group" aria-label="时间粒度">
+            <span
+              class="sk-pill-indicator"
+              :class="{ 'is-ready': periodPillReady }"
+              :style="periodPillStyle"
+              aria-hidden="true"
+            />
             <button
               v-for="p in PERIODS"
               :key="p.id"
@@ -326,21 +384,31 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div class="rp-date-nav">
-            <button type="button" class="rp-btn rp-icon-btn" aria-label="上一期" :disabled="!data" @click="shift(-1)">
-              <ChevronLeft class="w-4 h-4" />
-            </button>
-            <span class="rp-range-label">{{ data?.range.label ?? "…" }}</span>
-            <button type="button" class="rp-btn rp-icon-btn" aria-label="下一期" :disabled="!data" @click="shift(1)">
-              <ChevronRight class="w-4 h-4" />
-            </button>
-            <label class="sr-only" for="rpAnchor">选择日期</label>
-            <input id="rpAnchor" v-model="anchor" type="date" class="rp-input rp-date-input" required />
-            <button type="button" class="rp-btn" @click="goToday">本期</button>
+            <div class="rp-date-stepper">
+              <button type="button" class="rp-btn rp-icon-btn rp-step-btn" aria-label="上一期" :disabled="!data" @click="shift(-1)">
+                <ChevronLeft class="w-4 h-4" />
+              </button>
+              <label class="rp-date-trigger" for="rpAnchor" title="点击选择任意日期">
+                <Calendar class="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                <span class="rp-range-label">{{ data?.range.label ?? "…" }}</span>
+                <input id="rpAnchor" v-model="anchor" type="date" class="rp-date-overlay" aria-label="选择日期" required />
+              </label>
+              <button type="button" class="rp-btn rp-icon-btn rp-step-btn" aria-label="下一期" :disabled="!data" @click="shift(1)">
+                <ChevronRight class="w-4 h-4" />
+              </button>
+            </div>
+            <button type="button" class="rp-btn rp-today-btn" @click="goToday">本期</button>
           </div>
         </div>
 
         <div class="rp-filter-row">
-          <div class="rp-seg rp-seg-wrap" role="group" aria-label="团体">
+          <div ref="groupSegRef" class="rp-seg rp-seg-wrap has-slider" role="group" aria-label="团体">
+            <span
+              class="sk-pill-indicator"
+              :class="{ 'is-ready': groupPillReady }"
+              :style="groupPillStyle"
+              aria-hidden="true"
+            />
             <button
               v-for="g in groupOptions"
               :key="g.key"
@@ -384,7 +452,6 @@ onBeforeUnmount(() => {
 
         <div class="rp-filter-row rp-scope-row">
           <div class="flex items-center gap-2 min-w-0 flex-wrap">
-            <span class="text-xs text-[var(--skin-muted)]">统计对象</span>
             <span v-if="data?.member" class="rp-chip">
               <img v-if="data.member.avatar" :src="data.member.avatar" alt="" class="rp-avatar rp-avatar-sm" />
               个人 · {{ data.member.display }}
@@ -392,8 +459,14 @@ onBeforeUnmount(() => {
                 <X class="w-3 h-3" />
               </button>
             </span>
-            <span v-else class="rp-chip">团体 · {{ scopeLabel }}</span>
-            <span v-if="data" class="text-xs text-[var(--skin-muted)] font-mono">{{ data.range.start }} – {{ data.range.end }}（JST，不含结束日）</span>
+            <span v-if="data" class="text-[11px] text-[var(--skin-muted)] font-mono">{{ data.range.start }} ~ {{ data.range.end }} JST</span>
+            <RouterLink
+              v-if="data"
+              :to="archiveDrilldownHref"
+              class="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--skin-accent)] hover:underline whitespace-nowrap"
+            >
+              在归档中查看 →
+            </RouterLink>
           </div>
           <span v-if="loading" class="text-xs text-[var(--skin-muted)] inline-flex items-center gap-1" role="status">
             <RefreshCw class="w-3.5 h-3.5 animate-spin" /> 统计中…
@@ -424,7 +497,7 @@ onBeforeUnmount(() => {
               {{ c.label }}
               <ChevronRight class="ml-auto w-3.5 h-3.5" aria-hidden="true" />
             </span>
-            <span class="rp-stat-value block">{{ c.value.toLocaleString() }}</span>
+            <span class="rp-stat-value block"><NumberFlow :value="c.value" /></span>
             <span class="rp-stat-hint block">{{ c.hint || "\u00a0" }}</span>
           </button>
         </section>
@@ -448,6 +521,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
           </div>
+          <p class="rp-chart-mobile-hint">左右滑动查看完整趋势，点击柱体查看明细</p>
           <div ref="chartFrame" class="rp-chart-frame" @keydown.esc="preview = null">
             <div class="rp-chart-scroll" @scroll="preview = null" @pointerleave="$event.pointerType === 'mouse' && (preview = null)">
               <div class="rp-chart" :class="`rp-chart-${data.period}`">
@@ -486,13 +560,20 @@ onBeforeUnmount(() => {
               role="tooltip"
               :style="{ [preview.left ? 'right' : 'left']: `min(${preview.offset}px, 100% - var(--tip-width))` }"
             >
-              <strong>{{ preview.bucket.key }}</strong>
+              <div class="rp-tip-head">
+                <strong>{{ preview.bucket.key }}</strong>
+                <button type="button" class="rp-tip-close" aria-label="关闭明细" @click.stop="preview = null">
+                  <X class="w-3.5 h-3.5" />
+                </button>
+              </div>
               <div class="rp-tip-total">
                 发布总数 <b>{{ (preview.bucket.messages + preview.bucket.blogs).toLocaleString() }}</b>
               </div>
-              <div v-for="s in CONTENT_SERIES" :key="s.key" class="rp-tip-row">
-                <span class="rp-dot" :class="s.cls" />{{ s.label }}
-                <span>{{ preview.bucket[s.key].toLocaleString() }}</span>
+              <div class="rp-tip-rows">
+                <div v-for="s in CONTENT_SERIES" :key="s.key" class="rp-tip-row">
+                  <span class="rp-dot" :class="s.cls" />{{ s.label }}
+                  <span>{{ preview.bucket[s.key].toLocaleString() }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -561,7 +642,13 @@ onBeforeUnmount(() => {
               高频词
               <span class="text-[11px] font-normal text-[var(--skin-muted)]">· {{ scopeLabel }} · 分析 {{ data.word_doc_count }} 条</span>
             </h2>
-            <div class="rp-seg" role="group" aria-label="高频词来源">
+            <div ref="wordSourceSegRef" class="rp-seg has-slider" role="group" aria-label="高频词来源">
+              <span
+                class="sk-pill-indicator"
+                :class="{ 'is-ready': wordSourcePillReady }"
+                :style="wordSourcePillStyle"
+                aria-hidden="true"
+              />
               <button
                 v-for="s in WORD_SOURCES"
                 :key="s.id"
@@ -623,56 +710,108 @@ onBeforeUnmount(() => {
             <span class="text-[11px] text-[var(--skin-muted)]">点击成员查看个人回顾</span>
           </div>
           <div v-if="!rankingRows.length" class="rp-empty">没有匹配的成员</div>
-          <div v-else class="rp-table-wrap">
-            <table class="rp-table">
-              <thead>
-                <tr>
-                  <th class="w-10">#</th>
-                  <th class="text-left">成员</th>
-                  <th class="text-left">团体</th>
-                  <th>总数</th>
-                  <th>消息</th>
-                  <th>文字</th>
-                  <th>图片</th>
-                  <th>视频</th>
-                  <th>语音</th>
-                  <th>博客</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="(m, i) in rankingRows"
-                  :key="m.key"
-                  :class="{ active: data.member?.key === m.key, dim: !m.total }"
-                  tabindex="0"
-                  @click="selectMember(m)"
-                  @keydown.enter="selectMember(m)"
-                >
-                  <td class="font-mono text-[var(--skin-muted)]">{{ i + 1 }}</td>
-                  <td class="text-left">
-                    <span class="inline-flex items-center gap-2 min-w-0">
-                      <img v-if="m.avatar" :src="m.avatar" alt="" class="rp-avatar" loading="lazy" />
-                      <span v-else class="rp-avatar rp-avatar-fallback">{{ m.display.slice(0, 1) }}</span>
-                      <span class="truncate">{{ m.display }}</span>
-                    </span>
-                  </td>
-                  <td class="text-left text-[var(--skin-muted)]">{{ groupName(m.group) }}</td>
-                  <td class="font-semibold">{{ m.total }}</td>
-                  <td>{{ m.messages }}</td>
-                  <td>{{ m.text }}</td>
-                  <td>{{ m.picture }}</td>
-                  <td>{{ m.video }}</td>
-                  <td>{{ m.voice }}</td>
-                  <td>{{ m.blogs }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <template v-else>
+            <div class="rp-table-wrap">
+              <table class="rp-table">
+                <thead>
+                  <tr>
+                    <th class="w-10">#</th>
+                    <th class="text-left">成员</th>
+                    <th class="text-left">团体</th>
+                    <th>总数</th>
+                    <th>消息</th>
+                    <th>文字</th>
+                    <th>图片</th>
+                    <th>视频</th>
+                    <th>语音</th>
+                    <th>博客</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(m, i) in rankingRows"
+                    :key="m.key"
+                    :class="{ active: data.member?.key === m.key, dim: !m.total }"
+                    tabindex="0"
+                    @click="selectMember(m)"
+                    @keydown.enter="selectMember(m)"
+                  >
+                    <td class="font-mono text-[var(--skin-muted)]">{{ i + 1 }}</td>
+                    <td class="text-left">
+                      <span class="inline-flex items-center gap-2 min-w-0">
+                        <img v-if="m.avatar" :src="m.avatar" alt="" class="rp-avatar" loading="lazy" />
+                        <span v-else class="rp-avatar rp-avatar-fallback">{{ m.display.slice(0, 1) }}</span>
+                        <span class="truncate">{{ m.display }}</span>
+                      </span>
+                    </td>
+                    <td class="text-left text-[var(--skin-muted)]">{{ groupName(m.group) }}</td>
+                    <td class="font-semibold">{{ m.total }}</td>
+                    <td>{{ m.messages }}</td>
+                    <td>{{ m.text }}</td>
+                    <td>{{ m.picture }}</td>
+                    <td>{{ m.video }}</td>
+                    <td>{{ m.voice }}</td>
+                    <td>{{ m.blogs }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="rp-member-cards" role="list" aria-label="成员排行列表">
+              <button
+                v-for="(m, i) in rankingRows"
+                :key="m.key"
+                type="button"
+                role="listitem"
+                class="rp-member-card"
+                :class="{ active: data.member?.key === m.key, dim: !m.total }"
+                @click="selectMember(m)"
+              >
+                <div class="rp-member-card-top">
+                  <span class="rp-rank-no font-mono">#{{ i + 1 }}</span>
+                  <img v-if="m.avatar" :src="m.avatar" alt="" class="rp-avatar" loading="lazy" />
+                  <span v-else class="rp-avatar rp-avatar-fallback">{{ m.display.slice(0, 1) }}</span>
+                  <span class="rp-member-card-name truncate">{{ m.display }}</span>
+                  <span class="rp-member-card-group">{{ groupName(m.group) }}</span>
+                  <strong class="rp-member-card-total font-mono">{{ m.total }}</strong>
+                </div>
+                <div class="rp-member-card-meta font-mono">
+                  消息 {{ m.messages }}（文 {{ m.text }} / 图 {{ m.picture }} / 视 {{ m.video }} / 音 {{ m.voice }}）· 博客 {{ m.blogs }}
+                </div>
+              </button>
+            </div>
+          </template>
         </section>
       </div>
 
-      <div v-else-if="loading" class="rp-card rp-empty" role="status">正在生成回顾…</div>
+      <div v-else-if="loading" class="contents" role="status" aria-busy="true" aria-label="正在生成回顾">
+        <section class="rp-summary" aria-hidden="true">
+          <div v-for="i in 8" :key="i" class="rp-card rp-stat">
+            <div class="rp-sk" style="width:52%;height:12px;margin-bottom:10px;" />
+            <div class="rp-sk" style="width:68%;height:26px;margin-bottom:8px;" />
+            <div class="rp-sk" style="width:45%;height:10px;" />
+          </div>
+        </section>
+        <section class="rp-card" aria-hidden="true">
+          <div class="rp-sk" style="width:120px;height:18px;margin-bottom:16px;" />
+          <div class="rp-sk" style="width:100%;height:180px;border-radius:10px;" />
+        </section>
+        <section class="rp-card" aria-hidden="true">
+          <div class="rp-sk" style="width:120px;height:18px;margin-bottom:14px;" />
+          <div class="rp-sk" style="width:100%;height:28px;border-radius:8px;margin-bottom:12px;" />
+          <div class="rp-sk" style="width:78%;height:14px;" />
+        </section>
+      </div>
     </main>
+
+    <footer class="site-footer mt-auto">
+      <div class="footer-inner">
+        <div class="footer-left">
+          <img :src="triSlashUrl" alt="" class="footer-logo" />
+          <span>坂道归档</span>
+        </div>
+        <div class="footer-right">SAKAMICHI RECAP</div>
+      </div>
+    </footer>
   </div>
 </template>
 
@@ -687,18 +826,23 @@ onBeforeUnmount(() => {
   font-family: inherit;
 }
 .rp-container {
-  max-width: 72rem;
+  width: 100%;
+  max-width: 1320px;
+  min-width: 0;
   margin: 0 auto;
   padding-left: 1rem;
   padding-right: 1rem;
 }
 @media (min-width: 640px) {
   .rp-container {
-    padding-left: 2rem;
-    padding-right: 2rem;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
   }
 }
 .rp-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: var(--skin-surface);
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius);
@@ -765,17 +909,31 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
+  width: 100%;
+  min-width: 0;
 }
 .rp-scope-row {
   border-top: 1px dashed var(--skin-border);
   padding-top: 10px;
 }
 .rp-seg {
+  position: relative;
   display: inline-flex;
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-sm);
   overflow: hidden;
   background: var(--skin-surface-2, var(--skin-surface));
+}
+.rp-seg.has-slider .rp-seg-btn {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+.rp-seg.has-slider .rp-seg-btn.active {
+  background: transparent;
+}
+.rp-seg.has-slider .rp-seg-btn + .rp-seg-btn {
+  border-left-color: transparent;
 }
 .rp-seg-wrap {
   flex-wrap: wrap;
@@ -795,7 +953,7 @@ onBeforeUnmount(() => {
 }
 .rp-seg-btn.active {
   background: var(--skin-accent);
-  color: #fff;
+  color: var(--skin-accent-fg, #fff);
   font-weight: 600;
 }
 .rp-seg-sm {
@@ -805,15 +963,69 @@ onBeforeUnmount(() => {
 }
 .rp-date-nav {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
+.rp-date-stepper {
+  display: inline-grid;
+  grid-template-columns: 34px minmax(8.2rem, auto) 34px;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--skin-border);
+  border-radius: var(--skin-radius-sm);
+  background: var(--skin-surface-2, var(--skin-surface));
+  overflow: hidden;
+}
+.rp-step-btn {
+  width: 34px;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.rp-step-btn:hover:not(:disabled) {
+  background: var(--skin-surface);
+}
+.rp-date-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  cursor: pointer;
+  min-width: 0;
+  border-left: 1px solid var(--skin-border);
+  border-right: 1px solid var(--skin-border);
+}
+.rp-date-trigger:hover {
+  color: var(--skin-accent);
+}
+.rp-date-trigger:focus-within {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: -2px;
+}
+.rp-date-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+  border: 0;
+}
 .rp-range-label {
-  min-width: 8rem;
   text-align: center;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.rp-today-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .rp-input {
   min-height: 36px;
@@ -847,16 +1059,19 @@ onBeforeUnmount(() => {
 }
 .rp-suggest {
   position: absolute;
-  z-index: 30;
+  z-index: 38;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
   max-height: 320px;
   overflow-y: auto;
-  background: var(--skin-surface);
+  background: color-mix(in srgb, var(--skin-surface) 92%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-sm);
-  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-elevated, 0 12px 28px -12px rgba(0, 0, 0, 0.35));
+  animation: skPopIn 0.2s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) both;
   padding: 4px;
 }
 .rp-suggest-item {
@@ -921,8 +1136,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #dc2626;
+  color: #b91c1c;
   font-size: 13px;
+}
+:global(html[data-theme="dark"]) .rp-error {
+  color: #fca5a5;
 }
 .rp-summary {
   display: grid;
@@ -992,6 +1210,9 @@ onBeforeUnmount(() => {
 }
 .rp-chart-frame {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 .rp-chart-tip {
   --tip-width: min(148px, 100%);
@@ -1004,9 +1225,12 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-sm);
-  background: var(--skin-surface);
+  background: color-mix(in srgb, var(--skin-surface) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--skin-text);
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--skin-text) 12%, transparent);
+  box-shadow: var(--shadow-elevated, 0 4px 18px color-mix(in srgb, var(--skin-text) 12%, transparent));
+  animation: skPopIn 0.2s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) both;
   font-size: 12px;
   line-height: 1.65;
   font-variant-numeric: tabular-nums;
@@ -1034,6 +1258,9 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 .rp-chart-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1096,6 +1323,13 @@ onBeforeUnmount(() => {
 .rp-grid-2 {
   display: grid;
   gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rp-grid-2 > * {
+  min-width: 0;
+  max-width: 100%;
 }
 @media (min-width: 901px) {
   .rp-grid-2 {
@@ -1182,6 +1416,13 @@ onBeforeUnmount(() => {
 .rp-words {
   display: grid;
   gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rp-words > * {
+  min-width: 0;
+  max-width: 100%;
 }
 @media (min-width: 901px) {
   .rp-words {
@@ -1248,6 +1489,9 @@ onBeforeUnmount(() => {
   border-radius: 999px;
 }
 .rp-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1296,30 +1540,304 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--skin-muted);
 }
+.rp-chart-mobile-hint {
+  display: none;
+  margin: -4px 0 8px;
+  font-size: 11px;
+  color: var(--skin-muted);
+}
+.rp-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-tip-close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--skin-muted);
+}
+.rp-tip-close:hover {
+  background: var(--skin-surface-2, var(--skin-bg));
+  color: var(--skin-text);
+}
+.rp-tip-rows {
+  display: flex;
+  flex-direction: column;
+}
+.rp-member-cards {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-member-card {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--skin-border);
+  border-radius: var(--skin-radius-sm);
+  background: var(--skin-surface);
+  color: var(--skin-text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 44px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.rp-member-card:hover,
+.rp-member-card:focus-visible {
+  border-color: var(--skin-accent);
+  outline: none;
+}
+.rp-member-card.active {
+  border-color: var(--skin-accent);
+  background: color-mix(in srgb, var(--skin-accent) 8%, var(--skin-surface));
+}
+.rp-member-card.dim {
+  color: var(--skin-muted);
+}
+.rp-member-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.rp-member-card-name {
+  font-weight: 600;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.rp-member-card-group {
+  font-size: 11px;
+  color: var(--skin-muted);
+  flex-shrink: 0;
+}
+.rp-member-card-total {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.rp-member-card-meta {
+  font-size: 11px;
+  color: var(--skin-muted);
+  line-height: 1.45;
+}
 @media (max-width: 640px) {
+  .rp-container {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .rp-card {
+    padding: 12px;
+  }
+  .rp-filters {
+    gap: 8px;
+  }
   .rp-btn,
   .rp-seg-btn,
   .rp-input {
-    min-height: 44px;
+    min-height: 40px;
   }
   .rp-icon-btn {
-    width: 44px;
+    width: 40px;
+  }
+  .rp-filter-row > .rp-seg:not(.rp-seg-wrap) {
+    width: 100%;
+    display: flex;
+    border-radius: 10px;
+  }
+  .rp-filter-row > .rp-seg:not(.rp-seg-wrap) .rp-seg-btn {
+    flex: 1 1 0;
+    min-height: 38px;
+    height: 38px;
+    padding: 0 10px;
+  }
+  .rp-seg-wrap {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 3px;
+    gap: 3px;
+    border: 1px solid var(--skin-border);
+    border-radius: 10px;
+    background: var(--skin-surface-2, var(--skin-surface));
+  }
+  .rp-seg-wrap::-webkit-scrollbar {
+    display: none;
+  }
+  .rp-seg-wrap .rp-seg-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+  }
+  .rp-seg-wrap .rp-seg-btn + .rp-seg-btn {
+    border-left: 0;
+  }
+  .rp-seg-wrap .rp-seg-btn.active {
+    background: var(--skin-accent);
+    color: var(--skin-accent-fg, #fff);
+    border-color: var(--skin-accent);
+  }
+  .rp-seg-wrap.has-slider .rp-seg-btn.active {
+    background: transparent;
+    border-color: transparent;
+    color: var(--skin-accent-fg, #fff);
+  }
+  .rp-seg-wrap.has-slider .sk-pill-indicator {
+    border-radius: 7px;
   }
   .rp-search {
+    flex: 1 1 100%;
+    width: 100%;
     max-width: none;
+  }
+  .rp-search-input {
+    min-height: 40px;
+    height: 40px;
+    font-size: 16px;
+    border-radius: 10px;
   }
   .rp-date-nav {
     width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rp-date-stepper {
+    flex: 1 1 auto;
+    min-width: 0;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .rp-step-btn {
+    width: 40px;
+    height: 100%;
+    min-height: 0;
   }
   .rp-range-label {
-    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+  .rp-today-btn {
+    height: 40px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+  }
+  .rp-scope-row {
+    gap: 6px;
+    padding-top: 8px;
+  }
+  .rp-scope-row .font-mono {
+    font-size: 11px;
+  }
+  .rp-stat {
+    padding: 12px;
+    min-height: 44px;
+  }
+  .rp-chart-mobile-hint {
+    display: block;
+  }
+  .rp-chart {
+    height: 180px;
+  }
+  .rp-chart-month {
+    min-width: 680px;
+  }
+  .rp-chart-week {
+    min-width: 100%;
+  }
+  .rp-chart-year {
+    min-width: 420px;
+  }
+  .rp-chart-tip {
+    position: static;
+    transform: none;
+    width: 100%;
+    margin-top: 10px;
+    pointer-events: auto;
+  }
+  .rp-tip-close {
+    display: inline-flex;
+  }
+  .rp-tip-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+  }
+  .rp-group-row {
+    min-height: 44px;
+  }
+  .rp-group-name {
+    width: 4.75rem;
+  }
+  .rp-group-num {
+    width: 3.25rem;
+  }
+  .rp-group-meta {
+    line-height: 1.5;
+  }
+  .rp-word {
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+  .rp-word-rank button {
+    min-height: 40px;
+    grid-template-columns: 1.5rem minmax(0, 6rem) 1fr 2.5rem;
+  }
+  .rp-table-wrap {
+    display: none;
+  }
+  .rp-member-cards {
+    display: flex;
+  }
+}
+@media (max-width: 420px) {
+  .rp-stat-value {
+    font-size: 20px;
+  }
+}
+.rp-sk {
+  background: linear-gradient(
+    90deg,
+    var(--skin-surface-2, var(--skin-bg)) 25%,
+    color-mix(in srgb, var(--skin-surface) 60%, var(--skin-surface-2, var(--skin-bg))) 50%,
+    var(--skin-surface-2, var(--skin-bg)) 75%
+  );
+  background-size: 200% 100%;
+  animation: rpSkShimmer 1.35s ease-in-out infinite;
+  border-radius: 6px;
+}
+@keyframes rpSkShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-bar-stack,
   .rp-btn,
   .rp-seg-btn {
     transition: none;
+  }
+  .rp-suggest,
+  .rp-chart-tip {
+    animation: none !important;
+  }
+  .rp-sk {
+    animation: none;
   }
 }
 </style>

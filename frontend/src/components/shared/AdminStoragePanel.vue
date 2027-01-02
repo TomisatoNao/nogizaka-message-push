@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { HardDrive, Trash2, ImageOff, X } from "lucide-vue-next";
+import BaseModal from "@/components/shared/BaseModal.vue";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 
@@ -407,61 +408,50 @@ onMounted(() => {
     </div>
 
     <!-- Storage Clean Confirmation Modal -->
-    <Teleport to="body">
-      <div
-        v-if="cleanTargetCat"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-        @click.self="cleanTargetCat = null"
-      >
-        <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] font-semibold text-sm flex items-center justify-between">
-            <span>确认清理缓存 · {{ cleanTargetCat.label }}</span>
-            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" @click="cleanTargetCat = null">
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-          <div class="p-5 leading-relaxed space-y-2">
-            <p>
-              确认清理「<strong>{{ cleanTargetCat.label }}</strong>」下的全部缓存文件吗？
-            </p>
-            <p class="font-mono text-[11px] text-[var(--skin-muted)]">
-              当前占用：{{ cleanTargetCat.formatted || "0 B" }}<span v-if="cleanTargetCat.count !== undefined"> · 共 {{ cleanTargetCat.count }} 项</span>
-            </p>
-          </div>
-          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
-            <button
-              type="button"
-              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              style="border-radius: var(--skin-radius-sm);"
-              @click="cleanTargetCat = null"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium"
-              style="background: #dc2626; border-radius: var(--skin-radius-sm);"
-              @click="confirmCleanCategory"
-            >
-              确认清理
-            </button>
-          </div>
-        </div>
+    <BaseModal
+      :open="Boolean(cleanTargetCat)"
+      :title="`确认清理缓存 · ${cleanTargetCat?.label || ''}`"
+      size="sm"
+      @close="cleanTargetCat = null"
+    >
+      <div v-if="cleanTargetCat" class="p-5 leading-relaxed space-y-2 text-xs">
+        <p>
+          确认清理「<strong>{{ cleanTargetCat.label }}</strong>」下的全部缓存文件吗？
+        </p>
+        <p class="font-mono text-[11px] text-[var(--skin-muted)]">
+          当前占用：{{ cleanTargetCat.formatted || "0 B" }}<span v-if="cleanTargetCat.count !== undefined"> · 共 {{ cleanTargetCat.count }} 项</span>
+        </p>
       </div>
-    </Teleport>
+      <template #footer>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs"
+          @click="cleanTargetCat = null"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium"
+          style="background: #dc2626;"
+          @click="confirmCleanCategory"
+        >
+          确认清理
+        </button>
+      </template>
+    </BaseModal>
 
     <!-- Per-Member Blog Local Image Slimming Modal -->
     <Teleport to="body">
       <div
         v-if="blogPurgeOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+        role="dialog"
+        aria-modal="true"
         @click.self="!blogPurgeBusy && (blogPurgeOpen = false)"
       >
         <div
-          class="w-full max-w-2xl max-h-[84vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
+          class="sk-admin-modal w-full max-w-2xl max-h-[84vh] flex flex-col border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
           style="border-radius: var(--skin-radius);"
         >
           <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between gap-2">

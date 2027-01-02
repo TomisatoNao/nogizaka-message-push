@@ -131,6 +131,7 @@ class SocialService:
             is_debug=True,
         )
         parser = self._parser
+        owns_parser = parser is None
         if parser is None:
             from src.social.single_fetcher import SocialUrlParser
 
@@ -151,6 +152,12 @@ class SocialService:
             raise SocialParseError(
                 detail, request_id=request_id
             ) from exc
+        finally:
+            if owns_parser and hasattr(parser, "close"):
+                try:
+                    parser.close()
+                except Exception:  # nosec B110
+                    pass
         if not isinstance(post, Post):
             raise SocialParseError(
                 "解析器返回了无效动态对象", request_id=request_id

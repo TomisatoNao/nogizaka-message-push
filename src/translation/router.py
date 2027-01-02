@@ -89,10 +89,13 @@ _BLOG_QUALITY_PRIORITY = {
 
 _provider_auth_cooldowns: dict[str, float] = {}  # provider_id -> cooldown_until_monotonic
 _provider_auth_cooldown_reasons: dict[str, str] = {}  # provider_id -> human-readable reason
+_provider_auth_strikes: dict[str, int] = {}  # provider_id -> consecutive auth/billing failure count
+_PROVIDER_AUTH_COOLDOWN_CAP_SECONDS: float = 3600.0
 _primary_key_cooldown_until: float = 0.0
 _primary_key_cooldown_reason: str = ""
 _MODEL_404_COOLDOWN_SECONDS: float = 1800.0
 _MODEL_ZERO_QUOTA_COOLDOWN_SECONDS: float = 21600.0
+_MODEL_TRANSIENT_COOLDOWN_CAP_SECONDS: float = 600.0
 _ZERO_QUOTA_RE = re.compile(r"\blimit\s*:\s*0\b|free_tier[^\n]*limit[^\n]*0", re.IGNORECASE)
 
 
@@ -102,12 +105,16 @@ def is_zero_quota_error(status_code: int, body: str = "") -> bool:
 
 
 def mark_provider_auth_cooldown(provider_id: str, seconds: float = 600.0, reason: str = "") -> None:
-    """渠道鉴权/账单异常时冷却整个渠道，自动跳过该渠道下全部同源模型。"""
+    """渠道鉴权/账单异常时冷却整个渠道，自动跳过该渠道下全部同源模型（连续失败阶梯退避）。"""
     global _primary_key_cooldown_until, _primary_key_cooldown_reason
     pid = (provider_id or "").strip()
     if not pid:
         return
-    dur = max(1.0, float(seconds))
+    base_dur = max(1.0, float(seconds))
+    strikes = _provider_auth_strikes.get(pid, 0) + 1
+    _provider_auth_strikes[pid] = strikes
+    cap = max(base_dur, _PROVIDER_AUTH_COOLDOWN_CAP_SECONDS)
+    dur = min(base_dur * (2 ** (strikes - 1)), cap)
     reason_text = (reason or "鉴权或配额异常").strip()
     until = max(_provider_auth_cooldowns.get(pid, 0.0), time.monotonic() + dur)
     _provider_auth_cooldowns[pid] = until
@@ -144,12 +151,14 @@ def clear_provider_auth_cooldown(provider_id: str | None = None) -> None:
     if provider_id is None:
         _provider_auth_cooldowns.clear()
         _provider_auth_cooldown_reasons.clear()
+        _provider_auth_strikes.clear()
         _primary_key_cooldown_until = 0.0
         _primary_key_cooldown_reason = ""
         return
     pid = (provider_id or "").strip()
     _provider_auth_cooldowns.pop(pid, None)
     _provider_auth_cooldown_reasons.pop(pid, None)
+    _provider_auth_strikes.pop(pid, None)
     if pid == _LEGACY_GEMINI_PRIMARY_ID:
         _primary_key_cooldown_until = 0.0
         _primary_key_cooldown_reason = ""
@@ -192,6 +201,7 @@ def clear_all_model_cooldowns() -> None:
     """清空全部模型的临时冷却缓存（供热重载配置/更换 Key 时调用）。"""
     _model_cooldowns.clear()
     _model_cooldown_reasons.clear()
+    _model_failure_strikes.clear()
 
 
 def _is_primary_key_invalid_response(status_code: int, body_text: str = "") -> bool:
@@ -779,10 +789,11 @@ def get_chat_candidate_models() -> list[dict]:
 
 _model_cooldowns: dict[str, float] = {}  # model_name or provider_id:model -> cooldown_until_monotonic
 _model_cooldown_reasons: dict[str, str] = {}  # model_name or provider_id:model -> human-readable reason
+_model_failure_strikes: dict[str, int] = {}  # model_name or provider_id:model -> consecutive transient failure count
 
 
 def mark_model_cooldown(model_name: str, seconds: float = 60.0, reason: str = "") -> None:
-    """将暂时异常（如 HTTP 429 限流、503 过载、404 模型不可用或超时）的模型置入冷却期。"""
+    """将暂时异常（如 HTTP 429 限流、503 过载、404 模型不可用或超时）的模型置入冷却期（连续瞬态失败阶梯退避）。"""
     if not model_name:
         return
     effective_seconds = max(1.0, float(seconds))
@@ -791,6 +802,11 @@ def mark_model_cooldown(model_name: str, seconds: float = 60.0, reason: str = ""
         effective_seconds = _MODEL_404_COOLDOWN_SECONDS
     elif ("零配额" in reason_text or "limit: 0" in reason_text.lower()) and effective_seconds <= 120.0:
         effective_seconds = _MODEL_ZERO_QUOTA_COOLDOWN_SECONDS
+    else:
+        strikes = _model_failure_strikes.get(model_name, 0) + 1
+        _model_failure_strikes[model_name] = strikes
+        cap = max(effective_seconds, _MODEL_TRANSIENT_COOLDOWN_CAP_SECONDS)
+        effective_seconds = min(effective_seconds * (2 ** (strikes - 1)), cap)
     now = time.monotonic()
     _model_cooldowns[model_name] = max(_model_cooldowns.get(model_name, 0.0), now + effective_seconds)
     _model_cooldown_reasons[model_name] = reason_text
@@ -810,6 +826,7 @@ def clear_model_cooldown(model_name: str) -> None:
     """模型调用成功时清除冷却标记。"""
     _model_cooldowns.pop(model_name, None)
     _model_cooldown_reasons.pop(model_name, None)
+    _model_failure_strikes.pop(model_name, None)
 
 
 def get_translator_cooldown_snapshot() -> dict:

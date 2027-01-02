@@ -14,6 +14,7 @@ social/store.py — 社交平台去重与直播会话状态（SQLite / data/soci
     live_sessions session_key 主键；记录录制进程 pid / 状态 / 输出目录
 """
 
+from collections.abc import Iterable
 import logging
 import os
 import sqlite3
@@ -306,23 +307,39 @@ class SocialStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def is_recording(self, session_key: str) -> bool:
+    def is_recording(
+        self,
+        session_key: str,
+        *,
+        active_session_keys: Iterable[str] | None = None,
+    ) -> bool:
         """该场直播是否正在录制中（且录制进程确实存活）。
 
         程序重启后用它判断是否需要恢复：
           status=recording 且 pid 存活 → 别的进程在录，不要重复开
+          status=recording 且 pid == 当前 PID → 若提供 active_session_keys 且不在其中，
+            视为容器重启（Docker PID=1 复用）遗留会话，标记 crashed 后允许续录
           status=recording 但 pid 已死 → 上次崩溃遗留，标记 crashed 后允许续录
         """
         sess = self.get_live_session(session_key)
         if not sess or sess.get("status") != "recording":
             return False
+        active = set(active_session_keys) if active_session_keys is not None else None
         pid = int(sess.get("pid") or 0)
-        if pid and pid != os.getpid() and _pid_alive(pid):
-            return True
         if pid == os.getpid():
+            if active is None or session_key in active:
+                return True
+            self.update_live_session(session_key, status="crashed", pid=0)
+            log.warning(
+                "[social:store] 检测到同 PID 遗留录制会话 %s（pid=%s，本进程无活跃录制线程，常见于容器重启）",
+                session_key,
+                pid,
+            )
+            return False
+        if pid and _pid_alive(pid):
             return True
         # pid 已不存在 → 上次异常退出留下的脏状态
-        self.update_live_session(session_key, status="crashed")
+        self.update_live_session(session_key, status="crashed", pid=0)
         log.warning("[social:store] 检测到崩溃遗留的录制会话 %s（pid=%s 已不存在）",
                     session_key, pid)
         return False
@@ -385,8 +402,14 @@ class SocialStore:
             session_key, status="finished", ended_at=ended_at or time.time(), pid=0,
         )
 
-    def stale_recording_sessions(self, platform: str = "tiktok_live") -> list[dict]:
-        """返回状态为 recording 但进程已死的会话（程序重启后用于恢复）。"""
+    def stale_recording_sessions(
+        self,
+        platform: str = "tiktok_live",
+        *,
+        active_session_keys: Iterable[str] | None = None,
+    ) -> list[dict]:
+        """返回状态为 recording 但进程已死或本进程无活跃线程的遗留会话（兼容 Docker PID=1 复用）。"""
+        active = set(active_session_keys) if active_session_keys is not None else None
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM live_sessions WHERE platform=? AND status='recording'",
@@ -395,7 +418,11 @@ class SocialStore:
         out = []
         for r in rows:
             pid = int(r["pid"] or 0)
-            if pid != os.getpid() and not _pid_alive(pid):
+            skey = str(r["session_key"] or "")
+            if pid == os.getpid():
+                if active is not None and skey not in active:
+                    out.append(dict(r))
+            elif not pid or not _pid_alive(pid):
                 out.append(dict(r))
         return out
 

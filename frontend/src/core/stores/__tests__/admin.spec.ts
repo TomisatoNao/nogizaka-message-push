@@ -152,4 +152,103 @@ describe("useAdminStore", () => {
     expect(storageCalls).toBe(2);
     expect(store.storageHuman).toBe("2.0 GB");
   });
+
+  it("loads config, statusSnapshot, and recentIssues when /api/health returns 503 DEGRADED", async () => {
+    const store = useAdminStore();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            status: "degraded",
+            startup_state: "DEGRADED",
+            reasons: ["NapCat 无法连接"],
+            version: "sha-5521974",
+            git_sha: "55219747e2a56fa0a69d1970a1cd26700350d108",
+          }),
+          { status: 503 },
+        );
+      }
+      if (url.includes("/api/status")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            tokens: { nogizaka_main: { status: "normal", remaining: 1800 } },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/api/config")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            revision: "rev-1",
+            config: {
+              qq_official_bots: [{ remark: "主群", enabled: true, push_message: true }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/api/logs?source=issues")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            source: "issues",
+            entries: [{ seq: 1, ts: "02:58:22", level: "ERROR", text: "NapCat 无法连接" }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    await store.loadOverview();
+    expect(store.health?.startup_state).toBe("DEGRADED");
+    expect(store.health?.reasons).toContain("NapCat 无法连接");
+    expect(store.channels).toHaveLength(1);
+    expect(store.statusSnapshot?.tokens?.nogizaka_main?.status).toBe("normal");
+    expect(store.revision).toBe("rev-1");
+    expect(store.recentIssues).toHaveLength(1);
+    expect(store.error).toBeNull();
+  });
+
+  it("keeps loading config and statusSnapshot when /api/health fails with network error", async () => {
+    const store = useAdminStore();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/health")) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (url.includes("/api/status")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            tokens: { nogizaka_main: { status: "normal", remaining: 1800 } },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/api/config")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            revision: "rev-2",
+            config: {
+              qq_official_bots: [{ remark: "主群", enabled: true, push_message: true }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, entries: [] }), { status: 200 });
+    });
+
+    await store.loadOverview();
+    expect(store.health).toBeNull();
+    expect(store.channels).toHaveLength(1);
+    expect(store.statusSnapshot?.tokens?.nogizaka_main?.status).toBe("normal");
+    expect(store.error).toBeNull();
+  });
 });

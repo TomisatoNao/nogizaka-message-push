@@ -125,9 +125,14 @@ def test_real_uvicorn_h11_gzip_static_v2_assets_no_conflicting_content_length(mo
     monkeypatch.setattr(cfg, "AUTH_ENABLED", False)
     monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
 
-    dist_assets = Path(__file__).resolve().parents[1] / "src" / "webui_static" / "dist" / "assets"
-    js_file = next(dist_assets.glob("index-*.js"))
-    css_file = next(dist_assets.glob("index-*.css"))
+    dist_dir = Path(__file__).resolve().parents[1] / "src" / "webui_static" / "dist"
+    dist_assets = dist_dir / "assets"
+    index_html = (dist_dir / "index.html").read_text(encoding="utf-8")
+    js_match = re.search(r'/assets/(index-[^"]+\.js)', index_html)
+    css_match = re.search(r'/assets/(index-[^"]+\.css)', index_html)
+    assert js_match is not None and css_match is not None
+    js_file = dist_assets / js_match.group(1)
+    css_file = dist_assets / css_match.group(1)
 
     server = webui.start_webui(host="127.0.0.1", port=0)
     assert server is not None

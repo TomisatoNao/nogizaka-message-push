@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Activity, ShieldAlert, Copy, CheckCircle2, AlertTriangle, X } from "lucide-vue-next";
+import BaseModal from "@/components/shared/BaseModal.vue";
 import { apiRequest } from "@/core/api/client";
 import { useAdminStore } from "@/core/stores/admin";
 import { resolveMonitorMemberLabel } from "@/core/utils/monitorMembers";
@@ -290,7 +291,7 @@ onMounted(() => {
           </label>
         </div>
 
-        <div v-if="diagError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-500 flex items-center justify-between gap-2">
+        <div v-if="diagError" class="p-2.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-between gap-2">
           <span>{{ diagError }}</span>
           <button type="button" class="underline shrink-0" @click="loadDiagnostics">重试</button>
         </div>
@@ -307,12 +308,12 @@ onMounted(() => {
                 <div class="font-semibold truncate">{{ diagMemberName(row) }}</div>
                 <div class="text-[11px] text-[var(--skin-muted)] truncate" :title="diagAccountId(row)">
                   账号：{{ diagAccountLabel(row) }} · 命中路由：{{ diagApplicableCount(row) }} 条 · {{ diagSubLabel(row) }}
-                  <span v-if="diagIssueReasons(row).length" class="text-amber-500"> · {{ diagIssueReasons(row).join("、") }}</span>
+                  <span v-if="diagIssueReasons(row).length" class="text-amber-700 dark:text-amber-400"> · {{ diagIssueReasons(row).join("、") }}</span>
                 </div>
               </div>
               <span
                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] shrink-0"
-                :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'"
+                :class="diagHasIssue(row) ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'"
               >
                 <AlertTriangle v-if="diagHasIssue(row)" class="w-3 h-3" />
                 <CheckCircle2 v-else class="w-3 h-3" />
@@ -366,7 +367,7 @@ onMounted(() => {
               <div class="text-[11px] text-[var(--skin-muted)] truncate">
                 投递目标：{{ intentTargetLabel(intent) }} · {{ intentStateLabel(intent) }}
               </div>
-              <div v-if="intent.reason || intent.last_error" class="font-mono text-[10px] text-amber-500 truncate">
+              <div v-if="intent.reason || intent.last_error" class="font-mono text-[10px] text-amber-700 dark:text-amber-400 truncate">
                 原因：{{ intent.reason || intent.last_error }}
               </div>
             </div>
@@ -399,68 +400,52 @@ onMounted(() => {
     </div>
 
     <!-- Styled Delivery Intent Resolution Modal -->
-    <Teleport to="body">
-      <div
-        v-if="intentModal"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-        @click.self="!busy && (intentModal = null)"
-      >
-        <div
-          class="w-full max-w-md border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[var(--skin-text)] shadow-2xl overflow-hidden text-xs"
-          style="border-radius: var(--skin-radius);"
-        >
-          <div class="px-5 py-3.5 border-b border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex items-center justify-between">
-            <span class="text-sm font-semibold">
-              {{ intentModal.action === "authorize_resend" ? "授权重发确认" : "标记已送达确认" }} · {{ intentModal.label }}
-            </span>
-            <button type="button" class="text-[var(--skin-muted)] hover:text-[var(--skin-text)]" :disabled="busy" @click="intentModal = null">
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-          <div class="p-5 space-y-3">
-            <div class="space-y-1.5">
-              <label class="block text-[var(--skin-muted)]">请填写操作原因（写入审计记录）：</label>
-              <input
-                v-model="intentModal.reason"
-                type="text"
-                class="w-full px-3 py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
-                style="border-radius: var(--skin-radius-sm);"
-              />
-            </div>
-            <label
-              v-if="intentModal.action === 'authorize_resend'"
-              class="flex items-start gap-2 p-3 border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
-              style="border-radius: var(--skin-radius-sm);"
-            >
-              <input v-model="intentModal.ackDuplicate" type="checkbox" class="mt-0.5 accent-[var(--skin-accent)]" />
-              <span class="leading-relaxed">
-                重复投递风险确认：我已核实该条投递状态，知晓授权重发可能导致部分群聊收到重复消息。
-              </span>
-            </label>
-            <div v-if="intentModal.err" class="text-rose-500 font-mono text-[11px]">{{ intentModal.err }}</div>
-          </div>
-          <div class="px-5 py-3 border-t border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex justify-end gap-2">
-            <button
-              type="button"
-              class="px-3.5 py-1.5 border border-[var(--skin-border)] bg-[var(--skin-surface)]"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="busy"
-              @click="intentModal = null"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="px-4 py-1.5 text-white font-medium disabled:opacity-50"
-              style="background: var(--skin-accent); border-radius: var(--skin-radius-sm);"
-              :disabled="busy"
-              @click="submitIntentModal"
-            >
-              {{ busy ? "提交中..." : "确认提交" }}
-            </button>
-          </div>
+    <BaseModal
+      :open="Boolean(intentModal)"
+      :title="intentModal ? `${intentModal.action === 'authorize_resend' ? '授权重发确认' : '标记已送达确认'} · ${intentModal.label}` : ''"
+      size="sm"
+      :close-on-backdrop="!busy"
+      @close="!busy && (intentModal = null)"
+    >
+      <div v-if="intentModal" class="p-5 space-y-3 text-xs">
+        <div class="space-y-1.5">
+          <label class="block text-[var(--skin-muted)]">请填写操作原因（写入审计记录）：</label>
+          <input
+            v-model="intentModal.reason"
+            type="text"
+            class="w-full px-3 py-2 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface-2)]"
+          />
         </div>
+        <label
+          v-if="intentModal.action === 'authorize_resend'"
+          class="flex items-start gap-2 p-3 rounded-skin-sm border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+        >
+          <input v-model="intentModal.ackDuplicate" type="checkbox" class="mt-0.5 accent-[var(--skin-accent)]" />
+          <span class="leading-relaxed">
+            重复投递风险确认：我已核实该条投递状态，知晓授权重发可能导致部分群聊收到重复消息。
+          </span>
+        </label>
+        <div v-if="intentModal.err" class="text-rose-700 dark:text-rose-400 font-mono text-[11px]">{{ intentModal.err }}</div>
       </div>
-    </Teleport>
+      <template #footer>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-skin-sm border border-[var(--skin-border)] bg-[var(--skin-surface)] text-xs"
+          :disabled="busy"
+          @click="intentModal = null"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 rounded-skin-sm text-white text-xs font-medium disabled:opacity-50"
+          style="background: var(--skin-accent);"
+          :disabled="busy"
+          @click="submitIntentModal"
+        >
+          {{ busy ? "提交中..." : "确认提交" }}
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>

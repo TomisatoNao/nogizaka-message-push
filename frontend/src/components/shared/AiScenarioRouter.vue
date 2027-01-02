@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { DragDropProvider } from "@dnd-kit/vue";
+import { isSortable } from "@dnd-kit/vue/sortable";
+import { useSlidingIndicator } from "@/core/composables/useSlidingIndicator";
+import AiRouteSortableItem from "@/components/shared/AiRouteSortableItem.vue";
 import {
   Activity,
   ArrowDown,
@@ -7,6 +11,7 @@ import {
   Copy,
   GitBranch,
   GripVertical,
+  Loader2,
   Plus,
   RefreshCw,
   Sparkles,
@@ -64,9 +69,26 @@ const batchAbortRequested = ref(false);
 const batchProgress = ref({ done: 0, total: 0 });
 const draggingIdx = ref<number | null>(null);
 const dragOverIdx = ref<number | null>(null);
+const scenarioTabsRef = ref<HTMLElement | null>(null);
+const { indicatorStyle: scenarioPillStyle, indicatorReady: scenarioPillReady } = useSlidingIndicator(
+  scenarioTabsRef,
+  () => activeScenario.value,
+);
 
 function routeKeyFor(providerId: string, model: string): string {
   return `${providerId}::${model}`;
+}
+
+function stableRouteItemKey(entry: AiRouteEntry, idx: number): string {
+  const base = routeKeyFor(entry.provider_id, entry.model);
+  let seen = 0;
+  for (let i = 0; i < idx; i += 1) {
+    const prev = currentEntries.value[i];
+    if (prev && prev.provider_id === entry.provider_id && prev.model === entry.model) {
+      seen += 1;
+    }
+  }
+  return seen > 0 ? `${base}::${seen}` : base;
 }
 
 function summarizeProbeResult(res: {
@@ -503,6 +525,23 @@ function onDragEnd() {
   draggingIdx.value = null;
   dragOverIdx.value = null;
 }
+
+function onDndDragEnd(event: {
+  canceled: boolean;
+  operation: { source?: unknown; target?: unknown };
+}) {
+  if (event.canceled) return;
+  const source = event.operation?.source;
+  if (!source || !isSortable(source as Parameters<typeof isSortable>[0])) return;
+  const sortableSrc = source as { initialIndex: number; index: number };
+  const fromIdx = sortableSrc.initialIndex;
+  const toIdx = sortableSrc.index;
+  if (typeof fromIdx !== "number" || typeof toIdx !== "number" || fromIdx === toIdx) return;
+  const list = ensureRouteList(activeScenario.value);
+  if (fromIdx < 0 || fromIdx >= list.length || toIdx < 0 || toIdx >= list.length) return;
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+}
 </script>
 
 <template>
@@ -516,18 +555,24 @@ function onDragEnd() {
     </div>
 
     <!-- 5 Scenario Tabs -->
-    <div class="flex flex-wrap gap-1.5">
+    <div ref="scenarioTabsRef" class="relative inline-flex flex-wrap gap-1.5 max-w-full">
+      <span
+        class="sk-pill-indicator"
+        :class="{ 'is-ready': scenarioPillReady }"
+        :style="scenarioPillStyle"
+        aria-hidden="true"
+      />
       <button
         v-for="tab in SCENARIO_TABS"
         :key="tab.key"
         type="button"
         :data-testid="`ai-scenario-tab-${tab.key}`"
-        class="px-2.5 py-1 border text-[11px] transition inline-flex items-center gap-1"
+        class="relative z-10 px-2.5 py-1 border text-[11px] transition-colors duration-200 inline-flex items-center gap-1"
         style="border-radius: var(--skin-radius-sm);"
         :class="
           activeScenario === tab.key
-            ? 'bg-[var(--skin-accent)] text-white border-transparent font-medium'
-            : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)]'
+            ? 'active text-white border-transparent font-medium bg-transparent'
+            : 'border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-muted)] hover:text-[var(--skin-text)]'
         "
         @click="activeScenario = tab.key"
       >
@@ -544,7 +589,7 @@ function onDragEnd() {
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--skin-muted)]">
       <span>{{ activeTabMeta.hint }}（支持拖拽卡片调整接力顺序）</span>
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
         <button
           v-if="currentEntries.length > 0"
           type="button"
@@ -580,7 +625,7 @@ function onDragEnd() {
           v-if="activeScenario !== 'message' && scenarioCount('message') > 0"
           type="button"
           data-testid="ai-route-sync-from-message"
-          class="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
+          class="inline-flex items-center gap-1 max-w-full text-left px-2 py-0.5 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] text-[var(--skin-fg)] hover:opacity-85 transition"
           style="border-radius: var(--skin-radius-sm);"
           @click="syncFromMessageScenario"
         >
@@ -600,7 +645,7 @@ function onDragEnd() {
       <span class="text-[var(--skin-muted)]">
         检测到不可用模型（点击红色标签可查看完整报错；404/零配额建议停用或移除，429 限流为临时现象可保留）
       </span>
-      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div class="w-full sm:w-auto max-w-full min-w-0 flex flex-wrap items-center gap-1.5">
         <button
           v-if="failedProbeCount > 0"
           type="button"
@@ -625,36 +670,42 @@ function onDragEnd() {
     </div>
 
     <!-- Ordered Route Entries (flow layout on mobile to avoid scroll traps; bounded scroll on desktop) -->
-    <div class="space-y-2 sm:space-y-1.5 sm:max-h-[420px] sm:overflow-y-auto sm:pr-1">
-      <div
-        v-for="(entry, idx) in currentEntries"
-        :key="`${entry.provider_id}-${entry.model}-${idx}`"
-        :data-testid="`ai-route-item-${idx}`"
-        draggable="true"
-        class="p-2.5 sm:px-3 sm:py-2 border border-[var(--skin-border)] bg-[var(--skin-surface-2)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 transition select-none"
-        :class="[
-          !isEntryEffectivelyEnabled(entry) ? 'opacity-55' : '',
-          draggingIdx === idx ? 'opacity-40' : '',
-          dragOverIdx === idx && draggingIdx !== null && draggingIdx > idx
-            ? 'border-t-2 border-t-[var(--skin-accent)]'
-            : '',
-          dragOverIdx === idx && draggingIdx !== null && draggingIdx < idx
-            ? 'border-b-2 border-b-[var(--skin-accent)]'
-            : '',
-        ]"
-        style="border-radius: var(--skin-radius-sm);"
-        @dragstart="onDragStart(idx, $event)"
-        @dragover="onDragOver(idx, $event)"
-        @drop="onDrop(idx, $event)"
-        @dragend="onDragEnd"
+    <DragDropProvider @drag-end="onDndDragEnd">
+      <TransitionGroup
+        name="sk-sort-list"
+        tag="div"
+        class="space-y-2 sm:space-y-1.5 sm:max-h-[420px] sm:overflow-y-auto sm:pr-1 relative"
       >
-        <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-          <span
-            class="hidden sm:inline-flex cursor-grab active:cursor-grabbing text-[var(--skin-muted)] hover:text-[var(--skin-fg)] shrink-0"
-            title="按住拖拽调整顺序"
-          >
-            <GripVertical class="w-3.5 h-3.5" />
-          </span>
+        <AiRouteSortableItem
+          v-for="(entry, idx) in currentEntries"
+          :key="stableRouteItemKey(entry, idx)"
+          :id="stableRouteItemKey(entry, idx)"
+          :index="idx"
+          :is-dimmed="!isEntryEffectivelyEnabled(entry)"
+          :is-native-dragging="draggingIdx === idx"
+          :drop-position="
+            dragOverIdx === idx && draggingIdx !== null && draggingIdx > idx
+              ? 'above'
+              : dragOverIdx === idx && draggingIdx !== null && draggingIdx < idx
+                ? 'below'
+                : null
+          "
+          @dragstart="onDragStart(idx, $event)"
+          @dragover="onDragOver(idx, $event)"
+          @drop="onDrop(idx, $event)"
+          @dragend="onDragEnd"
+        >
+          <template #default="{ handleRef }">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <button
+                :ref="handleRef"
+                type="button"
+                class="inline-flex items-center justify-center min-w-[28px] min-h-[28px] sm:min-w-0 sm:min-h-0 cursor-grab active:cursor-grabbing text-[var(--skin-muted)] hover:text-[var(--skin-fg)] shrink-0 touch-none"
+                title="按住拖拽调整顺序（支持手机触控）"
+                aria-label="拖拽排序"
+              >
+                <GripVertical class="w-3.5 h-3.5" />
+              </button>
           <span class="font-mono text-[11px] text-[var(--skin-muted)] sm:w-5 sm:text-right shrink-0">{{ idx + 1 }}.</span>
           <span
             class="px-1.5 py-0.5 text-[10px] border border-[var(--skin-border)] bg-[var(--skin-surface)] shrink-0"
@@ -703,12 +754,12 @@ function onDragEnd() {
           </button>
         </div>
 
-        <div class="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 min-w-0 shrink-0">
+        <div class="w-full sm:w-auto flex flex-wrap items-center sm:justify-end gap-1.5 min-w-0">
           <select
             :data-testid="`ai-route-thinking-${idx}`"
             :value="entry.thinking || 'auto'"
             aria-label="思考档位"
-            class="flex-1 sm:flex-none min-w-0 max-w-full px-2 py-1.5 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
+            class="w-auto max-w-full min-h-[32px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] disabled:opacity-40"
             style="border-radius: var(--skin-radius-sm);"
             :disabled="isProviderDisabled(entry.provider_id)"
             @change="setThinking(idx, ($event.target as HTMLSelectElement).value)"
@@ -718,44 +769,56 @@ function onDragEnd() {
             </option>
           </select>
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              :data-testid="`ai-route-test-${idx}`"
-              class="inline-flex items-center justify-center gap-0.5 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] sm:text-[10px] disabled:opacity-40"
-              style="border-radius: var(--skin-radius-sm);"
-              :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
-              :title="
-                isProviderDisabled(entry.provider_id)
-                  ? '所属渠道已关闭，无法测活'
-                  : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
-              "
-              @click="testSingleRoute(entry)"
-            >
-              <Activity class="w-3.5 h-3.5 sm:w-3 sm:h-3" :class="{ 'animate-pulse': testingRouteKey === routeKeyFor(entry.provider_id, entry.model) }" />
-              <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
-            </button>
+          <button
+            type="button"
+            :data-testid="`ai-route-test-${idx}`"
+            class="inline-flex items-center justify-center gap-1 min-h-[32px] min-w-[54px] sm:min-h-0 px-2 sm:px-1.5 py-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] text-[11px] sm:text-[10px] disabled:opacity-50 transition active:scale-95"
+            style="border-radius: var(--skin-radius-sm);"
+            :disabled="testingRouteKey === routeKeyFor(entry.provider_id, entry.model) || isProviderDisabled(entry.provider_id)"
+            :title="
+              isProviderDisabled(entry.provider_id)
+                ? '所属渠道已关闭，无法测活'
+                : '仅对该模型发一次轻量测活，确认当前 Key 是否有配额'
+            "
+            @click="testSingleRoute(entry)"
+          >
+            <Loader2
+              v-if="testingRouteKey === routeKeyFor(entry.provider_id, entry.model)"
+              class="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin"
+            />
+            <Activity v-else class="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+            <span>{{ testingRouteKey === routeKeyFor(entry.provider_id, entry.model) ? "测活中" : "测活" }}</span>
+          </button>
 
-            <label
-              class="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-1 text-[11px]"
-              :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
-              :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
-            >
-              <input
-                :data-testid="`ai-route-enabled-${idx}`"
-                type="checkbox"
-                :checked="isEntryEffectivelyEnabled(entry)"
-                :disabled="isProviderDisabled(entry.provider_id)"
-                class="accent-[var(--skin-accent)]"
-                @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
-              />
-              <span>启用</span>
-            </label>
+          <label
+            class="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 px-1 text-[11px] select-none"
+            :class="isProviderDisabled(entry.provider_id) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+            :title="isProviderDisabled(entry.provider_id) ? '所属渠道已关闭，请先在「渠道仓库」重新开启该渠道' : ''"
+          >
+            <input
+              :data-testid="`ai-route-enabled-${idx}`"
+              type="checkbox"
+              :checked="isEntryEffectivelyEnabled(entry)"
+              :disabled="isProviderDisabled(entry.provider_id)"
+              class="sr-only"
+              @change="setEnabled(idx, ($event.target as HTMLInputElement).checked)"
+            />
+            <span
+              class="sk-spring-switch"
+              :class="{
+                'is-checked': isEntryEffectivelyEnabled(entry),
+                'is-disabled': isProviderDisabled(entry.provider_id),
+              }"
+              aria-hidden="true"
+            />
+            <span>启用</span>
+          </label>
 
+          <div class="inline-flex items-center gap-1 ml-auto sm:ml-0">
             <button
               type="button"
               :data-testid="`ai-route-move-up-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="idx === 0"
               title="上移"
@@ -767,7 +830,7 @@ function onDragEnd() {
             <button
               type="button"
               :data-testid="`ai-route-move-down-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-[var(--skin-border)] bg-[var(--skin-surface)] disabled:opacity-40"
               style="border-radius: var(--skin-radius-sm);"
               :disabled="idx === currentEntries.length - 1"
               title="下移"
@@ -779,7 +842,7 @@ function onDragEnd() {
             <button
               type="button"
               :data-testid="`ai-route-delete-${idx}`"
-              class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 border border-rose-500/30 text-rose-500"
+              class="inline-flex items-center justify-center min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 border border-rose-500/30 text-rose-500"
               style="border-radius: var(--skin-radius-sm);"
               title="移除"
               aria-label="移除"
@@ -789,15 +852,17 @@ function onDragEnd() {
             </button>
           </div>
         </div>
-      </div>
+          </template>
+        </AiRouteSortableItem>
+      </TransitionGroup>
+    </DragDropProvider>
 
-      <div
-        v-if="!currentEntries.length"
-        class="py-4 px-3 border border-dashed border-[var(--skin-border)] text-center text-[var(--skin-muted)]"
-        style="border-radius: var(--skin-radius-sm);"
-      >
-        当前场景尚未配置显式接力模型（将回退至消息路由或兼容默认顺序）
-      </div>
+    <div
+      v-if="!currentEntries.length"
+      class="py-4 px-3 border border-dashed border-[var(--skin-border)] text-center text-[var(--skin-muted)]"
+      style="border-radius: var(--skin-radius-sm);"
+    >
+      当前场景尚未配置显式接力模型（将回退至消息路由或兼容默认顺序）
     </div>
 
     <!-- + Add Model Picker -->
