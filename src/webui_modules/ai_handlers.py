@@ -167,18 +167,9 @@ def _url_origin(raw: Any) -> tuple[str, str, int] | None:
 
 
 def _is_metadata_host(raw: Any) -> bool:
-    if not isinstance(raw, str) or not raw.strip():
-        return False
-    try:
-        host = (urlsplit(raw.strip()).hostname or "").lower().rstrip(".")
-    except ValueError:
-        return False
-    return host in {
-        "169.254.169.254",
-        "fd00:ec2::254",
-        "metadata.google.internal",
-        "metadata.goog",
-    }
+    from src.security.primitives import is_cloud_metadata_host
+
+    return is_cloud_metadata_host(raw)
 
 
 def _resolve_provider_from_body(

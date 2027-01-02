@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from src.browser_pool import close_shared_browser, get_chromium_pool
+from src.browser_pool import close_shared_browser, get_chromium_pool, open_isolated_page
 from src.logger import log_all
 from src.social.formatter import (
     clean_social_url,
@@ -829,30 +829,19 @@ async def render_social_card_png_async(
         pool = get_chromium_pool()
         browser = await pool.acquire(async_playwright)
         broken = False
-        context = None
-        page = None
         try:
-            context = await browser.new_context(
+            async with open_isolated_page(
+                browser,
                 viewport={"width": 680, "height": 200},
                 device_scale_factor=2,
-            )
-            page = await context.new_page()
-            await page.set_content(html_content, wait_until="load", timeout=10000)
-            await page.locator(".frame").screenshot(path=str(out_path), type="jpeg", quality=88)
+                block_external_http=True,
+            ) as page:
+                await page.set_content(html_content, wait_until="load", timeout=10000)
+                await page.locator(".frame").screenshot(path=str(out_path), type="jpeg", quality=88)
         except Exception:
             broken = not browser.is_connected()
             raise
         finally:
-            if page is not None:
-                try:
-                    await page.close()
-                except Exception:  # nosec B110
-                    pass
-            if context is not None:
-                try:
-                    await context.close()
-                except Exception:  # nosec B110
-                    pass
             await pool.release(broken=broken)
         if out_path.is_file() and out_path.stat().st_size > 200:
             return out_path

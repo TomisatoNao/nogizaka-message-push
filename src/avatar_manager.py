@@ -402,7 +402,7 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
             remote_url = row[1]
             if remote_url and remote_url.startswith("http"):
                 try:
-                    import urllib.request
+                    from src.security.primitives import download_url_bounded
                     target_grp = group_key or "general"
                     if not _is_safe_group_key(target_grp):
                         return None
@@ -417,17 +417,21 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
                     fpath = dest_dir / fname
                     if _resolve_within_avatar_dir(fpath) is None:
                         return None
-                    req = urllib.request.Request(remote_url, headers={
-                        "User-Agent": "Mozilla/5.0",
-                        "Referer": "https://www.nogizaka46.com/" if "nogizaka" in target_grp else "https://sakurazaka46.com/",
-                    })
-                    with urllib.request.urlopen(req, timeout=5) as resp:
-                        content = resp.read()
-                        if len(content) > 200:
-                            fpath.write_bytes(content)
-                            rel = f"{target_grp}/{fname}"
-                            save_member_avatar_record(target_grp, norm, norm, remote_url, rel)
-                            return rel
+                    content = download_url_bounded(
+                        remote_url,
+                        max_bytes=10 * 1024 * 1024,
+                        timeout=5.0,
+                        headers={
+                            "User-Agent": "Mozilla/5.0",
+                            "Referer": "https://www.nogizaka46.com/" if "nogizaka" in target_grp else "https://sakurazaka46.com/",
+                        },
+                        allow_private_ips=False,
+                    )
+                    if len(content) > 200:
+                        fpath.write_bytes(content)
+                        rel = f"{target_grp}/{fname}"
+                        save_member_avatar_record(target_grp, norm, norm, remote_url, rel)
+                        return rel
                 except Exception:
                     pass
     except Exception:  # nosec B110
