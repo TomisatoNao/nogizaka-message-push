@@ -42,6 +42,16 @@ Before adding or modifying tests under `tests/` or workflows under `.github/work
 - **No real external network probes or multi-second `sleep`s in unit tests**: Mock outbound HTTP probes and rate-limit/backoff delays; use `tmp_path`, `port=0`, and `monkeypatch` for `pytest-xdist` safety.
 - **No duplicate CI steps or silent-pass assertions**: Never add standalone `python tests/test_*.py` steps to `.github/workflows/ci.yml`, and always fail via real `assert` / `pytest.raises` rather than counter-only `check()` helpers.
 
+## Security Guardrails & Default Primitives
+
+When adding or modifying backend handlers, outbound HTTP calls, file serving, card rendering, or container configuration, use the shared default primitives instead of ad-hoc checks. The hard red lines below are automatically enforced by `tests/test_security_contract.py` and `ruff.toml`:
+
+- **Safe file path resolution**: Resolve user-controlled relative paths via `src.security.primitives.safe_resolve_path()` (blocks `..`, absolute/drive paths, NUL bytes, hidden segments, escaping symlinks, and disallowed extensions).
+- **Safe outbound HTTP / SSRF checks**: Validate external URLs via `src.security.primitives.validate_outbound_url()` / `is_cloud_metadata_host()` and use `download_url_bounded()` for bounded streaming downloads. Never use `urllib.request.urlopen`, `eval`, `exec`, `subprocess(..., shell=True)`, or unsafe `yaml.load` in `src/`.
+- **Isolated Playwright rendering**: Always open card/HTML rendering pages via `src.browser_pool.open_isolated_page()` so external `http://`/`https://` requests are aborted by default and pages/contexts are always closed.
+- **Deny-by-default API routes & sanitized 500s**: Every new `/api/*` route must call `require_guard` / `guard_or_reject` unless explicitly justified and added to `PUBLIC_OR_SELF_GUARDED_API_ROUTES` in `tests/test_security_contract.py`. Never interpolate raw exception objects (`{e}` / `str(e)`) into HTTP 500 JSON responses in `src/webui_modules/asgi_routes_*.py` (log details server-side and return `type(e).__name__`).
+- **Docker / Deploy alignment**: Never `COPY config/` wholesale in `Dockerfile` (copy only example/schema templates), keep `config/config.json` and `.env` in `.dockerignore`, and keep `${VAR}` tokens in `docker-compose.yml` aligned with `tools/deploy_release.py`'s allowlist.
+
 ## Production Release & Synology NAS Deployment Policy
 
 When releasing changes to production on the Synology NAS, always follow this 4-stage pipeline end-to-end (do not cut corners by deploying unverified `:latest` tags or local unbuilt code):

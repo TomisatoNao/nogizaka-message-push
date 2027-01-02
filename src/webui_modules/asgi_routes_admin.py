@@ -148,7 +148,9 @@ def route_config_schema(request: Request) -> Response:
         with open(webui.SCHEMA_PATH, "r", encoding="utf-8") as f:
             return json_response({"ok": True, "schema": json.load(f)}, 200)
     except Exception as e:
-        return json_response({"ok": False, "errors": [f"读取 schema 失败: {e}"]}, 500)
+        from src.logger import log_all
+        log_all(f"读取 schema 失败: {type(e).__name__}: {e}", is_error=True, exc=e)
+        return json_response({"ok": False, "errors": [f"读取 schema 失败: {type(e).__name__}"]}, 500)
 
 
 @router.get("/api/config/history", operation_id="get_config_history")
@@ -357,7 +359,9 @@ async def route_accounts_verify(request: Request) -> Response:
         )
         return json_response({"ok": h_ok, "msg": h_msg, "details": h_details}, 200)
     except Exception as e:
-        return json_response({"ok": False, "msg": f"验证异常: {e}"}, 500)
+        from src.logger import log_all
+        log_all(f"验证账号异常: {type(e).__name__}: {e}", is_error=True, exc=e)
+        return json_response({"ok": False, "msg": f"验证异常: {type(e).__name__}"}, 500)
 
 
 @router.post("/api/accounts/smart_parse", operation_id="post_accounts_smart_parse")

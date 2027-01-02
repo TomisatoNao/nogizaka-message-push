@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 import weakref
@@ -205,6 +206,47 @@ _shared_chromium_pool = ChromiumPool()
 def get_chromium_pool() -> ChromiumPool:
     """返回全局共享的跨事件循环隔离 Chromium 渲染池。"""
     return _shared_chromium_pool
+
+
+async def _abort_external_http(route: Any) -> Any:
+    """拦截渲染页面向外部 HTTP/HTTPS 发起的请求，防止 SSRF 与外链卡死。"""
+    url = str(getattr(getattr(route, "request", None), "url", "") or "").lower()
+    if url.startswith(("http://", "https://")):
+        return await route.abort()
+    return await route.continue_()
+
+
+@asynccontextmanager
+async def open_isolated_page(
+    browser: Any,
+    *,
+    viewport: dict[str, int] | None = None,
+    device_scale_factor: float = 1.0,
+    block_external_http: bool = True,
+) -> AsyncIterator[Any]:
+    """创建隔离浏览器上下文与页面，默认拦截外部 HTTP(S) 请求并在退出时安全释放。"""
+    context_kwargs: dict[str, Any] = {"device_scale_factor": device_scale_factor}
+    if viewport is not None:
+        context_kwargs["viewport"] = viewport
+    context = None
+    page = None
+    try:
+        context = await browser.new_context(**context_kwargs)
+        page = await context.new_page()
+        if block_external_http and hasattr(page, "route"):
+            await page.route("**/*", _abort_external_http)
+        yield page
+    finally:
+        if page is not None:
+            try:
+                await page.close()
+            except Exception:  # nosec B110
+                pass
+        if context is not None:
+            try:
+                await context.close()
+            except Exception:  # nosec B110
+                pass
 
 
 async def close_shared_browser() -> None:
