@@ -186,49 +186,117 @@ class TGBot:
         
         self._bot = None
         self._request = None
-        
-    def initialize(self) -> None:
-        if not self.token:
-            return
-            
-        try:
-            from telegram import Bot
-            from telegram.request import HTTPXRequest
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
-            proxy_url = get_config().runtime.proxy or None
+    @staticmethod
+    def _build_request(proxy_url: str | None, *, pool_size: int = 8):
+        from telegram.request import HTTPXRequest
+        common = dict(
+            read_timeout=60,
+            connect_timeout=10,
+            write_timeout=60,
+            media_write_timeout=60,
+            connection_pool_size=pool_size,
+            pool_timeout=30.0,
+        )
+        try:
+            return HTTPXRequest(**common, proxy=proxy_url)
+        except (TypeError, ValueError):
             try:
-                self._request = HTTPXRequest(
+                return HTTPXRequest(
                     read_timeout=60,
                     connect_timeout=10,
                     write_timeout=60,
                     proxy=proxy_url,
                 )
             except (TypeError, ValueError):
-                self._request = HTTPXRequest(
+                return HTTPXRequest(
                     read_timeout=60,
                     connect_timeout=10,
                     write_timeout=60,
                     proxy_url=proxy_url,
                 )
+
+    def initialize(self) -> None:
+        if not self.token:
+            return
+
+        try:
+            from telegram import Bot
+
+            proxy_url = get_config().runtime.proxy or None
+            self._request = self._build_request(proxy_url, pool_size=8)
             self._bot = Bot(token=self.token, request=self._request)
+            try:
+                self._client_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                self._client_loop = None
         except ImportError:
             log_all("⚠️ python-telegram-bot 未安装，Telegram 推送不可用", is_error=True)
             self._bot = None
-            
+
+    async def shutdown(self) -> None:
+        req = self._request
+        self._request = None
+        self._bot = None
+        self._client_loop = None
+        if req is not None:
+            try:
+                await req.shutdown()
+            except Exception:  # nosec B110
+                pass
+
+    async def _get_bot_for_current_loop(self):
+        """Return (bot, temp_request_to_close) safe for the current running event loop."""
+        if not self._bot:
+            return None, None
+        curr_loop = asyncio.get_running_loop()
+        if self._client_loop is None:
+            self._client_loop = curr_loop
+            return self._bot, None
+        if self._client_loop is curr_loop or self._request is None:
+            return self._bot, None
+        from telegram import Bot
+        proxy_url = get_config().runtime.proxy or None
+        tmp_req = self._build_request(proxy_url, pool_size=2)
+        tmp_bot = Bot(token=self.token, request=tmp_req)
+        return tmp_bot, tmp_req
+
     async def get_me(self):
         if not self._bot:
             raise Exception("Bot not initialized")
-        return await self._bot.get_me()
+        bot, tmp_req = await self._get_bot_for_current_loop()
+        try:
+            return await bot.get_me()
+        finally:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
 
     async def _send_with_retry(self, label: str, action) -> bool:
         """执行一次 Telegram API 调用，带超时容忍与 flood control 重试。"""
+        import httpx
         from telegram.error import RetryAfter, TimedOut
 
         for attempt in range(1, 4):
             try:
                 await action()
                 return True
-            except TimedOut:
+            except TimedOut as exc:
+                is_pool_timeout = (
+                    isinstance(exc.__cause__, httpx.PoolTimeout)
+                    or "pool timeout" in str(exc).lower()
+                )
+                if is_pool_timeout:
+                    # PoolTimeout 发生在 HTTP 发出之前，可以安全重试，绝不能视为已送达或永久挂起
+                    if attempt < 3:
+                        log_all(f"⚠️ TG Bot [{self.name}] {label}连接池等待超时（未发出），第 {attempt}/3 次重试", is_warning=True)
+                        await asyncio.sleep(0.5 * attempt)
+                        continue
+                    log_all(f"❌ TG Bot [{self.name}] {label}连接池等待超时重试耗尽", is_error=True)
+                    return False
                 if durable_receipts_enabled():
                     log_all(f"⚠️ TG Bot [{self.name}] {label}送达未确认，停止后续发送并等待核实", is_error=True)
                     return False
@@ -236,6 +304,9 @@ class TGBot:
                 return True
             except RetryAfter as e:
                 wait = _retry_wait(e)
+                if wait > 60.0:
+                    log_all(f"❌ TG Bot [{self.name}] {label} flood control 等待过长 ({wait:.1f}s > 60s)，放弃本轮重试", is_error=True)
+                    return False
                 if attempt < 3:
                     log_all(f"⚠️ TG Bot [{self.name}] {label}触发 flood control，{wait:.1f}s 后重试 ({attempt}/3)", is_error=True)
                     await asyncio.sleep(wait)
@@ -263,12 +334,20 @@ class TGBot:
             return True
 
         from telegram.constants import ParseMode
-        return await self._send_with_retry("发送", lambda: self._bot.send_message(
-            chat_id=chat_id,
-            text=html,
-            parse_mode=ParseMode.HTML,
-            disable_web_page_preview=True,
-        ))
+        bot, tmp_req = await self._get_bot_for_current_loop()
+        try:
+            return await self._send_with_retry("发送", lambda: bot.send_message(
+                chat_id=chat_id,
+                text=html,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            ))
+        finally:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
 
     async def _post_message(self, chat_id: str, text: str) -> bool:
         return await self._send_html(chat_id, _to_html(text, _TELEGRAM_MAX_LENGTH))
@@ -287,6 +366,7 @@ class TGBot:
         if not self._bot:
             return False
 
+        bot, tmp_req = await self._get_bot_for_current_loop()
         safe_caption = _to_html(caption, _TELEGRAM_CAPTION_MAX) if caption else ""
         kwargs = {
             "chat_id": chat_id,
@@ -306,12 +386,12 @@ class TGBot:
         if media_type == "image":
             async def _send_photo_payload(payload: str | bytes, filename: str) -> None:
                 try:
-                    await self._bot.send_photo(photo=payload, **kwargs)
+                    await bot.send_photo(photo=payload, **kwargs)
                 except Exception as ex:
                     if "invalid_dimensions" in str(ex).lower():
                         log_all(f"ℹ️ TG Bot [{self.name}] 图片超出 Telegram 比例/尺寸限制，自动转为文档发送", is_debug=True)
                         doc_kwargs = {**kwargs, "filename": filename} if isinstance(payload, bytes) else kwargs
-                        await self._bot.send_document(document=payload, **doc_kwargs)
+                        await bot.send_document(document=payload, **doc_kwargs)
                     else:
                         raise
 
@@ -335,12 +415,12 @@ class TGBot:
         elif media_type == "video":
             async def action():
                 if local_bytes is not None:
-                    await self._bot.send_video(
+                    await bot.send_video(
                         video=local_bytes, filename=fname, supports_streaming=True, **kwargs
                     )
                     return
                 try:
-                    await self._bot.send_video(video=file_url, **kwargs)
+                    await bot.send_video(video=file_url, **kwargs)
                 except Exception as ex:
                     if _is_bad_request(ex) and file_url.startswith(("http://", "https://")):
                         log_all(
@@ -349,7 +429,7 @@ class TGBot:
                         )
                         dl_bytes, dl_name = await _download_remote_media_bytes(file_url, media_type="video")
                         if dl_bytes:
-                            await self._bot.send_video(
+                            await bot.send_video(
                                 video=dl_bytes, filename=dl_name, supports_streaming=True, **kwargs
                             )
                             return
@@ -357,10 +437,10 @@ class TGBot:
         elif media_type == "record":
             async def action():
                 if local_bytes is not None:
-                    await self._bot.send_audio(audio=local_bytes, filename=fname, **kwargs)
+                    await bot.send_audio(audio=local_bytes, filename=fname, **kwargs)
                     return
                 try:
-                    await self._bot.send_audio(audio=file_url, **kwargs)
+                    await bot.send_audio(audio=file_url, **kwargs)
                 except Exception as ex:
                     if _is_bad_request(ex) and file_url.startswith(("http://", "https://")):
                         log_all(
@@ -369,14 +449,26 @@ class TGBot:
                         )
                         dl_bytes, dl_name = await _download_remote_media_bytes(file_url, media_type="record")
                         if dl_bytes:
-                            await self._bot.send_audio(audio=dl_bytes, filename=dl_name, **kwargs)
+                            await bot.send_audio(audio=dl_bytes, filename=dl_name, **kwargs)
                             return
                     raise
         else:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
             link = f'\n\n📎 <a href="{_escape_html(file_url)}">媒体文件</a>'
             return await self._send_html(chat_id, safe_caption + link)
 
-        return await self._send_with_retry("媒体发送", action)
+        try:
+            return await self._send_with_retry("媒体发送", action)
+        finally:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
 
     async def send_photo_file(self, file_path_or_bytes: str | bytes, caption: str = "") -> bool:
         """发送本地图片文件或二进制数据。若遇到 Telegram 超长图片限制自动降级为 document 发送。"""
@@ -389,7 +481,9 @@ class TGBot:
             "caption": safe_caption or None,
             "parse_mode": ParseMode.HTML if safe_caption else None,
         }
+        tmp_req = None
         try:
+            bot, tmp_req = await self._get_bot_for_current_loop()
             if isinstance(file_path_or_bytes, str):
                 with open(file_path_or_bytes, "rb") as f:
                     data = f.read()
@@ -397,11 +491,11 @@ class TGBot:
                 data = file_path_or_bytes
             async def action():
                 try:
-                    await self._bot.send_photo(photo=data, **kwargs)
+                    await bot.send_photo(photo=data, **kwargs)
                 except Exception as ex:
                     if "invalid_dimensions" in str(ex).lower():
                         log_all(f"ℹ️ TG Bot [{self.name}] 博客长图超出 Telegram 比例/尺寸限制，自动转为无损文档格式发送", is_debug=True)
-                        await self._bot.send_document(document=data, filename="blog_card.jpg", **kwargs)
+                        await bot.send_document(document=data, filename="blog_card.jpg", **kwargs)
                     else:
                         raise
             return await self._send_with_retry("本地图片发送", action)
@@ -411,6 +505,12 @@ class TGBot:
                 is_error=True,
             )
             return False
+        finally:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
 
     async def send_media_group_photos(self, photos: list[str], caption: str = "") -> bool:
         """发送 Telegram 图片专辑组（支持全量图片分批，第一张附带 Caption）。"""
@@ -423,73 +523,87 @@ class TGBot:
         batches = [photos[i:i+10] for i in range(0, len(photos), 10)]
         safe_caption = _to_html(caption, _TELEGRAM_CAPTION_MAX) if caption else ""
         all_ok = True
-        
-        for bi, batch in enumerate(batches):
-            if len(batch) == 1:
-                ok = await self._post_media(
-                    self.target_chat, "image", batch[0], caption if bi == 0 else ""
-                )
-                all_ok = all_ok and ok
-                if not ok and bi == 0 and caption:
-                    await self._post_message(self.target_chat, caption)
-                continue
-            media = []
-            for i, url in enumerate(batch):
-                cap = safe_caption if (bi == 0 and i == 0) else None
-                pm = ParseMode.HTML if cap else None
-                local_bytes, _fname = _resolve_local_media_bytes(url, media_type="image")
-                media.append(InputMediaPhoto(media=local_bytes or url, caption=cap, parse_mode=pm))
-                
-            async def action(b=media, raw_urls=batch, batch_idx=bi):
-                try:
-                    await self._bot.send_media_group(chat_id=self.target_chat, media=b)
-                except Exception as ex:
-                    if _is_bad_request(ex) and any(
-                        isinstance(u, str) and u.startswith(("http://", "https://")) for u in raw_urls
-                    ):
-                        log_all(
-                            f"ℹ️ TG Bot [{self.name}] 媒体组 URL 被 Telegram 拒绝 ({ex})，自动回退本地下载后二进制直传",
-                            is_debug=True,
-                        )
-                        downloaded = await asyncio.gather(
-                            *(_download_remote_media_bytes(u, media_type="image") for u in raw_urls)
-                        )
-                        binary_media = []
-                        for idx, (dl_bytes, _dl_name) in enumerate(downloaded):
-                            if not dl_bytes:
-                                continue
-                            cap = safe_caption if (batch_idx == 0 and len(binary_media) == 0) else None
-                            pm = ParseMode.HTML if cap else None
-                            binary_media.append(InputMediaPhoto(media=dl_bytes, caption=cap, parse_mode=pm))
-                        if len(binary_media) >= 2:
-                            await self._bot.send_media_group(chat_id=self.target_chat, media=binary_media)
-                            return
-                        if len(binary_media) == 1:
-                            await self._bot.send_photo(
-                                chat_id=self.target_chat,
-                                photo=binary_media[0].media,
-                                caption=safe_caption if batch_idx == 0 else None,
-                                parse_mode=ParseMode.HTML if (batch_idx == 0 and safe_caption) else None,
+        bot, tmp_req = await self._get_bot_for_current_loop()
+        try:
+            for bi, batch in enumerate(batches):
+                if len(batch) == 1:
+                    ok = await self._post_media(
+                        self.target_chat, "image", batch[0], caption if bi == 0 else ""
+                    )
+                    all_ok = all_ok and ok
+                    if not ok and bi == 0 and caption:
+                        await self._post_message(self.target_chat, caption)
+                    continue
+                media = []
+                resolved_locals: list[bytes | None] = []
+                for i, url in enumerate(batch):
+                    cap = safe_caption if (bi == 0 and i == 0) else None
+                    pm = ParseMode.HTML if cap else None
+                    local_bytes, _fname = _resolve_local_media_bytes(url, media_type="image")
+                    resolved_locals.append(local_bytes)
+                    media.append(InputMediaPhoto(media=local_bytes or url, caption=cap, parse_mode=pm))
+                    
+                async def action(b=media, raw_urls=batch, batch_idx=bi, local_list=resolved_locals):
+                    try:
+                        await bot.send_media_group(chat_id=self.target_chat, media=b)
+                    except Exception as ex:
+                        if _is_bad_request(ex) and any(
+                            isinstance(u, str) and u.startswith(("http://", "https://")) for u in raw_urls
+                        ):
+                            log_all(
+                                f"ℹ️ TG Bot [{self.name}] 媒体组 URL 被 Telegram 拒绝 ({ex})，自动回退本地下载后二进制直传",
+                                is_debug=True,
                             )
-                            return
-                    raise
+                            downloaded = await asyncio.gather(
+                                *(
+                                    _download_remote_media_bytes(u, media_type="image")
+                                    if (local_list[idx] is None and isinstance(u, str) and u.startswith(("http://", "https://")))
+                                    else asyncio.sleep(0, result=(local_list[idx], ""))
+                                    for idx, u in enumerate(raw_urls)
+                                )
+                            )
+                            binary_media = []
+                            for idx, (dl_bytes, _dl_name) in enumerate(downloaded):
+                                if not dl_bytes:
+                                    continue
+                                cap = safe_caption if (batch_idx == 0 and len(binary_media) == 0) else None
+                                pm = ParseMode.HTML if cap else None
+                                binary_media.append(InputMediaPhoto(media=dl_bytes, caption=cap, parse_mode=pm))
+                            if len(binary_media) >= 2:
+                                await bot.send_media_group(chat_id=self.target_chat, media=binary_media)
+                                return
+                            if len(binary_media) == 1:
+                                await bot.send_photo(
+                                    chat_id=self.target_chat,
+                                    photo=binary_media[0].media,
+                                    caption=safe_caption if batch_idx == 0 else None,
+                                    parse_mode=ParseMode.HTML if (batch_idx == 0 and safe_caption) else None,
+                                )
+                                return
+                        raise
 
-            ok = await self._send_with_retry("Telegram 媒体组", action)
-            if not ok:
-                if durable_receipts_enabled():
-                    all_ok = False
-                else:
-                    fallback_ok = True
-                    for i, url in enumerate(batch):
-                        cap = caption if (bi == 0 and i == 0) else ""
-                        sent = await self._post_media(self.target_chat, "image", url, cap)
-                        fallback_ok = fallback_ok and sent
-                        if not sent and bi == 0 and i == 0 and caption:
-                            await self._post_message(self.target_chat, caption)
-                    all_ok = all_ok and fallback_ok
-            if bi < len(batches) - 1:
-                await asyncio.sleep(1.0)
-        return all_ok
+                ok = await self._send_with_retry("Telegram 媒体组", action)
+                if not ok:
+                    if durable_receipts_enabled():
+                        all_ok = False
+                    else:
+                        fallback_ok = True
+                        for i, url in enumerate(batch):
+                            cap = caption if (bi == 0 and i == 0) else ""
+                            sent = await self._post_media(self.target_chat, "image", url, cap)
+                            fallback_ok = fallback_ok and sent
+                            if not sent and bi == 0 and i == 0 and caption:
+                                await self._post_message(self.target_chat, caption)
+                        all_ok = all_ok and fallback_ok
+                if bi < len(batches) - 1:
+                    await asyncio.sleep(1.0)
+            return all_ok
+        finally:
+            if tmp_req is not None:
+                try:
+                    await tmp_req.shutdown()
+                except Exception:  # nosec B110
+                    pass
 
     async def send_translation_tg(self, pairs: list[tuple[str, str] | str]) -> bool:
         """发送 Telegram 中日对照正文（日文斜体<i>，中文常规体，照片占位符[写真X]，自动切分<=4000字符）。"""
@@ -508,18 +622,24 @@ class TGBot:
                     block += f"\n{zh_esc}"
                 blocks.append(block)
             elif isinstance(item, str):
-                blocks.append(item)
+                blocks.append(_html.escape(item))
             
         TELEGRAM_MAX = 3900
         parts = []
         buf = ""
         for block in blocks:
-            if len(buf) + len(block) + 2 <= TELEGRAM_MAX:
-                buf = (buf + "\n\n" + block) if buf else block
-            else:
-                if buf:
-                    parts.append(buf)
-                buf = block
+            sub_blocks = (
+                [block[i:i + TELEGRAM_MAX] for i in range(0, len(block), TELEGRAM_MAX)]
+                if len(block) > TELEGRAM_MAX
+                else [block]
+            )
+            for sb in sub_blocks:
+                if len(buf) + len(sb) + 2 <= TELEGRAM_MAX:
+                    buf = (buf + "\n\n" + sb) if buf else sb
+                else:
+                    if buf:
+                        parts.append(buf)
+                    buf = sb
         if buf:
             parts.append(buf)
             
@@ -672,6 +792,15 @@ def initialize() -> None:
 def get_configured_bots() -> list[TGBot]:
     return _bots
 
+
+async def shutdown() -> None:
+    """优雅关闭当前所有已初始化的 TG Bot HTTP 客户端。"""
+    global _bots
+    bots = list(_bots)
+    _bots = []
+    for bot in bots:
+        await bot.shutdown()
+
 def _chain_extract(message_chain: list[dict]) -> tuple[str, list[tuple[str, str]], str]:
     text_parts: list[str] = []
     media: list[tuple[str, str]] = []
@@ -718,6 +847,8 @@ def _to_html(text: str, limit: int) -> str:
 def _retry_wait(exc: Exception) -> float:
     retry_attr = getattr(exc, "retry_after", None)
     if retry_attr is not None:
+        if hasattr(retry_attr, "total_seconds"):
+            return float(retry_attr.total_seconds()) + 0.5
         return float(retry_attr) + 0.5
     m = re.search(r"Retry in (\d+(?:\.\d+)?)", str(exc))
     if m:

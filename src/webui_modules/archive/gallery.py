@@ -4,6 +4,7 @@ src/webui_modules/archive/gallery.py — 纯享美图画廊服务
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import json
 import os
@@ -112,7 +113,7 @@ def handle_gallery(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         order = "desc"
 
     try:
-        page = max(1, int(qp("page", "1")))
+        page = max(1, min(500, int(qp("page", "1"))))
     except (ValueError, TypeError):
         page = 1
 
@@ -185,7 +186,24 @@ def _attach_gallery_thumb_urls(payload: dict) -> dict:
     return payload
 
 
-_gallery_total_cache: dict[tuple, tuple[float, int]] = {}
+_GALLERY_CACHE_MAX = 512
+
+
+class _BoundedCache(OrderedDict):
+    """有界 LRU dict，防止未校验查询参数导致内存无限增长。"""
+
+    def __init__(self, maxsize: int = _GALLERY_CACHE_MAX) -> None:
+        super().__init__()
+        self._maxsize = maxsize
+
+    def __setitem__(self, key, value) -> None:
+        super().__setitem__(key, value)
+        self.move_to_end(key)
+        while len(self) > self._maxsize:
+            self.popitem(last=False)
+
+
+_gallery_total_cache: dict[tuple, tuple[float, int]] = _BoundedCache()
 _GALLERY_TOTAL_CACHE_TTL = 300.0
 _blog_count_cache = _gallery_total_cache
 _BLOG_COUNT_CACHE_TTL = _GALLERY_TOTAL_CACHE_TTL
@@ -787,7 +805,7 @@ def _get_combined_gallery(
     }
 
 
-_gallery_years_cache: dict[tuple, tuple[float, dict]] = {}
+_gallery_years_cache: dict[tuple, tuple[float, dict]] = _BoundedCache()
 _GALLERY_YEARS_CACHE_TTL = 300.0
 
 _BLOG_STATS_CACHE_FILENAME = ".gallery_blog_stats_cache.json"

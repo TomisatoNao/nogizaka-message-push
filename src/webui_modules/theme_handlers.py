@@ -368,6 +368,28 @@ def handle_blog_card_style_set(handler: Any, body: dict[str, Any]) -> None:
     handler._send_json(list_all_themes(), 200)
 
 
+def _read_zip_entry_bounded(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    remaining_bytes: int,
+) -> bytes:
+    """分块流式读取 ZIP 条目并计量真实解压字节数，防御伪造 file_size 的 Zip Bomb。"""
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ValueError(f"不支持的压缩算法: {info.filename}")
+    chunks: list[bytes] = []
+    read_total = 0
+    with zf.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            read_total += len(chunk)
+            if read_total > remaining_bytes:
+                raise ValueError(f"主题包解压总大小超过上限（最大 {_MAX_UNZIP_BYTES // (1024 * 1024)} MB）")
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
     if len(zip_bytes) > _MAX_ZIP_BYTES:
         raise ValueError(f"主题包体积超过上限（最大 {_MAX_ZIP_BYTES // (1024 * 1024)} MB）")
@@ -403,6 +425,8 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
             ext = rel.suffix.lower()
             if ext not in _ALLOWED_EXTS:
                 raise ValueError(f"不允许的文件类型: {rel.as_posix()}")
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ValueError(f"不支持的压缩算法: {rel.as_posix()}")
             total_size += info.file_size
             if total_size > _MAX_UNZIP_BYTES:
                 raise ValueError(f"主题包解压总大小超过上限（最大 {_MAX_UNZIP_BYTES // (1024 * 1024)} MB）")
@@ -441,6 +465,10 @@ def _validate_and_extract_theme_zip(zip_bytes: bytes) -> dict[str, Any]:
         theme_type = str(manifest.get("type") or "tokens").strip().lower()
         if theme_type not in {"tokens", "spa"}:
             raise ValueError("type 必须为 'tokens' 或 'spa'")
+        if theme_type == "tokens":
+            for _info, rel in normalized_entries:
+                if rel.suffix.lower() in {".html", ".js"}:
+                    raise ValueError(f"tokens 样式主题不允许包含可执行文件: {rel.as_posix()}")
         if theme_type == "spa":
             entry_rel = str(manifest.get("entry") or "index.html").lstrip("/")
             if not entry_rel.lower().endswith(".html"):
@@ -850,6 +878,9 @@ def serve_custom_theme_asset(handler: Any, sub_path: str) -> None:
     handler.send_header("Content-Type", mime)
     handler.send_header("Content-Length", str(len(body)))
     handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    if candidate.suffix.lower() == ".svg":
+        handler.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
     handler.send_header("ETag", etag)
     handler.end_headers()
     if getattr(handler, "command", "") != "HEAD":
@@ -927,6 +958,7 @@ def serve_spa_theme_index(
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Length", str(len(body)))
     handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("X-Content-Type-Options", "nosniff")
     handler.end_headers()
     if getattr(handler, "command", "") != "HEAD":
         handler.wfile.write(body)

@@ -318,6 +318,39 @@ class SocialService:
                     archived=False,
                     completed=True,
                 )
+        # 主动监控且持久化启用时：若全部计划路由已送达或处于 unconfirmed 挂起，
+        # 直接短路返回，避免每轮重复下载与重复调用 AI 翻译燃烧额度。
+        if targets is None and self._legacy_forwarder is None:
+            state = getattr(self._delivery_service, "_state", None)
+            if state is not None:
+                planned = self._delivery_service.planner.plan(post, None)
+                if planned:
+                    plat_key = post.platform.lower()
+                    delivered = state.delivered_routes(plat_key, post.post_id)
+                    held = (
+                        state.unconfirmed_routes(plat_key, post.post_id)
+                        if hasattr(state, "unconfirmed_routes")
+                        else set()
+                    )
+                    if all(r.route_id in (delivered | held) for r in planned) and (
+                        any(r.route_id in held for r in planned) or not archive
+                    ):
+                        outcome = "unconfirmed" if any(r.route_id in held for r in planned) else "already_delivered"
+                        return SocialOperationResult(
+                            post=post,
+                            delivery=DeliveryResult(
+                                outcome=outcome,
+                                matched_routes=len(planned),
+                                attempted_routes=0,
+                                success_routes=0,
+                                failed_routes=len([r for r in planned if r.route_id in held]),
+                                skipped_routes=len(planned),
+                                errors=[f"{r.route_id}: delivery_unconfirmed" for r in planned if r.route_id in held],
+                            ),
+                            prepared=None,
+                            archived=False,
+                            completed=(outcome == "already_delivered"),
+                        )
         if download:
             self._download_post(post)
         prepared = self._prepare_details(post, translate=translate)

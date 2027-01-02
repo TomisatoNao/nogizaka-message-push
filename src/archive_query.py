@@ -5,7 +5,6 @@ src/archive_query.py — 归档数据多维检索与日历统计分析引擎
 从底层消息管道写入模块中抽离，降低单个模块复杂度，提升可测试性。
 """
 
-from datetime import datetime
 import json
 from pathlib import Path
 import sqlite3
@@ -290,13 +289,14 @@ def list_months(
 
 
 def _jst_date(utc_str: str) -> str:
-    """UTC 时间串 → JST 日期串 YYYY-MM-DD（解析失败返回空串）。"""
+    """UTC/ISO 时间串 → JST 日期串 YYYY-MM-DD（解析失败返回空串）。"""
+    if not utc_str:
+        return ""
     try:
-        dt = datetime.strptime(utc_str, "%Y-%m-%dT%H:%M:%SZ")
+        from src.archive_modules.io_utils import parse_jst_datetime
+        return parse_jst_datetime(utc_str).strftime("%Y-%m-%d")
     except (ValueError, TypeError):
         return ""
-    from datetime import timedelta
-    return (dt + timedelta(hours=9)).strftime("%Y-%m-%d")
 
 
 def day_counts(
@@ -358,8 +358,8 @@ def day_counts(
     if conn:
         try:
             sql = (
-                "SELECT date(COALESCE(published_at, updated_at), '+9 hours') AS d, COUNT(*) "
-                "FROM messages WHERE member_dir = ? AND COALESCE(published_at, updated_at) IS NOT NULL"
+                "SELECT date(COALESCE(NULLIF(published_at, ''), updated_at), '+9 hours') AS d, COUNT(*) "
+                "FROM messages WHERE member_dir = ? AND COALESCE(NULLIF(published_at, ''), updated_at) IS NOT NULL"
             )
             params: list[any] = [member_dir]
             if type_filter:
@@ -959,7 +959,7 @@ def get_gallery_photos(
         SELECT id, member_name, member_dir, published_at, updated_at, text, translation, local_file, year, month, raw_json
         FROM messages
         WHERE {where_str}
-        ORDER BY COALESCE(published_at, updated_at) {order_dir}, id {order_dir}
+        ORDER BY COALESCE(NULLIF(published_at, ''), updated_at) {order_dir}, id {order_dir}
         LIMIT ? OFFSET ?;
     """
 

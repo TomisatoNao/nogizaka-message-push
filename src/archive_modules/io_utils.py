@@ -113,13 +113,18 @@ def member_dir_name(m_name: str) -> str:
     """
     root = archive_root()
     norm = _FILENAME_ILLEGAL.sub("", m_name.replace(" ", "").replace("　", "").replace("_", ""))
+    if not norm or norm in {".", ".."} or norm.startswith(".."):
+        return ""
     if root.is_dir():
         for d in root.iterdir():
             if d.is_dir():
                 d_norm = _FILENAME_ILLEGAL.sub("", d.name.replace(" ", "").replace("　", "").replace("_", ""))
                 if d_norm == norm:
                     return d.name
-    return _FILENAME_ILLEGAL.sub("_", m_name.replace(" ", "_").replace("　", "_"))
+    cleaned = _FILENAME_ILLEGAL.sub("_", m_name.replace(" ", "_").replace("　", "_"))
+    if cleaned in {".", ".."} or cleaned.startswith(".."):
+        return ""
+    return cleaned
 
 
 def archive_root() -> Path:
@@ -143,7 +148,7 @@ def parse_jst_datetime(ts_str: str) -> datetime:
         raise ValueError("Empty timestamp string")
     s = str(ts_str).strip()
     if s.endswith("Z"):
-        dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(s[:-1] + "+00:00").replace(tzinfo=timezone.utc)
         return dt.astimezone(JST_TZ)
     if "+" in s or (s.count("-") >= 3 and "T" in s):
         dt = datetime.fromisoformat(s)

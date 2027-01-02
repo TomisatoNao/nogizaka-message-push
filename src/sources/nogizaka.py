@@ -22,7 +22,13 @@ def _parse_jsonp(text: str) -> dict:
 async def fetch_posts(client: httpx.AsyncClient, limit: int = 30) -> list[dict]:
     """乃木坂的 images + body 内嵌在列表 API 响应中，无需二次抓取。"""
     try:
-        r = await client.get(NOGI_API_URL, headers=NOGI_HEADERS)
+        try:
+            r = await client.get(NOGI_API_URL, headers=NOGI_HEADERS, timeout=20.0)
+        except TypeError:
+            r = await client.get(NOGI_API_URL, headers=NOGI_HEADERS)
+        raise_fn = getattr(r, "raise_for_status", None)
+        if callable(raise_fn):
+            raise_fn()
         data = _parse_jsonp(r.text)
         posts = []
         for item in data.get("data", [])[:limit]:

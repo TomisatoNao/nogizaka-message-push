@@ -16,6 +16,7 @@ import shutil
 import subprocess  # nosec B404 - controlled local ffmpeg invocation
 import tempfile
 import threading
+import weakref
 from typing import Iterator
 from urllib.parse import unquote, urlparse
 
@@ -303,8 +304,8 @@ def _compress_video_if_needed(content: bytes, max_bytes: int = int(7.8 * 1024 * 
             "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "64k", out_f_path,
         ]
-        subprocess.run(cmd, capture_output=True, timeout=60, check=False)  # nosec B603
-        if os.path.exists(out_f_path) and os.path.getsize(out_f_path) > 0:
+        proc_result = subprocess.run(cmd, capture_output=True, timeout=60, check=False)  # nosec B603
+        if proc_result.returncode == 0 and os.path.exists(out_f_path) and os.path.getsize(out_f_path) > 0:
             with open(out_f_path, "rb") as out_f:
                 compressed = out_f.read()
             if len(compressed) < len(content):
@@ -327,7 +328,10 @@ _MAX_COMPRESS_HEIGHT = 16000
 _MAX_COMPRESS_PIXELS = 24_000_000
 _LARGE_MEDIA_COMPRESS_THREAD_LOCK = threading.Lock()
 _ASYNC_COMPRESS_STATE_LOCK = threading.Lock()
-_ASYNC_COMPRESS_LOOPS: dict[int, tuple[asyncio.Semaphore, dict[tuple[str, str, int], asyncio.Lock]]] = {}
+_ASYNC_COMPRESS_LOOPS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop,
+    tuple[asyncio.Semaphore, dict[tuple[str, str, int], asyncio.Lock]],
+] = weakref.WeakKeyDictionary()
 
 
 def _get_async_compress_primitives(
@@ -335,12 +339,11 @@ def _get_async_compress_primitives(
 ) -> tuple[asyncio.Semaphore, asyncio.Lock]:
     """按事件循环返回大图压缩并发信号量(1)与按 key 去重的异步单飞锁。"""
     loop = asyncio.get_running_loop()
-    loop_id = id(loop)
     with _ASYNC_COMPRESS_STATE_LOCK:
-        entry = _ASYNC_COMPRESS_LOOPS.get(loop_id)
+        entry = _ASYNC_COMPRESS_LOOPS.get(loop)
         if entry is None:
             entry = (asyncio.Semaphore(1), {})
-            _ASYNC_COMPRESS_LOOPS[loop_id] = entry
+            _ASYNC_COMPRESS_LOOPS[loop] = entry
         sem, key_locks = entry
         key_lock = key_locks.get(cache_key)
         if key_lock is None:

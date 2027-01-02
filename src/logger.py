@@ -305,8 +305,14 @@ def redact_sensitive(content: str) -> str:
     safe = re.sub(r'\bBearer\s+(?!token\b)[A-Za-z0-9._~+/=-]+', "Bearer ***HIDDEN***", safe, flags=re.IGNORECASE)
     safe = re.sub(r'\bQQBot\s+[A-Za-z0-9._~+/=-]+', "QQBot ***HIDDEN***", safe, flags=re.IGNORECASE)
     safe = re.sub(
-        r'\b(X-Auth-Token|Set-Cookie|Cookie)\s*:\s*[^\r\n;]+',
+        r'\b(X-Auth-Token|Set-Cookie|Cookie)\s*:\s*[^\r\n]+',
         r'\1: ***HIDDEN***',
+        safe,
+        flags=re.IGNORECASE,
+    )
+    safe = re.sub(
+        r'(https?|socks5h?)://[^:@/\s]+:[^@/\s]+@',
+        r'\1://***:***@',
         safe,
         flags=re.IGNORECASE,
     )

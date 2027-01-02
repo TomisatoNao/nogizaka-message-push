@@ -1112,11 +1112,11 @@ async def fetch_provider_models(
     headers = build_auth_headers(provider, for_models=True)
 
     if client is not None and not client.is_closed:
-        resp = await client.get(url, headers=headers, timeout=timeout)
+        resp = await client.get(url, headers=headers, timeout=timeout, follow_redirects=False)
     else:
         effective_proxy = resolve_proxy_for_url(url, provider.use_proxy)
         async with _make_proxy_client(effective_proxy, timeout) as tmp_client:
-            resp = await tmp_client.get(url, headers=headers, timeout=timeout)
+            resp = await tmp_client.get(url, headers=headers, timeout=timeout, follow_redirects=False)
 
     if resp.status_code != 200:
         _raise_http_error(provider, "", resp)

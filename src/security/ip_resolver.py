@@ -268,11 +268,11 @@ def resolve_client_ip(
 
     if mode == "cf_connecting_ip":
         cf_ip = _normalize_ip(header_map.get("cf-connecting-ip", ""))
-        if cf_ip:
+        if cf_ip and not ipaddress.ip_address(cf_ip).is_loopback:
             resolved_ip, source = cf_ip, "cf_connecting_ip"
     elif mode == "x_real_ip":
         real_ip = _normalize_ip(header_map.get("x-real-ip", ""))
-        if real_ip:
+        if real_ip and not ipaddress.ip_address(real_ip).is_loopback:
             resolved_ip, source = real_ip, "x_real_ip"
     elif mode == "x_forwarded_for":
         xff_ip = _resolve_from_xff(
@@ -280,25 +280,25 @@ def resolve_client_ip(
             ip_cfg.trusted_hops,
             networks,
         )
-        if xff_ip:
+        if xff_ip and not ipaddress.ip_address(xff_ip).is_loopback:
             resolved_ip, source = xff_ip, "x_forwarded_for"
     else:
         if ip_cfg.trust_cf_header:
             cf_ip = _normalize_ip(header_map.get("cf-connecting-ip", ""))
-            if cf_ip:
+            if cf_ip and not ipaddress.ip_address(cf_ip).is_loopback:
                 resolved_ip, source = cf_ip, "cf_connecting_ip"
-        if not resolved_ip:
-            real_ip = _normalize_ip(header_map.get("x-real-ip", ""))
-            if real_ip:
-                resolved_ip, source = real_ip, "x_real_ip"
         if not resolved_ip:
             xff_ip = _resolve_from_xff(
                 header_map.get("x-forwarded-for", ""),
                 ip_cfg.trusted_hops,
                 networks,
             )
-            if xff_ip:
+            if xff_ip and not ipaddress.ip_address(xff_ip).is_loopback:
                 resolved_ip, source = xff_ip, "x_forwarded_for"
+        if not resolved_ip:
+            real_ip = _normalize_ip(header_map.get("x-real-ip", ""))
+            if real_ip and not ipaddress.ip_address(real_ip).is_loopback:
+                resolved_ip, source = real_ip, "x_real_ip"
 
     return ResolvedClientIP(
         ip=resolved_ip or peer_ip,

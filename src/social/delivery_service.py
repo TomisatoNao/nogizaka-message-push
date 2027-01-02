@@ -672,18 +672,31 @@ class DeliveryService:
                     post_id=post.post_id,
                 )
             routes = self._planner.plan(post, targets)
+            is_direct_targets = targets is not None
             delivered_routes = (
-                self._state.delivered_routes(post.platform.lower(), post.post_id)
-                if self._state is not None
-                else set()
+                set()
+                if is_direct_targets
+                else (
+                    self._state.delivered_routes(post.platform.lower(), post.post_id)
+                    if self._state is not None
+                    else set()
+                )
             )
             state_unconfirmed = (
-                self._state.unconfirmed_routes(post.platform.lower(), post.post_id)
-                if hasattr(self._state, "unconfirmed_routes")
-                else set()
+                set()
+                if is_direct_targets
+                else (
+                    self._state.unconfirmed_routes(post.platform.lower(), post.post_id)
+                    if hasattr(self._state, "unconfirmed_routes")
+                    else set()
+                )
             )
-            in_mem_unconfirmed = self._in_memory_held.get(
-                (post.platform.lower(), post.post_id), set()
+            in_mem_unconfirmed = (
+                set()
+                if is_direct_targets
+                else self._in_memory_held.get(
+                    (post.platform.lower(), post.post_id), set()
+                )
             )
             result = self._dispatch_async(
                 self._deliver_routes(
@@ -691,6 +704,7 @@ class DeliveryService:
                     full_text,
                     routes,
                     delivered_routes,
+                    persist=not is_direct_targets,
                     unconfirmed_routes=state_unconfirmed | in_mem_unconfirmed,
                 )
             )

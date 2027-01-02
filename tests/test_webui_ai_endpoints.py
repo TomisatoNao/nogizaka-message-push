@@ -147,7 +147,21 @@ def test_post_ai_providers_models_saved_provider_and_overrides(monkeypatch: pyte
     assert captured[-1].api_key == saved_key
     assert captured[-1].base_url == "https://api.openai.com"
 
-    # 2. Editing saved provider with overridden base_url + empty api_key keeps saved .env key
+    # 2a. Editing saved provider with same-origin base_url path override + empty api_key keeps saved .env key
+    resp2_same = client.post(
+        "/api/ai/providers/models",
+        json={
+            "provider_id": "openai_main",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "",
+        },
+        headers=headers,
+    )
+    assert resp2_same.status_code == 200
+    assert captured[-1].base_url == "https://api.openai.com/v1"
+    assert captured[-1].api_key == saved_key
+
+    # 2b. Cross-origin base_url override + empty api_key MUST be rejected (H-03: no .env key exfiltration)
     resp2 = client.post(
         "/api/ai/providers/models",
         json={
@@ -157,9 +171,8 @@ def test_post_ai_providers_models_saved_provider_and_overrides(monkeypatch: pyte
         },
         headers=headers,
     )
-    assert resp2.status_code == 200
-    assert captured[-1].base_url == "https://relay.example.com/v1"
-    assert captured[-1].api_key == saved_key
+    assert resp2.status_code == 400
+    assert any("禁止复用已保存密钥" in e for e in resp2.json().get("errors", []))
 
     # 3. Editing saved provider with overridden unsaved api_key uses override key
     override_key = "sk-override-unsaved-112233"

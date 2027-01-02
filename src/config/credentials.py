@@ -1001,7 +1001,7 @@ async def refresh_token(account_id: str, target_group: int,
             log_all(f"🚨 账号 {account_id} 缺少配置，无法执行 Web 续期", is_error=True)
             _record_refresh_failure(account_id, "credential_invalid", "账号配置缺失")
             return False
-        if not cred.get("token") or not isinstance(cred.get("cookies"), dict):
+        if not cred.get("cookies") or not isinstance(cred.get("cookies"), dict):
             log_all(f"🚨 账号 {account_id} Web 凭证结构不完整，无法执行续期", is_error=True)
             _record_refresh_failure(account_id, "credential_invalid", "Web 凭证结构不完整")
             return False

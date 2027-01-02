@@ -441,11 +441,14 @@ def _render_html_document(
     if export and norm_content.actual_mode == "ja-only":
         ai_badge = ""
     elif norm_content.badge_text:
-        ai_badge = f'<div class="ai-badge">{norm_content.badge_text}</div>'
+        ai_badge = f'<div class="ai-badge">{html_lib.escape(str(norm_content.badge_text))}</div>'
     else:
         ai_badge = "" 
     author_avatar_b64 = post.get("author_avatar_b64") or _get_author_avatar_b64(author, group_key)
-    if author_avatar_b64:
+    if (
+        isinstance(author_avatar_b64, str)
+        and re.fullmatch(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+", author_avatar_b64)
+    ):
         avatar_html = f'<img src="{author_avatar_b64}" class="author-avatar" alt="{author}"/>'
     else:
         initial = author[:1] if author else "🌸"
@@ -890,6 +893,36 @@ def _save_png_as_bounded_jpg(tmp_png: Path, final_jpg: Path) -> bool:
                 img.close()
 
 
+def _prune_blog_card_cache(
+    cache_dir: Path,
+    *,
+    max_files: int = 200,
+    max_age_seconds: float = 7 * 86400.0,
+) -> None:
+    """清理顶层过期/超量博客卡片缓存（严禁触碰 downloads/ 子目录）。"""
+    import time as _time
+    try:
+        entries: list[tuple[float, Path]] = []
+        now = _time.time()
+        for child in cache_dir.iterdir():
+            if not child.is_file() or child.suffix.lower() not in {".jpg", ".png", ".html"}:
+                continue
+            try:
+                st = child.stat()
+            except OSError:
+                continue
+            if now - st.st_mtime > max_age_seconds:
+                child.unlink(missing_ok=True)
+            else:
+                entries.append((st.st_mtime, child))
+        if len(entries) > max_files:
+            entries.sort(key=lambda item: item[0])
+            for _mt, old_path in entries[: len(entries) - max_files]:
+                old_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[Path]:
     """将一篇博客渲染为一张或多张安全尺寸的长图 JPG 卡片（超长博客自动分页切图），失败返回空列表。"""
     global _WARNED_PLAYWRIGHT_MISSING
@@ -929,15 +962,18 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
             # 当单张配图下载失败被跳过时，image_paths 长度会短于 image_urls；
             # 按文件名末尾的 _{idx}.ext 还原原始槽位，避免后续配图整体前移错位。
             if len(image_paths) < len(image_urls):
-                m_slot = re.search(r"_(\d+)\.[^.]+$", p.name)
+                m_slot = re.fullmatch(r"(\d+)\.[^.]+", p.name)
                 if m_slot:
-                    parsed_slot = int(m_slot.group(1))
-                    if 0 <= parsed_slot < slot_count and not image_b64_list[parsed_slot]:
-                        target_idx = parsed_slot
-                    else:
-                        while fallback_cursor < slot_count and image_b64_list[fallback_cursor]:
-                            fallback_cursor += 1
-                        target_idx = fallback_cursor
+                    parsed_slot = int(m_slot.group(1)) - 1
+                else:
+                    m_legacy = re.search(r"_(\d+)\.[^.]+$", p.name)
+                    parsed_slot = int(m_legacy.group(1)) if m_legacy else -1
+                if 0 <= parsed_slot < slot_count and not image_b64_list[parsed_slot]:
+                    target_idx = parsed_slot
+                elif parsed_slot >= 0:
+                    while fallback_cursor < slot_count and image_b64_list[fallback_cursor]:
+                        fallback_cursor += 1
+                    target_idx = fallback_cursor
         if 0 <= target_idx < slot_count:
             image_b64_list[target_idx] = b64
 
@@ -959,11 +995,12 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
 
     cache_dir = Path("data/cache/blog_cards")
     cache_dir.mkdir(parents=True, exist_ok=True)
+    _prune_blog_card_cache(cache_dir)
 
     group_key = post.get("group_key", "blog")
     safe_author = re.sub(r'[\\/:*?"<>|#%&]', '', post.get("author", "author"))[:20].strip()
     safe_title = re.sub(r'[\\/:*?"<>|#%&]', '', post.get("title", "title"))[:30].strip()
-    safe_ts = re.sub(r'[\\/:*?"<>|\\s-]', '', post.get("date", ""))[:12]
+    safe_ts = re.sub(r'[\\/:*?"<>|\s-]', '', post.get("date", ""))[:12]
 
     resolved_style = (style or "").strip().lower()
     if resolved_style not in {"editorial", "editorial-dark", "classic"}:
@@ -1011,8 +1048,14 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
                         device_scale_factor=1.5,
                     )
                     page = await context.new_page()
-                    await page.goto(f"file:///{tmp_html.resolve().as_posix()}")
-                    await page.wait_for_load_state("networkidle")
+                    await page.route(
+                        "**/*",
+                        lambda route: route.abort()
+                        if route.request.url.startswith(("http://", "https://"))
+                        else route.continue_(),
+                    )
+                    await page.goto(f"file:///{tmp_html.resolve().as_posix()}", timeout=30_000)
+                    await page.wait_for_load_state("load", timeout=15_000)
                     card_el = await page.query_selector("#cardContainer")
                     box = await card_el.bounding_box() if card_el else None
                     elem_height = float(box["height"]) if box and box.get("height") else 0.0
@@ -1079,9 +1122,12 @@ async def render_blog_cards(post: dict, *, style: Optional[str] = None) -> list[
             broken = not browser.is_connected()
             raise
         finally:
-            should_recycle = broken or len(rendered_cards) > 1 or total_rendered_height > 10000.0
-            await _chromium_pool.release(broken=should_recycle)
-            if should_recycle:
+            soft_recycle = (not broken) and (len(rendered_cards) > 1 or total_rendered_height > 10000.0)
+            try:
+                await _chromium_pool.release(broken=broken, recycle=soft_recycle)
+            except TypeError:
+                await _chromium_pool.release(broken=broken or soft_recycle)
+            if broken or soft_recycle:
                 gc.collect()
 
         if rendered_cards:

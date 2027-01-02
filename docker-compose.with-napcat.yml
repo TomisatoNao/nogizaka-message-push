@@ -21,6 +21,11 @@ services:
       - ./data:/app/data
       - ./logs:/app/logs
       - ./.env:/app/.env
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     depends_on:
       - napcat
 
@@ -37,9 +42,14 @@ services:
       - NAPCAT_UID=0
       - NAPCAT_GID=0
     ports:
-      - "6099:6099" # NapCat 网页扫码登录控制台 (http://NAS_IP:6099/webui?token=${NAPCAT_WEBUI_TOKEN:-change_this_token})
-      - "36036:36036" # OneBot 11 HTTP 接口（使用高端口避免占用宿主机 3000）
+      - "${NAPCAT_WEBUI_BIND:-127.0.0.1}:6099:6099" # NapCat 网页扫码登录控制台（默认仅绑定本机）
+      - "${NAPCAT_API_BIND:-127.0.0.1}:36036:36036" # OneBot 11 HTTP 接口（默认仅绑定本机，同 Compose 内网直连 napcat:36036）
     volumes:
       - ./napcat/config:/app/napcat/config
       - ./napcat/qq:/app/.config/QQ
       - ./napcat/data:/app/.napcat
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

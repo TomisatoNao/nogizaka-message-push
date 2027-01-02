@@ -695,7 +695,7 @@ async def _vnc_connect_and_init(
             else:
                 raise OneBotQrError("unsupported_auth", "VNC 服务端不支持无密码或 VNCAuth")
             writer.write(bytes([chosen]))
-            await writer.drain()
+            await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
 
             if chosen == 2:
                 if not conf.vnc_password:
@@ -705,7 +705,7 @@ async def _vnc_connect_and_init(
                     )
                 challenge = await _read_exact(reader, 16, deadline)
                 writer.write(vnc_auth_response(challenge, conf.vnc_password))
-                await writer.drain()
+                await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
                 sec_result = struct.unpack("!I", await _read_exact(reader, 4, deadline))[0]
                 if sec_result != 0:
                     reason = ""
@@ -738,7 +738,7 @@ async def _vnc_connect_and_init(
                     )
                 challenge = await _read_exact(reader, 16, deadline)
                 writer.write(vnc_auth_response(challenge, conf.vnc_password))
-                await writer.drain()
+                await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
                 sec_result = struct.unpack("!I", await _read_exact(reader, 4, deadline))[0]
                 if sec_result != 0:
                     raise OneBotQrError("auth_failed", "VNC 密码认证失败")
@@ -747,7 +747,7 @@ async def _vnc_connect_and_init(
 
         # 3. ClientInit (shared=1, never kick existing viewers)
         writer.write(b"\x01")
-        await writer.drain()
+        await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
 
         # 4. ServerInit
         width, height = struct.unpack("!HH", await _read_exact(reader, 4, deadline))

@@ -440,6 +440,13 @@ async def main() -> None:
                 payload=retry_task_item.get("payload", {}),
             )
 
+    if "--" in args:
+        sep_idx = args.index("--")
+        positional_after_sep = args[sep_idx + 1:]
+        args = args[:sep_idx]
+    else:
+        positional_after_sep = []
+
     reset = "--reset" in args
     args = [a for a in args if a != "--reset"]
 
@@ -450,6 +457,8 @@ async def main() -> None:
         start_from = f"{args[i + 1]}T00:00:00Z"
         user_specified_start = True
         args = args[:i] + args[i + 2:]
+
+    args = args + positional_after_sep
 
     if main_program_running() and not force:
         print("🚫 检测到主程序正在运行（网页管理端端口已被监听）。")

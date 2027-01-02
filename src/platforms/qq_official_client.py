@@ -81,6 +81,18 @@ class QQOfficialClient:
         self._token_expire_at: float = 0.0
         self._last_send_ts: float = 0.0
         self._last_error_code: int | None = None
+        self._token_locks: dict = {}
+
+    def _get_token_lock(self) -> asyncio.Lock:
+        import weakref as _weakref
+        if not isinstance(self._token_locks, _weakref.WeakKeyDictionary):
+            self._token_locks = _weakref.WeakKeyDictionary()
+        loop = asyncio.get_running_loop()
+        lock = self._token_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._token_locks[loop] = lock
+        return lock
 
     def initialize(
         self,
@@ -134,8 +146,8 @@ class QQOfficialClient:
         async with httpx.AsyncClient(timeout=t) as client:
             return await client.post(url, json=json_body, headers=headers)
 
-    async def ensure_access_token(self) -> bool:
-        """获取并缓存 access_token。"""
+    async def ensure_access_token(self, *, failed_token: str = "") -> bool:
+        """获取并缓存 access_token（按事件循环双检锁防并发风暴）。"""
         if not self.is_configured():
             log_all(
                 f"🚨 官方 QQ Bot [{self.name}] 配置不完整，请检查 APP_ID / CLIENT_SECRET",
@@ -144,59 +156,72 @@ class QQOfficialClient:
             return False
 
         now = time.time()
-        if self._access_token and now < self._token_expire_at - 60:
+        if (
+            self._access_token
+            and self._access_token != failed_token
+            and now < self._token_expire_at - 60
+        ):
             return True
 
-        delivery = get_config().delivery
-        try:
-            resp = await self._safe_post(
-                delivery.qq_official_token_url,
-                json_body={
-                    "appId": self.app_id,
-                    "clientSecret": self.client_secret,
-                },
-                headers={"Content-Type": "application/json"},
-                timeout=delivery.qq_official_timeout,
-            )
-        except Exception as e:
+        async with self._get_token_lock():
+            now = time.time()
+            if (
+                self._access_token
+                and self._access_token != failed_token
+                and now < self._token_expire_at - 60
+            ):
+                return True
+
+            delivery = get_config().delivery
+            try:
+                resp = await self._safe_post(
+                    delivery.qq_official_token_url,
+                    json_body={
+                        "appId": self.app_id,
+                        "clientSecret": self.client_secret,
+                    },
+                    headers={"Content-Type": "application/json"},
+                    timeout=delivery.qq_official_timeout,
+                )
+            except Exception as e:
+                log_all(
+                    f"🔥 官方 QQ Bot [{self.name}] 获取 access_token 异常: {type(e).__name__}: {e}",
+                    is_error=True,
+                )
+                return False
+
+            if resp.status_code != 200:
+                log_all(
+                    f"🚨 官方 QQ Bot [{self.name}] 获取 access_token 失败: HTTP {resp.status_code} | {resp.text[:200]}",
+                    is_error=True,
+                )
+                return False
+
+            try:
+                data = resp.json()
+            except ValueError:
+                log_all(f"🚨 官方 QQ Bot [{self.name}] token 响应不是合法 JSON", is_error=True)
+                return False
+
+            token = data.get("access_token")
+            if not token:
+                log_all(
+                    f"🚨 官方 QQ Bot [{self.name}] token 响应缺少 access_token: {data}",
+                    is_error=True,
+                )
+                return False
+
+            try:
+                expires_in = int(data.get("expires_in", 7200))
+            except (ValueError, TypeError):
+                expires_in = 7200
+            self._access_token = token
+            self._token_expire_at = now + expires_in
             log_all(
-                f"🔥 官方 QQ Bot [{self.name}] 获取 access_token 异常: {type(e).__name__}: {e}",
-                is_error=True,
+                f"✅ 官方 QQ Bot [{self.name}] access_token 已更新，有效期约 {expires_in}s",
+                is_debug=True,
             )
-            return False
-
-        if resp.status_code != 200:
-            log_all(
-                f"🚨 官方 QQ Bot [{self.name}] 获取 access_token 失败: HTTP {resp.status_code} | {resp.text[:200]}",
-                is_error=True,
-            )
-            return False
-
-        try:
-            data = resp.json()
-        except ValueError:
-            log_all(f"🚨 官方 QQ Bot [{self.name}] token 响应不是合法 JSON", is_error=True)
-            return False
-
-        token = data.get("access_token")
-        if not token:
-            log_all(
-                f"🚨 官方 QQ Bot [{self.name}] token 响应缺少 access_token: {data}",
-                is_error=True,
-            )
-            return False
-
-        try:
-            expires_in = int(data.get("expires_in", 7200))
-        except (ValueError, TypeError):
-            expires_in = 7200
-        self._access_token = token
-        self._token_expire_at = now + expires_in
-        log_all(
-            f"✅ 官方 QQ Bot [{self.name}] access_token 已更新，有效期约 {expires_in}s",
-            is_debug=True,
-        )
-        return True
+            return True
 
     async def _wait_rate_limit(self) -> None:
         elapsed = time.monotonic() - self._last_send_ts
@@ -266,8 +291,15 @@ class QQOfficialClient:
                 if durable_message and resp.status_code >= 500:
                     return None
                 if resp.status_code == 401:
-                    self._access_token = ""  # nosec B105
-                    if refreshed_on_401 or not await self.ensure_access_token():
+                    failed_tok = self._access_token
+                    if refreshed_on_401:
+                        return None
+                    try:
+                        refreshed = await self.ensure_access_token(failed_token=failed_tok)
+                    except TypeError:
+                        # 兼容旧单测注入的无参 ensure_access_token mock
+                        refreshed = await self.ensure_access_token()
+                    if not refreshed:
                         return None
                     refreshed_on_401 = True
                     continue

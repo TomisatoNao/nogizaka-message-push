@@ -23,6 +23,7 @@ import shutil
 import subprocess  # nosec B404
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -446,7 +447,7 @@ class MediaDownloader:
         if headers:
             hdrs.update(headers)
 
-        tmp = dest_path + ".part"
+        tmp = f"{dest_path}.{uuid.uuid4().hex[:8]}.part"
         backoff = max(1, int(self._cfg.get("retry_backoff_seconds", 2)))
         cur_url = url
         # 修正 Twitter 视频封面错误嵌套的 /media/ 路径

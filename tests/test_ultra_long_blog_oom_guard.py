@@ -143,10 +143,13 @@ def test_render_blog_cards_slices_tall_dom_and_recycles_chromium(tmp_path: Path,
             Image.new("RGB", (900, 1000), color=(20, 20, 40)).save(path, "PNG")
 
     class _FakePage:
-        async def goto(self, _url: str):
+        async def route(self, _pattern: str, _handler):
             return None
 
-        async def wait_for_load_state(self, _state: str):
+        async def goto(self, _url: str, **_kw):
+            return None
+
+        async def wait_for_load_state(self, _state: str, **_kw):
             return None
 
         async def query_selector(self, _sel: str):

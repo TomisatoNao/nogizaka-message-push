@@ -605,6 +605,8 @@ async def _process_single_post(post: dict, key: str, group_name: str,
         else:
             # 日向坂详情只请求一次，避免图片、纯文本和 HTML 来自不同页面快照。
             post.update(await hinatazaka.fetch_article(client, post["url"]))
+        if not post.get("body_html") and not post.get("body") and not post.get("images"):
+            raise RuntimeError(f"博客详情为空或抓取失败: {post.get('url', '')}")
 
     # 下载图片到本地（并发下载）
     image_paths = []

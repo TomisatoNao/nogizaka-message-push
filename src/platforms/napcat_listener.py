@@ -875,6 +875,7 @@ class NapCatInboundListener:
                         raw_text=text,
                         self_id=self_id,
                         message_id=message_id,
+                        loop=self._loop,
                     )
                     if cmd_handled:
                         self._mark("succeeded" if cmd_status == "command_executed" else "rate_limited")
@@ -934,14 +935,15 @@ class NapCatInboundListener:
                     self_id=self_id,
                     item_key=item_key,
                 )
-                with self._db_lock:
-                    save_inbound_job(self._ensure_db(), item_key, event_key, job)
                 try:
                     self._queue.put_nowait(job)
                 except queue.Full:
                     self._mark("queue_full")
                     break
-                self._seen_items.add(item_key)
+                with self._db_lock:
+                    save_inbound_job(self._ensure_db(), item_key, event_key, job)
+                with self._state_lock:
+                    self._seen_items.add(item_key)
                 queued += 1
                 self._mark("queued")
 
@@ -1339,6 +1341,12 @@ class NapCatInboundListener:
         self._workers.clear()
         self._stop_event = None
         self._loop = None
+        # 排空内存队列：未完成任务仍持久化在 SQLite 中，下次启动统一恢复，防止双倍入队
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
         if self._chat_service:
             await self._chat_service.stop()
         with self._db_lock:

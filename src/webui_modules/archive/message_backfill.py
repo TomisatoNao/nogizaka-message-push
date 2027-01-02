@@ -108,10 +108,14 @@ def handle_message_backfill(handler, guard_fn, read_body_json_fn) -> None:
     cleaned_member = member.strip()
     if cleaned_member:
         tokens = [t.strip() for t in re.split(r"[,，、;；\n]+", cleaned_member) if t.strip()]
+        if any(t.startswith("-") for t in tokens):
+            _send_json_resp(handler, {"ok": False, "msg": "成员名不能以 '-' 开头"}, 400)
+            return
         if tokens:
+            command.append("--")
             command.extend(tokens)
     if reset:
-        command.append("--reset")
+        command.insert(command.index("--") if "--" in command else len(command), "--reset")
 
     # Keep checking, spawning and registration atomic within this WebUI process.
     with _BACKFILL_LOCK:

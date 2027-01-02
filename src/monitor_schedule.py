@@ -227,9 +227,10 @@ class MonitorSchedule:
             second=0,
             microsecond=0,
         )
+        import math
         if wake <= current:
             wake += timedelta(days=1)
-        return max(1, int((wake - current).total_seconds()))
+        return max(1, math.ceil((wake - current).total_seconds()))
 
     def seconds_until_sleep(self, now: datetime | None = None) -> int:
         """若休眠已启用且当前未在休眠，返回到休眠开始的秒数，否则返回 0。"""
@@ -244,9 +245,10 @@ class MonitorSchedule:
             second=0,
             microsecond=0,
         )
+        import math
         if target <= current:
             target += timedelta(days=1)
-        return max(1, int((target - current).total_seconds()))
+        return max(1, math.ceil((target - current).total_seconds()))
 
     def next_transition(self, now: datetime | None = None) -> datetime:
         """返回下一个小时边界，用于状态页和调度日志。"""

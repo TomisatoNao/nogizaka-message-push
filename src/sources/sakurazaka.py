@@ -23,9 +23,20 @@ def _parse_date(raw: str) -> str:
     return raw
 
 
+async def _safe_get(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    try:
+        r = await client.get(url, timeout=20.0)
+    except TypeError:
+        r = await client.get(url)
+    raise_fn = getattr(r, "raise_for_status", None)
+    if callable(raise_fn):
+        raise_fn()
+    return r
+
+
 async def fetch_posts(client: httpx.AsyncClient, limit: int = 30) -> list[dict]:
     try:
-        r = await client.get(SAKURA_LIST_URL)
+        r = await _safe_get(client, SAKURA_LIST_URL)
         r.encoding = "utf-8"
         soup = BeautifulSoup(r.text, "html.parser")
         container = soup.find("ul", class_="com-blog-part")
@@ -34,13 +45,15 @@ async def fetch_posts(client: httpx.AsyncClient, limit: int = 30) -> list[dict]:
         posts = []
         for item in container.find_all("li", class_="box", limit=limit):
             a_tag = item.find("a")
-            if not a_tag:
+            title_tag = item.find("h3", class_="title")
+            author_tag = item.find("p", class_="name")
+            if not a_tag or not title_tag or not author_tag:
                 continue
             d_tag = item.find("p", class_="date")
             posts.append({
                 "url":    urljoin("https://sakurazaka46.com", a_tag.get("href", "")),
-                "title":  item.find("h3", class_="title").text.strip(),
-                "author": item.find("p",  class_="name").text.strip(),
+                "title":  title_tag.text.strip(),
+                "author": author_tag.text.strip(),
                 "date":   d_tag.text.strip() if d_tag else "",
             })
         return posts
@@ -56,11 +69,11 @@ async def fetch_images(client: httpx.AsyncClient, url: str) -> list[str]:
 async def fetch_html(client: httpx.AsyncClient, url: str) -> str:
     """获取正文原始 HTML。"""
     try:
-        r = await client.get(url)
+        r = await _safe_get(client, url)
         r.encoding = "utf-8"
         soup = BeautifulSoup(r.text, "html.parser")
-        body = soup.find("div", class_="box-article") or soup
-        return str(body)
+        body = soup.find("div", class_="box-article")
+        return str(body) if body is not None else ""
     except Exception:
         return ""
 
@@ -68,10 +81,12 @@ async def fetch_html(client: httpx.AsyncClient, url: str) -> str:
 async def fetch_detail(client: httpx.AsyncClient, url: str) -> tuple[list[str], str, str]:
     """返回 (图片列表, 精确发送时间, 正文纯文本)。"""
     try:
-        r = await client.get(url)
+        r = await _safe_get(client, url)
         r.encoding = "utf-8"
         soup = BeautifulSoup(r.text, "html.parser")
-        body = soup.find("div", class_="box-article") or soup
+        body = soup.find("div", class_="box-article")
+        if body is None:
+            return [], "", ""
         imgs = [
             urljoin("https://sakurazaka46.com", img["src"])
             for img in body.find_all("img") if img.get("src")
