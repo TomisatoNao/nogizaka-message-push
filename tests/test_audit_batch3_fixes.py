@@ -363,7 +363,7 @@ def test_qq_official_post_json_retries_once_after_401_with_max_retries_1():
     client = QQOfficialClient(app_id="123", client_secret="sec", name="test_bot")
     client._access_token = "expired_token"
     client._wait_rate_limit = AsyncMock()
-    client.ensure_access_token = AsyncMock(side_effect=lambda: setattr(client, "_access_token", "fresh_token") or True)
+    client.ensure_access_token = AsyncMock(side_effect=lambda **_kw: setattr(client, "_access_token", "fresh_token") or True)
 
     responses = [
         httpx.Response(401, text="token expired"),

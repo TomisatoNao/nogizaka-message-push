@@ -284,6 +284,12 @@ class LiveRecorder(threading.Thread):
                 self._finalize()
             except Exception as e:
                 log.error("[live:rec] ❌ %s 收尾失败: %s", self._display_name, e)
+                try:
+                    self._store.update_live_session(
+                        self._session_key, status="crashed", pid=0,
+                    )
+                except Exception:  # nosec B110
+                    pass
 
     # ── 取流 ─────────────────────────────────────────────
 
@@ -445,6 +451,8 @@ class LiveRecorder(threading.Thread):
         log.debug("[live:rec] ffmpeg cmd: %s", " ".join(cmd))
         try:
             with self._proc_lock:
+                if self._stop_evt.is_set():
+                    return 0
                 self._proc = subprocess.Popen(  # nosec B603
                     cmd, stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -563,21 +571,28 @@ class LiveRecorder(threading.Thread):
                 out.append(src)
                 continue
             dst = os.path.splitext(src)[0] + ".mp4"
+            tmp_dst = dst + ".tmp.mp4"
             if os.path.exists(dst) and os.path.getsize(dst) > 0:
                 out.append(dst)
                 continue
             cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                    "-i", src, "-map", "0", "-c", "copy",
                    "-bsf:a", "aac_adtstoasc",
-                   "-movflags", "+faststart", dst]
+                   "-movflags", "+faststart", tmp_dst]
             try:
                 r = subprocess.run(cmd, capture_output=True, timeout=3600,  # nosec B603
                                    creationflags=_NO_WINDOW)
             except Exception as e:
+                try:
+                    if os.path.exists(tmp_dst):
+                        os.unlink(tmp_dst)
+                except OSError:
+                    pass
                 log.warning("[live:rec] remux 失败（保留 TS）: %s", e)
                 out.append(src)
                 continue
-            if r.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
+            if r.returncode == 0 and os.path.exists(tmp_dst) and os.path.getsize(tmp_dst) > 0:
+                os.replace(tmp_dst, dst)
                 out.append(dst)
                 converted += 1
                 try:
@@ -585,6 +600,11 @@ class LiveRecorder(threading.Thread):
                 except OSError:
                     pass
             else:
+                try:
+                    if os.path.exists(tmp_dst):
+                        os.unlink(tmp_dst)
+                except OSError:
+                    pass
                 tail = (r.stderr or b"").decode("utf-8", "replace").strip()
                 log.warning("[live:rec] %s remux 为 MP4 失败，保留原始流: %s",
                             os.path.basename(src), tail[-160:])

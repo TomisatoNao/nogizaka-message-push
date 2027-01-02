@@ -100,16 +100,21 @@ _blog_structured_cache: dict[tuple[str, str], tuple] = {}   # (member_name, html
 _MAX_CACHE_SIZE = 1000
 
 
-def invalidate_blog_cache(member_name: str = "", html: str = "") -> bool:
+def invalidate_blog_cache(member_name: str = "", html: str = "", title: str = "") -> bool:
     """使指定博客的结构化翻译缓存失效，返回是否删除了缓存项。"""
-    if not html:
+    if not html and not title:
         return False
-    cache_key = (member_name, _get_text_hash(html))
     removed = False
-    if _blog_structured_cache.pop(cache_key, None) is not None:
-        removed = True
-    if _blog_cache.pop(cache_key, None) is not None:
-        removed = True
+    clean_title = (title or "").strip()
+    keys = []
+    if html:
+        keys.append((member_name, _get_text_hash(html)))
+    keys.append((member_name, _get_text_hash(f"{clean_title}\n{html or ''}")))
+    for cache_key in keys:
+        if _blog_structured_cache.pop(cache_key, None) is not None:
+            removed = True
+        if _blog_cache.pop(cache_key, None) is not None:
+            removed = True
     return removed
 
 
@@ -117,6 +122,12 @@ def initialize(client: httpx.AsyncClient | None = None) -> None:
     """在事件循环内调用，创建 RateLimiter 并注入共享 HTTP 客户端。"""
     global _limiter, _http_client
     _limiter = RateLimiter(lambda: get_config().translation.gemini_min_interval)
+    _http_client = client
+
+
+def rebind_client(client: httpx.AsyncClient | None) -> None:
+    """仅替换共享 HTTP 客户端，不重置限流器。"""
+    global _http_client
     _http_client = client
 
 

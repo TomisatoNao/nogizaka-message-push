@@ -14,6 +14,9 @@ logs/
 .env
 .env.*
 config/history/
+config/config.json
+config/*.bak
+config/*.tmp
 experiments/
 scratch/
 frontend/node_modules/

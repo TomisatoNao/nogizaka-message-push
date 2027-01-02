@@ -139,11 +139,15 @@ async def _run_delivery(
     if known_error:
         return DeliveryAttempt(channel, route_id, label, target, False, known_error)
 
+    active_progress = None
+
     async def invoke_sender() -> tuple[bool, str]:
+        nonlocal active_progress
         if channel == "napcat":
             # 布尔兼容接口会丢失底层错误；上下文随 wait_for 子任务传递，
             # 每个路由各自保存结果，不能读取全局熔断器猜测本次错误。
             with track_delivery_progress() as progress:
+                active_progress = progress
                 ok = bool(await sender())
                 return ok, progress.last_error_code
         return bool(await sender()), ""
@@ -155,10 +159,9 @@ async def _run_delivery(
         else:
             ok, error_code = await invoke_sender()
     except asyncio.TimeoutError:
-        # 整条 NapCat 路由预算到期时，send_qq_message 可能正在等待
-        # QQNT，取消路径不会回到其正常结果分支；补记一次超时，驱动
-        # NapCat 熔断与独立发送健康状态。
-        if channel == "napcat":
+        # 仅在确实非门闩等待阶段超时才计入熔断；门闩排队等待超时未发出请求，
+        # 不得误触全局熔断。
+        if channel == "napcat" and not (active_progress is not None and getattr(active_progress, "waiting_for_gate", False)):
             record_send_timeout(target)
         return DeliveryAttempt(channel, route_id, label, target, False, "timeout")
     except Exception as exc:  # 外部 SDK / 网络调用的边界，必须隔离单路失败
@@ -918,15 +921,17 @@ async def send_blog_post(post: dict) -> bool:
     orig_card_paths: list = []
     orig_card_bytes: list[bytes] = []
     orig_cards_loaded = False
+    orig_cards_lock = asyncio.Lock()
 
     async def _get_orig_cards() -> tuple[list, list[bytes]]:
         nonlocal orig_card_paths, orig_card_bytes, orig_cards_loaded
-        if not orig_cards_loaded:
-            orig_cards_loaded = True
-            orig_card_paths, orig_card_bytes = await _render_cards_for(
-                _strip_blog_post_translation(post)
-            )
-        return orig_card_paths, orig_card_bytes
+        async with orig_cards_lock:
+            if not orig_cards_loaded:
+                orig_card_paths, orig_card_bytes = await _render_cards_for(
+                    _strip_blog_post_translation(post)
+                )
+                orig_cards_loaded = True
+            return orig_card_paths, orig_card_bytes
 
     # 辅助函数：向 QQ 官方 Bot 发送全量原始写真
     async def _send_qq_official_raw_images(bot, scope, target):
@@ -1093,7 +1098,10 @@ async def send_blog_post(post: dict) -> bool:
                     )
 
                     async def _send_napcat_text(p_list):
-                        blocks = [f"{ja}\n{zh}" if zh else ja for ja, zh in p_list]
+                        blocks = [
+                            item if isinstance(item, str) else (f"{item[0]}\n{item[1]}" if item[1] else item[0])
+                            for item in p_list
+                        ]
                         body_txt = "\n\n".join(blocks)
                         return await send_qq_message(int(target_gid), [{"type": "text", "data": {"text": body_txt}}])
 

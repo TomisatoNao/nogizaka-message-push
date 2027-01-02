@@ -15,20 +15,33 @@ class ArticleData(TypedDict):
     body_html: str
 
 
+async def _safe_get(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    try:
+        r = await client.get(url, timeout=20.0)
+    except TypeError:
+        r = await client.get(url)
+    raise_fn = getattr(r, "raise_for_status", None)
+    if callable(raise_fn):
+        raise_fn()
+    return r
+
+
 async def fetch_posts(client: httpx.AsyncClient, limit: int = 30) -> list[dict]:
     try:
-        r = await client.get(HINATA_LIST_URL)
+        r = await _safe_get(client, HINATA_LIST_URL)
         soup = BeautifulSoup(r.text, "html.parser")
         posts = []
         for item in soup.find_all("li", class_="p-blog-top__item", limit=limit):
             a_tag = item.find("a")
-            if not a_tag:
+            title_tag = item.find("p", class_="c-blog-top__title")
+            author_tag = item.find("div", class_="c-blog-top__name")
+            if not a_tag or not title_tag or not author_tag:
                 continue
             t_tag = item.find("time", class_="c-blog-top__date")
             posts.append({
                 "url":    urljoin("https://www.hinatazaka46.com", a_tag.get("href", "")),
-                "title":  item.find("p",   class_="c-blog-top__title").text.strip(),
-                "author": item.find("div", class_="c-blog-top__name").text.strip(),
+                "title":  title_tag.text.strip(),
+                "author": author_tag.text.strip(),
                 "date":   t_tag.text.strip() if t_tag else "",
             })
         return posts
@@ -37,7 +50,7 @@ async def fetch_posts(client: httpx.AsyncClient, limit: int = 30) -> list[dict]:
 
 
 async def _get_article(client: httpx.AsyncClient, url: str) -> BeautifulSoup | None:
-    r = await client.get(url)
+    r = await _safe_get(client, url)
     return BeautifulSoup(r.text, "html.parser").find("div", class_="c-blog-article__text")
 
 

@@ -24,6 +24,7 @@ class _LoopBrowserSlot:
     pw: Any = None
     browser: Any = None
     active_pages: int = 0
+    recycle_pending: bool = False
     idle_timer: asyncio.Task[None] | None = None
 
 
@@ -64,23 +65,36 @@ class ChromiumPool:
                 if slot.idle_timer is not None and not slot.idle_timer.done():
                     slot.idle_timer.cancel()
                     slot.idle_timer = None
-                if slot.browser is None or not slot.browser.is_connected():
+                if slot.browser is None or not slot.browser.is_connected() or (slot.recycle_pending and slot.active_pages == 0):
                     await self._close_slot_locked(slot)
-                    slot.pw = await async_playwright_fn().start()
-                    slot.browser = await slot.pw.chromium.launch(args=list(_LAUNCH_ARGS))
+                    slot.recycle_pending = False
+                    try:
+                        slot.pw = await async_playwright_fn().start()
+                        slot.browser = await slot.pw.chromium.launch(args=list(_LAUNCH_ARGS))
+                    except BaseException:
+                        await self._close_slot_locked(slot)
+                        raise
                 slot.active_pages += 1
                 return slot.browser
         except BaseException:
             slot.sem.release()
             raise
 
-    async def release(self, *, broken: bool = False) -> None:
+    async def release(self, *, broken: bool = False, recycle: bool = False) -> None:
         slot = self._get_slot()
         try:
             async with slot.lock:
                 slot.active_pages = max(0, slot.active_pages - 1)
-                if broken:
+                browser_dead = slot.browser is None or not slot.browser.is_connected()
+                if (broken and (slot.active_pages == 0 or browser_dead)):
+                    slot.recycle_pending = False
                     await self._close_slot_locked(slot)
+                elif broken or recycle or slot.recycle_pending:
+                    if slot.active_pages == 0:
+                        slot.recycle_pending = False
+                        await self._close_slot_locked(slot)
+                    else:
+                        slot.recycle_pending = True
                 elif slot.active_pages == 0 and slot.browser is not None:
                     self._schedule_idle_close_locked(slot)
         finally:

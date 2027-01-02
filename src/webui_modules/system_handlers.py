@@ -370,6 +370,13 @@ def handle_storage_clean(handler, body: dict) -> None:
 async def probe_proxy_targets_async(proxy_url: str) -> dict:
     """原生异步探测网络代理对各上游目标的连通性（供 FastAPI 直接 await 与 legacy 复用）。"""
     clean_proxy = str(proxy_url or "").strip()
+    if clean_proxy:
+        from urllib.parse import urlparse
+        if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in clean_proxy):
+            return {"ok": False, "errors": ["代理地址格式无效，不能包含空白或控制字符"]}
+        parsed_proxy = urlparse(clean_proxy)
+        if parsed_proxy.scheme.lower() not in {"http", "https", "socks5", "socks5h"} or not parsed_proxy.hostname:
+            return {"ok": False, "errors": ["代理地址格式无效，仅支持 http/https/socks5/socks5h 协议"]}
     targets = [
         # 根路径固定返回 404；使用真实 API 路径。无 API Key 返回 4xx 仍代表
         # 代理、DNS、TLS 与目标服务均可达。
@@ -424,7 +431,8 @@ async def probe_proxy_targets_async(proxy_url: str) -> dict:
 def handle_proxy_test(handler, body: dict) -> None:
     """POST /api/proxy/test 测试网络代理连通性。"""
     proxy_url = str(body.get("proxy", "")).strip()
-    send_json(handler, asyncio.run(probe_proxy_targets_async(proxy_url)))
+    payload = asyncio.run(probe_proxy_targets_async(proxy_url))
+    send_json(handler, payload, 400 if payload.get("ok") is False else 200)
 
 
 async def fetch_members_payload_async(account: str, load_raw_config_fn) -> tuple[dict, int]:
@@ -704,13 +712,26 @@ async def smart_parse_credentials_text(raw: str, account: str = "", group: str =
                 "api.message.hinatazaka46.com",
                 "api.service.yodel-app.com",
             )
+            _ALLOWED_GROUPS = {
+                "",
+                "nogizaka",
+                "nogizaka46",
+                "sakurazaka",
+                "sakurazaka46",
+                "hinatazaka",
+                "hinatazaka46",
+                "yodel",
+            }
+            norm_group = str(group_type or "").strip().lower()
+            if norm_group not in _ALLOWED_GROUPS:
+                return {"ok": False, "errors": [f"不支持的团体类型: {group_type!r}"]}
             url = ""
             url_m = re.search(r'(?:--url\s+["\']?|curl\s+["\']?)(https?://[^\s"\'>]+)', cleaned)
             if url_m and "signin" in url_m.group(1).lower():
                 candidate_url = url_m.group(1).strip().strip('"').strip("'")
                 parsed_cand = _urlparse(candidate_url)
                 cand_host = (parsed_cand.hostname or "").lower()
-                if parsed_cand.scheme == "https" and (
+                if parsed_cand.scheme == "https" and parsed_cand.username is None and parsed_cand.password is None and (
                     cand_host in _ALLOWED_SIGNIN_HOSTS
                     or cand_host.endswith(".nogizaka46.com")
                     or cand_host.endswith(".sakurazaka46.com")
@@ -721,11 +742,28 @@ async def smart_parse_credentials_text(raw: str, account: str = "", group: str =
             if not url:
                 if acc_api_base:
                     url = f"{acc_api_base.rstrip('/')}/v2/signin"
-                elif group_type.lower() == "yodel" or "yodel" in cleaned.lower():
+                elif norm_group == "yodel" or "yodel" in cleaned.lower():
                     url = "https://api.service.yodel-app.com/v2/signin"
                 else:
-                    domain_part = group_type if group_type.endswith("46") else f"{group_type}46"
+                    eff_group = norm_group or "nogizaka"
+                    domain_part = eff_group if eff_group.endswith("46") else f"{eff_group}46"
                     url = f"https://api.message.{domain_part}.com/v2/signin"
+
+            parsed_final = _urlparse(url)
+            final_host = (parsed_final.hostname or "").lower()
+            if (
+                parsed_final.scheme != "https"
+                or parsed_final.username is not None
+                or parsed_final.password is not None
+                or not (
+                    final_host in _ALLOWED_SIGNIN_HOSTS
+                    or final_host.endswith(".nogizaka46.com")
+                    or final_host.endswith(".sakurazaka46.com")
+                    or final_host.endswith(".hinatazaka46.com")
+                    or final_host.endswith(".yodel-app.com")
+                )
+            ):
+                return {"ok": False, "errors": [f"拒绝请求非官方登录地址: {final_host or url!r}"]}
 
             # 提取 app-id
             app_id = ""

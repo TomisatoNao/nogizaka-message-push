@@ -56,7 +56,9 @@ async def sync_letters_payload_async(raw_m: str) -> tuple[dict, int]:
             "media_failed": media_failed,
         }, 200
     except Exception as e:
-        return {"ok": False, "errors": [f"同步信件异常: {e}"]}, 500
+        from src.logger import log_all
+        log_all(f"同步信件异常: {type(e).__name__}: {e}", is_error=True, exc=e)
+        return {"ok": False, "errors": [f"同步信件异常: {type(e).__name__}"]}, 500
 
 
 def handle_letters(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
@@ -72,7 +74,7 @@ def handle_letters(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             return True
         raw_m = qp("member")
         member = _archive.member_dir_name(raw_m) if raw_m else ""
-        if not member:
+        if not member or member in {".", ".."} or "/" in member or "\\" in member:
             _send_json_resp(handler, {"ok": False, "errors": ["缺少成员参数 member"]}, 400)
             return True
         letters = _archive.get_archive_letters(member)

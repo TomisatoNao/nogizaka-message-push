@@ -115,7 +115,7 @@ unset APP_IMAGE_TAG WEB_ADMIN_BIND NAPCAT_EVENT_BIND
 # explicit, separately reviewed deployment path rather than empty interpolation.
 COMPOSE_VARS=$(sed 's/#.*//' "$COMPOSE_FILE" | grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' | sed 's/.*{//' | sort -u || true)
 if [ -n "$COMPOSE_VARS" ]; then
-  UNSUPPORTED_VARS=$(printf '%s\n' "$COMPOSE_VARS" | grep -Ev '^(APP_IMAGE_TAG|WEB_ADMIN_BIND|NAPCAT_EVENT_BIND)$' || true)
+  UNSUPPORTED_VARS=$(printf '%s\n' "$COMPOSE_VARS" | grep -Ev '^(APP_IMAGE_TAG|WEB_ADMIN_BIND|NAPCAT_EVENT_BIND|TZ)$' || true)
   if [ -n "$UNSUPPORTED_VARS" ]; then
     echo "ERROR: unsupported Compose interpolation variables: $UNSUPPORTED_VARS" >&2
     exit 23

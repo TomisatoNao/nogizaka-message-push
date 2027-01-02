@@ -396,17 +396,32 @@ def get_timeline_watermark(group_type: str, m_id: str) -> str | None:
 
 
 def set_timeline_watermark(group_type: str, m_id: str, last_time: str) -> None:
-    """持久化成员最新抓取时间戳水位线到 SQLite 数据库。"""
+    """持久化成员最新抓取时间戳水位线到 SQLite 数据库（单调不倒退）。"""
     conn = init_db()
     if not conn or not last_time:
         return
     import time
+    new_val = str(last_time).strip()
+    if not new_val:
+        return
     try:
         with conn:
+            row = conn.execute(
+                "SELECT last_time FROM timeline_watermarks WHERE group_type = ? AND m_id = ?",
+                (group_type, m_id),
+            ).fetchone()
+            existing = str(row[0]).strip() if row and row[0] else ""
+            if existing:
+                try:
+                    if parse_jst_datetime(new_val) < parse_jst_datetime(existing):
+                        return
+                except (ValueError, TypeError):
+                    if new_val < existing:
+                        return
             conn.execute(
                 "INSERT INTO timeline_watermarks (group_type, m_id, last_time, updated_at) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(group_type, m_id) DO UPDATE SET last_time = excluded.last_time, updated_at = excluded.updated_at;",
-                (group_type, m_id, str(last_time), time.time())
+                (group_type, m_id, new_val, time.time())
             )
     except Exception as e:
         log_all(f"⚠️ 保存时间戳水位线失败 ({group_type}_{m_id}): {e}", is_debug=True)
@@ -835,9 +850,13 @@ def _merge_month_records(
         raise ArchiveWriteError(f"归档文件写入失败: {type(exc).__name__}") from exc
 
 
-async def _merge_write(m_name: str, dt: datetime, record: dict) -> None:
+async def _merge_write(
+    m_name: str, dt: datetime, record: dict, *, require_existing: bool = False
+) -> None:
     """把单条记录按 id 合并进当月 messages.json（新字段覆盖旧字段）。"""
-    await asyncio.to_thread(_merge_month_records, m_name, dt.year, dt.month, [record])
+    await asyncio.to_thread(
+        _merge_month_records, m_name, dt.year, dt.month, [record], require_existing=require_existing
+    )
 
 
 async def archive_message(member: dict, msg: dict, translated: str = "") -> None:

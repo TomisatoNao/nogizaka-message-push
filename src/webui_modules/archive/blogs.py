@@ -985,7 +985,7 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             _set_state(db, blog_id, status="pending", request_id="")
 
             from src import translator
-            translator.invalidate_blog_cache(row[0] or "", body_html)
+            translator.invalidate_blog_cache(row[0] or "", body_html, title=row[1] or "")
         except (sqlite3.Error, OSError) as exc:
             _send_json_resp(handler, {"ok": False, "msg": f"删除翻译失败：{exc}"}, 500)
             return True
@@ -1050,8 +1050,13 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
                 return True
 
             if raw_html:
-                f_html = furigana.add_furigana_to_html(str(raw_html))
-                f_title = furigana.add_furigana_to_text(str(raw_title)) if raw_title else ""
+                raw_html_str = str(raw_html)
+                raw_title_str = str(raw_title) if raw_title else ""
+                if len(raw_html_str) > 65536 or len(raw_title_str) > 512:
+                    _send_json_resp(handler, {"ok": False, "msg": "html 或 title 长度超过限制"}, 400)
+                    return True
+                f_html = furigana.add_furigana_to_html(raw_html_str)
+                f_title = furigana.add_furigana_to_text(raw_title_str) if raw_title_str else ""
                 _send_json_resp(handler, {"ok": True, "title": f_title, "furigana_html": f_html})
                 return True
 
@@ -1064,20 +1069,34 @@ def handle_blogs(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
     if sub.startswith("blog_media/"):
         rel_str = unquote(sub[len("blog_media/"):].replace("\\", "/"))
         rel = Path(rel_str)
-        full = (BLOG_IMAGE_DIR / rel).resolve()
-        if BLOG_IMAGE_DIR.resolve() not in full.parents and full != BLOG_IMAGE_DIR.resolve():
+        blog_root = BLOG_IMAGE_DIR.resolve()
+        full = (blog_root / rel).resolve()
+        if blog_root not in full.parents and full != blog_root:
+            _send_json_resp(handler, {"ok": False, "errors": ["非法路径"]}, 403)
+            return True
+        if full == blog_root:
+            _send_json_resp(handler, {"ok": False, "errors": ["非法路径"]}, 403)
+            return True
+        rel_parts = full.relative_to(blog_root).parts
+        _allowed_media_exts = {
+            ".jpg", ".jpeg", ".png", ".webp", ".gif",
+            ".mp4", ".mov", ".m4a", ".mp3", ".aac", ".ogg", ".wav", ".webm",
+        }
+        if any(p.startswith(".") for p in rel_parts) or full.suffix.lower() not in _allowed_media_exts:
             _send_json_resp(handler, {"ok": False, "errors": ["非法路径"]}, 403)
             return True
         if not full.is_file() or full.stat().st_size <= 200:
             _send_json_resp(handler, {"ok": False, "errors": ["媒体不存在或已损坏"]}, 404)
             return True
+        is_public = get_config().security.auth_archive_public
+        blog_cc = "public, max-age=31536000, immutable" if is_public else "private, max-age=86400"
         if qp("thumb").lower() in ("1", "true", "yes"):
             from src.webui_modules.archive.thumbnails import get_or_create_thumbnail
             thumb_path = get_or_create_thumbnail(full)
             if thumb_path and thumb_path.is_file():
-                serve_file_range(handler, thumb_path, cache_control="public, max-age=31536000, immutable")
+                serve_file_range(handler, thumb_path, cache_control=blog_cc)
                 return True
-        serve_file_range(handler, full, cache_control="public, max-age=31536000, immutable")
+        serve_file_range(handler, full, cache_control=blog_cc)
         return True
 
     return False

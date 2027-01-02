@@ -234,6 +234,7 @@ async def test_monitor_loop_recycles_idle_clients_on_sleep_wakeup(monkeypatch):
         monkeypatch.setattr(sys.modules["src.app"], "_stop_requested", lambda: False)
         monkeypatch.setattr(sys.modules["src.app"], "_run_cycle", fake_cycle)
     monkeypatch.setattr(http_pool, "recycle_idle_clients", fake_recycle)
+    monkeypatch.setattr("src.config.config.MESSAGE_MONITOR_ENABLED", True, raising=False)
     monkeypatch.setattr("src.config.config.SLEEP_START_HOUR", 1, raising=False)
     monkeypatch.setattr("src.config.config.SLEEP_END_HOUR", 7, raising=False)
 

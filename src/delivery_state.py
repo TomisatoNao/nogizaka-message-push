@@ -14,6 +14,13 @@ import time
 from src.logger import log_all
 
 
+import threading
+import weakref
+
+_schema_ready_conns: "weakref.WeakSet[sqlite3.Connection]" = weakref.WeakSet()
+_schema_lock = threading.Lock()
+
+
 class DeliveryStateError(RuntimeError):
     """Required delivery state could not be read or persisted."""
 
@@ -23,6 +30,15 @@ def _conn() -> sqlite3.Connection | None:
     conn = init_db()
     if conn is None:
         return None
+    if conn in _schema_ready_conns:
+        return conn
+    with _schema_lock:
+        if conn in _schema_ready_conns:
+            return conn
+        return _init_delivery_schema(conn)
+
+
+def _init_delivery_schema(conn: sqlite3.Connection) -> sqlite3.Connection | None:
     try:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS delivered_routes (
@@ -88,6 +104,11 @@ def _conn() -> sqlite3.Connection | None:
             )
         """)
         conn.commit()
+        try:
+            _schema_ready_conns.add(conn)
+        except TypeError:
+            # 某些 sqlite3.Connection（或单测 FakeConn）不支持弱引用时安全跳过缓存
+            pass
         return conn
     except sqlite3.Error as exc:
         log_all(f"⚠️ 初始化路由投递状态失败: {type(exc).__name__}", is_error=True)

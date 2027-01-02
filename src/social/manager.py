@@ -150,8 +150,8 @@ def reload_social_service(config: dict | None = None) -> None:
     with _lock:
         if config is None:
             import json5
-            from pathlib import Path
-            config_path = Path(__file__).resolve().parent.parent.parent / "config" / "config.json"
+            from src.config.store import get_config_paths
+            _, config_path, _, _ = get_config_paths()
             try:
                 with open(config_path, "r", encoding="utf-8") as f:
                     config = json5.load(f)
@@ -249,7 +249,7 @@ def get_showroom_monitor_status() -> dict:
 
 def stop_social_service():
     """优雅停止社媒监控服务。"""
-    global _scheduler, _shared_config, _service
+    global _scheduler, _shared_config, _service, _store
     with _lock:
         if _scheduler:
             _scheduler.stop()
@@ -258,3 +258,9 @@ def stop_social_service():
             _service = None
             _shared_config = None
             log_all("🛑 社交媒体监控服务已停止")
+        if _store is not None:
+            try:
+                _store.close()
+            except Exception:  # nosec B110
+                pass
+            _store = None

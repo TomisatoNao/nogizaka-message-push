@@ -822,14 +822,16 @@ def get_session(token: str, ttl_seconds: int = 0) -> dict | None:
         if sess is None:
             return None
         if ttl_seconds > 0:
+            prev_exp = float(sess.get("expires_at") or 0.0)
             new_exp = now + ttl_seconds
-            sess["expires_at"] = new_exp
-            conn = get_auth_db()
-            try:
-                with conn:
-                    conn.execute("UPDATE sessions SET expires_at = ? WHERE token = ?;", (new_exp, token))
-            except sqlite3.Error:
-                pass
+            if new_exp - prev_exp >= 60.0:
+                sess["expires_at"] = new_exp
+                conn = get_auth_db()
+                try:
+                    with conn:
+                        conn.execute("UPDATE sessions SET expires_at = ? WHERE token = ?;", (new_exp, token))
+                except sqlite3.Error:
+                    pass
         return dict(sess)
 
 

@@ -309,13 +309,18 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
     if not name:
         return None
     norm = _norm_name(name)
+    # 严格校验 group_key，防止绝对路径或 ../ 路径穿越绕过 AVATAR_DIR
+    clean_group = str(group_key or "").strip()
+    if clean_group and not re.fullmatch(r"[a-z0-9_-]{1,32}", clean_group):
+        return None
+    avatar_root = AVATAR_DIR.resolve()
     conn = get_avatar_db()
     try:
-        if group_key:
+        if clean_group:
             row = conn.execute("""
                 SELECT local_file, avatar_url FROM member_avatars
                 WHERE name = ? AND group_key = ?
-            """, (norm, group_key)).fetchone()
+            """, (norm, clean_group)).fetchone()
         else:
             row = conn.execute("""
                 SELECT local_file, avatar_url FROM member_avatars
@@ -326,13 +331,20 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
 
         if row:
             local_file = row[0]
-            if local_file and (AVATAR_DIR / local_file).exists() and (AVATAR_DIR / local_file).stat().st_size > 500:
-                return local_file
+            if local_file:
+                cand_db = AVATAR_DIR / local_file
+                try:
+                    resolved_db = cand_db.resolve()
+                    in_root = resolved_db.is_relative_to(avatar_root)
+                except (OSError, ValueError):
+                    in_root = False
+                if in_root and not cand_db.is_symlink() and cand_db.exists() and cand_db.stat().st_size > 500:
+                    return local_file
             remote_url = row[1]
             if remote_url and remote_url.startswith("http"):
                 try:
                     import urllib.request
-                    target_grp = group_key or "general"
+                    target_grp = clean_group or "general"
                     dest_dir = AVATAR_DIR / target_grp
                     dest_dir.mkdir(parents=True, exist_ok=True)
                     ext = remote_url.rsplit(".", 1)[-1].split("?")[0].lower()
@@ -359,10 +371,15 @@ def get_member_avatar_path(name: str, group_key: str = "") -> Optional[str]:
         conn.close()
 
     # 兜底：直接按常规命名查找本地文件
-    for g in ([group_key] if group_key else ["nogizaka", "sakurazaka", "hinatazaka", "yodel", "msg"]):
+    for g in ([clean_group] if clean_group else ["nogizaka", "sakurazaka", "hinatazaka", "yodel", "msg"]):
         for ext in ("jpg", "png", "webp", "jpeg"):
             cand = AVATAR_DIR / g / f"{_safe_filename(norm)}.{ext}"
-            if cand.exists() and cand.stat().st_size > 500:
+            try:
+                resolved_cand = cand.resolve()
+                in_root = resolved_cand.is_relative_to(avatar_root)
+            except (OSError, ValueError):
+                continue
+            if in_root and not cand.is_symlink() and cand.exists() and cand.stat().st_size > 500:
                 return f"{g}/{_safe_filename(norm)}.{ext}"
     return None
 

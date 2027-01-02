@@ -36,6 +36,7 @@ class NapCatDeliveryProgress:
 
     submission_tracked: bool = False
     possible_submission: bool = False
+    waiting_for_gate: bool = False
     confirmed_batches: int = 0
     last_error_code: str = ""
 
@@ -143,8 +144,13 @@ class NapCatSendGate:
         self._log = logger or (lambda *_args, **_kwargs: None)
 
     async def __aenter__(self):
+        progress = _delivery_progress.get()
+        if progress is not None:
+            progress.waiting_for_gate = True
         while not self._lock.acquire(blocking=False):
             await asyncio.sleep(0.02)
+        if progress is not None:
+            progress.waiting_for_gate = False
         return self
 
     async def __aexit__(self, _exc_type, _exc, _tb):
@@ -807,7 +813,7 @@ async def _post_payload_detailed(
                         f"{_body_excerpt(response_body, getattr(resp, 'text', ''))}",
                         is_error=True,
                     )
-                    if durable_receipts_enabled() and last_error in {"auth_failed", "qq_offline"}:
+                    if durable_receipts_enabled() and last_error in {"auth_failed", "qq_offline", "rate_limited"}:
                         _mark_pre_submission_failure()
                     return NapCatSendOutcome(False, last_error)
 

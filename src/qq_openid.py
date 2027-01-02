@@ -132,10 +132,19 @@ async def get_gateway_url(client: httpx.AsyncClient, token: str) -> str:
     raise RuntimeError(f"获取 WebSocket 网关失败: {last}")
 
 
-async def _heartbeat(ws, interval_ms: int, seq_ref: dict) -> None:
+async def _heartbeat(ws, interval_ms: int, seq_ref: dict, ack_state: dict | None = None) -> None:
     interval = max(interval_ms / 1000, 1)
     while True:
         await asyncio.sleep(interval)
+        if ack_state is not None:
+            if ack_state.get("awaiting_ack"):
+                # 上一次心跳未收到 ACK，主动断开让外层重连，避免 26 分钟僵死
+                try:
+                    await ws.close()
+                except Exception:  # nosec B110
+                    pass
+                return
+            ack_state["awaiting_ack"] = True
         await ws.send(json.dumps({"op": 1, "d": seq_ref.get("seq")}))
 
 
@@ -214,28 +223,40 @@ async def listen_forever(
     backoff = 5
     first_connect = True
     connection_reported = False
+    seq_ref: dict = {"seq": None}
+    session_id = ""
     while True:
         try:
             async with httpx.AsyncClient() as client:
                 token = await get_access_token(client, app_id, client_secret)
                 gateway = await get_gateway_url(client, token)
 
-            seq_ref: dict = {"seq": None}
             async with websockets.connect(gateway) as ws:
-                hello = json.loads(await ws.recv())
+                hello = json.loads(await asyncio.wait_for(ws.recv(), timeout=15.0))
+                ack_state: dict = {"awaiting_ack": False}
                 hb = asyncio.create_task(
-                    _heartbeat(ws, hello.get("d", {}).get("heartbeat_interval", 45000), seq_ref))
+                    _heartbeat(ws, hello.get("d", {}).get("heartbeat_interval", 45000), seq_ref, ack_state))
                 try:
-                    await ws.send(json.dumps({
-                        "op": 2,
-                        "d": {
-                            "token": f"QQBot {token}",
-                            "intents": GROUP_AND_C2C_EVENT_INTENT,
-                            "shard": [0, 1],
-                            "properties": {"$os": "linux", "$browser": "sakamichi",
-                                           "$device": "sakamichi"},
-                        },
-                    }))
+                    if session_id and seq_ref["seq"] is not None:
+                        await ws.send(json.dumps({
+                            "op": 6,
+                            "d": {
+                                "token": f"QQBot {token}",
+                                "session_id": session_id,
+                                "seq": seq_ref["seq"],
+                            },
+                        }))
+                    else:
+                        await ws.send(json.dumps({
+                            "op": 2,
+                            "d": {
+                                "token": f"QQBot {token}",
+                                "intents": GROUP_AND_C2C_EVENT_INTENT,
+                                "shard": [0, 1],
+                                "properties": {"$os": "linux", "$browser": "sakamichi",
+                                               "$device": "sakamichi"},
+                            },
+                        }))
                     if first_connect:
                         log_all(f"🤖 官方 Bot {label}指令监听已连接")
                         first_connect = False
@@ -247,29 +268,51 @@ async def listen_forever(
                     # 错峰平滑断开重连，保证指令监听始终在线并避免多 Bot 并发拿 token。
                     reconnect_at = time.monotonic() + _next_reconnect_delay()
                     while True:
+                        if hb.done():
+                            break
                         try:
                             raw = await asyncio.wait_for(
                                 ws.recv(), timeout=max(reconnect_at - time.monotonic(), 1))
                         except asyncio.TimeoutError:
                             break  # 25 分钟到了，主动重连
                         event = json.loads(raw)
-                        if time.monotonic() >= reconnect_at:
-                            break  # 收到消息后刚好到时间，也重连
-                        if event.get("t") == "READY" and not connection_reported:
-                            connection_reported = True
-                            if on_connected is not None:
-                                try:
-                                    on_connected()
-                                except Exception as callback_exc:
-                                    log_all(
-                                        "⚠️ 官方 Bot 指令监听状态回报失败 "
-                                        f"({type(callback_exc).__name__})",
-                                        is_warning=True,
-                                    )
+                        op = event.get("op")
+                        if op == 11:
+                            ack_state["awaiting_ack"] = False
+                            if time.monotonic() >= reconnect_at:
+                                break
+                            continue
+                        if op == 1:
+                            await ws.send(json.dumps({"op": 1, "d": seq_ref["seq"]}))
+                            continue
+                        if op == 7:
+                            break  # 服务端要求重连
+                        if op == 9:
+                            if not event.get("d"):
+                                session_id = ""
+                                seq_ref["seq"] = None
+                            break
+                        if event.get("t") == "READY":
+                            ready_sid = (event.get("d") or {}).get("session_id")
+                            if isinstance(ready_sid, str) and ready_sid:
+                                session_id = ready_sid
+                            if not connection_reported:
+                                connection_reported = True
+                                if on_connected is not None:
+                                    try:
+                                        on_connected()
+                                    except Exception as callback_exc:
+                                        log_all(
+                                            "⚠️ 官方 Bot 指令监听状态回报失败 "
+                                            f"({type(callback_exc).__name__})",
+                                            is_warning=True,
+                                        )
                         if event.get("s") is not None:
                             seq_ref["seq"] = event["s"]
                         t = event.get("t", "")
-                        if event.get("op") == 11 or t not in ("C2C_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE"):
+                        if t not in ("C2C_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE"):
+                            if time.monotonic() >= reconnect_at:
+                                break
                             continue
                         data = event.get("d") or {}
 
@@ -332,8 +375,11 @@ async def listen_forever(
 
                         if reply:
                             await _reply(data, target_id, reply, app_id, client_secret, scope=scope)
+                        if time.monotonic() >= reconnect_at:
+                            break
                 finally:
                     hb.cancel()
+                    await asyncio.gather(hb, return_exceptions=True)
         except asyncio.CancelledError:
             raise
         except Exception as e:

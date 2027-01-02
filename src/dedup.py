@@ -84,15 +84,18 @@ def load_sent_ids(group_type: str, m_id: str) -> tuple[list[str], set[str]]:
 
 
 def _do_write_sent_ids(path: str, tmp: str, data: list[str], group_type: str, m_id: str, msg_id: str) -> None:
+    import tempfile
     _db_save_sent_id(group_type, m_id, msg_id)
+    target_dir = os.path.dirname(os.path.abspath(path)) or "."
+    fd, unique_tmp = tempfile.mkstemp(dir=target_dir, prefix=".sent_", suffix=".tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f)
-        os.replace(tmp, path)
+        os.replace(unique_tmp, path)
     except Exception as e:
         log_all(f"🚨 已发送 ID 写入失败: {e}", is_error=True)
         try:
-            os.remove(tmp)
+            os.remove(unique_tmp)
         except OSError:
             pass
 

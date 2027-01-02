@@ -121,8 +121,12 @@ class ConfigStore:
         for hook in hooks:
             try:
                 hook()
-            except Exception:  # nosec B110
-                pass
+            except Exception as exc:  # nosec B110
+                self._log_reload_failure(
+                    f"⚠️ 配置重载钩子执行失败 ({getattr(hook, '__name__', repr(hook))}): "
+                    f"{type(exc).__name__}: {exc}",
+                    exc=exc,
+                )
         return True
 
     @staticmethod

@@ -301,7 +301,7 @@ async def get_qq_client() -> httpx.AsyncClient:
             stale = _qq_client
             _qq_client = httpx.AsyncClient(
                 timeout=get_config().get_var("TIMEOUT", 30),
-                proxy=None,
+                transport=httpx.AsyncHTTPTransport(retries=0, http2=False, trust_env=False),
                 follow_redirects=True,
             )
             _qq_loop = loop
@@ -430,6 +430,11 @@ async def close_all() -> None:
             _qq_loop = None
             _blog_loop = None
         for client in clients:
+            await _close_quietly(client)
+        with _thread_lock:
+            retired = list(_retired_auth_clients)
+            _retired_auth_clients.clear()
+        for client in retired:
             await _close_quietly(client)
 
 

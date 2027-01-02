@@ -73,6 +73,7 @@ class NapCatCommandHandler:
         *,
         self_id: str = "",
         message_id: str = "",
+        loop: asyncio.AbstractEventLoop | None = None,
     ) -> tuple[bool, str]:
         """尝试匹配并处理指令。
 
@@ -110,14 +111,19 @@ class NapCatCommandHandler:
                     if now - ts > 3600.0:
                         self._last_user_at.pop(k, None)
 
-        # 异步启动发图协程任务
+        # 异步启动发图协程任务（HTTP 线程优先调度到主事件循环，避免阻塞 Webhook）
         try:
-            loop = asyncio.get_running_loop()
+            running_loop = asyncio.get_running_loop()
         except RuntimeError:
-            loop = None
+            running_loop = None
 
-        if loop and loop.is_running():
-            loop.create_task(self._execute_photo_draw(group_id, user_id, arg, message_id=message_id))
+        if running_loop and running_loop.is_running():
+            running_loop.create_task(self._execute_photo_draw(group_id, user_id, arg, message_id=message_id))
+        elif loop is not None and not loop.is_closed():
+            asyncio.run_coroutine_threadsafe(
+                self._execute_photo_draw(group_id, user_id, arg, message_id=message_id),
+                loop,
+            )
         else:
             asyncio.run(self._execute_photo_draw(group_id, user_id, arg, message_id=message_id))
 

@@ -53,6 +53,7 @@ def serve_file_range(
             handler.send_response(304)
             handler.send_header("ETag", etag)
             handler.send_header("Cache-Control", cache_control)
+            handler.send_header("X-Content-Type-Options", "nosniff")
             handler.end_headers()
             return
 
@@ -82,6 +83,7 @@ def serve_file_range(
         ("ETag", etag),
         ("Last-Modified", last_modified),
         ("Cache-Control", cache_control),
+        ("X-Content-Type-Options", "nosniff"),
     ])
     if getattr(handler, "command", "").upper() != "HEAD" and getattr(handler, "_supports_file_stream", False) is True:
         handler._send_file_stream(

@@ -149,6 +149,7 @@ class TikTokLiveFetcher(SocialFetcher):
             platform=self.platform_name,
             account=account,
             display_name=display,
+            member_name=self.member_name(account),
             room_id=room_id,
             live_url=live_url,
             title=title,
@@ -362,6 +363,7 @@ class TikTokLiveFetcher(SocialFetcher):
         return RecordingResult(
             session_key=session["session_key"], account=account,
             display_name=self.display_name(account),
+            member_name=self.member_name(account),
             room_id=str(session.get("room_id") or ""),
             title=str(session.get("title") or ""),
             live_url=LIVE_URL.format(account=account),

@@ -671,6 +671,37 @@ async def _run_loop(
         schedule = MonitorSchedule.from_config(cfg_snap)
         is_sleeping = schedule.is_sleeping(jst_now)
 
+        # 休眠时段（或消息监控未启用）且无手动请求时处理等待与回收
+        if not manual_pending and not cfg_snap.monitor.message_monitor_enabled:
+            decision = plan_message_cycle(cfg_snap, jst_now)
+            health.get_tracker().record_next_cycle(
+                decision.target_epoch,
+                decision.tag,
+                phase=decision.phase,
+                reason=decision.reason,
+                wake_jst=decision.wake_iso_jst,
+            )
+            action = await _wait_for_next_action(
+                decision.wait_seconds,
+                poll_event=poll_event,
+                reload_event=reload_event,
+                stop_event=stop_event,
+                check_stop_fn=check_stop_fn,
+            )
+            if action == "stop":
+                if check_stop_fn():
+                    log_all("🛑 检测到停止信号文件，优雅退出")
+                    if stop_event is not None:
+                        stop_event.set()
+                return
+            if action == "reload":
+                last_trigger = "reload"
+                continue
+            if action == "manual":
+                manual_pending = True
+            else:
+                continue
+
         # 休眠时段且无手动请求时，进入休眠分片等待
         if not manual_pending and is_sleeping:
             decision = plan_message_cycle(cfg_snap, jst_now)
@@ -717,7 +748,7 @@ async def _run_loop(
             elif action == "timeout":
                 last_trigger = "auto"
 
-            if action in ("timeout", "manual"):
+            if action in ("timeout", "manual") and decision.phase == "sleep":
                 try:
                     recycled = await http_pool.recycle_idle_clients()
                     if recycled:

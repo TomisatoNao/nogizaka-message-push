@@ -36,8 +36,9 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
         from src import avatar_manager
         rel_path = avatar_manager.get_member_avatar_path(name, group)
         if rel_path:
-            full_path = avatar_manager.AVATAR_DIR / rel_path
-            if full_path.is_file():
+            avatar_root = avatar_manager.AVATAR_DIR.resolve()
+            full_path = (avatar_root / rel_path).resolve()
+            if full_path.is_relative_to(avatar_root) and full_path.is_file():
                 if not is_raw:
                     from src.webui_modules.archive.thumbnails import get_or_create_thumbnail
                     thumb_path = get_or_create_thumbnail(full_path, max_width=160, quality=85)
@@ -647,8 +648,23 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             return True
         # Classify the resolved resource, not the URL spelling. Letter originals,
         # metadata and thumbnails must have the same permissions as their list.
-        is_letter = full.relative_to(member_root).parts[0].casefold() == "letters"
+        rel_parts = full.relative_to(member_root).parts
+        is_letter = rel_parts[0].casefold() == "letters"
         if is_letter and not guard_fn(need_admin=True):
+            return True
+        _allowed_media_exts = {
+            ".jpg", ".jpeg", ".png", ".webp", ".gif",
+            ".mp4", ".mov", ".m4a", ".mp3", ".aac", ".ogg", ".wav", ".webm",
+        }
+        is_admin_letter_meta = (
+            is_letter
+            and len(rel_parts) == 2
+            and rel_parts[1].casefold() == "letters.json"
+        )
+        if any(p.startswith(".") for p in rel_parts) or (
+            not is_admin_letter_meta and full.suffix.lower() not in _allowed_media_exts
+        ):
+            _send_json_resp(handler, {"ok": False, "errors": ["非法路径"]}, 403)
             return True
         if not full.is_file():
             _send_json_resp(handler, {"ok": False, "errors": ["媒体不存在"]}, 404)
@@ -712,7 +728,7 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             _send_json_resp(handler, {"ok": False, "errors": ["该消息无媒体下载链接"]}, 400)
             return True
 
-        import urllib.request
+        import httpx
         ts_str = target_msg.get("published_at") or target_msg.get("updated_at", "")
         try:
             dt = _archive.parse_jst_datetime(ts_str)
@@ -729,28 +745,40 @@ def handle_messages(handler, sub: str, guard_fn, read_body_json_fn) -> bool:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
         }
         candidate_urls = [u for u in [target_msg.get("file"), target_msg.get("thumbnail")] if u]
+        _max_retry_bytes = 50 * 1024 * 1024
         ok = False
         used_url = file_url
-        for u in candidate_urls:
-            if ok:
-                break
-            try:
-                req = urllib.request.Request(u, headers=headers)
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    if resp.status == 200:
-                        content = resp.read()
-                        if content:
-                            with open(tmp_path, "wb") as f:
-                                f.write(content)
-                                f.flush()
-                                os.fsync(f.fileno())
-                            ok = True
-                            used_url = u
-            except Exception:
+        with httpx.Client(timeout=30.0, follow_redirects=True) as client:
+            for u in candidate_urls:
+                if ok:
+                    break
+                if not isinstance(u, str) or not u.startswith(("http://", "https://")):
+                    continue
                 try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                    written = 0
+                    with client.stream("GET", u, headers=headers) as resp:
+                        if resp.status_code != 200:
+                            continue
+                        with open(tmp_path, "wb") as f:
+                            for chunk in resp.iter_bytes(chunk_size=65536):
+                                if not chunk:
+                                    continue
+                                written += len(chunk)
+                                if written > _max_retry_bytes:
+                                    raise ValueError("media exceeds 50 MiB limit")
+                                f.write(chunk)
+                            f.flush()
+                            os.fsync(f.fileno())
+                    if written > 0:
+                        ok = True
+                        used_url = u
+                    else:
+                        tmp_path.unlink(missing_ok=True)
+                except Exception:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
         if not ok:
             try:

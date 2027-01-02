@@ -258,6 +258,16 @@ class DeliveryService:
 
     def _dispatch_async(self, coro):
         """兼容同步监控线程和已有 asyncio loop 的调用方。"""
+        async def _run_with_cleanup():
+            try:
+                return await coro
+            finally:
+                try:
+                    from src.browser_pool import close_shared_browser
+                    await close_shared_browser()
+                except Exception:  # nosec B110
+                    pass
+
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -267,9 +277,9 @@ class DeliveryService:
             import concurrent.futures
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(asyncio.run, coro)
+                future = pool.submit(asyncio.run, _run_with_cleanup())
                 return future.result(timeout=self._dispatch_timeout_seconds())
-        return asyncio.run(coro)
+        return asyncio.run(_run_with_cleanup())
 
     @staticmethod
     async def _maybe_await(value):
@@ -652,18 +662,31 @@ class DeliveryService:
                     post_id=post.post_id,
                 )
             routes = self._planner.plan(post, targets)
+            is_direct_targets = targets is not None
             delivered_routes = (
-                self._state.delivered_routes(post.platform.lower(), post.post_id)
-                if self._state is not None
-                else set()
+                set()
+                if is_direct_targets
+                else (
+                    self._state.delivered_routes(post.platform.lower(), post.post_id)
+                    if self._state is not None
+                    else set()
+                )
             )
             state_unconfirmed = (
-                self._state.unconfirmed_routes(post.platform.lower(), post.post_id)
-                if hasattr(self._state, "unconfirmed_routes")
-                else set()
+                set()
+                if is_direct_targets
+                else (
+                    self._state.unconfirmed_routes(post.platform.lower(), post.post_id)
+                    if hasattr(self._state, "unconfirmed_routes")
+                    else set()
+                )
             )
-            in_mem_unconfirmed = self._in_memory_held.get(
-                (post.platform.lower(), post.post_id), set()
+            in_mem_unconfirmed = (
+                set()
+                if is_direct_targets
+                else self._in_memory_held.get(
+                    (post.platform.lower(), post.post_id), set()
+                )
             )
             result = self._dispatch_async(
                 self._deliver_routes(
@@ -671,6 +694,7 @@ class DeliveryService:
                     full_text,
                     routes,
                     delivered_routes,
+                    persist=not is_direct_targets,
                     unconfirmed_routes=state_unconfirmed | in_mem_unconfirmed,
                 )
             )

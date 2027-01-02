@@ -819,6 +819,7 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
     cfg_snap = get_config()
     delivery = cfg_snap.delivery
     if not delivery.enable_tg_bot:
+        tgbot.initialize()
         _record_reload_component(reload_id, "telegram_bots", "not_required", reason_code="listener_disabled")
     else:
         _apply_reload_component(reload_id, "telegram_bots", tgbot.initialize)
@@ -828,9 +829,19 @@ def _on_config_reload(success: bool = True, *, reload_id: str | None = None) -> 
         if isinstance(bot, Mapping) and bot.get("app_id")
     ]
     if not configured_qq_bots:
+        qq_official.reload()
         _record_reload_component(reload_id, "qq_official_bots", "not_required", reason_code="listener_disabled")
     else:
         _apply_reload_component(reload_id, "qq_official_bots", qq_official.reload)
+
+    # 配置热重载后，若首次启动为 SETUP_REQUIRED 且现已具备有效监控任务，切换至 READY 以启用真实存活探针。
+    try:
+        tracker = health.get_tracker()
+        if getattr(tracker, "_startup_state", "") == "SETUP_REQUIRED" and _has_configured_workload():
+            tracker.set_startup_state("READY", [])
+            log_all("🚦 检测到监控任务已配置，启动状态更新为 READY")
+    except Exception:  # nosec B110
+        pass
 
     try:
         from src.social.manager import reload_social_service
@@ -1161,9 +1172,9 @@ async def main() -> None:
             nonlocal http_client
             http_client = new_client
             init_credentials(new_client)
-            translator.initialize(new_client)
+            translator.rebind_client(new_client)
             archive.rebind_client(new_client)
-            tagger.initialize(new_client)
+            tagger.rebind_client(new_client)
             fetcher.initialize(new_client, semaphore)
             log_all("♻️ 通用 HTTP 连接池已重建，相关模块已完成重新绑定", is_debug=True)
 
@@ -1215,7 +1226,8 @@ async def main() -> None:
             napcat_alert_tracker = _get_napcat_alert_tracker()
 
             async def _on_napcat_snapshot(snapshot) -> None:
-                health.get_tracker().record_napcat_session(
+                tracker = health.get_tracker()
+                tracker.record_napcat_session(
                     snapshot.state,
                     api_reachable=snapshot.api_reachable,
                     online=snapshot.online,
@@ -1224,6 +1236,17 @@ async def main() -> None:
                     consecutive_failures=snapshot.consecutive_failures,
                 )
                 napcat.set_session_state(snapshot.state)
+                if snapshot.state == "online":
+                    cur_state = getattr(tracker, "_startup_state", "")
+                    cur_reasons = list(getattr(tracker, "_startup_reasons", ()) or ())
+                    remaining_reasons = [
+                        r for r in cur_reasons if "napcat" not in str(r).lower()
+                    ]
+                    if cur_state == "DEGRADED" and not remaining_reasons:
+                        tracker.set_startup_state("READY", [])
+                        log_all("🚦 NapCat 会话已恢复在线，启动状态更新为 READY")
+                    elif cur_state == "DEGRADED" and len(remaining_reasons) != len(cur_reasons):
+                        tracker.set_startup_state("DEGRADED", remaining_reasons)
                 alert_event = napcat_alert_tracker.update(snapshot.state)
                 if alert_event:
                     await _send_napcat_session_alert(alert_event, snapshot.reason)
@@ -1411,6 +1434,14 @@ async def main() -> None:
         try:
             from src.browser_pool import close_shared_browser
             await close_shared_browser()
+        except Exception:  # nosec B110
+            pass
+        try:
+            await tgbot.shutdown()
+        except Exception:  # nosec B110
+            pass
+        try:
+            await http_pool.close_all()
         except Exception:  # nosec B110
             pass
         clients_to_close = [

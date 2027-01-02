@@ -607,7 +607,7 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
             else:
                 raise OneBotQrError("unsupported_auth", "VNC 服务端不支持无密码或 VNCAuth")
             writer.write(bytes([chosen]))
-            await writer.drain()
+            await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
 
             if chosen == 2:
                 if not conf.vnc_password:
@@ -617,7 +617,7 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
                     )
                 challenge = await _read_exact(reader, 16, deadline)
                 writer.write(vnc_auth_response(challenge, conf.vnc_password))
-                await writer.drain()
+                await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
                 sec_result = struct.unpack("!I", await _read_exact(reader, 4, deadline))[0]
                 if sec_result != 0:
                     reason = ""
@@ -650,7 +650,7 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
                     )
                 challenge = await _read_exact(reader, 16, deadline)
                 writer.write(vnc_auth_response(challenge, conf.vnc_password))
-                await writer.drain()
+                await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
                 sec_result = struct.unpack("!I", await _read_exact(reader, 4, deadline))[0]
                 if sec_result != 0:
                     raise OneBotQrError("auth_failed", "VNC 密码认证失败")
@@ -659,7 +659,7 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
 
         # 3. ClientInit (shared=1, never kick existing viewers)
         writer.write(b"\x01")
-        await writer.drain()
+        await asyncio.wait_for(writer.drain(), timeout=max(0.1, deadline - time.monotonic()))
 
         # 4. ServerInit
         width, height = struct.unpack("!HH", await _read_exact(reader, 4, deadline))
@@ -710,7 +710,7 @@ async def _capture_via_vnc(conf: OneBotQrConfig, *, max_bytes: int) -> bytes:
                 if num_rects == 0:
                     break
             elif msg_type == 1:
-                _, count = struct.unpack("!3xH", await _read_exact(reader, 5, deadline))
+                _, count = struct.unpack("!xHH", await _read_exact(reader, 5, deadline))
                 await _read_exact(reader, min(count * 6, 65536 * 6), deadline)
             elif msg_type == 2:
                 continue

@@ -51,6 +51,12 @@ def initialize(client: httpx.AsyncClient | None = None) -> None:
     _http_client = client
 
 
+def rebind_client(client: httpx.AsyncClient | None) -> None:
+    """仅替换共享 HTTP 客户端，不重置限流器。"""
+    global _http_client
+    _http_client = client
+
+
 async def _post_json(url: str, payload: dict, headers: dict | None = None) -> httpx.Response:
     """发送 Gemini 请求。优先复用共享连接池。"""
     req_headers = {"Content-Type": "application/json"}
@@ -179,14 +185,17 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
         log_all(f"⚠️ 图片打标签：文件不存在 {img_path}", is_debug=True)
         return ""
 
+    # 在信号量保护下按需读取并压缩，避免回填时大量任务同时钉住图片内存
     try:
-        with open(img_path, "rb") as f:
-            img_data = f.read()
+        def _read_and_optimize() -> tuple[str, str]:
+            with open(img_path, "rb") as f:
+                raw = f.read()
+            return _optimize_image_for_gemini(raw, img_path.suffix)
+
+        img_b64, mime = await asyncio.to_thread(_read_and_optimize)
     except OSError as e:
         log_all(f"⚠️ 图片打标签：读取失败 {img_path}: {e}", is_debug=True)
         return ""
-
-    img_b64, mime = _optimize_image_for_gemini(img_data, img_path.suffix)
     prompt = _build_tag_prompt(member_dir, message_text=text)
 
     from src import translator
@@ -302,8 +311,22 @@ async def tag_image(member_dir: str, local_file: str, text: str = "") -> str:
     return ""
 
 
-# 后台任务池
+# 后台任务池与并发信号量（按事件循环隔离，防止批量回填 OOM）
 _bg_tasks: set = set()
+_tag_semaphores: dict[int, asyncio.Semaphore] = {}
+
+
+def _get_tag_semaphore() -> asyncio.Semaphore:
+    import weakref as _weakref
+    global _tag_semaphores
+    if not isinstance(_tag_semaphores, _weakref.WeakKeyDictionary):
+        _tag_semaphores = _weakref.WeakKeyDictionary()
+    loop = asyncio.get_running_loop()
+    sem = _tag_semaphores.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(2)
+        _tag_semaphores[loop] = sem
+    return sem
 
 
 def schedule_tag(member_dir: str, msg: dict) -> None:
@@ -330,7 +353,8 @@ async def _do_tag(member_dir: str, msg: dict, local_file: str) -> None:
     """内部：打标签并合并写回归档（全异常捕获保障）。"""
     try:
         msg_text = msg.get("text") or msg.get("_translation") or ""
-        tags = await tag_image(member_dir, local_file, text=msg_text)
+        async with _get_tag_semaphore():
+            tags = await tag_image(member_dir, local_file, text=msg_text)
         if not tags:
             return
 

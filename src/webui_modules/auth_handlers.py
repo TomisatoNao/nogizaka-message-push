@@ -203,6 +203,10 @@ def check_origin(handler) -> bool:
     """校验写请求 Origin，支持保留 Host 的 HTTPS 反向代理自动部署。"""
     origin = handler.headers.get("Origin", "")
     if not origin:
+        # 浏览器未带 Origin 时，若明确标记 cross-site 则拒绝，防御跨站写请求。
+        if handler.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+            send_json(handler, {"ok": False, "errors": ["拒绝跨站请求 (Sec-Fetch-Site: cross-site)"]}, 403)
+            return False
         # 非浏览器 API 客户端通常不带 Origin；鉴权仍由 Cookie/API Token 完成。
         return True
     actual = _normalise_origin(origin)

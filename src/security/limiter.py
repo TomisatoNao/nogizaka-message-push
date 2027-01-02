@@ -353,6 +353,7 @@ class SecurityEnforcer:
         is_authenticated: bool = False,
         is_allowlisted_override: bool = False,
         now: float | None = None,
+        allow_loopback_bypass: bool = True,
     ) -> EnforcementDecision:
         """执行请求准入检查：回环/白名单放行 → 黑名单/自动封禁 403 → GeoIP 封禁 403 → 前置 WAF 403 → 分级限流 429。"""
         if self.is_enforcement_disabled():
@@ -362,7 +363,7 @@ class SecurityEnforcer:
         clean = _clean_path(path)
         ip_obj, norm_ip = _parse_ip(ip)
 
-        if is_allowlisted_override or (ip_obj is not None and ip_obj.is_loopback):
+        if is_allowlisted_override or (allow_loopback_bypass and ip_obj is not None and ip_obj.is_loopback):
             return EnforcementDecision(allowed=True)
 
         with self._lock:

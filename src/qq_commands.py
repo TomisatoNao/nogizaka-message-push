@@ -209,10 +209,20 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
         cfg_snap = get_config()
         raw_cfg = _load_config()
 
-        # 先选择 Bot，再把解析、下载、翻译、定向回复与归档交给统一服务层。
+        # 先选择 Bot（优先精确匹配 app_id + group_openid/target_openid），再把解析、下载、翻译、定向回复与归档交给统一服务层。
         bots = qq_official.get_configured_bots()
         target_bot = None
-        if app_id:
+        if app_id and target_id:
+            for b in bots:
+                if b.app_id != app_id:
+                    continue
+                if scope == "groups" and getattr(b, "group_openid", "") == target_id:
+                    target_bot = b
+                    break
+                if scope != "groups" and getattr(b, "target_openid", "") == target_id:
+                    target_bot = b
+                    break
+        if not target_bot and app_id:
             for b in bots:
                 if b.app_id == app_id:
                     target_bot = b
@@ -229,6 +239,8 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
                         client_secret=b_cfg.get("client_secret", ""),
                         target_openid=b_cfg.get("target_openid", ""),
                         group_openid=b_cfg.get("group_openid", ""),
+                        social_card_mode=str(b_cfg.get("social_card_mode") or ""),
+                        translation_mode=str(b_cfg.get("translation_mode") or "bilingual"),
                     )
                     break
 
@@ -316,7 +328,7 @@ async def _async_parse_and_reply_social(url: str, target_id: str, scope: str = "
                 )
                 sent = await SocialService(raw_cfg).delivery_service.deliver_text(
                     fallback_target,
-                    f"❌ 社媒链接解析失败（{err_display}，request_id={request_id}）",
+                    f"❌ 社媒链接解析失败（{error_name}，request_id={request_id}）",
                 )
                 if not sent:
                     log_all(
@@ -505,10 +517,11 @@ def handle(text: str, sender_openid: str, app_id: str = "", group_openid: str = 
     target_id = group_openid if group_openid else sender_openid
     scope = "groups" if group_openid else "users"
 
-    # 2. 识别是否包含社媒链接
-    social_match = _SOCIAL_URL_RE.search(content)
-    if social_match:
-        url = social_match.group(0)
+    # 2. 识别是否包含社媒链接（复用统一 URL 白名单与标点清洗规则）
+    from src.social.url_utils import extract_social_urls
+    social_urls = extract_social_urls(content)
+    if social_urls:
+        url = social_urls[0]
         _trigger_social_reply_task(url, target_id, scope=scope, app_id=app_id)
         log_all(f"🤖 [社媒解析] 收到来自 {scope}:{target_id[:8]}… 的社媒链接: {url[:50]}")
         cfg_snap = get_config()

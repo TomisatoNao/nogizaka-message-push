@@ -15,7 +15,7 @@ import os
 import re
 import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from src import webui
 from src.translation.presets import PROVIDER_PRESETS, list_presets_payload
@@ -153,6 +153,34 @@ def _find_saved_provider(provider_id: str, raw_config: dict[str, Any]) -> Resolv
     return None
 
 
+def _url_origin(raw: Any) -> tuple[str, str, int] | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = urlsplit(raw.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return (parsed.scheme.lower(), parsed.hostname.lower(), port)
+    except ValueError:
+        return None
+
+
+def _is_metadata_host(raw: Any) -> bool:
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        host = (urlsplit(raw.strip()).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in {
+        "169.254.169.254",
+        "fd00:ec2::254",
+        "metadata.google.internal",
+        "metadata.goog",
+    }
+
+
 def _resolve_provider_from_body(
     body: dict[str, Any],
 ) -> tuple[ResolvedProvider | None, list[str], list[str]]:
@@ -271,7 +299,25 @@ def _resolve_provider_from_body(
     else:
         extra_headers = {}
 
-    # 8. api_key (form override takes precedence when non-empty; empty string keeps saved .env key)
+    # 8. api_key (form override takes precedence when non-empty; empty string keeps saved .env key
+    #    ONLY when target origin matches saved provider — prevents exfiltrating write-only .env keys)
+    origin_changed = False
+    if saved is not None:
+        saved_base_origin = _url_origin(saved.base_url)
+        new_base_origin = _url_origin(base_url)
+        if new_base_origin is not None and new_base_origin != saved_base_origin:
+            origin_changed = True
+        new_models_origin = _url_origin(models_endpoint)
+        if new_models_origin is not None:
+            saved_models_origin = _url_origin(saved.models_endpoint) or saved_base_origin
+            if new_models_origin != saved_models_origin:
+                origin_changed = True
+        new_chat_origin = _url_origin(chat_path)
+        if new_chat_origin is not None:
+            saved_chat_origin = _url_origin(saved.chat_path) or saved_base_origin
+            if new_chat_origin != saved_chat_origin:
+                origin_changed = True
+
     effective_api_key = ""
     if raw_api_key is not None:
         if not isinstance(raw_api_key, str):
@@ -280,10 +326,16 @@ def _resolve_provider_from_body(
             errors.append("api_key 包含非法控制字符")
         elif raw_api_key.strip():
             effective_api_key = raw_api_key.strip()
-        elif saved is not None:
+        elif saved is not None and not origin_changed:
             effective_api_key = saved.api_key
-    elif saved is not None:
+    elif saved is not None and not origin_changed:
         effective_api_key = saved.api_key
+
+    if saved is not None and origin_changed and auth_mode == "api_key" and not (isinstance(raw_api_key, str) and raw_api_key.strip()):
+        errors.append("修改目标地址时必须重新提供 api_key，禁止复用已保存密钥")
+
+    if _is_metadata_host(base_url) or _is_metadata_host(models_endpoint) or _is_metadata_host(chat_path):
+        errors.append("禁止访问云元数据地址")
 
     # Reuse config_service.validate_ai_config for URL/scheme/preset/protocol/auth_mode/extra_headers
     candidate_id = provider_id if _VALID_PROVIDER_ID_RE.fullmatch(provider_id) else _SYNTHETIC_PROBE_ID

@@ -132,6 +132,11 @@ class SocialUrlParser:
         if not url:
             raise ValueError("URL 不能为空")
 
+        from src.social.url_utils import validate_social_url
+
+        if not validate_social_url(url):
+            raise ValueError("不支持的平台链接或存在安全风险，仅支持 X (Twitter)、Instagram 或 TikTok 官方域名")
+
         # 1. 判定 X / Twitter
         if "twitter.com" in url or "x.com" in url or "vxtwitter.com" in url or "fixupx.com" in url:
             post = self._parse_x(url)
@@ -627,7 +632,10 @@ class SocialUrlParser:
         if any(x in url for x in ("vt.tiktok.com", "vm.tiktok.com", "/t/")):
             try:
                 r = self.session.head(url, follow_redirects=True, timeout=10)
-                url = str(r.url)
+                resolved_url = str(r.url)
+                from src.social.url_utils import validate_social_url
+                if validate_social_url(resolved_url):
+                    url = resolved_url
             except Exception:  # nosec B110
                 pass
 

@@ -373,7 +373,9 @@ def _match_napcat_route(config: Mapping[str, Any] | None, group_id: str | int) -
     if not isinstance(config, Mapping):
         return None
     target_gid = str(group_id).strip()
-    for route in config.get("napcat_routes") or ():
+    from src.social.settings import RuntimeConfig
+    routes = RuntimeConfig(dict(config)).list("NAPCAT_ROUTES") or config.get("napcat_routes") or ()
+    for route in routes:
         if isinstance(route, Mapping) and str(route.get("group_id") or "").strip() == target_gid:
             return route
     return None

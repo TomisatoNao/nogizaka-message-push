@@ -284,7 +284,9 @@ async def route_accounts_rename(request: Request) -> Response:
         log_all(f"🔄 账号凭证与状态已同步重命名: {old_id} -> {new_id}")
         return json_response({"ok": True, "old_id": old_id, "new_id": new_id}, 200)
     except Exception as e:
-        return json_response({"ok": False, "errors": [f"重命名账号失败: {e}"]}, 500)
+        from src.logger import log_all
+        log_all(f"重命名账号失败: {type(e).__name__}: {e}", is_error=True, exc=e)
+        return json_response({"ok": False, "errors": [f"重命名账号失败: {type(e).__name__}"]}, 500)
 
 
 # ── 3. 原生 async def 零桥接异步热点路由（彻底消除临时 asyncio.run & 跨线程阻塞）──
@@ -297,7 +299,7 @@ async def _serve_proxy_test(request: Request) -> Response:
         return err_resp or json_response({"ok": False, "errors": ["请求体格式错误"]}, 400)
     proxy_url = str(body.get("proxy", "")).strip()
     payload = await probe_proxy_targets_async(proxy_url)
-    return json_response(payload, 200)
+    return json_response(payload, 400 if payload.get("ok") is False else 200)
 
 
 @router.post("/api/proxy/test", operation_id="post_proxy_test")
@@ -381,9 +383,12 @@ async def route_accounts_smart_parse(request: Request) -> Response:
             coro,
             timeout=30.0,
         )
-        return json_response({"ok": True, **res}, 200)
+        status_code = 400 if res.get("ok") is False else 200
+        return json_response({"ok": True, **res}, status_code)
     except Exception as e:
-        return json_response({"ok": False, "errors": [f"智能解析异常: {e}"]}, 500)
+        from src.logger import log_all
+        log_all(f"智能解析异常: {type(e).__name__}: {e}", is_error=True, exc=e)
+        return json_response({"ok": False, "errors": [f"智能解析异常: {type(e).__name__}"]}, 500)
 
 
 async def _serve_test_push(request: Request) -> Response:

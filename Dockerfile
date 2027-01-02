@@ -61,7 +61,7 @@ ENV APP_VERSION=${APP_VERSION} \
 # 复制应用源码、配置模板与启动脚本
 COPY main.py .
 COPY entrypoint.sh .
-COPY config/ ./config/
+COPY config/config.example.json config/config.schema.json ./config/
 COPY src/ ./src/
 COPY --from=frontend-builder /build/src/webui_static/dist ./src/webui_static/dist
 COPY tools/ ./tools/

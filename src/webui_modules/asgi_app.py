@@ -373,6 +373,12 @@ async def _fastapi_lifespan(_app: FastAPI):
         pass
     init_security()
     try:
+        from src import auth as _auth
+        if _auth.AUTH_DB_PATH.exists():
+            _auth._load_sessions_from_db()
+    except Exception:
+        pass
+    try:
         yield
     finally:
         shutdown_security()
@@ -542,6 +548,7 @@ class _SecurityAndLimitsMiddleware:
             query_string=query_string,
             user_agent=user_agent,
             is_authenticated=is_auth,
+            allow_loopback_bypass=(resolved.source == "peer"),
         )
         if not decision.allowed:
             state["security_blocked_reason"] = decision.reason
@@ -658,10 +665,23 @@ class _SecurityAndLimitsMiddleware:
             if msg_type == "http.response.start":
                 response_status = int(message.get("status", 0) or 0)
                 headers: list[tuple[bytes, bytes]] = list(message.get("headers") or ())
-                if not any(k.lower() == b"server" for k, _ in headers):
+                existing_keys = {k.lower() for k, _ in headers}
+                if b"server" not in existing_keys:
                     headers.append((b"Server", _SERVER_HEADER_VALUE.encode("latin-1")))
-                if not any(k.lower() == b"x-request-id" for k, _ in headers):
+                if b"x-request-id" not in existing_keys:
                     headers.append((b"X-Request-Id", req_id.encode("latin-1")))
+                if b"x-content-type-options" not in existing_keys:
+                    headers.append((b"X-Content-Type-Options", b"nosniff"))
+                if b"x-frame-options" not in existing_keys:
+                    headers.append((b"X-Frame-Options", b"SAMEORIGIN"))
+                if b"referrer-policy" not in existing_keys:
+                    headers.append((b"Referrer-Policy", b"same-origin"))
+                try:
+                    from src.config.store import get_config as _get_cfg
+                    if _get_cfg().security.auth_cookie_secure and b"strict-transport-security" not in existing_keys:
+                        headers.append((b"Strict-Transport-Security", b"max-age=31536000; includeSubDomains"))
+                except Exception:
+                    pass
                 message = {**message, "headers": headers}
             elif msg_type == "http.response.body":
                 body = message.get("body")
